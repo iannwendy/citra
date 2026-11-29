@@ -325,6 +325,17 @@ function CitraFilmPlayer({ lang }: { lang: Lang }) {
     void film.play().catch(() => undefined);
   }, [mode]);
 
+  useEffect(() => {
+    if (mode !== 'film') return;
+    const tracks = filmRef.current?.textTracks;
+    if (!tracks?.length) return;
+    for (let i = 0; i < tracks.length; i += 1) {
+      const track = tracks[i];
+      if (!track) continue;
+      track.mode = track.language === 'vi' ? (lang === 'vi' ? 'showing' : 'disabled') : 'disabled';
+    }
+  }, [mode, lang]);
+
   const startFilm = () => {
     teaserRef.current?.pause();
     modeRef.current = 'film';
@@ -461,7 +472,7 @@ function CitraFilmPlayer({ lang }: { lang: Lang }) {
           className="absolute inset-0 w-full h-full bg-[#FAF8F3] object-contain"
         >
           <track
-            key={`vi-${lang}`}
+            key="vi"
             kind="subtitles"
             src={`${FILM_MEDIA_BASE}/subtitles-vi.vtt`}
             srcLang="vi"
@@ -469,7 +480,7 @@ function CitraFilmPlayer({ lang }: { lang: Lang }) {
             default={lang === 'vi'}
           />
           <track
-            key={`en-${lang}`}
+            key="en"
             kind="subtitles"
             src={`${FILM_MEDIA_BASE}/subtitles-en.vtt`}
             srcLang="en"

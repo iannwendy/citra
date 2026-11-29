@@ -207,7 +207,95 @@ describe('CitraFilm 90s · 120fps hybrid ladder & landing section', () => {
         expect(textLines.length).toBeLessThanOrEqual(2);
         for (const textLine of textLines) {
           expect(textLine.length, `cue line too long in ${rel}: "${textLine}"`).toBeLessThanOrEqual(46);
+          expect(
+            textLine,
+            `unescaped ampersand in WebVTT cue in ${rel}: "${textLine}"`,
+          ).not.toMatch(/(?<!&amp;|&lt;|&gt;)&(?!amp;|lt;|gt;)/);
         }
+      }
+
+      if (rel.endsWith('subtitles-vi.vtt')) {
+        const viCueBody = blocks
+          .flatMap((b) => {
+            const ls = b.split('\n');
+            const idx = ls[0]?.includes('-->') ? 0 : 1;
+            return ls.slice(idx + 1);
+          })
+          .join('\n');
+        expect(viCueBody).toContain('0,00');
+        expect(viCueBody).not.toMatch(/\b0\.00\b/);
+      }
+    }
+  });
+
+  it('syncs active video.textTracks mode live when lang toggles mid-playback without remounting video', () => {
+    const origCreate = document.createElement.bind(document);
+    const createSpy = vi.spyOn(document, 'createElement').mockImplementation(((tag: string) => {
+      const el = origCreate(tag);
+      if (tag === 'video') {
+        const tracks = [
+          { language: 'vi', mode: 'disabled' as TextTrackMode },
+          { language: 'en', mode: 'disabled' as TextTrackMode },
+        ];
+        Object.defineProperty(el, 'textTracks', {
+          configurable: true,
+          value: tracks,
+        });
+      }
+      return el;
+    }) as typeof document.createElement);
+
+    const playStub = vi
+      .spyOn(HTMLMediaElement.prototype, 'play')
+      .mockImplementation(() => Promise.resolve());
+
+    try {
+      const { rerender } = render(<SolvaFilmSection lang="vi" />);
+      fireEvent.click(screen.getByTestId('citra-film-play'));
+
+      const video = screen.getByLabelText('Xem phim giới thiệu CITRA') as HTMLVideoElement;
+      expect(video.textTracks[0].mode).toBe('showing');
+      expect(video.textTracks[1].mode).toBe('disabled');
+
+      rerender(<SolvaFilmSection lang="en" />);
+      expect(screen.getByLabelText('Watch the CITRA film')).toBe(video);
+      expect(video.textTracks[0].mode).toBe('disabled');
+      expect(video.textTracks[1].mode).toBe('disabled');
+
+      rerender(<SolvaFilmSection lang="vi" />);
+      expect(screen.getByLabelText('Xem phim giới thiệu CITRA')).toBe(video);
+      expect(video.textTracks[0].mode).toBe('showing');
+      expect(video.textTracks[1].mode).toBe('disabled');
+    } finally {
+      playStub.mockRestore();
+      createSpy.mockRestore();
+    }
+  });
+
+  it('serves /media/*.vtt with text/vtt and charset=utf-8 before the immutable /media/ block in both Nginx configs', () => {
+    const webRoot = path.resolve(__dirname, '../../..');
+    for (const confName of ['nginx.conf', 'nginx.prod.conf']) {
+      const conf = fs.readFileSync(path.join(webRoot, confName), 'utf8');
+      expect(conf, `${confName} gzip_types missing text/vtt`).toMatch(/gzip_types[\s\S]*?\btext\/vtt\b/);
+
+      const vttIdx = conf.search(/location\s+~\*\s+\^\/media\/\.\*\\\.vtt\$/);
+      const mediaIdx = conf.search(/location\s+~\s+\^\/\(assets\|fonts\|solva\|media\)\//);
+      expect(vttIdx, `${confName} missing .vtt location block`).toBeGreaterThan(-1);
+      expect(mediaIdx, `${confName} missing generic /media/ location block`).toBeGreaterThan(-1);
+      expect(vttIdx, `${confName} .vtt location must precede generic /media/ block`).toBeLessThan(mediaIdx);
+
+      const vttSection = conf.slice(vttIdx, mediaIdx);
+      expect(vttSection).toMatch(/types\s*\{\s*text\/vtt\s+vtt;\s*\}/);
+      expect(vttSection).toContain('default_type text/vtt;');
+      expect(vttSection).toContain('charset utf-8;');
+      expect(vttSection).toContain('charset_types text/vtt;');
+      expect(vttSection).toContain('add_header X-Content-Type-Options "nosniff" always;');
+      expect(vttSection).toContain('add_header Content-Security-Policy $citra_csp always;');
+      expect(vttSection).toContain('try_files $uri =404;');
+      if (confName === 'nginx.prod.conf') {
+        expect(vttSection).toContain(
+          'add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;',
+        );
       }
     }
   });
