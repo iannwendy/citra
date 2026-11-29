@@ -24,7 +24,7 @@ WORKDIR /app
 
 # Cache layer: install deps trước (CPU-only PyTorch để tránh kéo ~2.5GB CUDA wheels)
 COPY requirements.txt .
-RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu && \
+RUN pip install --no-cache-dir "torch>=2.2,<3.0" --index-url https://download.pytorch.org/whl/cpu && \
     pip install --no-cache-dir -r requirements.txt && \
     pip install --no-cache-dir "onnxruntime>=1.18,<2.0" "optimum[onnxruntime]>=2.0,<3.0" && \
     mkdir -p /opt/mupdf-libs && \
@@ -48,7 +48,6 @@ ENV PYTHONUNBUFFERED=1 \
 
 # Minimal runtime deps + DejaVu fonts (ReportLab PDF export) + Tesseract language data for PyMuPDF OCR
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        curl \
         libsqlite3-0 \
         fonts-dejavu-core \
         tesseract-ocr-eng \
@@ -91,28 +90,34 @@ RUN mkdir -p data/models data/essays data/essays/uploads data/avatars data/groun
 # Pre-download Sentence-BERT models (all-MiniLM-L6-v2 + quantized ONNX INT8 multilingual encoder)
 # Fail loud at docker build time if either model download or ONNX runtime check fails
 USER appuser
-RUN python -c "import platform; from sentence_transformers import SentenceTransformer; SentenceTransformer('sentence-transformers/all-MiniLM-L6-v2'); arch = platform.machine().lower(); fn = 'onnx/model_qint8_arm64.onnx' if arch in ('arm64', 'aarch64') else 'onnx/model_quint8_avx2.onnx'; SentenceTransformer('sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2', backend='onnx', model_kwargs={'file_name': fn})"
+RUN python -c "import platform; from sentence_transformers import SentenceTransformer; SentenceTransformer('sentence-transformers/all-MiniLM-L6-v2', trust_remote_code=False); arch = platform.machine().lower(); fn = 'onnx/model_qint8_arm64.onnx' if arch in ('arm64', 'aarch64') else 'onnx/model_quint8_avx2.onnx'; SentenceTransformer('sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2', backend='onnx', model_kwargs={'file_name': fn}, trust_remote_code=False)"
 
-# Copy source (chỉ invalidate layer nhẹ cuối cùng khi code thay đổi)
+# Disable runtime HuggingFace Hub network fallback & telemetry after models are baked into the image
+ENV HF_HUB_OFFLINE=1 \
+    HF_HUB_DISABLE_TELEMETRY=1 \
+    CITRA_PROJECT_ROOT=/app
+
+# Copy source owned by root:root (immutable at runtime so appuser cannot modify code or config)
 USER root
-COPY --chown=appuser:appgroup pyproject.toml README.md ./
-COPY --chown=appuser:appgroup src/ ./src/
-COPY --chown=appuser:appgroup scripts/ ./scripts/
-COPY --chown=appuser:appgroup configs/ ./configs/
+COPY --chown=root:root pyproject.toml README.md ./
+COPY --chown=root:root src/ ./src/
+COPY --chown=root:root configs/ ./configs/
 COPY --chown=appuser:appgroup data/models/neuro_symbolic_weights.json ./data/models/neuro_symbolic_weights.json
 
-# Install package in editable mode & ensure .egg-info metadata stays owned by appuser:appgroup
+# Editable install keeps PROJECT_ROOT=/app, while root:root ownership + a-w bits make /app/src immutable to appuser
 RUN pip install --no-cache-dir --no-build-isolation --no-deps -e . && \
-    chown -R appuser:appgroup /app/src
+    chown -R root:root /app/src /app/configs /app/data/models/neuro_symbolic_weights.json && \
+    chmod -R a-w /app/src /app/configs && \
+    chmod a-w /app/data/models/neuro_symbolic_weights.json
 
 # Switch to non-root user
 USER appuser
 
 EXPOSE 8000
 
-# Health check
+# Health check (stdlib Python — no curl binary needed in runtime image)
 HEALTHCHECK --interval=30s --timeout=10s --retries=3 --start-period=60s \
-    CMD curl -fsS http://localhost:8000/api/health || exit 1
+    CMD python -c "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://localhost:8000/api/health',timeout=5).status==200 else 1)"
 
 # Default command
 CMD ["uvicorn", "integrity_checker.api.main:app", "--host", "0.0.0.0", "--port", "8000"]

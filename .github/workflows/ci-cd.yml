@@ -15,6 +15,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+permissions:
+  contents: read
+
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
   PYTHON_VERSION: '3.11'
@@ -31,10 +34,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Set up Python ${{ env.PYTHON_VERSION }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: 'pip'
@@ -95,6 +98,7 @@ jobs:
       - name: Lint backend & scripts (ruff)
         run: |
           ruff check src/ tests/ scripts/
+          ruff check --select S src/ --exit-zero
 
       - name: Typecheck backend (mypy)
         run: |
@@ -115,10 +119,10 @@ jobs:
         working-directory: web
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Set up Node.js ${{ env.NODE_VERSION }}
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
@@ -126,6 +130,9 @@ jobs:
 
       - name: Install frontend dependencies
         run: npm ci
+
+      - name: Frontend production dependency audit (npm audit)
+        run: npm audit --omit=dev --audit-level=moderate
 
       - name: Lint frontend (ESLint)
         run: npm run lint
@@ -145,6 +152,7 @@ jobs:
   docker-config-verify:
     name: Validate Compose & Build Images (GHCR)
     runs-on: ubuntu-latest
+    needs: [backend-verify, frontend-verify]
     permissions:
       contents: read
       packages: write
@@ -152,7 +160,7 @@ jobs:
       ghcr_owner: ${{ steps.meta.outputs.owner }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Normalize GHCR owner
         id: meta
@@ -167,11 +175,11 @@ jobs:
           JWT_SECRET="${{ env.JWT_SECRET }}" docker compose -f docker-compose.prod.yml config -q
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Log in to GitHub Container Registry (ghcr.io)
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -179,7 +187,7 @@ jobs:
 
       - name: Build API Production Image (PR / non-main verification)
         if: ${{ !(github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: ./Dockerfile
@@ -191,7 +199,7 @@ jobs:
 
       - name: Build Web Production Image (PR / non-main verification)
         if: ${{ !(github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: ./web
           file: ./web/Dockerfile
@@ -206,7 +214,7 @@ jobs:
 
       - name: Build & Push API Image to GHCR (main)
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: ./Dockerfile
@@ -219,7 +227,7 @@ jobs:
 
       - name: Build & Push Web Image to GHCR (main)
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: ./web
           file: ./web/Dockerfile
@@ -239,6 +247,7 @@ jobs:
   deploy:
     name: Auto Deploy to Production (citra.io.vn)
     runs-on: ubuntu-latest
+    environment: production
     needs: [backend-verify, frontend-verify, docker-config-verify]
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     permissions:
@@ -253,6 +262,7 @@ jobs:
           GCE_HOST: ${{ secrets.GCE_HOST }}
           GCE_USER: ${{ secrets.GCE_USER }}
           GCE_SSH_PRIVATE_KEY: ${{ secrets.GCE_SSH_PRIVATE_KEY }}
+          GCE_SSH_KNOWN_HOSTS: ${{ secrets.GCE_SSH_KNOWN_HOSTS }}
           SERPER_API_KEY: ${{ secrets.SERPER_API_KEY }}
           SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
           GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID || '' }}
@@ -269,14 +279,22 @@ jobs:
           fi
 
           mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          trap 'rm -f ~/.ssh/deploy_key' EXIT
           printf '%s\n' "$GCE_SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -H "$GCE_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          if [ -z "$GCE_SSH_KNOWN_HOSTS" ]; then
+            echo "Error: Missing GCE_SSH_KNOWN_HOSTS secret (refusing insecure TOFU/MITM fallback)."
+            exit 1
+          fi
+          printf '%s\n' "$GCE_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+          SSH_OPTS=(-i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o "UserKnownHostsFile=$HOME/.ssh/known_hosts")
 
           # Reclaim disk space FIRST (before sed/docker-login/git-fetch) in case rootfs hit ENOSPC.
           # Running containers (integrity-api, integrity-web, essay-check-grobid) keep their active
           # PREV_TAG images protected while all stale SHA-tagged images & aborted ingests are freed.
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no "$GCE_USER@$GCE_HOST" '
+          ssh "${SSH_OPTS[@]}" "$GCE_USER@$GCE_HOST" '
             echo ">>> [0/4] Pre-flight VM disk space check & stale image/ingest reclamation..."
             df -h / || true
             if command -v ctr >/dev/null 2>&1; then
@@ -295,41 +313,45 @@ jobs:
           '
 
           if [ -n "$SERPER_API_KEY" ]; then
-            printf '%s' "$SERPER_API_KEY" | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no "$GCE_USER@$GCE_HOST" '
+            printf '%s' "$SERPER_API_KEY" | tr -d '\r\n' | ssh "${SSH_OPTS[@]}" "$GCE_USER@$GCE_HOST" '
               VAL=$(cat)
               if [ -f /opt/citra/.env ]; then
                 sudo sed -i "/^SERPER_API_KEY=/d;/^S2_API_KEY=/d;/^COREAPI_API_KEY=/d" /opt/citra/.env
                 printf "\nSERPER_API_KEY=%s\n" "$VAL" | sudo tee -a /opt/citra/.env >/dev/null
+                sudo chown root:root /opt/citra/.env
+                sudo chmod 600 /opt/citra/.env
               fi
             '
           fi
           if [ -n "$SERPAPI_API_KEY" ]; then
-            printf '%s' "$SERPAPI_API_KEY" | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no "$GCE_USER@$GCE_HOST" '
+            printf '%s' "$SERPAPI_API_KEY" | tr -d '\r\n' | ssh "${SSH_OPTS[@]}" "$GCE_USER@$GCE_HOST" '
               VAL=$(cat)
               if [ -f /opt/citra/.env ]; then
                 sudo sed -i "/^SERPAPI_API_KEY=/d" /opt/citra/.env
                 printf "\nSERPAPI_API_KEY=%s\n" "$VAL" | sudo tee -a /opt/citra/.env >/dev/null
+                sudo chown root:root /opt/citra/.env
+                sudo chmod 600 /opt/citra/.env
               fi
             '
           fi
 
           # Authenticate VPS Docker client with GHCR over stdin (supports private & public packages)
-          printf '%s' "$GHCR_TOKEN" | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no "$GCE_USER@$GCE_HOST" \
-            "sudo docker login ghcr.io -u '$GHCR_ACTOR' --password-stdin >/dev/null"
+          printf '%s' "$GHCR_TOKEN" | ssh "${SSH_OPTS[@]}" "$GCE_USER@$GCE_HOST" \
+            sudo docker login ghcr.io -u "$(printf '%q' "$GHCR_ACTOR")" --password-stdin >/dev/null
 
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no "$GCE_USER@$GCE_HOST" \
-            "GHCR_OWNER='$GHCR_OWNER' CITRA_IMAGE_TAG='$CITRA_IMAGE_TAG' REPO_GIT_URL='$REPO_GIT_URL' GOOGLE_CLIENT_ID='$GOOGLE_CLIENT_ID' bash -s" << 'EOF'
+          ssh "${SSH_OPTS[@]}" "$GCE_USER@$GCE_HOST" \
+            "env GHCR_OWNER=$(printf '%q' "$GHCR_OWNER") CITRA_IMAGE_TAG=$(printf '%q' "$CITRA_IMAGE_TAG") REPO_GIT_URL=$(printf '%q' "$REPO_GIT_URL") GOOGLE_CLIENT_ID=$(printf '%q' "$GOOGLE_CLIENT_ID") bash -s" << 'EOF'
             set -e
             trap 'sudo docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
 
             ensure_trailing_newline() {
-              if [ -s "$1" ] && [ "$(tail -c 1 "$1" | wc -l)" -eq 0 ]; then
+              if sudo test -s "$1" && [ "$(sudo tail -c 1 "$1" | wc -l)" -eq 0 ]; then
                 printf '\n' | sudo tee -a "$1" >/dev/null
               fi
             }
 
             echo ">>> [1/4] Syncing /opt/citra with origin/main..."
-            sudo chown -R "$USER":1000 /opt/citra
+            sudo find /opt/citra -mindepth 1 -maxdepth 1 ! -name .env ! -name data -exec chown -R "$USER":1000 {} +
             cd /opt/citra
             PREV_COMMIT=$(git rev-parse HEAD 2>/dev/null || true)
             git remote set-url origin "$REPO_GIT_URL"
@@ -337,18 +359,25 @@ jobs:
             git reset --hard origin/main
             git gc --prune=now --quiet || true
 
-            echo ">>> [2/4] Ensuring persistent data directory permissions for container UID 1000..."
+            echo ">>> [2/4] Ensuring persistent data directory & .env permissions..."
             sudo mkdir -p /opt/citra/data/essays/uploads /opt/citra/data/avatars /opt/citra/data/cache/grobid /opt/citra/data/logs
             sudo chown -R 1000:1000 /opt/citra/data
-            sudo chmod -R ug+rwX /opt/citra/data
+            sudo chmod -R u=rwX,g=rwX,o= /opt/citra/data
+            if [ -f /opt/citra/.env ]; then
+              sudo chown root:root /opt/citra/.env
+              sudo chmod 600 /opt/citra/.env
+            fi
 
             PREV_TAG=""
             if [ -f /opt/citra/.env ]; then
-              PREV_TAG=$(grep -E '^CITRA_IMAGE_TAG=' /opt/citra/.env 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d '\r"\047 ' || true)
+              PREV_TAG=$(sudo grep -E '^CITRA_IMAGE_TAG=' /opt/citra/.env 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d '\r"\047 ' || true)
               if [ -n "$GOOGLE_CLIENT_ID" ]; then
+                CLEAN_GCID=$(printf '%s' "$GOOGLE_CLIENT_ID" | tr -d '\r\n')
                 sudo sed -i "/^GOOGLE_CLIENT_ID=/d" /opt/citra/.env
                 ensure_trailing_newline /opt/citra/.env
-                printf "GOOGLE_CLIENT_ID=%s\n" "$GOOGLE_CLIENT_ID" | sudo tee -a /opt/citra/.env >/dev/null
+                printf "GOOGLE_CLIENT_ID=%s\n" "$CLEAN_GCID" | sudo tee -a /opt/citra/.env >/dev/null
+                sudo chown root:root /opt/citra/.env
+                sudo chmod 600 /opt/citra/.env
               fi
             fi
             if [ -z "$PREV_TAG" ]; then
@@ -397,6 +426,8 @@ jobs:
               sudo sed -i "/^GHCR_OWNER=/d;/^CITRA_IMAGE_TAG=/d" /opt/citra/.env
               ensure_trailing_newline /opt/citra/.env
               printf "GHCR_OWNER=%s\nCITRA_IMAGE_TAG=%s\n" "$GHCR_OWNER" "$CITRA_IMAGE_TAG" | sudo tee -a /opt/citra/.env >/dev/null
+              sudo chown root:root /opt/citra/.env
+              sudo chmod 600 /opt/citra/.env
             fi
 
             if [ -n "$CURRENT_GROBID_IMG" ] && [ "$CURRENT_GROBID_IMG" != "grobid/grobid:0.9.1-crf" ]; then
@@ -422,7 +453,7 @@ jobs:
             HEALTHY=0
             if [ "$ROLLOUT_OK" -eq 1 ]; then
               for i in $(seq 1 60); do
-                if curl -sf http://127.0.0.1:8070/api/isalive >/dev/null \
+                if [ "$(sudo docker inspect --format='{{.State.Health.Status}}' essay-check-grobid 2>/dev/null || true)" = "healthy" ] \
                    && curl -sf http://127.0.0.1:8000/api/health | grep -q "\"available\":true" \
                    && curl -sf https://citra.io.vn/api/health >/dev/null; then
                   HEALTHY=1
@@ -440,7 +471,7 @@ jobs:
               if [ -n "$PREV_COMMIT" ] && [ "$PREV_COMMIT" != "$(git rev-parse HEAD 2>/dev/null || true)" ]; then
                 echo ">>> Restoring /opt/citra compose & scripts to previous verified commit: $PREV_COMMIT..."
                 git reset --hard "$PREV_COMMIT" || true
-                if [ "$GROBID_FORCE_RECREATE" -eq 1 ] || ! curl -sf http://127.0.0.1:8070/api/isalive >/dev/null; then
+                if [ "$GROBID_FORCE_RECREATE" -eq 1 ] || [ "$(sudo docker inspect --format='{{.State.Health.Status}}' essay-check-grobid 2>/dev/null || true)" != "healthy" ]; then
                   sudo docker compose -f docker-compose.prod.yml up -d --no-build --force-recreate grobid || true
                 else
                   sudo docker compose -f docker-compose.prod.yml up -d --no-build grobid || true
@@ -452,11 +483,15 @@ jobs:
                   sudo sed -i "/^CITRA_IMAGE_TAG=/d" /opt/citra/.env
                   ensure_trailing_newline /opt/citra/.env
                   printf "CITRA_IMAGE_TAG=%s\n" "$PREV_TAG" | sudo tee -a /opt/citra/.env >/dev/null
+                  sudo chown root:root /opt/citra/.env
+                  sudo chmod 600 /opt/citra/.env
                 fi
                 sudo GHCR_OWNER="$GHCR_OWNER" CITRA_IMAGE_TAG="$PREV_TAG" \
                   docker compose -f docker-compose.prod.yml up -d --no-build --remove-orphans api web
               elif [ -f /opt/citra/.env ]; then
                 sudo sed -i "/^CITRA_IMAGE_TAG=/d" /opt/citra/.env
+                sudo chown root:root /opt/citra/.env
+                sudo chmod 600 /opt/citra/.env
               fi
               exit 1
             fi

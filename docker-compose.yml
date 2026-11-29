@@ -20,7 +20,7 @@ services:
     ulimits:
       core: 0
     ports:
-      - "8070:8070"  # GROBID API
+      - "127.0.0.1:8070:8070"  # GROBID API
     entrypoint:
       - /bin/sh
       - /opt/grobid/citra-grobid-entrypoint.sh
@@ -62,7 +62,7 @@ services:
       dockerfile: Dockerfile
     container_name: integrity-api
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
       - ./data:/app/data
       - ./configs/config.docker.yaml:/app/configs/config.yaml:ro  # Override paths/GROBID URL with Docker config
@@ -70,7 +70,6 @@ services:
       # Hot-reload: mount source code live (no rebuild needed)
       - ./src:/app/src:ro
       - ./pyproject.toml:/app/pyproject.toml:ro
-      - ./.env:/app/.env:ro
     env_file:
       - .env
     restart: unless-stopped
@@ -112,7 +111,7 @@ services:
     container_name: integrity-web
     working_dir: /app/web
     ports:
-      - "5173:5173"  # Vite dev server
+      - "127.0.0.1:5173:5173"  # Vite dev server
     volumes:
       - ./web:/app/web
     environment:
