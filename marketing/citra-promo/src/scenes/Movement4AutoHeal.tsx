@@ -181,9 +181,22 @@ export const Movement4AutoHeal: React.FC<MovementProps> = ({ tSec }) => {
   const sealResolveU = progress(t, AUTO_HEAL_RESOLVE, 0.30, 'snap');
 
   // Beat 4.4 carry shrink (`62.95–63.50s`: `1.0 -> 0.42` centered at `(960, 540)`)
+  // Subtle continuous optical push across Beat 4.3 (`54.75–59.45s`) and Beat 4.4 (`60.40–62.95s`),
+  // returning cleanly to exact `scale = 0.42, y = 0` at `63.50s` for `HEALED_CARRY_FROM` handoff.
   const carryShrinkStart = BEAT_4_4.end - 0.55; // 62.95s
   const carryShrinkU = progress(t, carryShrinkStart, 0.55, 'heavy');
-  const carryShrinkScale = lerp(1.0, 0.42, carryShrinkU);
+  const beat43DriftU = clamp01(
+    (t - (BEAT_4_3.start + 0.35)) / (BEAT_4_4.start - 0.15 - (BEAT_4_3.start + 0.35)),
+  );
+  const beat43DriftScale = lerp(1.0, 1.016, beat43DriftU * (1 - foldU));
+  const beat43DriftY = lerp(6, -6, beat43DriftU) * (1 - foldU);
+  const docxReadU = clamp01(
+    (t - (AUTO_HEAL_RESOLVE + 0.20)) / (carryShrinkStart - (AUTO_HEAL_RESOLVE + 0.20)),
+  );
+  const docxReadScale = lerp(1.0, 1.024, docxReadU);
+  const docxReadY = lerp(0, -10, docxReadU) * (1 - carryShrinkU);
+  const carryShrinkScale = lerp(docxReadScale, 0.42, carryShrinkU);
+  const activeDualDriftY = beat43DriftY + docxReadY;
 
   const devlin = CITATIONS[1];
   const kowalski = CITATIONS[2];
@@ -521,7 +534,9 @@ export const Movement4AutoHeal: React.FC<MovementProps> = ({ tSec }) => {
                   width: activeKowalskiRect.w,
                   height: activeKowalskiRect.h,
                   opacity: dualEnterU * (1 - clamp01((foldU - 0.22) / 0.45)),
-                  transform: `scale(${dualEnterScale.toFixed(4)})`,
+                  transform: `translate3d(0, ${beat43DriftY.toFixed(2)}px, 0) scale(${(
+                    dualEnterScale * beat43DriftScale
+                  ).toFixed(4)})`,
                   transformOrigin: '50% 50%',
                 }}
               >
@@ -677,7 +692,11 @@ export const Movement4AutoHeal: React.FC<MovementProps> = ({ tSec }) => {
                 width: activeDevlinRect.w,
                 height: activeDevlinRect.h,
                 opacity: dualEnterU,
-                transform: `scale(${(dualEnterScale * carryShrinkScale).toFixed(4)})`,
+                transform: `translate3d(0, ${activeDualDriftY.toFixed(2)}px, 0) scale(${(
+                  dualEnterScale *
+                  beat43DriftScale *
+                  carryShrinkScale
+                ).toFixed(4)})`,
                 transformOrigin: '50% 50%',
               }}
             >

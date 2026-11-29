@@ -125,12 +125,27 @@ export const Movement3Forensic: React.FC<MovementProps> = ({ tSec }) => {
   // --- Unified Morphing Container across Beats 3.2 -> 3.3 -> 3.4 -> 3.5 ---
   const showUnifiedPanel = t >= BEAT_3_2.start - 0.18;
   const panelEnterU = progress(t, BEAT_3_2.start - 0.14, 0.36, 'land');
-  const panelEnterScale = lerp(0.88, 1.0, panelEnterU);
+  const panelEnterScale = lerp(0.88, 0.982, panelEnterU);
 
-  // Continuous `morphRect` progression across 3.2 -> 3.3 -> 3.4 -> 3.5
+  // Subtle continuous reading push across Beat 3.2 (settles at exact 1.000 before 34.80s Devlin click)
+  // and across Beat 3.3 metadata diff (blends back to 1.000 before Beat 3.4 Abstract Spread).
   const morph32to33U = progress(t, CLICK_SWITCH_DEVLIN + 0.18, 0.62, 'land'); // 34.98 -> 35.60
   const morph33to34U = progress(t, BEAT_3_4.start - 0.32, 0.64, 'land'); // 40.28 -> 40.92
   const morph34to35U = progress(t, BEAT_3_5.start - 0.25, 0.50, 'land'); // 45.25 -> 45.75
+
+  const beat32DriftU = clamp01(
+    (t - (BEAT_3_2.start + 0.80)) / (CLICK_SWITCH_DEVLIN - 0.35 - (BEAT_3_2.start + 0.80)),
+  );
+  const beat32DriftScale = lerp(1.0, 1.01833, beat32DriftU);
+  const beat32DriftY = lerp(8, 0, beat32DriftU);
+
+  const beat33DriftU = clamp01(
+    (t - (BEAT_3_3.start + 0.40)) / (BEAT_3_4.start - 0.35 - (BEAT_3_3.start + 0.40)),
+  );
+  const beat33DriftScale = lerp(1.0, 1.016, beat33DriftU);
+  const panelDriftScale =
+    beat32DriftScale * lerp(beat33DriftScale, 1.0, morph33to34U);
+  const panelDriftY = beat32DriftY + lerp(0, -8, beat33DriftU) * (1 - morph33to34U);
 
   const rect3233 = morphRect(REASONING_RECT, DIFF_RECT, morph32to33U);
   const rect3234 = morphRect(rect3233, SPREAD_RECT, morph33to34U);
@@ -606,8 +621,10 @@ export const Movement3Forensic: React.FC<MovementProps> = ({ tSec }) => {
                 width: activeRect.w,
                 height: activeRect.h,
                 opacity: clamp01(panelEnterU) * traceExitOpacity,
-                transform: `translate3d(0, ${traceExitY.toFixed(2)}px, 0) scale(${(
-                  panelEnterScale * traceExitScale
+                transform: `translate3d(0, ${(traceExitY + panelDriftY).toFixed(2)}px, 0) scale(${(
+                  panelEnterScale *
+                  panelDriftScale *
+                  traceExitScale
                 ).toFixed(4)})`,
                 transformOrigin: '50% 50%',
               }}

@@ -798,22 +798,22 @@ rel_alpha = float(np.exp(-1.0 / (0.240 * SR)))
 smooth_gain_db = signal.lfilter([1.0 - rel_alpha], [1.0, -rel_alpha], gain_db)
 mix *= (10.0 ** (smooth_gain_db / 20.0))[:, None]
 
-# Gentle gain trim + transparent lookahead peak ceiling (target ~ -15 LUFS & true peak <= -1.3 dBTP)
-mix *= 1.52
+# Gentle gain trim + transparent lookahead peak ceiling (target ~ -15 LUFS & WAV ceiling <= -2.7 dBFS so AAC true peak <= -1.0 dBTP)
+mix *= 1.44
 lookahead_n = int(0.008 * SR)
 peak_env = ndimage.maximum_filter1d(np.max(np.abs(mix), axis=1), size=lookahead_n)
 smooth_peak = lp(peak_env, 160.0, order=1)
-ceiling = 0.840
+ceiling = 0.725
 lim_gain = np.minimum(1.0, ceiling / np.maximum(smooth_peak, 1e-9))
 mix *= lim_gain[:, None]
 
-# Subtle tape warmth without flattening dynamics; ensure peak in [0.74, 0.88]
+# Subtle tape warmth without flattening dynamics; ensure WAV peak in [0.70, 0.75] for >= 1.2 dB AAC headroom
 mix = np.tanh(mix * 1.03) / np.tanh(1.03)
 peak_now = float(np.abs(mix).max())
-if peak_now > 0.85:
-    mix *= 0.840 / peak_now
-elif peak_now < 0.76:
-    mix *= 0.810 / peak_now
+if peak_now > 0.745:
+    mix *= 0.725 / peak_now
+elif peak_now < 0.705:
+    mix *= 0.720 / peak_now
 
 # Clean 35ms fade-in and natural acoustic decay fade over 89.20s..89.88s so final 100ms is silent
 fade_in = np.clip(tt / 0.035, 0.0, 1.0)

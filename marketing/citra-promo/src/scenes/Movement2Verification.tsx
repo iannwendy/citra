@@ -177,13 +177,20 @@ export const Movement2Verification: React.FC<MovementProps> = ({ tSec }) => {
   // --- Beat 2.4 Tight 1.85x Macro on [3] Kowalski (`21.8s – 25.6s`) ---
   const showMacroBeat = t >= BEAT_2_4.start - 0.12;
   const macroEnterU = progress(t, BEAT_2_4.start - 0.10, 0.42, 'heavy');
-  const macroEnterScale = lerp(0.84, 1.0, macroEnterU);
+  const macroEnterScale = lerp(0.84, 0.984, macroEnterU);
+
+  // Subtle continuous optical push-in across registry checks (strictly stops before 24.5-25.0s stillness breath)
+  const macroReadDriftU = clamp01(
+    (t - (BEAT_2_4.start + 0.26)) / (HALLUCINATION_BREATH[0] - 0.12 - (BEAT_2_4.start + 0.26)),
+  );
+  const macroReadScale = lerp(1.0, 1.01626, macroReadDriftU);
+  const macroReadY = lerp(8, 0, macroReadDriftU);
 
   // Target depress at 25.30s followed by crisp rebound push into Movement III (25.60s)
   const macroPressScale = pressState.pressedIdx === 1 ? pressState.targetScale : 1;
   const reboundU = progress(t, CLICK_INSPECT + 0.14, 0.18, 'snap');
   const reboundPushScale = lerp(1.0, 1.038, reboundU);
-  const macroCardScale = macroEnterScale * macroPressScale * reboundPushScale;
+  const macroCardScale = macroEnterScale * macroReadScale * macroPressScale * reboundPushScale;
 
   const zeroMatchLocked = t >= HALLUCINATION_BREATH[0] - 0.35;
   const hallucinationStamped = t >= HALLUCINATION_HIT;
@@ -900,7 +907,7 @@ export const Movement2Verification: React.FC<MovementProps> = ({ tSec }) => {
                 border: `1.5px solid ${
                   hallucinationStamped ? 'rgba(184, 50, 39, 0.44)' : C.lineStrong
                 }`,
-                transform: `scale(${macroCardScale.toFixed(4)})`,
+                transform: `translate3d(0, ${macroReadY.toFixed(2)}px, 0) scale(${macroCardScale.toFixed(4)})`,
                 transformOrigin: '50% 50%',
               }}
             >
@@ -985,6 +992,7 @@ export const Movement2Verification: React.FC<MovementProps> = ({ tSec }) => {
               >
                 {FEDERATED_LIBRARIES.map((lib, idx) => {
                   const checked = t >= MACRO_LIBRARY_CHECK_TIMES[idx];
+                  const checkU = progress(t, MACRO_LIBRARY_CHECK_TIMES[idx], 0.18, 'snap');
                   return (
                     <div
                       key={lib.id}
@@ -1016,6 +1024,9 @@ export const Movement2Verification: React.FC<MovementProps> = ({ tSec }) => {
                           fontSize: 21,
                           fontWeight: 600,
                           color: checked ? C.vermilion : C.muted,
+                          opacity: checked ? clamp01(0.45 + 0.55 * checkU) : 0.8,
+                          transform: checked ? `scale(${lerp(1.08, 1.0, checkU).toFixed(4)})` : 'none',
+                          transformOrigin: '100% 50%',
                         }}
                       >
                         {checked ? lib.kowalskiResult : 'Querying...'}
