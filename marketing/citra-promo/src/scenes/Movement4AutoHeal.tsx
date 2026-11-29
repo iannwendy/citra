@@ -54,17 +54,19 @@ const DEVLIN_CARD_RECT: Rect = { x: 200, y: 195, w: 1520, h: 320 };
 const KOWALSKI_CARD_RECT: Rect = { x: 200, y: 550, w: 1520, h: 320 };
 
 // Beat 4.4 Tactile `thesis_2026_healed.docx` Card (`68% W` = 1306px), centered at (960, 540).
-// Carry handoff to Movement V: shrinks around (960, 540) from `scale 1.0 -> 0.42` over `62.95–63.50s`.
+// Carry handoff to Movement V (`63.15–63.50s`): morphs cleanly into left-column-constrained `HEALED_CARRY_FROM`
+// (`x: 203, w: 814`), staying strictly left of Beat 5.1's central gutter (`x = 1047`).
 const DOCX_CARD_RECT: Rect = { x: 307, y: 200, w: 1306, h: 680 };
+const DOCX_LEFT_COL_EXIT_RECT: Rect = { x: 203, y: 342, w: 814, h: 162 };
 
-// Exact center of `Auto-Heal .DOCX` button inside Beat 4.2 Studio footer (`x:1384..1684, y:842..906`)
-const AUTO_HEAL_BTN_TARGET: Point2D = { x: 1534, y: 874 };
+// Right-edge target of `Auto-Heal .DOCX` button inside Beat 4.2 Studio footer (`x:1384..1684, y:842..906`)
+const AUTO_HEAL_BTN_TARGET: Point2D = { x: 1656, y: 882 };
 const BEAT_4_2_CURSOR_SEG = {
   from: { x: 1120, y: 410 } satisfies Point2D,
-  via: { x: 1380, y: 630 } satisfies Point2D,
+  via: { x: 1410, y: 630 } satisfies Point2D,
   to: AUTO_HEAL_BTN_TARGET,
-  startSec: BEAT_4_2.start + 0.30, // 50.30s
-  durationSec: 1.65, // arrives 51.95s, parks 0.25s (~7.5f @ 30fps) before 52.20s click
+  startSec: BEAT_4_2.start + 0.25, // 50.25s
+  durationSec: 1.65, // arrives 51.90s, parks 0.30s before 52.20s click
   role: 'land' as const,
 };
 
@@ -92,22 +94,20 @@ export const Movement4AutoHeal: React.FC<MovementProps> = ({ tSec }) => {
   const { fps } = useVideoConfig();
   const t = tSec ?? frame / fps;
 
-  // Hard cut entry at 48.0s; 0.15s carry-shrink seam headroom past 63.5s
-  if (t < BEAT_4_1.start || t > BEAT_4_4.end + 0.15) {
+  // Hard cut entry at 48.0s; 0.04s handoff headroom past 63.5s
+  if (t < BEAT_4_1.start || t >= BEAT_4_4.end + 0.02) {
     return null;
   }
 
   const timeOffset = t - frame / fps;
-  const movementExitFade = t > BEAT_4_4.end ? 1 - progress(t, BEAT_4_4.end, 0.14, 'leave') : 1;
-  if (movementExitFade <= 0.005) {
-    return null;
-  }
 
   // --- Beat 4.1: Matte Book-Print Charcoal Plate (`48.0s – 50.0s`) ---
   if (t < BEAT_4_2.start) {
     const plateProgress = clamp01((t - BEAT_4_1.start) / (BEAT_4_2.start - BEAT_4_1.start));
     const charcoalLightX = lerp(-2, 3, plateProgress);
     const charcoalLightY = lerp(-1, 2, plateProgress);
+    const plateDriftScale = lerp(0.988, 1.014, plateProgress);
+    const plateDriftY = lerp(6, -6, plateProgress);
 
     return (
       <AbsoluteFill style={{ overflow: 'hidden' }}>
@@ -121,12 +121,14 @@ export const Movement4AutoHeal: React.FC<MovementProps> = ({ tSec }) => {
               alignItems: 'center',
               justifyContent: 'center',
               padding: '0 140px',
+              transform: `translate3d(0, ${plateDriftY.toFixed(2)}px, 0) scale(${plateDriftScale.toFixed(4)})`,
+              transformOrigin: '50% 50%',
             }}
           >
             <EditorialHeadline
               text={CHARCOAL_PLATE_TEXT}
               mode="words"
-              startSec={BEAT_4_1.start + 0.08 - timeOffset}
+              startSec={BEAT_4_1.start - 0.16 - timeOffset}
               fontSize={76}
               weight={300}
               color={C.charcoalInk}
@@ -149,9 +151,17 @@ export const Movement4AutoHeal: React.FC<MovementProps> = ({ tSec }) => {
   const btnPressScale = pressState.pressedIdx === 0 ? pressState.targetScale : 1;
   const btnActivated = t >= CLICK_AUTO_HEAL + 0.03;
 
-  // Beat 4.2 Studio (`50.0–54.4s`) -> zooms cleanly into Beat 4.3 dual rows (`53.85–54.45s`)
+  // Beat 4.2 Studio (`50.0–54.4s`) -> continuous subtle drift settling at (scale 1, y 0) for 52.2s click
   const showStudio = t <= BEAT_4_3.start + 0.28;
   const studioSettleScale = lerp(0.97, 1.0, progress(t, BEAT_4_2.start, 0.28, 'land'));
+  const studioPreDriftU = clamp01(
+    (t - (BEAT_4_2.start + 0.15)) / (CLICK_AUTO_HEAL - 0.28 - (BEAT_4_2.start + 0.15)),
+  );
+  const studioPostDriftU = clamp01(
+    (t - (CLICK_AUTO_HEAL + 0.15)) / (BEAT_4_3.start - 0.55 - (CLICK_AUTO_HEAL + 0.15)),
+  );
+  const studioDriftScale = lerp(0.986, 1.0, studioPreDriftU) * lerp(1.0, 1.018, studioPostDriftU);
+  const studioDriftY = lerp(8, 0, studioPreDriftU) + lerp(0, -8, studioPostDriftU);
   const studioPushOutU = progress(t, BEAT_4_3.start - 0.55, 0.62, 'leave');
   const studioPushScale = lerp(1.0, 1.18, studioPushOutU);
   const studioOpacity = 1 - clamp01((studioPushOutU - 0.45) / 0.55);
@@ -175,16 +185,15 @@ export const Movement4AutoHeal: React.FC<MovementProps> = ({ tSec }) => {
   const kowalskiRemovedU = progress(t, BEAT_4_3.start + 3.25, 0.26, 'snap'); // locks 57.65s
   const kowalskiRemoved = t >= BEAT_4_3.start + 3.25;
 
-  // Interior opacities during `morphRect` fold
+  // Interior opacities during `morphRect` fold + left-column exit carry
   const diffInteriorAlpha = 1 - clamp01((foldU - 0.10) / 0.34);
   const docxInteriorAlpha = clamp01((foldU - 0.42) / 0.42);
   const sealResolveU = progress(t, AUTO_HEAL_RESOLVE, 0.30, 'snap');
 
-  // Beat 4.4 carry shrink (`62.95–63.50s`: `1.0 -> 0.42` centered at `(960, 540)`)
-  // Subtle continuous optical push across Beat 4.3 (`54.75–59.45s`) and Beat 4.4 (`60.40–62.95s`),
-  // returning cleanly to exact `scale = 0.42, y = 0` at `63.50s` for `HEALED_CARRY_FROM` handoff.
-  const carryShrinkStart = BEAT_4_4.end - 0.55; // 62.95s
-  const carryShrinkU = progress(t, carryShrinkStart, 0.55, 'heavy');
+  // Beat 4.4 remains full-size until `63.15s`, then morphs cleanly (`63.15–63.50s`)
+  // into left-column `DOCX_LEFT_COL_EXIT_RECT` (`x: 203, w: 814`) matching `HEALED_CARRY_FROM` in Video.tsx.
+  const carryShrinkStart = BEAT_4_4.end - 0.35; // 63.15s
+  const carryShrinkU = progress(t, carryShrinkStart, 0.35, 'land');
   const beat43DriftU = clamp01(
     (t - (BEAT_4_3.start + 0.35)) / (BEAT_4_4.start - 0.15 - (BEAT_4_3.start + 0.35)),
   );
@@ -195,8 +204,11 @@ export const Movement4AutoHeal: React.FC<MovementProps> = ({ tSec }) => {
   );
   const docxReadScale = lerp(1.0, 1.024, docxReadU);
   const docxReadY = lerp(0, -10, docxReadU) * (1 - carryShrinkU);
-  const carryShrinkScale = lerp(docxReadScale, 0.42, carryShrinkU);
+  const carryShrinkScale = lerp(docxReadScale, 1.0, carryShrinkU);
   const activeDualDriftY = beat43DriftY + docxReadY;
+  const activeUnifiedCardRect = morphRect(activeDevlinRect, DOCX_LEFT_COL_EXIT_RECT, carryShrinkU);
+  const docxCompactRowAlpha = clamp01((carryShrinkU - 0.35) / 0.50);
+  const docxFullContentAlpha = docxInteriorAlpha * (1 - clamp01(carryShrinkU / 0.55));
 
   const devlin = CITATIONS[1];
   const kowalski = CITATIONS[2];
@@ -204,7 +216,7 @@ export const Movement4AutoHeal: React.FC<MovementProps> = ({ tSec }) => {
   const kowalskiDiff = AUTO_HEAL_DIFFS[1];
 
   return (
-    <AbsoluteFill style={{ opacity: movementExitFade, overflow: 'hidden' }}>
+    <AbsoluteFill style={{ overflow: 'hidden' }}>
       <PaperWorld keyLightShiftX={lightX} keyLightShiftY={lightY}>
         {/* Beat 4.2: Warm Ivory Solva Auto-Remediation Studio (`80% W`, ZERO purple!) */}
         {showStudio && studioOpacity > 0.005 && (
@@ -216,7 +228,11 @@ export const Movement4AutoHeal: React.FC<MovementProps> = ({ tSec }) => {
               width: STUDIO_RECT.w,
               height: STUDIO_RECT.h,
               opacity: studioOpacity,
-              transform: `scale(${(studioSettleScale * studioPushScale).toFixed(4)})`,
+              transform: `translate3d(0, ${studioDriftY.toFixed(2)}px, 0) scale(${(
+                studioSettleScale *
+                studioDriftScale *
+                studioPushScale
+              ).toFixed(4)})`,
               transformOrigin: '50% 54%',
             }}
           >
@@ -514,7 +530,7 @@ export const Movement4AutoHeal: React.FC<MovementProps> = ({ tSec }) => {
                     boxShadow: `0 10px 24px -10px ${C.shadowDeep}`,
                   }}
                 >
-                  <span>{btnActivated ? 'Applying Heal...' : 'Auto-Heal .DOCX'}</span>
+                  <span>{btnActivated ? 'Applying Repairs...' : 'Auto-Heal .DOCX'}</span>
                 </div>
               </div>
             </SolvaCard>
@@ -674,7 +690,7 @@ export const Movement4AutoHeal: React.FC<MovementProps> = ({ tSec }) => {
                             color: C.vermilion,
                           }}
                         >
-                          {kowalski.dbConsensus} · Purged from bibliography
+                          {kowalski.dbConsensus} · Purged
                         </span>
                       </div>
                     </div>
@@ -683,14 +699,14 @@ export const Movement4AutoHeal: React.FC<MovementProps> = ({ tSec }) => {
               </div>
             )}
 
-            {/* Single Unified Morphing Card (`[2] Devlin` -> `thesis_2026_healed.docx` -> `0.42` carry shrink) */}
+            {/* Single Unified Morphing Card (`[2] Devlin` -> `thesis_2026_healed.docx` -> left-column handoff) */}
             <div
               style={{
                 position: 'absolute',
-                left: activeDevlinRect.x,
-                top: activeDevlinRect.y,
-                width: activeDevlinRect.w,
-                height: activeDevlinRect.h,
+                left: activeUnifiedCardRect.x,
+                top: activeUnifiedCardRect.y,
+                width: activeUnifiedCardRect.w,
+                height: activeUnifiedCardRect.h,
                 opacity: dualEnterU,
                 transform: `translate3d(0, ${activeDualDriftY.toFixed(2)}px, 0) scale(${(
                   dualEnterScale *
@@ -877,7 +893,7 @@ export const Movement4AutoHeal: React.FC<MovementProps> = ({ tSec }) => {
                 )}
 
                 {/* Beat 4.4 Interior: Resolved Tactile `thesis_2026_healed.docx` (`68% W`, fixed inner stage) */}
-                {docxInteriorAlpha > 0.01 && (
+                {docxFullContentAlpha > 0.01 && (
                   <div
                     style={{
                       position: 'absolute',
@@ -888,7 +904,7 @@ export const Movement4AutoHeal: React.FC<MovementProps> = ({ tSec }) => {
                       transform: 'translate(-50%, -50%)',
                       padding: '44px 52px',
                       boxSizing: 'border-box',
-                      opacity: docxInteriorAlpha,
+                      opacity: docxFullContentAlpha,
                       display: 'flex',
                       flexDirection: 'column',
                       justifyContent: 'space-between',
@@ -1078,6 +1094,68 @@ export const Movement4AutoHeal: React.FC<MovementProps> = ({ tSec }) => {
                       <span style={{ fontFamily: F.mono, fontWeight: 600, color: C.forest }}>
                         Export Verified
                       </span>
+                    </div>
+                  </div>
+                )}
+
+                {/* Compact Left-Column Carry Card morphing in during `63.15–63.50s` */}
+                {docxCompactRowAlpha > 0.01 && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      inset: 0,
+                      padding: '20px 26px',
+                      boxSizing: 'border-box',
+                      backgroundColor: '#F4F9F6',
+                      opacity: docxCompactRowAlpha,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 18,
+                    }}
+                  >
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div
+                        style={{
+                          fontFamily: F.mono,
+                          fontSize: 25,
+                          fontWeight: 700,
+                          color: C.ink,
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {THESIS_DOC.healedFilename}
+                      </div>
+                      <div
+                        style={{
+                          fontFamily: F.sans,
+                          fontSize: 20,
+                          color: C.muted,
+                          marginTop: 6,
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {THESIS_DOC.author} · 23 Verified · 1 Repaired · 1 Removed
+                      </div>
+                    </div>
+                    <div
+                      style={{
+                        fontFamily: F.mono,
+                        fontSize: 19,
+                        fontWeight: 700,
+                        color: C.forest,
+                        backgroundColor: C.mint,
+                        padding: '8px 16px',
+                        borderRadius: 9,
+                        whiteSpace: 'nowrap',
+                        flexShrink: 0,
+                      }}
+                    >
+                      CIS 94.2 · HEALED
                     </div>
                   </div>
                 )}

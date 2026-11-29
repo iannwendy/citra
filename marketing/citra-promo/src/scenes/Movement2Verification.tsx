@@ -97,14 +97,14 @@ export const Movement2Verification: React.FC<MovementProps> = ({ tSec }) => {
   const { fps } = useVideoConfig();
   const t = tSec ?? frame / fps;
 
-  // Render strictly within Movement II window + cross-seam headroom
-  if (t < BEAT_2_1.start - 0.08 || t > BEAT_2_4.end + 0.15) {
+  // Render strictly within Movement II window + optical cross-cut headroom
+  if (t < BEAT_2_1.start - 0.08 || t > BEAT_2_4.end + 0.08) {
     return null;
   }
 
-  // Smooth cross-movement entry from Beat 1.3's forward push
-  const movementEnterAlpha = progress(t, BEAT_2_1.start - 0.08, 0.14, 'land');
-  const workspaceSettleScale = lerp(0.94, 1.0, progress(t, BEAT_2_1.start - 0.06, 0.34, 'land'));
+  // Smooth entry from Beat 1.3's warm ivory handoff (zero stray carry pill)
+  const movementEnterAlpha = progress(t, BEAT_2_1.start - 0.06, 0.22, 'land');
+  const workspaceSettleScale = lerp(0.95, 1.0, progress(t, BEAT_2_1.start - 0.06, 0.32, 'land'));
 
   const pressState = cursorPressScale(t, [CLICK_UPLOAD, CLICK_INSPECT]);
 
@@ -146,11 +146,12 @@ export const Movement2Verification: React.FC<MovementProps> = ({ tSec }) => {
   const showQueueBeat = t >= PAPER_TURN_QUEUE - 0.10 && t <= whipEnd + 0.04;
   const queueEnterU = progress(t, PAPER_TURN_QUEUE - 0.08, 0.28, 'land');
   const queueZoomSettle = lerp(0.92, 1.0, queueEnterU);
-  const queueDriftX = lerp(
-    0,
-    -36,
-    progress(t, BEAT_2_2.start + 2.1, whipStart - (BEAT_2_2.start + 2.1), 'heavy'),
+  const queueReadDriftU = clamp01(
+    (t - (BEAT_2_2.start + 0.25)) / (whipStart - (BEAT_2_2.start + 0.25)),
   );
+  const queueDriftX = lerp(16, -24, queueReadDriftU);
+  const queueDriftY = lerp(6, -6, queueReadDriftU);
+  const queueDriftScale = lerp(0.986, 1.016, queueReadDriftU);
   const whipU = progress(t, whipStart, 0.35, 'whip');
   const isWhipping = t >= whipStart && t <= whipEnd;
   const whipBlurX = isWhipping ? Math.sin(Math.PI * whipU) * 28 : 0;
@@ -161,8 +162,13 @@ export const Movement2Verification: React.FC<MovementProps> = ({ tSec }) => {
   // --- Beat 2.3 Federated Libraries Stream (`17.5s – 21.8s`) ---
   const showStreamBeat = t >= whipStart && t <= BEAT_2_3.end + 0.22;
   const streamTranslateX = (1 - whipU) * 1960;
+  const streamReadDriftU = clamp01(
+    (t - (BEAT_2_3.start + 0.15)) / (BEAT_2_3.end - 0.25 - (BEAT_2_3.start + 0.15)),
+  );
+  const streamDriftY = lerp(6, -6, streamReadDriftU);
+  const streamDriftScale = lerp(0.99, 1.018, streamReadDriftU);
   const streamOutU = progress(t, BEAT_2_3.end - 0.24, 0.34, 'leave');
-  const streamScale = lerp(1.0, 1.12, streamOutU);
+  const streamScale = lerp(1.0, 1.12, streamOutU) * streamDriftScale;
   const streamOpacity = (t < whipStart ? 0 : clamp01(whipU / 0.18)) * (1 - streamOutU);
 
   const vaswaniUnlockAt = BEAT_2_3.start + 1.42;
@@ -186,11 +192,12 @@ export const Movement2Verification: React.FC<MovementProps> = ({ tSec }) => {
   const macroReadScale = lerp(1.0, 1.01626, macroReadDriftU);
   const macroReadY = lerp(8, 0, macroReadDriftU);
 
-  // Target depress at 25.30s followed by crisp rebound push into Movement III (25.60s)
+  // Target depress at 25.30s followed by clean optical rebound cross-cut into Beat 3.1 (`25.44 -> 25.64s`)
   const macroPressScale = pressState.pressedIdx === 1 ? pressState.targetScale : 1;
-  const reboundU = progress(t, CLICK_INSPECT + 0.14, 0.18, 'snap');
-  const reboundPushScale = lerp(1.0, 1.038, reboundU);
+  const macroExitU = progress(t, CLICK_INSPECT + 0.14, 0.20, 'leave');
+  const reboundPushScale = lerp(1.0, 1.055, macroExitU);
   const macroCardScale = macroEnterScale * macroReadScale * macroPressScale * reboundPushScale;
+  const macroOpacity = macroEnterU * (1 - macroExitU);
 
   const zeroMatchLocked = t >= HALLUCINATION_BREATH[0] - 0.35;
   const hallucinationStamped = t >= HALLUCINATION_HIT;
@@ -205,8 +212,8 @@ export const Movement2Verification: React.FC<MovementProps> = ({ tSec }) => {
   const activeCursorClicks = t < BEAT_2_2.end ? [CLICK_UPLOAD] : [CLICK_INSPECT];
   const activeCursorRange =
     t < BEAT_2_2.end
-      ? ([UPLOAD_CURSOR_SEG.startSec - 0.05, CLICK_UPLOAD + 0.62] as const)
-      : ([INSPECT_CURSOR_SEG.startSec - 0.02, BEAT_2_4.end + 0.14] as const);
+      ? ([UPLOAD_CURSOR_SEG.startSec - 0.05, CLICK_UPLOAD + 0.12] as const)
+      : ([INSPECT_CURSOR_SEG.startSec - 0.02, CLICK_INSPECT + 0.22] as const);
 
   const vaswani = CITATIONS[0];
   const devlin = CITATIONS[1];
@@ -594,7 +601,9 @@ export const Movement2Verification: React.FC<MovementProps> = ({ tSec }) => {
                   alignItems: 'center',
                   justifyContent: 'center',
                   opacity: queueOpacity,
-                  transform: `translate3d(${queueTranslateX.toFixed(2)}px, 0, 0) scale(${queueZoomSettle.toFixed(4)})`,
+                  transform: `translate3d(${queueTranslateX.toFixed(2)}px, ${queueDriftY.toFixed(2)}px, 0) scale(${(
+                    queueZoomSettle * queueDriftScale
+                  ).toFixed(4)})`,
                   transformOrigin: '50% 50%',
                 }}
               >
@@ -710,7 +719,7 @@ export const Movement2Verification: React.FC<MovementProps> = ({ tSec }) => {
                   alignItems: 'center',
                   justifyContent: 'center',
                   opacity: streamOpacity,
-                  transform: `translate3d(${streamTranslateX.toFixed(2)}px, 0, 0) scale(${streamScale.toFixed(4)})`,
+                  transform: `translate3d(${streamTranslateX.toFixed(2)}px, ${streamDriftY.toFixed(2)}px, 0) scale(${streamScale.toFixed(4)})`,
                   transformOrigin: '50% 50%',
                 }}
               >
@@ -797,9 +806,9 @@ export const Movement2Verification: React.FC<MovementProps> = ({ tSec }) => {
                             <div
                               style={{
                                 fontFamily: F.sans,
-                                fontSize: 18,
-                                color: C.muted,
-                                marginTop: 3,
+                                fontSize: 19,
+                                color: C.inkSoft,
+                                marginTop: 4,
                               }}
                             >
                               {lib.scope}
@@ -890,12 +899,12 @@ export const Movement2Verification: React.FC<MovementProps> = ({ tSec }) => {
         )}
 
         {/* Beat 2.4: Tight 1.85x Macro on [3] Kowalski, 0.5s breath, HALLUCINATION stamp, Click */}
-        {showMacroBeat && macroEnterU > 0.005 && (
+        {showMacroBeat && macroOpacity > 0.005 && (
           <AbsoluteFill
             style={{
               alignItems: 'center',
               justifyContent: 'center',
-              opacity: macroEnterU,
+              opacity: macroOpacity,
             }}
           >
             <SolvaCard

@@ -59,8 +59,8 @@ export const Movement1Opening: React.FC<MovementProps> = ({ tSec }) => {
     return null;
   }
 
-  const showPaperAct = t <= PAPER_TURN_STAMP + 0.16;
-  const showBotanicalAct = t >= PAPER_TURN_STAMP - 0.08;
+  const showPaperAct = t <= PAPER_TURN_STAMP - 0.12;
+  const showBotanicalAct = t >= PAPER_TURN_STAMP - 0.12;
 
   // --- Beat 1.1 & 1.2 Paper World choreography ---
   const readGlideU = progress(t, BEAT_1_1.start, BEAT_1_1.end - BEAT_1_1.start, 'heavy');
@@ -68,22 +68,26 @@ export const Movement1Opening: React.FC<MovementProps> = ({ tSec }) => {
   const macroEnd = REDLINE_BREATH[1];
   const macroPushU = progress(t, macroStart, macroEnd - macroStart, 'heavy');
 
-  // Calm scroll from [1] Vaswani down onto [3] Kowalski, then macro lock onto [3]
+  // Card lift (`6.15s -> 6.80s`) elevates [3] off the archival paper before Beat 1.3 opens
+  const liftStart = BEAT_1_2.end - 0.65;
+  const postRedlineDriftU = clamp01((t - 4.80) / (liftStart - 4.80));
+  const readExtraScale = lerp(1.0, 1.022, postRedlineDriftU);
+  const readExtraY = lerp(0, -10, postRedlineDriftU);
+
+  // Calm scroll from [1] Vaswani down onto [3] Kowalski, then macro lock onto [3] + continuous read push
   const baseTranslateY = lerp(78, -68, readGlideU);
-  const macroTranslateY = lerp(baseTranslateY, -162, macroPushU);
-  const paperScale = lerp(1.0, 1.04, readGlideU) + (1.45 - 1.04) * macroPushU;
+  const macroTranslateY = lerp(baseTranslateY, -162, macroPushU) + readExtraY;
+  const paperScale = (lerp(1.0, 1.04, readGlideU) + (1.45 - 1.04) * macroPushU) * readExtraScale;
 
   // Isolate [3] cleanly during the redline breath so upper headline space stays serene
   const surroundingAlpha = 1 - progress(t, REDLINE_BREATH[0], 0.34, 'land');
 
-  // Card lift (`6.15s -> 6.80s`) elevates [3] off the archival paper before Beat 1.3 opens
-  const liftStart = BEAT_1_2.end - 0.65;
   const liftU = progress(t, liftStart, 0.56, 'land');
   const liftY = lerp(0, -16, liftU);
   const liftScale = lerp(1, 1.022, liftU);
-  const sheetFadeOutU = progress(t, PAPER_TURN_STAMP - 0.22, 0.22, 'leave');
+  const sheetFadeOutU = progress(t, PAPER_TURN_STAMP - 0.38, 0.22, 'leave');
   const paperActExitOpacity =
-    t >= PAPER_TURN_STAMP ? 1 - progress(t, PAPER_TURN_STAMP, 0.14, 'leave') : 1;
+    t >= PAPER_TURN_STAMP - 0.34 ? 1 - progress(t, PAPER_TURN_STAMP - 0.34, 0.20, 'leave') : 1;
 
   // Pen stroke timings anchored to `foley.penStroke` (`3.6s`)
   const ovalStart = PEN_STROKE_SEC;
@@ -91,28 +95,27 @@ export const Movement1Opening: React.FC<MovementProps> = ({ tSec }) => {
   const strikeStart = PEN_STROKE_SEC + 0.62;
   const strikeDur = 0.56;
   const headlineStart = PEN_STROKE_SEC + 1.08; // ~4.68s crisp cut after redline reads
-  const headlineExitU = progress(t, PAPER_TURN_STAMP - 0.32, 0.22, 'leave');
+  const headlineExitU = progress(t, PAPER_TURN_STAMP - 0.42, 0.20, 'leave');
 
   // Subtle key light drift across paper surface
   const lightShiftX = lerp(-2, 4, clamp01(t / BEAT_1_2.end));
   const lightShiftY = lerp(-1, 3, clamp01(t / BEAT_1_2.end));
 
-  // --- Beat 1.3 Botanical Brand Stamp (`6.8s -> 8.6s`) ---
+  // --- Beat 1.3 Botanical Brand Stamp (`6.8s -> 8.6s`): Unified `[Icon] CITRA` lockup ---
   const stampDur = BEAT_1_3.end - BEAT_1_3.start;
-  const stampEnterU = progress(t, PAPER_TURN_STAMP - 0.06, 0.22, 'land');
-  const logoDecelU = progress(t, PAPER_TURN_STAMP + 0.02, 0.66, 'land');
-  const logoScale = lerp(1.6, 1.0, logoDecelU); // M10: arrives decelerating from large, never from 0
-  const logoOpacity = clamp01(progress(t, PAPER_TURN_STAMP + 0.02, 0.16, 'land'));
+  const stampEnterU = progress(t, PAPER_TURN_STAMP - 0.12, 0.18, 'land');
+  const logoDecelU = progress(t, PAPER_TURN_STAMP - 0.08, 0.62, 'land');
+  const lockupScale = lerp(1.32, 1.0, logoDecelU);
+  const lockupOpacity = clamp01(progress(t, PAPER_TURN_STAMP - 0.10, 0.16, 'land'));
 
-  const wordmarkU = progress(t, PAPER_TURN_STAMP + 0.14, 0.44, 'land');
-  const wordmarkTracking = lerp(0.035, -0.025, wordmarkU);
-  const wordmarkOpacity = clamp01(progress(t, PAPER_TURN_STAMP + 0.14, 0.18, 'land'));
+  const wordmarkU = progress(t, PAPER_TURN_STAMP - 0.08, 0.56, 'land');
+  const wordmarkTracking = lerp(0.015, -0.025, wordmarkU);
 
-  // Quick forward push (`8.30s -> 8.60s`) handing seamlessly into Movement II
+  // Quick forward push (`8.30s -> 8.60s`) handing seamlessly into Movement II (keep botanical contrast alive so 0 blank frames)
   const handoffPushStart = BEAT_1_3.end - 0.3;
   const handoffPushU = progress(t, handoffPushStart, 0.32, 'whip');
   const botanicalPushScale = lerp(1.0, 1.18, handoffPushU);
-  const botanicalWarmVeil = progress(t, BEAT_1_3.end - 0.16, 0.18, 'land');
+  const botanicalWarmVeil = progress(t, BEAT_1_3.end - 0.16, 0.18, 'land') * 0.72;
   const movementExitFade =
     t > BEAT_1_3.end ? 1 - progress(t, BEAT_1_3.end, 0.14, 'leave') : 1;
 
@@ -289,12 +292,13 @@ export const Movement1Opening: React.FC<MovementProps> = ({ tSec }) => {
                         />
                       </span>
                     </span>{' '}
-                    <span>{kowalski.venue}. </span>
+                    <span>{kowalski.venue}.</span>
                     <span
                       style={{
                         position: 'relative',
                         display: 'inline-block',
                         padding: '0 6px',
+                        marginLeft: 14,
                       }}
                     >
                       <span
@@ -412,6 +416,9 @@ export const Movement1Opening: React.FC<MovementProps> = ({ tSec }) => {
                     display: 'flex',
                     alignItems: 'center',
                     gap: 30,
+                    opacity: lockupOpacity,
+                    transform: `scale(${lockupScale.toFixed(4)})`,
+                    transformOrigin: '50% 50%',
                   }}
                 >
                   <div
@@ -421,8 +428,6 @@ export const Movement1Opening: React.FC<MovementProps> = ({ tSec }) => {
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      transform: `scale(${logoScale.toFixed(4)})`,
-                      opacity: logoOpacity,
                     }}
                   >
                     <Img
@@ -443,7 +448,6 @@ export const Movement1Opening: React.FC<MovementProps> = ({ tSec }) => {
                       lineHeight: 1,
                       letterSpacing: `${wordmarkTracking.toFixed(4)}em`,
                       color: C.ink,
-                      opacity: wordmarkOpacity,
                     }}
                   >
                     {HEADLINES_EN.brandMark}

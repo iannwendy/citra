@@ -445,6 +445,7 @@ export const FountainPenRedline: React.FC<FountainPenRedlineProps> = ({
       width={width}
       height={height}
       viewBox={`0 0 ${width} ${height}`}
+      preserveAspectRatio="none"
       fill="none"
       aria-hidden="true"
       style={{
@@ -608,10 +609,10 @@ export const EditorialHeadline: React.FC<EditorialHeadlineProps> = ({
               const isClauseEnd = CLAUSE_PAUSE_RE.test(tok.plain);
               cursorDelay += isClauseEnd ? 0.22 : 0.085;
 
-              const wordRaw = clamp01((t - wordStart) / 0.16);
+              const wordRaw = clamp01((t - wordStart) / 0.14);
               const wordEase = easeRole('land', wordRaw);
               const wordOpacity = wordRaw <= 0 ? 0 : clamp01(wordRaw / 0.35);
-              const yPct = (1 - wordEase) * 105;
+              const yPct = (1 - wordEase) * 16;
 
               return (
                 <React.Fragment key={wordIdx}>
@@ -694,8 +695,6 @@ function renderSegmentedLines(text: string, accentColor: string): React.ReactNod
   });
 }
 
-const DIGIT_REEL = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
-
 export type OdometerValueProps = {
   value: string;
   progress?: number;
@@ -709,10 +708,26 @@ export type OdometerValueProps = {
   style?: React.CSSProperties;
 };
 
+function formatSteppedValue(target: string, eased: number): string {
+  const match = /^([^0-9-]*)(-?\d+(?:\.\d+)?)(.*)$/.exec(target);
+  if (!match) return target;
+  const [, prefix, numStr, suffix] = match;
+  const dotIdx = numStr.indexOf('.');
+  const decimals = dotIdx >= 0 ? numStr.length - dotIdx - 1 : 0;
+  const intDigits = dotIdx >= 0 ? dotIdx : numStr.length;
+  const targetVal = Number.parseFloat(numStr);
+  const currentVal = targetVal * eased;
+  const formatted = Math.abs(currentVal).toFixed(decimals);
+  const [intPart, fracPart] = formatted.split('.');
+  const paddedInt = intPart.padStart(intDigits, '0');
+  const sign = currentVal < 0 ? '-' : '';
+  return `${prefix}${sign}${paddedInt}${decimals > 0 ? `.${fracPart}` : ''}${suffix}`;
+}
+
 /**
- * Fixed-width vertical-clip stepped numeric readout powered by `parseOdometerTokens`.
- * Every digit rolls vertically inside a `1ch` overflow-hidden slot while `.` `,` `%` stay pinned
- * with zero horizontal jitter.
+ * Fixed-width crisp numeric readout powered by `parseOdometerTokens`.
+ * Every digit renders inside an exact integer-pixel `1ch` slot with `tabular-nums`
+ * so `.` `,` `%` stay pinned with zero horizontal jitter and zero overlapping half-digits.
  */
 export const OdometerValue: React.FC<OdometerValueProps> = ({
   value,
@@ -738,13 +753,10 @@ export const OdometerValue: React.FC<OdometerValueProps> = ({
           : 0
         : clamp01((frame / fps - startSec) / durationSec);
 
-  const tokens = parseOdometerTokens(value);
-  const digitCount = tokens.reduce((acc, tok) => acc + (tok.kind === 'digit' ? 1 : 0), 0);
-  const perDigitDelay = digitCount > 1 ? Math.min(0.05, 0.3 / (digitCount - 1)) : 0;
-  const maxDelay = Math.max(0, (digitCount - 1) * perDigitDelay);
-  const activeSpan = Math.max(0.2, 1 - maxDelay);
-
-  let digitOrder = 0;
+  const eased = easeRole('land', rawProgress);
+  const displayValue = rawProgress >= 1 ? value : formatSteppedValue(value, eased);
+  const tokens = parseOdometerTokens(displayValue);
+  const slotH = Math.round(fontSize * 1.16);
 
   return (
     <span
@@ -758,7 +770,7 @@ export const OdometerValue: React.FC<OdometerValueProps> = ({
         letterSpacing,
         fontVariantNumeric: 'tabular-nums',
         fontFeatureSettings: '"tnum" 1',
-        lineHeight: 1.12,
+        lineHeight: `${slotH}px`,
         ...style,
       }}
     >
@@ -770,7 +782,8 @@ export const OdometerValue: React.FC<OdometerValueProps> = ({
               style={{
                 display: 'inline-block',
                 whiteSpace: 'pre',
-                lineHeight: '1.12em',
+                height: slotH,
+                lineHeight: `${slotH}px`,
               }}
             >
               {tok.char}
@@ -778,47 +791,20 @@ export const OdometerValue: React.FC<OdometerValueProps> = ({
           );
         }
 
-        const delay = digitOrder * perDigitDelay;
-        digitOrder += 1;
-        const localU = clamp01((rawProgress - delay) / activeSpan);
-        const eased = easeRole('land', localU);
-        const targetRow = tok.value === 0 ? 10 : tok.value;
-        const offsetEm = eased * targetRow * 1.12;
-
         return (
           <span
             key={idx}
             style={{
               display: 'inline-block',
               width: '1ch',
-              height: '1.12em',
-              lineHeight: '1.12em',
+              height: slotH,
+              lineHeight: `${slotH}px`,
               overflow: 'hidden',
               textAlign: 'center',
               verticalAlign: 'bottom',
-              position: 'relative',
             }}
           >
-            <span
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                transform: `translate3d(0, -${offsetEm.toFixed(4)}em, 0)`,
-              }}
-            >
-              {DIGIT_REEL.map((d, rowIdx) => (
-                <span
-                  key={rowIdx}
-                  style={{
-                    display: 'block',
-                    height: '1.12em',
-                    lineHeight: '1.12em',
-                  }}
-                >
-                  {d}
-                </span>
-              ))}
-            </span>
+            {tok.char}
           </span>
         );
       })}

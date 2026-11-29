@@ -49,24 +49,24 @@ const DIFF_RECT: Rect = { x: 240, y: 140, w: 1440, h: 800 };
 const SPREAD_RECT: Rect = { x: 140, y: 150, w: 1640, h: 780 };
 const TRACE_RECT: Rect = { x: 230, y: 440, w: 1460, h: 280 };
 
-// Beat 3.1 cursor glides calmly onto [3] Kowalski on left pane (hover focus, no un-foleyed click)
+// Beat 3.1 cursor glides calmly onto [3] Kowalski on left pane (hover focus, fades out cleanly once parked)
 const BEAT_3_1_CURSOR_SEG = {
   from: { x: 1360, y: 760 } satisfies Point2D,
   via: { x: 860, y: 690 } satisfies Point2D,
   to: { x: 460, y: 636 } satisfies Point2D,
-  startSec: BEAT_3_1.start + 0.35, // 25.95s
-  durationSec: 1.45, // settles at 27.40s
+  startSec: BEAT_3_1.start + 0.25, // 25.85s
+  durationSec: 1.30, // settles at 27.15s
   role: 'land' as const,
 };
 
-// Beat 3.2 cursor arcs smoothly to `[2] Devlin (2018)` selector tab (exact center x=960, y=216)
+// Beat 3.2 cursor arcs cleanly around right margin to `[2] Devlin (2018)` selector tab (x=960, y=216)
 const DEVLIN_TAB_TARGET: Point2D = { x: 960, y: 216 };
 const BEAT_3_2_CURSOR_SEG = {
-  from: { x: 1480, y: 800 } satisfies Point2D,
-  via: { x: 1300, y: 460 } satisfies Point2D,
+  from: { x: 1580, y: 760 } satisfies Point2D,
+  via: { x: 1580, y: 340 } satisfies Point2D,
   to: DEVLIN_TAB_TARGET,
-  startSec: BEAT_3_2.start + 2.90, // 33.10s (<= 1.2s after guardrail chip lock)
-  durationSec: 1.45, // arrives at 34.55s, parks 0.25s (~7.5f @ 30fps) before 34.80s click
+  startSec: BEAT_3_2.start + 3.45, // 33.65s (stays clear of 33.42s hero text frame)
+  durationSec: 0.90, // arrives at 34.55s, parks 0.25s before 34.80s click
   role: 'land' as const,
 };
 
@@ -89,16 +89,16 @@ export const Movement3Forensic: React.FC<MovementProps> = ({ tSec }) => {
   const { fps } = useVideoConfig();
   const t = tSec ?? frame / fps;
 
-  // Hard cut out at 48.0s into Movement IV charcoal plate; 0.08s click-rebound entry headroom
-  if (t < BEAT_3_1.start - 0.08 || t >= BEAT_3_5.end) {
+  // Hard cut out at 48.0s into Movement IV charcoal plate; optical cross-cut entry at 25.56s
+  if (t < BEAT_3_1.start - 0.04 || t >= BEAT_3_5.end) {
     return null;
   }
 
   const headlineTimeOffset = t - frame / fps;
 
-  // Entry from Movement II click rebound (`25.52–25.86s`)
-  const movementEnterAlpha = progress(t, BEAT_3_1.start - 0.08, 0.14, 'land');
-  const splitSettleScale = lerp(0.94, 1.0, progress(t, BEAT_3_1.start - 0.06, 0.34, 'land'));
+  // Entry from Movement II click rebound (`25.56–25.70s`)
+  const movementEnterAlpha = progress(t, BEAT_3_1.start - 0.04, 0.14, 'land');
+  const splitSettleScale = lerp(0.96, 1.0, progress(t, BEAT_3_1.start - 0.04, 0.24, 'land'));
 
   const pressState = cursorPressScale(t, [CLICK_SWITCH_DEVLIN]);
   const devlinTabPressScale = pressState.pressedIdx === 0 ? pressState.targetScale : 1;
@@ -108,15 +108,15 @@ export const Movement3Forensic: React.FC<MovementProps> = ({ tSec }) => {
   const lightX = lerp(-2, 5, clamp01((t - BEAT_3_1.start) / movementSpan));
   const lightY = lerp(0, 3, clamp01((t - BEAT_3_1.start) / movementSpan));
 
-  // --- Beat 3.1 Selection Causality, Subtle Push & 3.1 -> 3.2 Camera Push Transition ---
+  // --- Beat 3.1 Selection Causality, Continuous Drift & 3.1 -> 3.2 Camera Push Transition ---
   const showSplitPane = t <= BEAT_3_2.start + 0.32;
-  const kowalskiSelectU = progress(t, BEAT_3_1.start + 1.50, 0.34, 'land'); // 27.10 -> 27.44s as cursor lands
-  const splitVerdictLockU = progress(t, BEAT_3_1.start + 2.75, 0.34, 'snap'); // 28.35 -> 28.69s verdict lock
-  const splitDriftPushScale = lerp(
-    1.0,
-    1.03,
-    progress(t, BEAT_3_1.start + 1.80, BEAT_3_2.start - 0.35 - (BEAT_3_1.start + 1.80), 'heavy'),
+  const kowalskiSelectU = progress(t, BEAT_3_1.start + 0.04, 0.30, 'land'); // 25.64 -> 25.94s crisp selection on entry
+  const splitVerdictLockU = progress(t, BEAT_3_1.start + 2.40, 0.34, 'snap'); // 28.00 -> 28.34s verdict lock
+  const splitReadDriftU = clamp01(
+    (t - (BEAT_3_1.start + 0.35)) / (BEAT_3_2.start - 0.35 - (BEAT_3_1.start + 0.35)),
   );
+  const splitDriftPushScale = lerp(0.99, 1.022, splitReadDriftU);
+  const splitDriftY = lerp(6, -6, splitReadDriftU);
   const splitOutU = progress(t, BEAT_3_2.start - 0.35, 0.48, 'leave');
   const splitPushScale = splitDriftPushScale * lerp(1.0, 1.24, splitOutU);
   const splitPushX = lerp(0, -180, splitOutU);
@@ -127,8 +127,8 @@ export const Movement3Forensic: React.FC<MovementProps> = ({ tSec }) => {
   const panelEnterU = progress(t, BEAT_3_2.start - 0.14, 0.36, 'land');
   const panelEnterScale = lerp(0.88, 0.982, panelEnterU);
 
-  // Subtle continuous reading push across Beat 3.2 (settles at exact 1.000 before 34.80s Devlin click)
-  // and across Beat 3.3 metadata diff (blends back to 1.000 before Beat 3.4 Abstract Spread).
+  // Subtle continuous reading push across Beat 3.2 (settles at exact 1.000 before 34.80s Devlin click),
+  // Beat 3.3 metadata diff, Beat 3.4 Abstract Spread, and Beat 3.5 Trace (hard cut at 48.00s).
   const morph32to33U = progress(t, CLICK_SWITCH_DEVLIN + 0.18, 0.62, 'land'); // 34.98 -> 35.60
   const morph33to34U = progress(t, BEAT_3_4.start - 0.32, 0.64, 'land'); // 40.28 -> 40.92
   const morph34to35U = progress(t, BEAT_3_5.start - 0.25, 0.50, 'land'); // 45.25 -> 45.75
@@ -143,20 +143,33 @@ export const Movement3Forensic: React.FC<MovementProps> = ({ tSec }) => {
     (t - (BEAT_3_3.start + 0.40)) / (BEAT_3_4.start - 0.35 - (BEAT_3_3.start + 0.40)),
   );
   const beat33DriftScale = lerp(1.0, 1.016, beat33DriftU);
+
+  const beat34DriftU = clamp01(
+    (t - (BEAT_3_4.start + 0.30)) / (BEAT_3_5.start - 0.25 - (BEAT_3_4.start + 0.30)),
+  );
+  const beat34DriftScale = lerp(0.99, 1.018, beat34DriftU);
+
+  const beat35DriftU = clamp01((t - (BEAT_3_5.start + 0.20)) / (BEAT_3_5.end - (BEAT_3_5.start + 0.20)));
+  const beat35DriftScale = lerp(0.99, 1.014, beat35DriftU);
+
   const panelDriftScale =
-    beat32DriftScale * lerp(beat33DriftScale, 1.0, morph33to34U);
-  const panelDriftY = beat32DriftY + lerp(0, -8, beat33DriftU) * (1 - morph33to34U);
+    beat32DriftScale *
+    lerp(beat33DriftScale, 1.0, morph33to34U) *
+    lerp(1.0, lerp(beat34DriftScale, beat35DriftScale, morph34to35U), morph33to34U);
+  const panelDriftY =
+    beat32DriftY +
+    lerp(0, -8, beat33DriftU) * (1 - morph33to34U) +
+    lerp(6, -6, beat34DriftU) * morph33to34U * (1 - morph34to35U) +
+    lerp(5, -5, beat35DriftU) * morph34to35U;
 
   const rect3233 = morphRect(REASONING_RECT, DIFF_RECT, morph32to33U);
   const rect3234 = morphRect(rect3233, SPREAD_RECT, morph33to34U);
   const activeRect = morphRect(rect3234, TRACE_RECT, morph34to35U);
 
-  // Beat 3.5 accelerating `leave` exit (`47.65–48.0s`) into Beat 4.1 hard cut
-  const exitStart = BEAT_3_5.end - 0.35; // 47.65s
-  const traceExitU = progress(t, exitStart, 0.35, 'leave');
-  const traceExitY = lerp(0, -76, traceExitU);
-  const traceExitScale = lerp(1.0, 0.92, traceExitU);
-  const traceExitOpacity = 1 - clamp01((traceExitU - 0.58) / 0.42);
+  // Beat 3.5 holds crisp full-scale up to exact 48.00s hard cut into Beat 4.1 charcoal plate
+  const traceExitY = 0;
+  const traceExitScale = 1;
+  const traceExitOpacity = 1;
 
   // Interior cross-dissolve alphas inside the single morphing container
   const switcherAlpha =
@@ -205,13 +218,13 @@ export const Movement3Forensic: React.FC<MovementProps> = ({ tSec }) => {
   const noBlackBoxStart = BEAT_3_5.start + 0.12;
   const stageTimes = FIVE_STAGE_TRACE.map((_, idx) => BEAT_3_5.start + 0.16 + idx * 0.28);
 
-  // Root-layer cursor routing
+  // Root-layer cursor routing (fades out cleanly once parked in 3.1; stays clear until 33.62s in 3.2)
   const isBeat31Cursor = t < BEAT_3_2.start;
   const activeCursorSegments = isBeat31Cursor ? [BEAT_3_1_CURSOR_SEG] : [BEAT_3_2_CURSOR_SEG];
   const activeCursorClicks = isBeat31Cursor ? [] : [CLICK_SWITCH_DEVLIN];
   const activeCursorRange = isBeat31Cursor
-    ? ([BEAT_3_1_CURSOR_SEG.startSec - 0.04, BEAT_3_1.end - 0.18] as const)
-    : ([BEAT_3_2_CURSOR_SEG.startSec - 0.04, BEAT_3_3.start + 0.12] as const);
+    ? ([BEAT_3_1_CURSOR_SEG.startSec - 0.04, BEAT_3_1_CURSOR_SEG.startSec + BEAT_3_1_CURSOR_SEG.durationSec + 0.28] as const)
+    : ([BEAT_3_2_CURSOR_SEG.startSec - 0.03, CLICK_SWITCH_DEVLIN + 0.20] as const);
 
   return (
     <AbsoluteFill style={{ opacity: movementEnterAlpha, overflow: 'hidden' }}>
@@ -226,7 +239,7 @@ export const Movement3Forensic: React.FC<MovementProps> = ({ tSec }) => {
               width: SPLIT_RECT.w,
               height: SPLIT_RECT.h,
               opacity: splitOpacity,
-              transform: `translate3d(${splitPushX.toFixed(2)}px, 0, 0) scale(${(
+              transform: `translate3d(${splitPushX.toFixed(2)}px, ${splitDriftY.toFixed(2)}px, 0) scale(${(
                 splitSettleScale * splitPushScale
               ).toFixed(4)})`,
               transformOrigin: '62% 52%',
@@ -333,7 +346,7 @@ export const Movement3Forensic: React.FC<MovementProps> = ({ tSec }) => {
                   {CITATIONS.map((cit, idx) => {
                     const isTarget = cit.id === '3';
                     const isHighlighted = isTarget && kowalskiSelectU > 0.25;
-                    const itemU = progress(t, BEAT_3_1.start + 0.08 + reactSec(idx), 0.28, 'land');
+                    const itemU = progress(t, BEAT_3_1.start - 0.02 + idx * 0.045, 0.18, 'land');
                     const badgeStyle =
                       cit.status === 'VERIFIED'
                         ? { color: C.forest, bg: C.mint, text: 'VERIFIED' }
@@ -1198,9 +1211,13 @@ export const Movement3Forensic: React.FC<MovementProps> = ({ tSec }) => {
                           {abstractMatch && (
                             <span
                               style={{
-                                backgroundImage: `linear-gradient(90deg, ${C.mint} ${(
+                                backgroundImage: `linear-gradient(90deg, rgba(217, 238, 226, ${(
+                                  highlightSweepU > 0.99
+                                    ? 0.85 + 0.15 * Math.sin((t - (BEAT_3_4.start + 2.5)) * 2.4)
+                                    : 1
+                                ).toFixed(3)}) ${(highlightSweepU * 100).toFixed(1)}%, transparent ${(
                                   highlightSweepU * 100
-                                ).toFixed(1)}%, transparent ${(highlightSweepU * 100).toFixed(1)}%)`,
+                                ).toFixed(1)}%)`,
                                 color: highlightSweepU > 0.15 ? C.forest : C.inkSoft,
                                 fontWeight: highlightSweepU > 0.25 ? 500 : 400,
                                 borderBottom:

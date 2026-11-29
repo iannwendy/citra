@@ -4,15 +4,24 @@ import { C, F } from '../theme';
 import { PaperWorld, SolvaCard } from '../components/EditorialPrimitives';
 import { CITATIONS, FEDERATED_LIBRARIES, HEADLINES_EN } from './sceneData';
 
-const TOP_CARD_W = 360;
+const TOP_CARD_W = 396;
 const TOP_GAP = 20;
-const TOP_STEP = TOP_CARD_W + TOP_GAP; // 380px
-const TOP_CYCLE_W = FEDERATED_LIBRARIES.length * TOP_STEP; // 6 * 380 = 2280px
+const TOP_STEP = TOP_CARD_W + TOP_GAP; // 416px
+const TOP_CYCLE_W = FEDERATED_LIBRARIES.length * TOP_STEP; // 6 * 416 = 2496px
 
-const BOTTOM_CARD_W = 740;
+const BOTTOM_CARD_W = 820;
 const BOTTOM_GAP = 28;
-const BOTTOM_STEP = BOTTOM_CARD_W + BOTTOM_GAP; // 768px
-const BOTTOM_CYCLE_W = CITATIONS.length * BOTTOM_STEP; // 3 * 768 = 2304px
+const BOTTOM_STEP = BOTTOM_CARD_W + BOTTOM_GAP; // 848px
+const BOTTOM_CYCLE_W = CITATIONS.length * BOTTOM_STEP; // 3 * 848 = 2544px
+
+const TEASER_SCOPE_TAGS: Record<string, string> = {
+  acl: '128K Local Corpus',
+  crossref: 'DOI Authority',
+  openalex: 'Open Graph',
+  arxiv: 'Preprints',
+  'retraction-watch': 'Retractions',
+  wayback: 'Web Archive',
+};
 
 /**
  * Seamless 4.0-second (`120` frames @ `30 fps`) muted teaser loop (`state(0) === state(1)`).
@@ -36,8 +45,6 @@ export const CitraTeaser: React.FC = () => {
   // Seamless periodic modular translation across 2 identical cycles
   const topOffsetX = -(p * TOP_CYCLE_W);
   const bottomOffsetX = (p - 1) * BOTTOM_CYCLE_W;
-
-  const liveDotPulse = 0.5 + 0.5 * Math.sin(twoPiP);
 
   return (
     <AbsoluteFill style={{ overflow: 'hidden' }}>
@@ -102,17 +109,6 @@ export const CitraTeaser: React.FC = () => {
             >
               {HEADLINES_EN.posterTagline}
             </span>
-            <span
-              style={{
-                width: 10,
-                height: 10,
-                borderRadius: 999,
-                marginLeft: 8,
-                backgroundColor: C.forest,
-                opacity: 0.45 + 0.55 * liveDotPulse,
-                transform: `scale(${(0.9 + 0.2 * liveDotPulse).toFixed(3)})`,
-              }}
-            />
           </div>
 
           {/* Seamless Periodic Scholarly Index Ticker */}
@@ -120,8 +116,8 @@ export const CitraTeaser: React.FC = () => {
             style={{
               position: 'relative',
               width: 1740,
-              height: 124,
-              marginTop: 42,
+              height: 128,
+              marginTop: 40,
               overflow: 'hidden',
               maskImage: 'linear-gradient(to right, transparent 0%, black 7%, black 93%, transparent 100%)',
               WebkitMaskImage:
@@ -140,6 +136,7 @@ export const CitraTeaser: React.FC = () => {
               {[...FEDERATED_LIBRARIES, ...FEDERATED_LIBRARIES].map((lib, idx) => {
                 const phase = idx % FEDERATED_LIBRARIES.length;
                 const pulse = 0.5 + 0.5 * Math.cos(twoPiP - (phase / FEDERATED_LIBRARIES.length) * Math.PI * 2);
+                const crispTag = TEASER_SCOPE_TAGS[lib.id] ?? lib.scope;
                 return (
                   <SolvaCard
                     key={`${lib.id}-${idx}`}
@@ -148,7 +145,7 @@ export const CitraTeaser: React.FC = () => {
                     padding="16px 22px"
                     style={{
                       width: TOP_CARD_W,
-                      height: 86,
+                      height: 96,
                       flexShrink: 0,
                       backgroundColor: 'rgba(255, 253, 249, 0.94)',
                       display: 'flex',
@@ -161,8 +158,8 @@ export const CitraTeaser: React.FC = () => {
                       <div
                         style={{
                           fontFamily: F.sans,
-                          fontSize: 20,
-                          fontWeight: 600,
+                          fontSize: 21,
+                          fontWeight: 700,
                           color: C.ink,
                           whiteSpace: 'nowrap',
                           overflow: 'hidden',
@@ -174,15 +171,16 @@ export const CitraTeaser: React.FC = () => {
                       <div
                         style={{
                           fontFamily: F.mono,
-                          fontSize: 13,
-                          color: C.muted,
-                          marginTop: 4,
+                          fontSize: 18,
+                          fontWeight: 500,
+                          color: C.inkSoft,
+                          marginTop: 5,
                           whiteSpace: 'nowrap',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
                         }}
                       >
-                        {lib.scope}
+                        {crispTag}
                       </div>
                     </div>
 
@@ -211,8 +209,8 @@ export const CitraTeaser: React.FC = () => {
             position: 'absolute',
             left: 90,
             right: 90,
-            top: 734,
-            height: 220,
+            top: 720,
+            height: 236,
             overflow: 'hidden',
             maskImage: 'linear-gradient(to right, transparent 0%, black 6%, black 94%, transparent 100%)',
             WebkitMaskImage:
@@ -244,17 +242,17 @@ export const CitraTeaser: React.FC = () => {
                 ? 'HALLUCINATION · 0 / 15+ DBs'
                 : isRepair
                   ? 'REPAIRED · 2018 → 2019'
-                  : 'VERIFIED · 15 / 15+ DBs';
+                  : 'VERIFIED · 15+ DBs';
 
               return (
                 <SolvaCard
                   key={`${cit.id}-${idx}`}
                   radius={18}
                   elevation="md"
-                  padding="24px 30px"
+                  padding="22px 28px"
                   style={{
                     width: BOTTOM_CARD_W,
-                    height: 186,
+                    height: 208,
                     flexShrink: 0,
                     backgroundColor: isHallucination ? '#FDF7F6' : 'rgba(255, 253, 249, 0.96)',
                     border: `1.5px solid ${borderCol}`,
@@ -304,10 +302,8 @@ export const CitraTeaser: React.FC = () => {
                     style={{
                       fontFamily: F.serif,
                       fontSize: 21,
+                      lineHeight: 1.32,
                       color: C.inkSoft,
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
                     }}
                   >
                     {cit.title}
@@ -316,7 +312,7 @@ export const CitraTeaser: React.FC = () => {
                   <div
                     style={{
                       fontFamily: F.mono,
-                      fontSize: 17,
+                      fontSize: 18,
                       color: isHallucination ? C.vermilion : C.muted,
                     }}
                   >

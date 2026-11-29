@@ -314,5 +314,6 @@ export const HEADLINES_EN = {
   scaleHeadline: '120,000 papers audited.',
   scaleProof: '99.67% accuracy. Zero false accusations.',
   scaleSubline: '15+ scholarly libraries · 128,000 local papers · 68 formal rules',
+  traceableHeadline: 'Every claim traceable.',
   closingDomain: 'citra.io.vn',
 } as const satisfies Record<string, string>;

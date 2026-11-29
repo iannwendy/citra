@@ -271,8 +271,8 @@ export const CitraPoster: React.FC = () => {
                     <span
                       style={{
                         position: 'absolute',
-                        left: '-1%',
-                        right: '-1%',
+                        left: '-0.8%',
+                        right: '-0.8%',
                         top: '12%',
                         height: '76%',
                         pointerEvents: 'none',

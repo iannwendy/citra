@@ -52,40 +52,39 @@ const COHORT_WORKSPACE_RECT: Rect = { x: 173, y: 130, w: 1574, h: 820 };
 
 /**
  * Exact screen coordinates of Row #1 (`thesis_2026_healed.docx`) inside Beat 5.1's Cohort table.
- * Shared with `Video.tsx`'s Root Carry Layer so the `0.42×` `.DOCX` card lands with zero pop.
+ * Shared with `Video.tsx`'s Root Carry Layer (`HEALED_CARRY_FROM` -> `COHORT_ROW1_RECT`).
  */
-export const COHORT_ROW1_RECT: Rect = { x: 203, y: 362, w: 814, h: 114 };
+export const COHORT_ROW1_RECT: Rect = { x: 203, y: 362, w: 814, h: 148 };
 
-// Beat 5.5 Serene Proof Sheet -> Solitary Emerald `[✓]` Contraction
+// Beat 5.5 Serene Proof Sheet -> Commanding Emerald `[✓]` + "Every claim traceable." Resolution Plaque
 const PROOF_SHEET_RECT: Rect = { x: 340, y: 300, w: 1240, h: 480 };
-const EMERALD_SEAL_RECT: Rect = { x: 874, y: 454, w: 172, h: 172 };
+const EMERALD_SEAL_RECT: Rect = { x: 420, y: 345, w: 1080, h: 390 };
 
-const COHORT_EXTRA_SUBMISSIONS = [
+const COHORT_EXTRA_SUBMISSIONS: ReadonlyArray<{
+  id: string;
+  filename: string;
+  student: string;
+  summary: string;
+  cis: string;
+  tone: 'ochre' | 'forest';
+}> = [
   {
     id: 'linh',
     filename: 'nlp_grading_linh_t.pdf',
     student: 'Linh Tran',
-    summary: '28 References · 1 Flagged Source',
+    summary: '1 Flagged Source',
     cis: '78.5',
-    tone: 'ochre' as const,
+    tone: 'ochre',
   },
   {
     id: 'huy',
     filename: 'thesis_draft_huy_p.pdf',
     student: 'Huy Pham',
-    summary: '21 References · 1 Flagged Source',
+    summary: '1 Flagged Source',
     cis: '76.0',
-    tone: 'ochre' as const,
+    tone: 'ochre',
   },
-  {
-    id: 'tuan',
-    filename: 'ir_benchmark_tuan_k.pdf',
-    student: 'Tuan K.',
-    summary: '31 References · All Verified',
-    cis: '96.8',
-    tone: 'forest' as const,
-  },
-] as const;
+];
 
 const RADAR_STUDENT_CHIPS = [
   {
@@ -143,22 +142,28 @@ export const Movement5CohortProofClose: React.FC<MovementProps> = ({ tSec }) => 
   const lightX = lerp(-2, 4, keyLightU);
   const lightY = lerp(0, 3, keyLightU);
 
-  // Entry fade from Movement IV (`63.48 -> 63.70s`, below the root carry `.DOCX` card)
-  const movementEnterAlpha = t < BEAT_5_1.start - 0.02 ? 0 : progress(t, BEAT_5_1.start - 0.02, 0.22, 'land');
+  // Entry fade from Movement IV (`63.48 -> 63.68s`, below the left-column root carry `.DOCX` card)
+  const movementEnterAlpha = t < BEAT_5_1.start - 0.02 ? 0 : progress(t, BEAT_5_1.start - 0.02, 0.20, 'land');
 
   // --- Beat 5.1: Solva Faculty Cohort (`63.5s – 68.0s`) ---
   const showBeat51 = t <= BEAT_5_2.start + 0.26;
-  const cohortSettleScale = lerp(0.95, 1.0, progress(t, BEAT_5_1.start - 0.02, 0.34, 'land'));
+  const cohortSettleScale = lerp(0.96, 1.0, progress(t, BEAT_5_1.start - 0.02, 0.30, 'land'));
+  const cohortReadDriftU = clamp01(
+    (t - (BEAT_5_1.start + 0.45)) / (BEAT_5_2.start - 1.55 - (BEAT_5_1.start + 0.45)),
+  );
+  const cohortDriftY = lerp(5, -5, cohortReadDriftU);
   const cohortPushU = progress(t, BEAT_5_2.start - 1.55, 1.65, 'heavy'); // 66.45 -> 68.10s push into Radar pane
   const cohortPushScale = lerp(1.0, 1.24, cohortPushU);
   const cohortPushX = lerp(0, -250, cohortPushU);
   const cohortOpacity =
     t < BEAT_5_2.start - 0.35 ? 1 : 1 - progress(t, BEAT_5_2.start - 0.35, 0.48, 'leave');
 
-  // Carried Row #1 docks cleanly underneath the root carry card by `64.16s`
-  const row1DockOpacity = clamp01((t - (BEAT_5_1.start + 0.50)) / 0.16);
-  const row1ConfirmPulse = progress(t, BEAT_5_1.start + 0.72, 0.42, 'snap');
-  const cohortRadarPreviewU = progress(t, BEAT_5_1.start + 1.65, 0.52, 'snap');
+  // Carried Row #1 docks cleanly underneath the root carry card (`63.80 -> 63.94s`);
+  // right Radar pane fades in cleanly right as Row #1 lands (`63.65 -> 63.95s`).
+  const row1DockOpacity = clamp01((t - (BEAT_5_1.start + 0.30)) / 0.14);
+  const row1ConfirmPulse = progress(t, BEAT_5_1.start + 0.48, 0.42, 'snap');
+  const radarPaneEnterU = progress(t, BEAT_5_1.start + 0.15, 0.30, 'land');
+  const cohortRadarPreviewU = progress(t, BEAT_5_1.start + 1.55, 0.52, 'snap');
 
   // --- Beat 5.2: 1.8x Isolated Shared AI Hallucination Radar (`68.0s – 73.0s`) ---
   const whip52to53Start = BEAT_5_2.end - 0.32; // 72.68s
@@ -166,7 +171,11 @@ export const Movement5CohortProofClose: React.FC<MovementProps> = ({ tSec }) => 
   const showBeat52 = t >= BEAT_5_2.start - 0.16 && t <= whip52to53End + 0.06;
   const radarEnterU = progress(t, BEAT_5_2.start - 0.12, 0.40, 'land');
   const radarEnterScale = lerp(0.88, 1.0, radarEnterU);
-  const radarDriftScale = lerp(1.0, 1.022, progress(t, BEAT_5_2.start + 3.20, 1.45, 'heavy'));
+  const radarDriftU = clamp01(
+    (t - (BEAT_5_2.start + 0.25)) / (whip52to53Start - (BEAT_5_2.start + 0.25)),
+  );
+  const radarDriftScale = lerp(0.988, 1.018, radarDriftU);
+  const radarDriftY = lerp(6, -6, radarDriftU);
   const whip52to53U = progress(t, whip52to53Start, 0.32, 'whip');
   const isWhipping52to53 = t >= whip52to53Start && t <= whip52to53End;
   const whipBlur52to53 = isWhipping52to53 ? Math.sin(Math.PI * whip52to53U) * 26 : 0;
@@ -183,7 +192,11 @@ export const Movement5CohortProofClose: React.FC<MovementProps> = ({ tSec }) => 
   const stressEnterTranslateX = (1 - whip52to53U) * 1960;
   const stressEnterOpacity = t < whip52to53Start ? 0 : clamp01(whip52to53U / 0.20);
   const stressExitU = progress(t, BEAT_5_3.end - 0.34, 0.38, 'leave');
-  const stressScale = lerp(1.0, 1.018, progress(t, BEAT_5_3.start + 2.8, 1.2, 'heavy')) * lerp(1.0, 0.94, stressExitU);
+  const stressDriftU = clamp01(
+    (t - (BEAT_5_3.start + 0.35)) / (BEAT_5_3.end - 0.35 - (BEAT_5_3.start + 0.35)),
+  );
+  const stressScale = lerp(0.99, 1.016, stressDriftU) * lerp(1.0, 0.94, stressExitU);
+  const stressDriftY = lerp(5, -5, stressDriftU);
   const stressOpacity = stressEnterOpacity * (1 - stressExitU);
 
   const mlRailFillU = progress(t, BEAT_5_3.start + 0.25, 0.95, 'heavy'); // 73.25 -> 74.20s
@@ -203,28 +216,30 @@ export const Movement5CohortProofClose: React.FC<MovementProps> = ({ tSec }) => 
   const beat54RuleU = progress(t, BEAT_5_4.start + 1.32, 0.62, 'land'); // 78.82 -> 79.44s
   const beat54SublineU = progress(t, BEAT_5_4.start + 1.52, 0.55, 'land'); // 79.02 -> 79.57s
 
-  // --- Beat 5.5: Proof Sheet -> Solitary Emerald `[✓]` -> Sunlit Botanical Mat (`81.2s – 86.0s`) ---
+  // --- Beat 5.5: Proof Sheet -> Commanding Emerald `[✓]` + "Every claim traceable." -> Botanical Mat ---
   const showProofSheet = t >= BEAT_5_5.start - 0.10 && t <= BEAT_5_6.start + 0.22;
   const proofEnterU = progress(t, BEAT_5_5.start - 0.08, 0.34, 'land');
-  const proofSweepX = lerp(56, 0, progress(t, BEAT_5_5.start - 0.04, 1.85, 'heavy'));
+  const proofSweepX = lerp(56, 0, progress(t, BEAT_5_5.start - 0.04, 1.65, 'heavy'));
 
-  // Morph proof sheet -> solitary emerald `[✓]` bracket (`83.25s -> 84.75s`)
-  const foldToSealU = progress(t, BEAT_5_5.start + 2.05, 1.48, 'land');
+  // Fold proof sheet (`82.85 -> 83.95s`) into commanding emerald seal + "Every claim traceable." plaque
+  const foldToSealU = progress(t, BEAT_5_5.start + 1.65, 1.10, 'land');
   const activeProofRect = morphRect(PROOF_SHEET_RECT, EMERALD_SEAL_RECT, foldToSealU);
   const proofListAlpha = 1 - clamp01((foldToSealU - 0.08) / 0.36);
-  const emeraldBracketAlpha = clamp01((foldToSealU - 0.44) / 0.44);
+  const emeraldBracketAlpha = clamp01((foldToSealU - 0.42) / 0.42);
 
-  // Pull back onto sunlit `pricing-floral.png` mat (`84.60s -> 86.00s`)
-  const pullbackStart = BEAT_5_5.start + 3.40; // 84.60s
-  const pullbackEnterU = progress(t, pullbackStart, 1.35, 'land');
-  const pullbackScale = lerp(1.07, 1.0, pullbackEnterU);
+  // Pull back onto sunlit `pricing-floral.png` mat (`83.00s -> 84.15s`) so 84.18s shines over botanical mat
+  const pullbackStart = BEAT_5_5.start + 1.80; // 83.00s
+  const pullbackEnterU = progress(t, pullbackStart, 1.15, 'land');
+  const pullbackScale = lerp(1.06, 1.0, pullbackEnterU);
 
-  // Solitary `[✓]` breathes & yields cleanly before Beat 5.6's CITRA mark arrives (`85.62 -> 86.02s`)
-  const sealExitU = progress(t, BEAT_5_6.start - 0.38, 0.40, 'leave');
-  const sealBreathScale = lerp(1.0, 0.94, progress(t, pullbackStart, 1.15, 'heavy')) * lerp(1.0, 0.72, sealExitU);
+  // Continuous gentle optical push across Beat 5.5 seal (`83.5 -> 85.75s`), yielding cleanly by `85.98s`
+  const sealExitU = progress(t, BEAT_5_6.start - 0.36, 0.34, 'leave');
+  const sealDriftU = clamp01((t - (BEAT_5_5.start + 2.30)) / (BEAT_5_6.start - 0.25 - (BEAT_5_5.start + 2.30)));
+  const sealBreathScale = lerp(0.985, 1.015, sealDriftU) * lerp(1.0, 0.78, sealExitU);
+  const sealDriftY = lerp(5, -5, sealDriftU);
   const sealTotalOpacity = proofEnterU * (1 - sealExitU);
 
-  // --- Shared Sunlit Botanical World across Beat 5.5 Pullback & Beat 5.6 Endcard (`84.60s – 90.0s`) ---
+  // --- Shared Sunlit Botanical World across Beat 5.5 Pullback & Beat 5.6 Endcard (`83.00s – 90.0s`) ---
   // Every dynamic curve is STRICTLY clamped at `RESOLVE_AT_SEC` (`88.75s`) so `88.75–90.0s`
   // measures as an exact `1.25s` pixel-settled hold (Gate G3 PASS).
   const showBotanicalEndWorld = t >= pullbackStart;
@@ -232,30 +247,27 @@ export const Movement5CohortProofClose: React.FC<MovementProps> = ({ tSec }) => 
   const veilLiftU = clamp01((t - BEAT_5_6.start) / (RESOLVE_AT_SEC - BEAT_5_6.start));
   const botanicalVeilOpacity = lerp(0.28, 0.14, veilLiftU);
 
-  // --- Beat 5.6: CITRA Mark Arrival (`86.0s – 88.75s`) + Exact `1.25s` Hold (`88.75s – 90.0s`) ---
-  const showEndcardLockup = t >= BEAT_5_6.start - 0.04;
-  const plaqueEnterU = progress(t, BEAT_5_6.start, 0.45, 'land');
+  // --- Beat 5.6: Unified CITRA Mark + Domain Arrival (`86.0s – 88.75s`) + Hold (`88.75s – 90.0s`) ---
+  const showEndcardLockup = t >= BEAT_5_6.start - 0.02;
+  const plaqueEnterU = progress(t, BEAT_5_6.start - 0.02, 0.28, 'land');
   const plaqueScale = lerp(0.96, 1.0, plaqueEnterU);
 
-  // Logo arrives decelerating from 1.6x (`86.00 -> 87.55s`)
-  const logoDecelU = progress(t, BEAT_5_6.start, 1.55, 'land');
-  const logoScale = lerp(1.6, 1.0, logoDecelU);
-  const logoOpacity = clamp01((t - BEAT_5_6.start) / 0.24);
+  // Unified `[CITRA Icon] CITRA` lockup arrives together (`86.00 -> 87.45s`, zero lopsided icon-only card)
+  const logoDecelU = progress(t, BEAT_5_6.start, 1.45, 'land');
+  const lockupScale = lerp(1.32, 1.0, logoDecelU);
+  const lockupOpacity = clamp01((t - BEAT_5_6.start) / 0.20);
 
-  // Wordmark settles beside logo (`86.35 -> 87.70s`)
-  const wordmarkU = progress(t, BEAT_5_6.start + 0.35, 1.35, 'land');
-  const wordmarkTracking = lerp(0.03, -0.025, wordmarkU);
-  const wordmarkOpacity = clamp01((t - (BEAT_5_6.start + 0.35)) / 0.32);
+  const wordmarkU = progress(t, BEAT_5_6.start, 1.35, 'land');
+  const wordmarkTracking = lerp(0.015, -0.025, wordmarkU);
 
-  // Visual Group 2 (`citra.io.vn`) settles smoothly up to exact `RESOLVE_AT_SEC` (`88.75s`),
-  // while Group 1 floats from vertically centered down into clean optical balance.
-  const domainSpan = Math.max(0.1, RESOLVE_AT_SEC - (BEAT_5_6.start + 0.90)); // 86.90 -> 88.75s
-  const domainLinearU = clamp01((t - (BEAT_5_6.start + 0.90)) / domainSpan);
-  const domainEase = 1 - Math.pow(1 - domainLinearU, 1.5);
-  const domainOpacity = clamp01(domainLinearU / 0.55);
-  const domainTranslateY = lerp(10, 0, domainEase);
-  const domainTracking = lerp(0.055, 0.015, domainEase);
-  const group1CenterOffsetY = lerp(18, 0, domainEase);
+  // Visual Group 2 (`citra.io.vn`) emerges right with the card and settles smoothly up to `RESOLVE_AT_SEC` (`88.75s`)
+  const domainSpan = Math.max(0.1, RESOLVE_AT_SEC - BEAT_5_6.start); // 86.00 -> 88.75s
+  const domainLinearU = clamp01((t - BEAT_5_6.start) / domainSpan);
+  const domainEase = 1 - Math.pow(1 - domainLinearU, 1.45);
+  const domainOpacity = clamp01((t - BEAT_5_6.start) / 0.28);
+  const domainTranslateY = lerp(8, 0, domainEase);
+  const domainTracking = lerp(0.045, 0.015, domainEase);
+  const group1CenterOffsetY = lerp(8, 0, domainEase);
 
   const kowalski = CITATIONS[2];
   const vaswani = CITATIONS[0];
@@ -274,7 +286,7 @@ export const Movement5CohortProofClose: React.FC<MovementProps> = ({ tSec }) => 
               width: COHORT_WORKSPACE_RECT.w,
               height: COHORT_WORKSPACE_RECT.h,
               opacity: cohortOpacity,
-              transform: `translate3d(${cohortPushX.toFixed(2)}px, 0, 0) scale(${(
+              transform: `translate3d(${cohortPushX.toFixed(2)}px, ${cohortDriftY.toFixed(2)}px, 0) scale(${(
                 cohortSettleScale * cohortPushScale
               ).toFixed(4)})`,
               transformOrigin: '74% 52%',
@@ -441,20 +453,20 @@ export const Movement5CohortProofClose: React.FC<MovementProps> = ({ tSec }) => 
                       backgroundColor: '#F4F9F6',
                       border: `1.5px solid rgba(46, 98, 74, ${lerp(0.26, 0.56, row1ConfirmPulse).toFixed(3)})`,
                       borderRadius: 14,
-                      padding: '18px 24px',
+                      padding: '22px 26px',
                       boxSizing: 'border-box',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
                       gap: 18,
-                      marginBottom: 14,
+                      marginBottom: 20,
                     }}
                   >
                     <div style={{ minWidth: 0 }}>
                       <div
                         style={{
                           fontFamily: F.mono,
-                          fontSize: 25,
+                          fontSize: 27,
                           fontWeight: 700,
                           color: C.ink,
                         }}
@@ -464,9 +476,9 @@ export const Movement5CohortProofClose: React.FC<MovementProps> = ({ tSec }) => 
                       <div
                         style={{
                           fontFamily: F.sans,
-                          fontSize: 19,
+                          fontSize: 22,
                           color: C.muted,
-                          marginTop: 5,
+                          marginTop: 8,
                         }}
                       >
                         {THESIS_DOC.author} · 23 Verified · 1 Repaired · 1 Removed
@@ -476,12 +488,12 @@ export const Movement5CohortProofClose: React.FC<MovementProps> = ({ tSec }) => 
                     <div
                       style={{
                         fontFamily: F.mono,
-                        fontSize: 19,
+                        fontSize: 21,
                         fontWeight: 700,
                         color: C.forest,
                         backgroundColor: C.mint,
-                        padding: '8px 16px',
-                        borderRadius: 9,
+                        padding: '9px 18px',
+                        borderRadius: 10,
                         flexShrink: 0,
                       }}
                     >
@@ -489,13 +501,13 @@ export const Movement5CohortProofClose: React.FC<MovementProps> = ({ tSec }) => 
                     </div>
                   </div>
 
-                  {/* Rows #2..#4 populate unevenly via `reactSec(idx)` */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                  {/* Rows #2..#3 populate unevenly via `reactSec(idx)` (3 airy rows matching Beat 5.2 Radar) */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
                     {COHORT_EXTRA_SUBMISSIONS.map((sub, idx) => {
                       const subU = progress(
                         t,
-                        BEAT_5_1.start + 0.85 + reactSec(idx),
-                        0.32,
+                        BEAT_5_1.start + 0.55 + reactSec(idx),
+                        0.30,
                         'land',
                       );
                       const isForest = sub.tone === 'forest';
@@ -503,13 +515,13 @@ export const Movement5CohortProofClose: React.FC<MovementProps> = ({ tSec }) => 
                         <div
                           key={sub.id}
                           style={{
-                            height: 112,
+                            height: 148,
                             opacity: subU,
                             transform: `translate3d(0, ${((1 - subU) * 12).toFixed(2)}px, 0)`,
                             backgroundColor: C.ivory,
                             border: `1px solid ${C.line}`,
                             borderRadius: 14,
-                            padding: '18px 24px',
+                            padding: '22px 26px',
                             boxSizing: 'border-box',
                             display: 'flex',
                             alignItems: 'center',
@@ -521,7 +533,7 @@ export const Movement5CohortProofClose: React.FC<MovementProps> = ({ tSec }) => 
                             <div
                               style={{
                                 fontFamily: F.mono,
-                                fontSize: 23,
+                                fontSize: 26,
                                 fontWeight: 600,
                                 color: C.ink,
                               }}
@@ -531,9 +543,9 @@ export const Movement5CohortProofClose: React.FC<MovementProps> = ({ tSec }) => 
                             <div
                               style={{
                                 fontFamily: F.sans,
-                                fontSize: 18,
+                                fontSize: 22,
                                 color: C.muted,
-                                marginTop: 4,
+                                marginTop: 8,
                               }}
                             >
                               {sub.student} · {sub.summary}
@@ -543,12 +555,12 @@ export const Movement5CohortProofClose: React.FC<MovementProps> = ({ tSec }) => 
                           <div
                             style={{
                               fontFamily: F.mono,
-                              fontSize: 18,
+                              fontSize: 21,
                               fontWeight: 700,
                               color: isForest ? C.forest : C.ochre,
                               backgroundColor: isForest ? C.mint : C.ochreSoft,
-                              padding: '7px 15px',
-                              borderRadius: 9,
+                              padding: '9px 18px',
+                              borderRadius: 10,
                               flexShrink: 0,
                             }}
                           >
@@ -560,7 +572,7 @@ export const Movement5CohortProofClose: React.FC<MovementProps> = ({ tSec }) => 
                   </div>
                 </div>
 
-                {/* Right Column: Shared Hallucination Radar Preview */}
+                {/* Right Column: Shared Hallucination Radar Preview (fades in cleanly after Row #1 lands) */}
                 <div
                   style={{
                     flex: 1,
@@ -570,6 +582,7 @@ export const Movement5CohortProofClose: React.FC<MovementProps> = ({ tSec }) => 
                     flexDirection: 'column',
                     justifyContent: 'space-between',
                     boxSizing: 'border-box',
+                    opacity: radarPaneEnterU,
                   }}
                 >
                   <div>
@@ -698,7 +711,7 @@ export const Movement5CohortProofClose: React.FC<MovementProps> = ({ tSec }) => 
                   alignItems: 'center',
                   justifyContent: 'center',
                   opacity: radarOpacity,
-                  transform: `translate3d(${radarTranslateX.toFixed(2)}px, 0, 0) scale(${(
+                  transform: `translate3d(${radarTranslateX.toFixed(2)}px, ${radarDriftY.toFixed(2)}px, 0) scale(${(
                     radarEnterScale * radarDriftScale
                   ).toFixed(4)})`,
                   transformOrigin: '50% 50%',
@@ -970,7 +983,7 @@ export const Movement5CohortProofClose: React.FC<MovementProps> = ({ tSec }) => 
                   alignItems: 'center',
                   justifyContent: 'center',
                   opacity: stressOpacity,
-                  transform: `translate3d(${stressEnterTranslateX.toFixed(2)}px, 0, 0) scale(${stressScale.toFixed(4)})`,
+                  transform: `translate3d(${stressEnterTranslateX.toFixed(2)}px, ${stressDriftY.toFixed(2)}px, 0) scale(${stressScale.toFixed(4)})`,
                   transformOrigin: '50% 50%',
                 }}
               >
@@ -1360,13 +1373,15 @@ export const Movement5CohortProofClose: React.FC<MovementProps> = ({ tSec }) => 
                       gap: 22,
                     }}
                   >
-                    {/* Visual Group 1: Official CITRA emblem + wordmark */}
+                    {/* Visual Group 1: Unified CITRA emblem + wordmark (arrive together) */}
                     <div
                       style={{
                         display: 'flex',
                         alignItems: 'center',
                         gap: 28,
-                        transform: `translate3d(0, ${group1CenterOffsetY.toFixed(2)}px, 0)`,
+                        opacity: lockupOpacity,
+                        transform: `translate3d(0, ${group1CenterOffsetY.toFixed(2)}px, 0) scale(${lockupScale.toFixed(4)})`,
+                        transformOrigin: '50% 50%',
                       }}
                     >
                       <div
@@ -1376,8 +1391,6 @@ export const Movement5CohortProofClose: React.FC<MovementProps> = ({ tSec }) => 
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          transform: `scale(${logoScale.toFixed(4)})`,
-                          opacity: logoOpacity,
                         }}
                       >
                         <Img
@@ -1399,7 +1412,6 @@ export const Movement5CohortProofClose: React.FC<MovementProps> = ({ tSec }) => 
                           lineHeight: 1,
                           letterSpacing: `${wordmarkTracking.toFixed(4)}em`,
                           color: C.ink,
-                          opacity: wordmarkOpacity,
                         }}
                       >
                         {HEADLINES_EN.brandMark}
@@ -1428,7 +1440,7 @@ export const Movement5CohortProofClose: React.FC<MovementProps> = ({ tSec }) => 
           </AbsoluteFill>
         )}
 
-        {/* Beat 5.5: Serene Proof Sheet -> Solitary Emerald `[✓]` Contraction (`81.2s – 86.0s`) */}
+        {/* Beat 5.5: Serene Proof Sheet -> Commanding Emerald `[✓]` + "Every claim traceable." Plaque (`81.2s – 86.0s`) */}
         {showProofSheet && sealTotalOpacity > 0.005 && (
           <div
             style={{
@@ -1438,21 +1450,21 @@ export const Movement5CohortProofClose: React.FC<MovementProps> = ({ tSec }) => 
               width: activeProofRect.w,
               height: activeProofRect.h,
               opacity: sealTotalOpacity,
-              transform: `translate3d(${(proofSweepX * (1 - foldToSealU)).toFixed(2)}px, 0, 0) scale(${sealBreathScale.toFixed(4)})`,
+              transform: `translate3d(${(proofSweepX * (1 - foldToSealU)).toFixed(2)}px, ${sealDriftY.toFixed(2)}px, 0) scale(${sealBreathScale.toFixed(4)})`,
               transformOrigin: '50% 50%',
             }}
           >
             <SolvaCard
-              radius={lerp(24, 30, foldToSealU)}
+              radius={lerp(24, 28, foldToSealU)}
               elevation="lg"
               style={{
                 width: '100%',
                 height: '100%',
                 overflow: 'hidden',
                 position: 'relative',
-                backgroundColor: foldToSealU > 0.55 ? '#F5FAF7' : C.paper,
+                backgroundColor: foldToSealU > 0.45 ? 'rgba(255, 253, 249, 0.96)' : C.paper,
                 border: `1.5px solid ${
-                  foldToSealU > 0.45 ? 'rgba(46, 98, 74, 0.42)' : C.lineStrong
+                  foldToSealU > 0.45 ? 'rgba(31, 107, 78, 0.36)' : C.lineStrong
                 }`,
               }}
             >
@@ -1574,19 +1586,58 @@ export const Movement5CohortProofClose: React.FC<MovementProps> = ({ tSec }) => 
                 </div>
               )}
 
-              {/* Solitary Emerald Bracket Mark `[✓]` */}
+              {/* Commanding Emerald `[✓]` Seal + "Every claim traceable." Resolution Lockup */}
               {emeraldBracketAlpha > 0.01 && (
                 <div
                   style={{
                     position: 'absolute',
                     inset: 0,
+                    padding: '40px 56px',
+                    boxSizing: 'border-box',
                     display: 'flex',
+                    flexDirection: 'column',
                     alignItems: 'center',
                     justifyContent: 'center',
+                    gap: 24,
                     opacity: emeraldBracketAlpha,
                   }}
                 >
-                  <EmeraldBracketMark />
+                  <div
+                    style={{
+                      width: 124,
+                      height: 124,
+                      borderRadius: 26,
+                      backgroundColor: '#EAF4EE',
+                      border: '1.5px solid rgba(31, 107, 78, 0.34)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <EmeraldBracketMark />
+                  </div>
+
+                  <EditorialHeadline
+                    text={HEADLINES_EN.traceableHeadline}
+                    mode="cut"
+                    startSec={-1}
+                    fontSize={60}
+                    weight={300}
+                    color={C.ink}
+                    align="center"
+                  />
+
+                  <div
+                    style={{
+                      fontFamily: F.mono,
+                      fontSize: 22,
+                      fontWeight: 600,
+                      color: '#1F6B4E',
+                      letterSpacing: '0.02em',
+                    }}
+                  >
+                    24 References Verified · Zero Unverified Claims
+                  </div>
                 </div>
               )}
             </SolvaCard>
@@ -1598,28 +1649,28 @@ export const Movement5CohortProofClose: React.FC<MovementProps> = ({ tSec }) => 
 };
 
 const EmeraldBracketMark: React.FC = () => (
-  <svg width="96" height="96" viewBox="0 0 96 96" fill="none" aria-hidden="true">
+  <svg width="108" height="108" viewBox="0 0 96 96" fill="none" aria-hidden="true">
     {/* Left archival bracket `[` */}
     <path
       d="M28 18H16V78H28"
-      stroke={C.forest}
-      strokeWidth="4.5"
+      stroke="#1F6B4E"
+      strokeWidth="5.2"
       strokeLinecap="round"
       strokeLinejoin="round"
     />
     {/* Right archival bracket `]` */}
     <path
       d="M68 18H80V78H68"
-      stroke={C.forest}
-      strokeWidth="4.5"
+      stroke="#1F6B4E"
+      strokeWidth="5.2"
       strokeLinecap="round"
       strokeLinejoin="round"
     />
     {/* Crisp botanical forest check `✓` */}
     <path
-      d="M32 50L43 61L65 37"
-      stroke={C.forest}
-      strokeWidth="5.2"
+      d="M31 50L43 62L66 36"
+      stroke="#1F6B4E"
+      strokeWidth="6.0"
       strokeLinecap="round"
       strokeLinejoin="round"
     />

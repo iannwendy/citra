@@ -126,6 +126,8 @@ def probe_media(media_path: Path) -> dict[str, Any]:
 
     duration_raw = fmt.get("duration") or v.get("duration") or "0"
     duration_sec = float(duration_raw)
+    audio_dur_raw = a.get("duration") if a else None
+    audio_duration_sec = round(float(audio_dur_raw), 4) if audio_dur_raw is not None else None
     fps = parse_fps(v.get("avg_frame_rate")) or parse_fps(v.get("r_frame_rate"))
     nb_frames_raw = v.get("nb_frames")
     nb_frames = int(nb_frames_raw) if nb_frames_raw and str(nb_frames_raw).isdigit() else None
@@ -137,13 +139,20 @@ def probe_media(media_path: Path) -> dict[str, Any]:
         "height": int(v.get("height", 0)) if v else 0,
         "fps": round(fps, 4),
         "duration_sec": round(duration_sec, 4),
+        "audio_duration_sec": audio_duration_sec,
         "nb_frames": nb_frames,
         "video_codec": v.get("codec_name"),
         "audio_codec": a.get("codec_name"),
     }
 
 
-def measure_loudness(video_path: Path) -> tuple[float, float]:
+def _parse_ebur_num(token: str) -> float | None:
+    """Convert an ebur128 numeric token (including -inf) into a finite float or None."""
+    val = float(token)
+    return round(val, 2) if math.isfinite(val) else None
+
+
+def measure_loudness(video_path: Path) -> tuple[float | None, float | None]:
     """Run ffmpeg ebur128=peak=true and parse Summary integrated LUFS and true peak dBFS."""
     proc = run_cmd(
         [
@@ -163,11 +172,11 @@ def measure_loudness(video_path: Path) -> tuple[float, float]:
     summary_idx = stderr_text.rfind("Summary:")
     summary_block = stderr_text[summary_idx:] if summary_idx != -1 else stderr_text
 
-    lufs_match = re.search(r"I:\s*([-+]?\d+(?:\.\d+)?)\s*LUFS", summary_block)
-    peak_match = re.search(r"Peak:\s*([-+]?\d+(?:\.\d+)?)\s*dB(?:FS|TP)", summary_block)
+    lufs_match = re.search(r"I:\s*(-?inf|[-+]?\d+(?:\.\d+)?)\s*LUFS", summary_block, re.IGNORECASE)
+    peak_match = re.search(r"Peak:\s*(-?inf|[-+]?\d+(?:\.\d+)?)\s*dB(?:FS|TP)", summary_block, re.IGNORECASE)
     if not lufs_match or not peak_match:
         raise RuntimeError(f"Could not parse ebur128 summary from ffmpeg stderr:\n{summary_block}")
-    return float(lufs_match.group(1)), float(peak_match.group(1))
+    return _parse_ebur_num(lufs_match.group(1)), _parse_ebur_num(peak_match.group(1))
 
 
 def decode_gray_frames(video_path: Path, width: int = AnalysisWidth, height: int = AnalysisHeight) -> np.ndarray:
@@ -280,50 +289,72 @@ def find_boolean_runs(mask: np.ndarray, fps: float) -> list[RunSegment]:
 
 
 def evaluate_g0(video_meta: dict[str, Any], video_path: Path) -> dict[str, Any]:
-    """Gate G0: verify stream presence, 90s duration tolerance, and EBU R128 loudness."""
-    integrated_lufs, true_peak_dbtp = measure_loudness(video_path)
-    duration_sec = video_meta["duration_sec"]
-
+    """Gate G0: verify stream presence, 90s duration tolerance, audio sync, and EBU R128 loudness."""
     streams_ok = bool(video_meta["has_video"] and video_meta["has_audio"])
+    duration_sec = video_meta["duration_sec"]
+    audio_duration_sec = video_meta.get("audio_duration_sec")
+    fps = float(video_meta.get("fps") or 0.0)
+
     duration_ok = 89.9 <= duration_sec <= 90.1
-    lufs_ok = -16.5 <= integrated_lufs <= -12.5
-    true_peak_ok = true_peak_dbtp <= -1.0
+    check_audio_dur = fps >= 60.0
+    audio_duration_ok: bool | None = (
+        (audio_duration_sec is not None and abs(audio_duration_sec - duration_sec) <= 0.5)
+        if check_audio_dur
+        else None
+    )
+
+    if video_meta["has_audio"]:
+        integrated_lufs, true_peak_dbtp = measure_loudness(video_path)
+    else:
+        integrated_lufs, true_peak_dbtp = None, None
+
+    lufs_ok = integrated_lufs is not None and (-16.5 <= integrated_lufs <= -12.5)
+    true_peak_ok = true_peak_dbtp is not None and (true_peak_dbtp <= -1.0)
+    audio_dur_gate = True if audio_duration_ok is None else audio_duration_ok
 
     return {
-        "pass": bool(streams_ok and duration_ok and lufs_ok and true_peak_ok),
+        "pass": bool(streams_ok and duration_ok and audio_dur_gate and lufs_ok and true_peak_ok),
         "has_video": video_meta["has_video"],
         "has_audio": video_meta["has_audio"],
         "streams_ok": streams_ok,
         "duration_sec": duration_sec,
         "duration_ok": duration_ok,
-        "integrated_lufs": round(integrated_lufs, 2),
+        "audio_duration_sec": audio_duration_sec,
+        "audio_duration_checked": check_audio_dur,
+        "audio_duration_ok": audio_duration_ok,
+        "integrated_lufs": integrated_lufs,
         "lufs_ok": lufs_ok,
-        "true_peak_dbtp": round(true_peak_dbtp, 2),
+        "true_peak_dbtp": true_peak_dbtp,
         "true_peak_ok": true_peak_ok,
     }
 
 
-def evaluate_g2(frames: np.ndarray, fps: float, resolve_at_sec: float) -> tuple[dict[str, Any], np.ndarray]:
-    """Gate G2: verify no blank frame stretches and no unintended freezes before resolveAt."""
+def evaluate_g2(frames: np.ndarray, fps: float, resolve_at_sec: float) -> tuple[dict[str, Any], np.ndarray, float]:
+    """Gate G2: verify no blank stretches (all frames) and no unintended freezes (30Hz stride)."""
     luma_std = frames.std(axis=(1, 2))
-    luma_mad = np.abs(frames[1:] - frames[:-1]).mean(axis=(1, 2))
-
     blank_runs = find_boolean_runs(luma_std < 1.5, fps=fps)
     max_blank = blank_runs[0] if blank_runs else None
     max_blank_frames = max_blank.length if max_blank else 0
     blank_ok = max_blank_frames <= 3
 
+    stride = max(1, int(round(fps / 30.0)))
+    sampled = frames[::stride]
+    effective_fps = fps / stride
+    luma_mad = np.abs(sampled[1:] - sampled[:-1]).mean(axis=(1, 2))
+
     cutoff_sec = resolve_at_sec - 0.1
-    cutoff_transitions = max(0, min(len(luma_mad), int(math.floor(cutoff_sec * fps))))
-    freeze_runs = find_boolean_runs(luma_mad[:cutoff_transitions] < 0.08, fps=fps)
+    cutoff_transitions = max(0, min(len(luma_mad), int(math.floor(cutoff_sec * effective_fps))))
+    freeze_runs = find_boolean_runs(luma_mad[:cutoff_transitions] < 0.08, fps=effective_fps)
     max_freeze = freeze_runs[0] if freeze_runs else None
     max_freeze_frames = max_freeze.length if max_freeze else 0
-    freeze_limit_frames = int(round(2.0 * fps))
+    freeze_limit_frames = int(round(2.0 * effective_fps))
     freeze_ok = max_freeze_frames <= freeze_limit_frames
 
     result = {
         "pass": bool(blank_ok and freeze_ok),
         "fps": fps,
+        "temporal_stride": stride,
+        "effective_fps": round(effective_fps, 4),
         "total_frames": int(frames.shape[0]),
         "pre_hold_cutoff_sec": round(cutoff_sec, 3),
         "max_blank_run_frames": max_blank_frames,
@@ -337,12 +368,12 @@ def evaluate_g2(frames: np.ndarray, fps: float, resolve_at_sec: float) -> tuple[
         "freeze_ok": freeze_ok,
         "top_low_motion_runs": [asdict(r) for r in freeze_runs[:3]],
         "luma_std_min": round(float(luma_std.min()), 4),
-        "luma_mad_median": round(float(np.median(luma_mad)), 4),
+        "luma_mad_median": round(float(np.median(luma_mad)), 4) if len(luma_mad) > 0 else 0.0,
     }
-    return result, luma_mad
+    return result, luma_mad, effective_fps
 
 
-def evaluate_g3(luma_mad: np.ndarray, fps: float, timeline_data: dict[str, Any]) -> dict[str, Any]:
+def evaluate_g3(luma_mad: np.ndarray, effective_fps: float, timeline_data: dict[str, Any]) -> dict[str, Any]:
     """Gate G3: verify intentional resolved end hold and final beat duration <= 10% of film."""
     hold_transitions = 0
     for val in reversed(luma_mad):
@@ -350,7 +381,7 @@ def evaluate_g3(luma_mad: np.ndarray, fps: float, timeline_data: dict[str, Any])
             hold_transitions += 1
         else:
             break
-    end_hold_sec = round(hold_transitions / fps, 4)
+    end_hold_sec = round(hold_transitions / effective_fps, 4) if effective_fps > 0 and len(luma_mad) > 0 else 0.0
     end_hold_ok = 0.6 <= end_hold_sec <= 1.4
 
     beats = timeline_data["beats"]
@@ -361,6 +392,7 @@ def evaluate_g3(luma_mad: np.ndarray, fps: float, timeline_data: dict[str, Any])
 
     return {
         "pass": bool(end_hold_ok and final_beat_ok),
+        "effective_fps": round(effective_fps, 4),
         "end_hold_frames": hold_transitions,
         "end_hold_sec": end_hold_sec,
         "end_hold_range_sec": [0.6, 1.4],
@@ -376,7 +408,23 @@ def evaluate_g3(luma_mad: np.ndarray, fps: float, timeline_data: dict[str, Any])
 def evaluate_teaser_loop(teaser_path: Path, teaser_meta: dict[str, Any]) -> dict[str, Any]:
     """Gate TEASER_LOOP: verify 4s duration, seamless frame 0 vs last boundary, and serene center band."""
     duration_sec = teaser_meta["duration_sec"]
-    duration_ok = bool(teaser_meta["has_video"]) and (3.9 <= duration_sec <= 4.1)
+    has_video = bool(teaser_meta["has_video"])
+    duration_ok = has_video and (3.9 <= duration_sec <= 4.1)
+
+    if not has_video:
+        return {
+            "pass": False,
+            "duration_sec": duration_sec,
+            "duration_ok": duration_ok,
+            "has_audio": teaser_meta["has_audio"],
+            "total_frames": 0,
+            "frame_0_vs_last_mad": None,
+            "frame_0_vs_1_mad": None,
+            "loop_boundary_mad_ok": False,
+            "center_band_spatial_std_mean": None,
+            "center_band_temporal_std_mean": None,
+            "center_band_calm_ok": False,
+        }
 
     frames = decode_gray_frames(teaser_path)
     frame_0_vs_last_mad = float(np.abs(frames[0] - frames[-1]).mean())
@@ -567,11 +615,16 @@ def build_summary_tile(report: dict[str, Any]) -> Image.Image:
         font=mono_font,
         fill=overall_color,
     )
+    lufs_str = f"{g0['integrated_lufs']:.1f}" if g0["integrated_lufs"] is not None else "N/A"
+    peak_str = f"{g0['true_peak_dbtp']:.1f}" if g0["true_peak_dbtp"] is not None else "N/A"
+    mad_str = f"{tl['frame_0_vs_last_mad']:.3f}" if tl["frame_0_vs_last_mad"] is not None else "N/A"
+    std_str = f"{tl['center_band_spatial_std_mean']:.2f}" if tl["center_band_spatial_std_mean"] is not None else "N/A"
+
     lines = [
-        f"G0 {'PASS' if g0['pass'] else 'FAIL'}  {g0['duration_sec']:.2f}s  {g0['integrated_lufs']:.1f} LUFS  {g0['true_peak_dbtp']:.1f} dBTP",
+        f"G0 {'PASS' if g0['pass'] else 'FAIL'}  {g0['duration_sec']:.2f}s  {lufs_str} LUFS  {peak_str} dBTP",
         f"G2 {'PASS' if g2['pass'] else 'FAIL'}  blank={g2['max_blank_run_frames']}f  freeze={g2['max_freeze_run_sec']:.2f}s",
         f"G3 {'PASS' if g3['pass'] else 'FAIL'}  hold={g3['end_hold_sec']:.2f}s  5.6={g3['final_beat_duration_sec']:.1f}s",
-        f"LOOP {'PASS' if tl['pass'] else 'FAIL'}  MAD={tl['frame_0_vs_last_mad']:.3f}  std={tl['center_band_spatial_std_mean']:.2f}",
+        f"LOOP {'PASS' if tl['pass'] else 'FAIL'}  MAD={mad_str}  std={std_str}",
     ]
     y = 96
     for line in lines:
@@ -640,11 +693,16 @@ def generate_seam_strips(
 
 def generate_teaser_loop_strip(
     teaser_path: Path,
+    total_frames: int,
+    teaser_fps: float,
     loop_mad: float,
     out_path: Path,
 ) -> None:
-    """Assemble 2x3 teaser loop strip (frames 0, 30, 60, 90, 119 + frame 0 with Play pill)."""
-    sample_frames = {0, 30, 60, 90, 119}
+    """Assemble 2x3 teaser loop strip (0, 1/4, 1/2, 3/4, last frame + frame 0 with Play pill)."""
+    n = max(1, total_frames)
+    fps_safe = teaser_fps if teaser_fps > 0 else 30.0
+    sample_list = [0, n // 4, n // 2, (3 * n) // 4, n - 1]
+    sample_frames = set(sample_list)
     tiles_640 = extract_rgb_frames_by_index(teaser_path, sample_frames, width=TeaserTileW, height=TeaserTileH)
     frame0_full = extract_rgb_frames_by_index(teaser_path, {0}, width=PosterW, height=PosterH)[0]
     frame0_with_pill = composite_play_pill_overlay(frame0_full, draw_clearance_ticks=False).resize(
@@ -656,12 +714,9 @@ def generate_teaser_loop_strip(
     badge_font = load_font(13, mono=True)
 
     ordered = [
-        (tiles_640[0], "Frame 0 · 0.00s"),
-        (tiles_640[30], "Frame 30 · 1.00s"),
-        (tiles_640[60], "Frame 60 · 2.00s"),
-        (tiles_640[90], "Frame 90 · 3.00s"),
-        (tiles_640[119], "Frame 119 · 3.97s"),
-        (frame0_with_pill, f"f0 + Play Pill · Loop MAD (f0 vs f119): {loop_mad:.3f}"),
+        (tiles_640[idx], f"Frame {idx} · {idx / fps_safe:.2f}s") for idx in sample_list
+    ] + [
+        (frame0_with_pill, f"f0 + Play Pill · Loop MAD (f0 vs f{n - 1}): {loop_mad:.3f}"),
     ]
     for slot, (tile, label) in enumerate(ordered):
         img = tile.copy()
@@ -699,16 +754,42 @@ def main() -> int:
 
     video_meta = probe_media(args.video)
     teaser_meta = probe_media(args.teaser)
-    poster_img = Image.open(args.poster)
+    with Image.open(args.poster) as poster_raw:
+        poster_img = poster_raw.convert("RGB")
     poster_meta = {"width": poster_img.width, "height": poster_img.height}
 
     fps = video_meta["fps"] if video_meta["fps"] > 0 else 30.0
-    gray_frames = decode_gray_frames(args.video)
-    total_frames = int(gray_frames.shape[0])
-
     g0 = evaluate_g0(video_meta, args.video)
-    g2, luma_mad = evaluate_g2(gray_frames, fps=fps, resolve_at_sec=resolve_at_sec)
-    g3 = evaluate_g3(luma_mad, fps=fps, timeline_data=timeline_data)
+
+    if video_meta["has_video"]:
+        gray_frames = decode_gray_frames(args.video)
+        total_frames = int(gray_frames.shape[0])
+        g2, luma_mad, effective_fps = evaluate_g2(gray_frames, fps=fps, resolve_at_sec=resolve_at_sec)
+        g3 = evaluate_g3(luma_mad, effective_fps=effective_fps, timeline_data=timeline_data)
+    else:
+        total_frames = 0
+        g2 = {
+            "pass": False,
+            "fps": fps,
+            "temporal_stride": 1,
+            "effective_fps": fps,
+            "total_frames": 0,
+            "pre_hold_cutoff_sec": round(resolve_at_sec - 0.1, 3),
+            "max_blank_run_frames": 0,
+            "max_blank_run_sec": 0.0,
+            "max_blank_range": None,
+            "blank_ok": False,
+            "max_freeze_run_frames": 0,
+            "max_freeze_run_sec": 0.0,
+            "freeze_limit_frames": int(round(2.0 * fps)),
+            "freeze_limit_sec": 2.0,
+            "freeze_ok": False,
+            "top_low_motion_runs": [],
+            "luma_std_min": 0.0,
+            "luma_mad_median": 0.0,
+        }
+        g3 = evaluate_g3(np.empty(0, dtype=np.float32), effective_fps=fps, timeline_data=timeline_data)
+
     teaser_loop = evaluate_teaser_loop(args.teaser, teaser_meta)
 
     overall_pass = bool(g0["pass"] and g2["pass"] and g3["pass"] and teaser_loop["pass"])
@@ -732,37 +813,55 @@ def main() -> int:
         },
         "artifacts": {
             "report_json": str(report_path),
-            "contact_sheet_20": str(contact_sheet_path),
+            "contact_sheet_20": str(contact_sheet_path) if video_meta["has_video"] else None,
             "poster_with_play_pill": str(poster_pill_path),
-            "teaser_loop_strip": str(teaser_strip_path),
-            "seam_strips": str(seam_strips_path),
+            "teaser_loop_strip": str(teaser_strip_path) if teaser_meta["has_video"] else None,
+            "seam_strips": str(seam_strips_path) if video_meta["has_video"] else None,
         },
     }
 
-    # Collect exact RGB frame indices needed for contact sheet & seam strips in a single decode pass
-    needed_indices: set[int] = set()
-    for beat in beats:
-        t_sample = float(beat["start"]) + 0.62 * (float(beat["end"]) - float(beat["start"]))
-        needed_indices.add(min(total_frames - 1, max(0, int(round(t_sample * fps)))))
-    needed_indices.add(min(total_frames - 1, max(0, int(round(89.40 * fps)))))
-    for seam_sec, _ in SEAM_SPECS:
-        for delta in (-0.15, 0.0, 0.15, 0.30):
-            needed_indices.add(min(total_frames - 1, max(0, int(round((seam_sec + delta) * fps)))))
+    if video_meta["has_video"] and total_frames > 0:
+        # Collect exact RGB frame indices needed for contact sheet & seam strips in a single decode pass
+        needed_indices: set[int] = set()
+        for beat in beats:
+            t_sample = float(beat["start"]) + 0.62 * (float(beat["end"]) - float(beat["start"]))
+            needed_indices.add(min(total_frames - 1, max(0, int(round(t_sample * fps)))))
+        needed_indices.add(min(total_frames - 1, max(0, int(round(89.40 * fps)))))
+        for seam_sec, _ in SEAM_SPECS:
+            for delta in (-0.15, 0.0, 0.15, 0.30):
+                needed_indices.add(min(total_frames - 1, max(0, int(round((seam_sec + delta) * fps)))))
 
-    captured_tiles = extract_rgb_frames_by_index(args.video, needed_indices, width=TileW, height=TileH)
+        captured_tiles = extract_rgb_frames_by_index(args.video, needed_indices, width=TileW, height=TileH)
+        generate_contact_sheet(captured_tiles, beats, fps=fps, total_frames=total_frames, report=report, out_path=contact_sheet_path)
+        generate_seam_strips(captured_tiles, fps=fps, total_frames=total_frames, out_path=seam_strips_path)
 
-    generate_contact_sheet(captured_tiles, beats, fps=fps, total_frames=total_frames, report=report, out_path=contact_sheet_path)
-    generate_seam_strips(captured_tiles, fps=fps, total_frames=total_frames, out_path=seam_strips_path)
     composite_play_pill_overlay(poster_img, draw_clearance_ticks=True).save(
         poster_pill_path, format="JPEG", quality=92, optimize=True
     )
-    generate_teaser_loop_strip(args.teaser, loop_mad=teaser_loop["frame_0_vs_last_mad"], out_path=teaser_strip_path)
+    if teaser_meta["has_video"] and teaser_loop["total_frames"] > 0:
+        teaser_fps = teaser_meta["fps"] if teaser_meta["fps"] > 0 else 30.0
+        generate_teaser_loop_strip(
+            args.teaser,
+            total_frames=teaser_loop["total_frames"],
+            teaser_fps=teaser_fps,
+            loop_mad=float(teaser_loop["frame_0_vs_last_mad"] or 0.0),
+            out_path=teaser_strip_path,
+        )
 
     report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
 
+    lufs_txt = f"{g0['integrated_lufs']:.2f}" if g0["integrated_lufs"] is not None else "N/A"
+    peak_txt = f"{g0['true_peak_dbtp']:.2f}" if g0["true_peak_dbtp"] is not None else "N/A"
+    mad_txt = f"{teaser_loop['frame_0_vs_last_mad']:.4f}" if teaser_loop["frame_0_vs_last_mad"] is not None else "N/A"
+    std_txt = (
+        f"{teaser_loop['center_band_spatial_std_mean']:.2f}"
+        if teaser_loop["center_band_spatial_std_mean"] is not None
+        else "N/A"
+    )
+
     print(
         f"G0: {'PASS' if g0['pass'] else 'FAIL'} "
-        f"(duration={g0['duration_sec']:.2f}s, LUFS={g0['integrated_lufs']:.2f}, peak={g0['true_peak_dbtp']:.2f} dBTP)"
+        f"(duration={g0['duration_sec']:.2f}s, LUFS={lufs_txt}, peak={peak_txt} dBTP)"
     )
     print(
         f"G2: {'PASS' if g2['pass'] else 'FAIL'} "
@@ -774,8 +873,8 @@ def main() -> int:
     )
     print(
         f"TEASER_LOOP: {'PASS' if teaser_loop['pass'] else 'FAIL'} "
-        f"(duration={teaser_loop['duration_sec']:.2f}s, f0_vs_last_mad={teaser_loop['frame_0_vs_last_mad']:.4f}, "
-        f"center_std={teaser_loop['center_band_spatial_std_mean']:.2f})"
+        f"(duration={teaser_loop['duration_sec']:.2f}s, f0_vs_last_mad={mad_txt}, "
+        f"center_std={std_txt})"
     )
 
     return 0 if overall_pass else 1
