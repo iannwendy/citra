@@ -13,23 +13,29 @@ import csv
 import io
 import json
 import re
+import threading
 import zipfile
 from datetime import UTC, datetime
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from integrity_checker.api.deps import get_current_user, get_db, require_teacher
+from integrity_checker.api.routes.auth import _SlidingWindowRateLimiter
 from integrity_checker.billing.plans import get_user_plan_policy
 from integrity_checker.db.models import Class, User
 from integrity_checker.db.repository import Repository
 
 router = APIRouter()
+
+_CLASS_CREATE_LOCK = threading.Lock()
+_join_code_rate_limiter = _SlidingWindowRateLimiter(max_attempts=15, window_seconds=300.0)
+_student_search_rate_limiter = _SlidingWindowRateLimiter(max_attempts=40, window_seconds=60.0)
 
 
 # ---------------------------------------------------------------------------
@@ -38,11 +44,15 @@ router = APIRouter()
 
 
 class ClassCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     name: str = Field(min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=1000)
 
 
 class ClassUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     name: str | None = Field(default=None, max_length=120)
     description: str | None = Field(default=None, max_length=1000)
 
@@ -60,6 +70,8 @@ class ClassResponse(BaseModel):
 
 
 class JoinClassRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     join_code: str = Field(min_length=3, max_length=30)
 
 
@@ -95,6 +107,8 @@ class ClassAnalyticsResponse(BaseModel):
 
 
 class AddStudentRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     student_id: int
 
 
@@ -437,32 +451,33 @@ def create_class(
     if not clean_name:
         raise HTTPException(status_code=400, detail="Class name cannot be empty")
     policy = get_user_plan_policy(teacher)
-    if teacher.role != "admin" and len(repo.list_teacher_classes(teacher.id)) >= policy.max_classes:
-        raise HTTPException(
-            status_code=402,
-            detail={
-                "message": (
-                    f"Your {policy.name} plan allows up to {policy.max_classes} classes. "
-                    "Upgrade to Ultra for unlimited classes."
-                ),
-                "code": "CLASS_LIMIT_EXCEEDED",
-                "limit": policy.max_classes,
-                "current_tier": policy.tier,
-                "required_tier": "ultra",
-            },
-        )
-    if repo.get_class_by_name(clean_name, teacher_id=teacher.id):
-        raise HTTPException(status_code=400, detail="Class name already exists")
-    try:
-        cls = repo.create_class(
-            name=clean_name,
-            teacher_id=teacher.id,
-            description=request.description,
-        )
-        repo.commit()
-    except IntegrityError as exc:
-        repo.rollback()
-        raise HTTPException(status_code=400, detail="Class name already exists") from exc
+    with _CLASS_CREATE_LOCK:
+        if teacher.role != "admin" and len(repo.list_teacher_classes(teacher.id)) >= policy.max_classes:
+            raise HTTPException(
+                status_code=402,
+                detail={
+                    "message": (
+                        f"Your {policy.name} plan allows up to {policy.max_classes} classes. "
+                        "Upgrade to Ultra for unlimited classes."
+                    ),
+                    "code": "CLASS_LIMIT_EXCEEDED",
+                    "limit": policy.max_classes,
+                    "current_tier": policy.tier,
+                    "required_tier": "ultra",
+                },
+            )
+        if repo.get_class_by_name(clean_name, teacher_id=teacher.id):
+            raise HTTPException(status_code=400, detail="Class name already exists")
+        try:
+            cls = repo.create_class(
+                name=clean_name,
+                teacher_id=teacher.id,
+                description=request.description,
+            )
+            repo.commit()
+        except IntegrityError as exc:
+            repo.rollback()
+            raise HTTPException(status_code=400, detail="Class name already exists") from exc
     return _class_to_response(cls, repo)
 
 
@@ -521,7 +536,17 @@ def delete_class(
     if not cls:
         raise HTTPException(status_code=404, detail="Class not found")
     _ensure_teacher_owns_class(teacher, cls)
+    cls_name = cls.name
     repo.delete_class(class_id)
+    repo.log_security_event(
+        "teacher.class_deleted",
+        actor_id=teacher.id,
+        actor_username=teacher.username,
+        actor_role=teacher.role,
+        target_type="class",
+        target_id=class_id,
+        metadata={"class_name": cls_name},
+    )
     repo.commit()
     return {"status": "deleted", "id": class_id}
 
@@ -602,18 +627,19 @@ def join_class_by_code(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Allow a student (role='user') to self-enroll in a class using its CITRA-XXXX join_code."""
+    """Allow a student (role='user') to self-enroll in a class using its CITRA-XXXXXXXX join_code."""
+    _join_code_rate_limiter.hit(f"join:user:{current_user.id}")
+    if current_user.role != "user":
+        raise HTTPException(
+            status_code=400,
+            detail="Only student accounts can self-enroll using a class join code.",
+        )
     repo = Repository(db)
     cls = repo.get_class_by_join_code(request.join_code)
     if not cls:
         raise HTTPException(
             status_code=404,
             detail="Invalid class join code. Please check the code with your instructor.",
-        )
-    if current_user.role != "user":
-        raise HTTPException(
-            status_code=400,
-            detail="Only student accounts can self-enroll using a class join code.",
         )
     repo.add_student_to_class(cls.id, current_user.id)
     repo.commit()
@@ -628,12 +654,20 @@ def list_available_students(
     db: Session = Depends(get_db),
 ):
     """List enrolled students or search users with role='user' by query >= 2 chars (Contract C1)."""
+    _student_search_rate_limiter.hit(f"search:teacher:{teacher.id}")
     repo = Repository(db)
     safe_limit = max(1, min(50, limit))
+    scoped_institution = (
+        teacher.institution
+        if teacher.role != "admin" and (teacher.institution or "").strip()
+        else None
+    )
     students = repo.search_students_for_teacher(
         teacher_id=teacher.id,
         q=q,
         limit=safe_limit,
+        institution=scoped_institution,
+        restrict_institution=(teacher.role != "admin"),
     )
     return [_student_to_response(s) for s in students]
 
@@ -675,7 +709,23 @@ def add_student_to_class(
             status_code=400,
             detail="Only users with role 'user' can be added as students",
         )
+    teacher_inst = (teacher.institution or "").strip().lower()
+    student_inst = (student.institution or "").strip().lower()
+    if teacher.role != "admin" and (teacher_inst or student_inst) and teacher_inst != student_inst:
+        raise HTTPException(
+            status_code=403,
+            detail="Cannot enroll a student belonging to a different institution.",
+        )
     repo.add_student_to_class(class_id, request.student_id)
+    repo.log_security_event(
+        "teacher.student_added",
+        actor_id=teacher.id,
+        actor_username=teacher.username,
+        actor_role=teacher.role,
+        target_type="class",
+        target_id=class_id,
+        metadata={"student_id": request.student_id, "student_username": student.username},
+    )
     repo.commit()
     return MessageResponse(message=f"Student {student.username} added to class {cls.name}")
 
@@ -697,6 +747,15 @@ def remove_student_from_class(
     _ensure_teacher_owns_class(teacher, cls)
     if not repo.remove_student_from_class(class_id, student_id):
         raise HTTPException(status_code=404, detail="Student is not in this class")
+    repo.log_security_event(
+        "teacher.student_removed",
+        actor_id=teacher.id,
+        actor_username=teacher.username,
+        actor_role=teacher.role,
+        target_type="class",
+        target_id=class_id,
+        metadata={"student_id": student_id},
+    )
     repo.commit()
     return MessageResponse(message="Student removed from class")
 
@@ -704,6 +763,8 @@ def remove_student_from_class(
 @router.get("/classes/{class_id}/essays", response_model=list[ClassEssaySummary])
 def list_class_essays(
     class_id: int,
+    limit: Annotated[int, Query(ge=1, le=500)] = 200,
+    offset: Annotated[int, Query(ge=0)] = 0,
     teacher: User = Depends(require_teacher),
     db: Session = Depends(get_db),
 ):
@@ -713,7 +774,7 @@ def list_class_essays(
     if not cls:
         raise HTTPException(status_code=404, detail="Class not found")
     _ensure_teacher_owns_class(teacher, cls)
-    essays = repo.get_class_essays(class_id)
+    essays = repo.get_class_essays(class_id)[offset : offset + limit]
     students_by_id = repo.get_users_by_ids(
         {essay.user_id for essay in essays if essay.user_id is not None}
     )
@@ -790,6 +851,8 @@ def teacher_dashboard(
 @router.get("/classes/{class_id}/pending-reviews", response_model=list[PendingVerdictItem])
 def list_pending_reviews(
     class_id: int,
+    limit: Annotated[int, Query(ge=1, le=500)] = 200,
+    offset: Annotated[int, Query(ge=0)] = 0,
     teacher: User = Depends(require_teacher),
     db: Session = Depends(get_db),
 ):
@@ -802,7 +865,7 @@ def list_pending_reviews(
     if not cls:
         raise HTTPException(status_code=404, detail="Class not found")
     _ensure_teacher_owns_class(teacher, cls)
-    verdicts = repo.list_pending_reviews_for_class(class_id)
+    verdicts = repo.list_pending_reviews_for_class(class_id)[offset : offset + limit]
     essays_by_id = repo.get_essays_by_ids({v.essay_id for v in verdicts})
     students_by_id = repo.get_users_by_ids(
         {
@@ -932,6 +995,16 @@ def export_class_csv(
     if not cls:
         raise HTTPException(status_code=404, detail="Class not found")
     _ensure_teacher_owns_class(teacher, cls)
+    if teacher.role != "admin":
+        policy = get_user_plan_policy(teacher)
+        if "csv" not in policy.allowed_export_formats:
+            raise HTTPException(
+                status_code=402,
+                detail=(
+                    f"Exporting class CSV reports requires a Pro or Ultra plan. "
+                    f"Your current plan is {policy.name}."
+                ),
+            )
     essays = repo.get_class_essays(class_id)
     students_by_id = repo.get_users_by_ids(
         {essay.user_id for essay in essays if essay.user_id is not None}
@@ -1030,6 +1103,21 @@ def export_class_zip(
     if not cls:
         raise HTTPException(status_code=404, detail="Class not found")
     _ensure_teacher_owns_class(teacher, cls)
+    if teacher.role != "admin":
+        policy = get_user_plan_policy(teacher)
+        if policy.tier != "ultra":
+            raise HTTPException(
+                status_code=402,
+                detail={
+                    "code": "ULTRA_PLAN_REQUIRED",
+                    "message": (
+                        f"Classroom Gradebook & Audit ZIP export is an Ultra feature. "
+                        f"Your current plan is {policy.name}."
+                    ),
+                    "current_tier": policy.tier,
+                    "required_tier": "ultra",
+                },
+            )
 
     essays = repo.get_class_essays(class_id)
     enrolled_students = repo.list_students_in_class(class_id)

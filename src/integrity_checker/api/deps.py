@@ -75,12 +75,23 @@ def get_current_user(
     if raw_api_key:
         api_key_row = repo.get_active_api_key_by_raw(raw_api_key)
         if not api_key_row:
-            raise HTTPException(status_code=401, detail="Invalid or revoked API key")
+            raise HTTPException(status_code=401, detail="Invalid, expired, or revoked API key")
         user = db.get(User, api_key_row.user_id)
         if not user:
             raise HTTPException(status_code=401, detail="User not found")
         if not user.is_active:
             raise HTTPException(status_code=403, detail="Account is deactivated")
+        # Enforce active subscription/role eligibility on every API-key authenticated request
+        from integrity_checker.billing.plans import ensure_user_quota_current, get_user_plan_policy
+
+        if ensure_user_quota_current(user):
+            db.flush()
+        policy = get_user_plan_policy(user)
+        if user.role not in ("teacher", "admin") and policy.tier == "basic":
+            raise HTTPException(
+                status_code=403,
+                detail="API key access requires an active Pro, Ultra, Teacher, or Admin account.",
+            )
         now_utc = datetime.now(UTC)
         prev_used = api_key_row.last_used_at
         if prev_used is not None and prev_used.tzinfo is None:
@@ -113,9 +124,9 @@ def get_current_user(
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=401, detail="Invalid token payload") from exc
 
-    # Verify session exists and is not expired
+    # Verify session exists, belongs to token subject, and is not expired
     session_record = repo.get_session_by_token(token)
-    if not session_record:
+    if not session_record or session_record.user_id != user_id:
         raise HTTPException(status_code=401, detail="Session not found")
 
     # Compare datetimes - handle naive vs aware

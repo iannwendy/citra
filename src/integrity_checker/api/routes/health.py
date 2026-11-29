@@ -11,10 +11,12 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from pydantic import Field
 from sqlalchemy import text
+from sqlalchemy.orm import Session
 
-from integrity_checker.api.deps import require_admin
-from integrity_checker.config import get_settings, is_test_runtime
+from integrity_checker.api.deps import get_db, require_admin
+from integrity_checker.config import get_settings, is_production_env, is_test_runtime
 from integrity_checker.db.models import User
+from integrity_checker.db.repository import Repository
 from integrity_checker.db.session import get_engine
 from integrity_checker.extraction import GROBID_STATUS, get_grobid_manager
 from integrity_checker.logging import get_logger
@@ -78,7 +80,7 @@ def _probe_grobid_health_sync() -> GrobidHealthStatus:
         )
     except Exception as exc:
         # Log internally, don't expose exception details to client
-        logger.warning("GROBID health check failed: %s", exc)
+        logger.warning("GROBID health check failed: {}", exc)
         return GrobidHealthStatus(
             available=False,
             status="error",
@@ -130,8 +132,24 @@ def _probe_database_health_sync() -> dict[str, Any]:
             conn.execute(text("SELECT 1"))
         return {"ok": True}
     except Exception as exc:
-        logger.error("Database health check failed: %s", exc)
+        logger.error("Database health check failed: {}", exc)
         return {"ok": False, "error": "Database unavailable"}
+
+
+def _sanitize_grobid_health_for_public(status: GrobidHealthStatus) -> GrobidHealthStatus:
+    """Strip internal container IDs, stats, and URLs on public health endpoints in production."""
+    if is_production_env():
+        return GrobidHealthStatus(
+            available=status.available,
+            status=status.status,
+            container_running=status.container_running,
+            container_id=None,
+            parser_mode=status.parser_mode,
+            cache_enabled=status.cache_enabled,
+            stats=None,
+            message="GROBID is healthy" if status.available else "Using built-in parser",
+        )
+    return status
 
 
 @router.get("/health", response_model=HealthCheckResponse)
@@ -142,11 +160,12 @@ async def health() -> Any:
         asyncio.to_thread(_probe_database_health_sync),
     )
     overall_ok = bool(db_status.get("ok"))
+    is_public_prod = is_production_env()
     payload = HealthCheckResponse(
         status="ok" if overall_ok else "degraded",
-        version=settings.app.version,
+        version="redacted" if is_public_prod else settings.app.version,
         disclaimer=settings.disclaimer.short,
-        grobid=grobid_status,
+        grobid=_sanitize_grobid_health_for_public(grobid_status),
         database=db_status,
     )
     if not overall_ok:
@@ -157,22 +176,44 @@ async def health() -> Any:
 @router.get("/health/grobid")
 async def grobid_health() -> GrobidHealthStatus:
     """GROBID health endpoint."""
-    return await _get_grobid_health_async()
+    return _sanitize_grobid_health_for_public(await _get_grobid_health_async())
 
 
 @router.post("/health/grobid/start", dependencies=[Depends(require_admin)])
-def grobid_start(admin: User = Depends(require_admin)) -> dict:
+def grobid_start(
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict:
     """Start GROBID container. Requires admin authentication."""
+    repo = Repository(db)
     try:
         manager = get_grobid_manager(auto_start=True)
         _invalidate_grobid_health_cache()
+        repo.log_security_event(
+            "admin.grobid_start",
+            actor_id=admin.id,
+            actor_username=admin.username,
+            actor_role=admin.role,
+            target_type="service",
+            metadata={"status": manager.status.value, "success": True},
+        )
+        repo.commit()
         return {
             "success": True,
             "status": manager.status.value,
             "message": "GROBID container started",
         }
     except Exception as exc:
-        logger.error("Failed to start GROBID container: %s", exc)
+        logger.error("Failed to start GROBID container: {}", exc)
+        repo.log_security_event(
+            "admin.grobid_start",
+            actor_id=admin.id,
+            actor_username=admin.username,
+            actor_role=admin.role,
+            target_type="service",
+            metadata={"success": False},
+        )
+        repo.commit()
         return {
             "success": False,
             "status": "error",
@@ -181,19 +222,41 @@ def grobid_start(admin: User = Depends(require_admin)) -> dict:
 
 
 @router.post("/health/grobid/stop", dependencies=[Depends(require_admin)])
-def grobid_stop(admin: User = Depends(require_admin)) -> dict:
+def grobid_stop(
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict:
     """Stop GROBID container. Requires admin authentication."""
+    repo = Repository(db)
     try:
         manager = get_grobid_manager()
         success = manager.stop()
         _invalidate_grobid_health_cache()
+        repo.log_security_event(
+            "admin.grobid_stop",
+            actor_id=admin.id,
+            actor_username=admin.username,
+            actor_role=admin.role,
+            target_type="service",
+            metadata={"success": bool(success)},
+        )
+        repo.commit()
         return {
             "success": success,
             "status": "stopped" if success else "error",
             "message": "GROBID container stopped" if success else "Failed to stop",
         }
     except Exception as exc:
-        logger.error("Failed to stop GROBID container: %s", exc)
+        logger.error("Failed to stop GROBID container: {}", exc)
+        repo.log_security_event(
+            "admin.grobid_stop",
+            actor_id=admin.id,
+            actor_username=admin.username,
+            actor_role=admin.role,
+            target_type="service",
+            metadata={"success": False},
+        )
+        repo.commit()
         return {
             "success": False,
             "status": "error",

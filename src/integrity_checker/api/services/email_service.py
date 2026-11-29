@@ -13,18 +13,19 @@ import html
 import logging
 import os
 import smtplib
+import ssl
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from email.policy import SMTP as SMTP_EMAIL_POLICY
 from email.utils import formataddr, formatdate, make_msgid
 
-from integrity_checker.config import get_settings, is_test_runtime
+from integrity_checker.config import get_settings, is_production_env, is_test_runtime
 
 logger = logging.getLogger(__name__)
 
-# Domains reserved by RFC 2606 / test suites that should not be routed to external Gmail
-# (avoids bounce-back emails to the sender's Gmail inbox during automated tests).
+# Domains reserved by RFC 2606 / local test suites that should not be routed to external SMTP.
 _RESERVED_TEST_DOMAINS = (
     "@example.com",
     "@example.org",
@@ -32,8 +33,27 @@ _RESERVED_TEST_DOMAINS = (
     "@test.local",
     "@citra.test",
     "@localhost",
+)
+_TEST_ONLY_RESERVED_DOMAINS = (
     "@university.edu.vn",
 )
+
+
+def _mask_email_for_log(email_addr: str) -> str:
+    """Return privacy-safe masked email address for logs (e.g. a***@example.com)."""
+    clean = (email_addr or "").strip()
+    if "@" not in clean:
+        return "<redacted>"
+    local, domain = clean.split("@", 1)
+    prefix = local[0] if local else "*"
+    return f"{prefix}***@{domain}"
+
+
+def _reject_header_injection(field_name: str, value: str) -> str:
+    """Reject CR/LF/NUL characters in SMTP header values (CWE-93 defense-in-depth)."""
+    if any(ch in value for ch in ("\r", "\n", "\x00")):
+        raise ValueError(f"Invalid control character in email header '{field_name}'")
+    return value
 
 
 @dataclass
@@ -53,7 +73,11 @@ class SentEmailMessage:
 
 def _is_reserved_test_email(email: str) -> bool:
     lowered = email.strip().lower()
-    return any(lowered.endswith(domain) for domain in _RESERVED_TEST_DOMAINS)
+    if any(lowered.endswith(domain) for domain in _RESERVED_TEST_DOMAINS):
+        return True
+    if is_test_runtime() and any(lowered.endswith(domain) for domain in _TEST_ONLY_RESERVED_DOMAINS):
+        return True
+    return False
 
 
 def _render_scholarly_email_shell(
@@ -274,9 +298,11 @@ class EmailService:
     ) -> SentEmailMessage:
         """Send a multipart (text + HTML) email via Gmail SMTP and record in outbox."""
         settings = get_settings()
+        safe_to = _reject_header_injection("To", to_email.strip())
+        safe_subject = _reject_header_injection("Subject", subject)
         record = SentEmailMessage(
-            to_email=to_email,
-            subject=subject,
+            to_email=safe_to,
+            subject=safe_subject,
             html_body=html_body,
             text_body=text_body,
             template_type=template_type,
@@ -285,15 +311,22 @@ class EmailService:
             delivered_via_smtp=False,
         )
 
-        # Keep last 100 emails in memory for dev/test & diagnostics only (never in production)
+        # Keep last 100 emails in memory for explicit dev/test environments ONLY —
+        # NEVER in production or staging regardless of DEMO_USERS_ENABLED (SEC-CRIT-01).
         raw_cfg_env = getattr(getattr(settings, "app", None), "env", "")
         cfg_env = raw_cfg_env if isinstance(raw_cfg_env, str) else ""
         app_env = (os.getenv("APP_ENV") or cfg_env).strip().lower()
-        demo_enabled = os.getenv("DEMO_USERS_ENABLED", "").strip().lower() in ("true", "1", "yes")
-        if app_env not in ("production", "prod", "live") or demo_enabled:
+        is_dev_or_test_env = (
+            not is_production_env(app_env)
+            and app_env not in ("staging", "stage", "preprod", "uat")
+            and (app_env in ("", "development", "dev", "test", "testing") or is_test_runtime())
+        )
+        if is_dev_or_test_env:
             if len(self.outbox) >= 100:
                 self.outbox.pop(0)
             self.outbox.append(record)
+
+        masked_to = _mask_email_for_log(to_email)
 
         # Skip external network SMTP in pytest (unless force_smtp=True) or reserved RFC 2606 domains
         if (is_test_runtime() and not force_smtp) or (
@@ -302,35 +335,39 @@ class EmailService:
             logger.info(
                 "Email captured in outbox (template=%s, to=%s, test_mode=%s)",
                 template_type,
-                to_email,
+                masked_to,
                 is_test_runtime(),
             )
             return record
 
         if not settings.email.enabled:
-            logger.info("Email sending disabled in config; captured in outbox for %s", to_email)
+            logger.info("Email sending disabled in config; skipped SMTP for %s", masked_to)
             return record
 
         smtp_password = settings.email.normalized_password
         if not smtp_password:
             logger.warning(
-                "SMTP_PASSWORD is not configured; email to %s captured in outbox only.",
-                to_email,
+                "SMTP_PASSWORD is not configured; email to %s was not delivered via SMTP.",
+                masked_to,
             )
             return record
 
-        from_addr_formatted = formataddr((settings.email.from_name, settings.email.from_email))
+        safe_to = _reject_header_injection("To", to_email.strip())
+        safe_subject = _reject_header_injection("Subject", subject)
+        safe_from_email = _reject_header_injection("From", settings.email.from_email.strip())
+        safe_from_name = _reject_header_injection("From-Name", settings.email.from_name)
+        from_addr_formatted = formataddr((safe_from_name, safe_from_email))
         from_domain = (
-            settings.email.from_email.split("@", 1)[1].strip()
-            if "@" in settings.email.from_email
+            safe_from_email.split("@", 1)[1].strip()
+            if "@" in safe_from_email
             else "citra.io.vn"
         )
 
-        msg = MIMEMultipart("alternative")
-        msg["Subject"] = subject
+        msg = MIMEMultipart("alternative", policy=SMTP_EMAIL_POLICY)
+        msg["Subject"] = safe_subject
         msg["From"] = from_addr_formatted
         msg["Reply-To"] = from_addr_formatted
-        msg["To"] = to_email
+        msg["To"] = safe_to
         msg["Date"] = formatdate(localtime=True)
         msg["Message-ID"] = make_msgid(domain=from_domain)
 
@@ -340,24 +377,25 @@ class EmailService:
         host = settings.email.smtp_host
         port = settings.email.smtp_port
         user = settings.email.smtp_user
+        tls_ctx = ssl.create_default_context()
 
         try:
             if port == 465:
-                with smtplib.SMTP_SSL(host, port, timeout=20) as server:
+                with smtplib.SMTP_SSL(host, port, timeout=20, context=tls_ctx) as server:
                     server.login(user, smtp_password)
-                    server.sendmail(settings.email.from_email, [to_email], msg.as_string())
+                    server.sendmail(safe_from_email, [safe_to], msg.as_string())
             else:
                 with smtplib.SMTP(host, port, timeout=20) as server:
                     server.ehlo()
-                    server.starttls()
+                    server.starttls(context=tls_ctx)
                     server.ehlo()
                     server.login(user, smtp_password)
-                    server.sendmail(settings.email.from_email, [to_email], msg.as_string())
+                    server.sendmail(safe_from_email, [safe_to], msg.as_string())
 
             record.delivered_via_smtp = True
-            logger.info("Sent %s HTML email via SMTP to %s", template_type, to_email)
+            logger.info("Sent %s HTML email via SMTP to %s", template_type, masked_to)
         except Exception as exc:
-            logger.error("Failed to send %s email to %s via SMTP: %s", template_type, to_email, exc)
+            logger.error("Failed to send %s email to %s via SMTP: %s", template_type, masked_to, type(exc).__name__)
             raise
 
         return record

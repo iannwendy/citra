@@ -149,6 +149,9 @@ class SecurityHeadersMiddleware:
             await self.app(scope, receive, send)
             return
 
+        path = scope.get("path", "")
+        is_avatar_path = isinstance(path, str) and path.startswith("/api/avatars")
+
         async def _send_with_headers(message: Message) -> None:
             if message.get("type") == "http.response.start":
                 raw_headers = list(message.get("headers") or [])
@@ -156,6 +159,10 @@ class SecurityHeadersMiddleware:
                 for key_bytes, val_bytes in self._DEFAULT_HEADERS:
                     if key_bytes not in existing:
                         raw_headers.append((key_bytes, val_bytes))
+                if is_avatar_path and b"content-security-policy" not in existing:
+                    raw_headers.append(
+                        (b"content-security-policy", b"default-src 'none'; sandbox")
+                    )
                 message = {**message, "headers": raw_headers}
             await send(message)
 
@@ -293,6 +300,11 @@ def create_app() -> FastAPI:
     allowed_origins = os.getenv("CORS_ALLOWED_ORIGINS", "")
     if allowed_origins:
         origins = [o.strip() for o in allowed_origins.split(",") if o.strip()]
+    elif is_prod:
+        origins = []
+        logger.warning(
+            "CORS_ALLOWED_ORIGINS is not set in production; failing closed with empty CORS allowlist."
+        )
     else:
         origins = [
             "http://localhost:3000",
@@ -307,8 +319,17 @@ def create_app() -> FastAPI:
         CORSMiddleware,
         allow_origins=origins,
         allow_credentials=allow_credentials,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "X-API-Key",
+            "X-Request-ID",
+            "Accept",
+            "Accept-Language",
+            "Cache-Control",
+        ],
+        expose_headers=["X-Request-ID", "Content-Disposition"],
     )
     app.add_middleware(SSEPassthroughGZipMiddleware, minimum_size=1000)
     app.add_middleware(SecurityHeadersMiddleware)

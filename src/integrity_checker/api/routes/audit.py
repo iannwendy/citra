@@ -94,3 +94,47 @@ def get_audit_stats(
     """Return accurate SQL total_events and unique_actors counts across all audit_logs."""
     del admin
     return Repository(db).get_audit_stats(user_filter=user)
+
+
+@router.get("/security-events")
+def list_security_events(
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    event_type: str | None = Query(None, max_length=80),
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    """List append-only security audit events (admin only)."""
+    import json
+
+    del admin
+    rows = Repository(db).list_security_events(
+        limit=limit,
+        offset=offset,
+        action=event_type,
+    )
+    out: list[dict] = []
+    for r in rows:
+        meta = None
+        if r.metadata_json:
+            try:
+                meta = json.loads(r.metadata_json)
+            except (json.JSONDecodeError, TypeError):
+                meta = None
+        out.append(
+            {
+                "id": r.id,
+                "action": r.action,
+                "event_type": r.action,
+                "actor_id": r.actor_id,
+                "actor_username": r.actor_username,
+                "actor_role": r.actor_role,
+                "target_type": r.target_type,
+                "target_id": r.target_id,
+                "ip_address": r.ip_address,
+                "request_id": r.request_id,
+                "metadata": meta,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+        )
+    return out

@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -105,20 +106,35 @@ def get_system_health(
     }
 
 
+class CircuitBreakerResetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source: str | None = Field(default=None, max_length=64)
+
+
 @router.post("/circuit-breakers/reset")
 def reset_circuit_breakers(
-    payload: dict[str, Any] | None = Body(default=None),
+    payload: CircuitBreakerResetRequest | None = Body(default=None),
     admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Reset a single named upstream circuit breaker or all tracked breakers back to CLOSED."""
-    del admin
     registry = ensure_enabled_sources_registered(
         get_circuit_breaker_registry(),
         get_settings(),
     )
-    raw_source = payload.get("source") if isinstance(payload, dict) else None
+    raw_source = payload.source if payload is not None else None
     source_name = str(raw_source).strip() if raw_source else None
     reset_sources = registry.reset(source=source_name)
+    repo = Repository(db)
+    repo.log_security_event(
+        "admin.circuit_breakers_reset",
+        actor_id=admin.id,
+        actor_username=admin.username,
+        actor_role=admin.role,
+        target_type="circuit_breaker",
+        metadata={"source": source_name, "reset_sources": reset_sources},
+    )
+    repo.commit()
     return {
         "status": "ok",
         "reset_sources": reset_sources,

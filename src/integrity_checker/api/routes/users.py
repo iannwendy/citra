@@ -9,9 +9,20 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime, timedelta
+from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Header, HTTPException, UploadFile
-from pydantic import BaseModel, EmailStr, Field
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+)
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy.orm import Session as SqlSession
 
 from integrity_checker.api.deps import get_current_user, get_db, require_admin
@@ -21,11 +32,14 @@ from integrity_checker.api.routes.auth import (
     _create_token,
     _dispatch_email_task,
     _ensure_utc,
+    _extract_client_ip,
     _hash_password,
     _is_reserved_username,
     _is_valid_username_format,
     _optional_background_tasks,
+    _optional_http_request,
     _resend_activation_rate_limiter,
+    _SlidingWindowRateLimiter,
     _verify_password,
 )
 from integrity_checker.api.services.avatar_service import get_avatar_service
@@ -38,46 +52,52 @@ from integrity_checker.billing.plans import (
 from integrity_checker.config import get_settings, is_test_runtime
 from integrity_checker.db.models import VALID_USER_ROLES, User
 from integrity_checker.db.models import Session as SessionModel
-from integrity_checker.db.repository import Repository
+from integrity_checker.db.repository import Repository, hash_session_token
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+
+_sensitive_user_action_limiter = _SlidingWindowRateLimiter(max_attempts=10, window_seconds=60.0)
 
 
 # ---------- Schemas ----------
 
 
 class UserCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     username: str = Field(min_length=3, max_length=50)
     password: str = Field(min_length=6, max_length=128)
     email: EmailStr | None = None
     full_name: str | None = Field(default=None, max_length=120)
-    role: str = "user"
+    role: str = Field(default="user", max_length=30)
     is_active: bool = True
     institution: str | None = Field(default=None, max_length=255)
     can_override_verdicts: bool | None = None
-    plan_tier: str | None = None
+    plan_tier: str | None = Field(default=None, max_length=30)
 
 
 class UserUpdate(BaseModel):
     """Admin full-update — all fields optional except what's being changed."""
 
+    model_config = ConfigDict(extra="forbid")
     username: str | None = Field(default=None, min_length=3, max_length=50)
     password: str | None = Field(default=None, min_length=6, max_length=128)
     email: EmailStr | None = None
     full_name: str | None = Field(default=None, max_length=120)
-    role: str | None = None
+    role: str | None = Field(default=None, max_length=30)
     is_active: bool | None = None
     institution: str | None = Field(default=None, max_length=255)
     can_override_verdicts: bool | None = None
-    plan_tier: str | None = None
+    plan_tier: str | None = Field(default=None, max_length=30)
 
 
 class UserSelfUpdate(BaseModel):
     """Self-service profile update — allows one-time username setup for Google accounts."""
 
+    model_config = ConfigDict(extra="forbid")
     username: str | None = Field(default=None, min_length=3, max_length=50)
     email: EmailStr | None = None
+    current_password: str | None = Field(default=None, max_length=256)
     full_name: str | None = Field(default=None, max_length=120)
     complete_onboarding: bool | None = None
     privacy_consent: bool | None = None
@@ -87,17 +107,20 @@ class UserSelfUpdate(BaseModel):
 class DeleteMyAccountRequest(BaseModel):
     """Confirmation payload for self-service account deletion & consent withdrawal."""
 
-    current_password: str | None = None
-    confirm_username: str | None = None
+    model_config = ConfigDict(extra="forbid")
+    current_password: str | None = Field(default=None, max_length=256)
+    confirm_username: str | None = Field(default=None, max_length=50)
 
 
 class PasswordChange(BaseModel):
-    current_password: str | None = None
+    model_config = ConfigDict(extra="forbid")
+    current_password: str | None = Field(default=None, max_length=256)
     new_password: str = Field(min_length=6, max_length=128)
 
 
 class PasswordSetupEmailRequest(BaseModel):
-    lang: str = "vi"
+    model_config = ConfigDict(extra="forbid")
+    lang: str = Field(default="vi", max_length=10)
 
 
 class PasswordChangeResponse(BaseModel):
@@ -138,7 +161,9 @@ class MessageResponse(BaseModel):
 
 
 class ApiKeyCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=120)
+    expires_in_days: int = Field(default=90, ge=1, le=365)
 
 
 # ---------- Helpers ----------
@@ -190,12 +215,15 @@ def _to_response(user: User) -> UserResponse:
 
 @router.get("", response_model=list[UserResponse])
 def list_users(
+    limit: Annotated[int, Query(ge=1, le=500)] = 200,
+    offset: Annotated[int, Query(ge=0)] = 0,
     admin: User = Depends(require_admin),
     db=Depends(get_db),
 ):
-    """List all users (admin only)."""
+    """List users with bounded pagination (admin only)."""
+    _ = admin
     repo = Repository(db)
-    users = repo.get_all_users()
+    users = repo.get_all_users(limit=limit, offset=offset)
     return [_to_response(u) for u in users]
 
 
@@ -251,6 +279,15 @@ def create_user(
         raw_activation_token, _ = repo.create_auth_token(
             user.id, "activation", expires_at
         )
+    repo.log_security_event(
+        "admin.user_created",
+        actor_id=admin.id,
+        actor_username=admin.username,
+        actor_role=admin.role,
+        target_type="user",
+        target_id=user.id,
+        metadata={"username": user.username, "role": user.role, "plan_tier": user.plan_tier},
+    )
     repo.commit()
     if clean_email and raw_activation_token is not None:
         _dispatch_email_task(
@@ -363,6 +400,16 @@ def update_user(
         or "email" in update_data
     ):
         repo.delete_user_sessions(user_id)
+        repo.revoke_user_api_keys(user_id)
+    repo.log_security_event(
+        "admin.user_updated",
+        actor_id=admin.id,
+        actor_username=admin.username,
+        actor_role=admin.role,
+        target_type="user",
+        target_id=user_id,
+        metadata={"fields": sorted(k for k in update_data if k != "password_hash")},
+    )
     repo.commit()
     return _to_response(user)
 
@@ -370,6 +417,7 @@ def update_user(
 @router.delete("/me", response_model=MessageResponse)
 def delete_my_account(
     request: DeleteMyAccountRequest | None = None,
+    http_request: Request | None = Depends(_optional_http_request),
     current_user: User = Depends(get_current_user),
     db=Depends(get_db),
 ):
@@ -378,6 +426,7 @@ def delete_my_account(
     NOTE: Registered BEFORE ``DELETE /{user_id}`` so FastAPI matches ``/me`` as a
     literal segment instead of parsing ``"me"`` as an integer ``user_id``.
     """
+    _sensitive_user_action_limiter.hit(f"delete_me:{current_user.id}")
     repo = Repository(db)
 
     if current_user.role == "admin":
@@ -410,7 +459,17 @@ def delete_my_account(
                 detail="Please enter your exact username to confirm account deletion.",
             )
 
+    repo.log_security_event(
+        "user.self_deleted",
+        actor_id=current_user.id,
+        actor_username=current_user.username,
+        actor_role=current_user.role,
+        target_type="user",
+        target_id=current_user.id,
+        ip_address=_extract_client_ip(http_request),
+    )
     repo.delete_user_sessions(current_user.id)
+    repo.revoke_user_api_keys(current_user.id)
     success = repo.delete_user(current_user.id)
     if not success:
         raise HTTPException(status_code=404, detail="User not found")
@@ -435,10 +494,22 @@ def delete_user(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
+    target_username = user.username
+    target_role = user.role
+
     # Best-effort: clean up avatar file
     if user.avatar_path:
         get_avatar_service().delete(user.avatar_path)
 
+    repo.log_security_event(
+        "admin.user_deleted",
+        actor_id=admin.id,
+        actor_username=admin.username,
+        actor_role=admin.role,
+        target_type="user",
+        target_id=user_id,
+        metadata={"deleted_username": target_username, "deleted_role": target_role},
+    )
     success = repo.delete_user(user_id)
     if not success:
         raise HTTPException(status_code=404, detail="User not found")
@@ -521,6 +592,17 @@ def update_me(
                     status_code=400,
                     detail="Email address is linked to Google Sign-In and cannot be changed.",
                 )
+            has_local_password = "local" in provider and bool(current_user.password_hash)
+            # Rate-limit BEFORE bcrypt verification to prevent unlimited password brute-force / CPU DoS
+            _sensitive_user_action_limiter.hit(f"email_change_pw:{current_user.id}")
+            if has_local_password:
+                if not request.current_password or not _verify_password(
+                    request.current_password, current_user.password_hash
+                ):
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Current password is required to change your email address.",
+                    )
             _resend_activation_rate_limiter.hit(f"email_change:{current_user.id}")
             if not is_test_runtime():
                 latest_tok = repo.get_latest_auth_token_for_user(
@@ -560,8 +642,12 @@ def update_me(
                 SessionModel.user_id == current_user.id
             )
             if current_bearer:
-                sess_query = sess_query.filter(SessionModel.token != current_bearer)
+                current_hashed = hash_session_token(current_bearer)
+                sess_query = sess_query.filter(
+                    SessionModel.token.notin_([current_hashed, current_bearer])
+                )
             sess_query.delete(synchronize_session=False)
+            repo.revoke_user_api_keys(current_user.id)
 
             settings = get_settings()
             expires_at = datetime.now(UTC) + timedelta(
@@ -569,6 +655,14 @@ def update_me(
             )
             raw_activation_token, _ = repo.create_auth_token(
                 current_user.id, "activation", expires_at
+            )
+            repo.log_security_event(
+                "user.email_changed",
+                actor_id=current_user.id,
+                actor_username=current_user.username,
+                actor_role=current_user.role,
+                target_type="user",
+                target_id=current_user.id,
             )
         repo.commit()
         if email_changed_to is not None and raw_activation_token is not None:
@@ -596,8 +690,11 @@ async def upload_my_avatar(
     db=Depends(get_db),
 ):
     """Upload avatar for the current user. Max 2MB, JPG/PNG/WEBP only."""
+    import asyncio
+
     from integrity_checker.api.services.avatar_service import MAX_BYTES
 
+    _sensitive_user_action_limiter.hit(f"avatar_upload:{current_user.id}")
     avatar_svc = get_avatar_service()
     mime = file.content_type or ""
 
@@ -617,12 +714,14 @@ async def upload_my_avatar(
         chunks.append(chunk)
     content = b"".join(chunks)
 
-    try:
+    def _validate_and_save() -> str:
         avatar_svc.validate(mime, len(content), content)
+        return avatar_svc.save(current_user.id, content, mime)
+
+    try:
+        avatar_url = await asyncio.to_thread(_validate_and_save)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    avatar_url = avatar_svc.save(current_user.id, content, mime)
 
     repo = Repository(db)
     user = repo.update_user(current_user.id, avatar_path=avatar_url)
@@ -652,15 +751,17 @@ def delete_my_avatar(
 @router.post("/me/password", response_model=PasswordChangeResponse)
 def change_my_password(
     request: PasswordChange,
+    http_request: Request | None = Depends(_optional_http_request),
     current_user: User = Depends(get_current_user),
     db=Depends(get_db),
 ):
-    """Change or set current user's password.
+    """Change or set current user's password and revoke all prior sessions and API keys.
 
     - If the user already has a local password (`has_password=True`), `current_password` is required.
     - If the user signed in via Google only (`auth_provider=='google'`), `current_password` is not required
       for setting their initial password, and `auth_provider` is upgraded to `'local,google'`.
     """
+    _sensitive_user_action_limiter.hit(f"change_pw:{current_user.id}")
     provider = getattr(current_user, "auth_provider", None) or "local"
     has_password = "local" in provider
 
@@ -684,8 +785,18 @@ def change_my_password(
         update_fields["google_onboarded"] = True
     updated_user = repo.update_user(current_user.id, **update_fields) or current_user
     repo.delete_user_sessions(current_user.id)
+    repo.revoke_user_api_keys(current_user.id)
     new_token, expires_at = _create_token(updated_user)
     repo.create_session(current_user.id, new_token, expires_at)
+    repo.log_security_event(
+        "user.password_changed",
+        actor_id=current_user.id,
+        actor_username=current_user.username,
+        actor_role=current_user.role,
+        target_type="user",
+        target_id=current_user.id,
+        ip_address=_extract_client_ip(http_request),
+    )
     repo.session.flush()
     repo.commit()
     return PasswordChangeResponse(
@@ -775,6 +886,7 @@ def list_my_api_keys(
             "key_prefix": k.key_prefix,
             "created_at": k.created_at.isoformat() if k.created_at else None,
             "last_used_at": k.last_used_at.isoformat() if k.last_used_at else None,
+            "expires_at": k.expires_at.isoformat() if k.expires_at is not None else None,
             "is_active": bool(k.is_active),
         }
         for k in keys
@@ -806,7 +918,18 @@ def create_my_api_key(
             status_code=400,
             detail="Maximum of 25 active API keys per account reached. Please revoke an unused key first.",
         )
-    raw_key, key_row = repo.create_api_key(current_user.id, cleaned_name)
+    raw_key, key_row = repo.create_api_key(
+        current_user.id, cleaned_name, expires_in_days=request.expires_in_days
+    )
+    repo.log_security_event(
+        "user.api_key_created",
+        actor_id=current_user.id,
+        actor_username=current_user.username,
+        actor_role=current_user.role,
+        target_type="api_key",
+        target_id=key_row.id,
+        metadata={"name": cleaned_name, "expires_in_days": request.expires_in_days},
+    )
     repo.commit()
 
     return {
@@ -816,6 +939,7 @@ def create_my_api_key(
         "raw_key": raw_key,
         "created_at": key_row.created_at.isoformat() if key_row.created_at else None,
         "last_used_at": None,
+        "expires_at": key_row.expires_at.isoformat() if key_row.expires_at is not None else None,
         "is_active": bool(key_row.is_active),
     }
 
@@ -831,5 +955,13 @@ def revoke_my_api_key(
     revoked = repo.revoke_api_key(current_user.id, key_id)
     if not revoked:
         raise HTTPException(status_code=404, detail="API key not found")
+    repo.log_security_event(
+        "user.api_key_revoked",
+        actor_id=current_user.id,
+        actor_username=current_user.username,
+        actor_role=current_user.role,
+        target_type="api_key",
+        target_id=key_id,
+    )
     repo.commit()
     return {"message": "API key revoked", "id": key_id}

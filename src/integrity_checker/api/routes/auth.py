@@ -17,7 +17,7 @@ import bcrypt
 import httpx
 import jwt
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session as SqlSession
 
@@ -79,8 +79,31 @@ def _is_reserved_username(username: str) -> bool:
     return normalized in _RESERVED_USERNAMES or normalized in _get_hardcoded_users()
 
 
-def _validate_password(password: str) -> None:
-    """Validate password against null bytes, pure whitespace, and bcrypt 72-byte limit."""
+_COMMON_WEAK_PASSWORDS: frozenset[str] = frozenset(
+    {
+        "password",
+        "password1",
+        "password123",
+        "12345678",
+        "123456789",
+        "1234567890",
+        "qwerty123",
+        "qwertyuiop",
+        "admin1234",
+        "welcome1",
+        "welcome123",
+        "letmein1",
+        "iloveyou",
+        "abc12345",
+        "citra123",
+        "citra2026",
+        "student123",
+    }
+)
+
+
+def _validate_password(password: str, *, min_length: int = 8) -> None:
+    """Validate password against null bytes, whitespace, min length, common passwords, and bcrypt 72-byte limit."""
     if "\x00" in password:
         raise HTTPException(
             status_code=400,
@@ -91,10 +114,20 @@ def _validate_password(password: str) -> None:
             status_code=400,
             detail="Password cannot be blank or whitespace only.",
         )
+    if len(password) < min_length:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Password must be at least {min_length} characters long.",
+        )
     if len(password.encode("utf-8")) > 72:
         raise HTTPException(
             status_code=400,
             detail="Password cannot exceed 72 UTF-8 bytes.",
+        )
+    if password.strip().lower() in _COMMON_WEAK_PASSWORDS:
+        raise HTTPException(
+            status_code=400,
+            detail="This password is too common. Please choose a stronger password.",
         )
 
 
@@ -206,6 +239,7 @@ class _SlidingWindowRateLimiter:
                 globals().get("_register_rate_limiter"),
                 globals().get("_resend_activation_rate_limiter"),
                 globals().get("_forgot_password_rate_limiter"),
+                globals().get("_token_verify_rate_limiter"),
             ):
                 if sibling is not None and sibling is not self:
                     sibling.clear_all()
@@ -216,6 +250,7 @@ _login_ip_rate_limiter = _SlidingWindowRateLimiter(max_attempts=30, window_secon
 _register_rate_limiter = _SlidingWindowRateLimiter(max_attempts=5, window_seconds=60.0)
 _resend_activation_rate_limiter = _SlidingWindowRateLimiter(max_attempts=5, window_seconds=60.0)
 _forgot_password_rate_limiter = _SlidingWindowRateLimiter(max_attempts=5, window_seconds=60.0)
+_token_verify_rate_limiter = _SlidingWindowRateLimiter(max_attempts=10, window_seconds=60.0)
 
 _DUMMY_BCRYPT_HASH: bytes = bcrypt.hashpw(
     b"citra-dummy-timing-equalizer-password", bcrypt.gensalt()
@@ -237,7 +272,9 @@ def _normalize_valid_ip(raw_ip: str | None) -> str | None:
 
 def _is_trusted_proxy_peer(host: str) -> bool:
     """Return True if ``host`` is a local/Docker reverse proxy or Starlette testclient."""
-    if not host or host in ("testclient", "localhost"):
+    if not host:
+        return False
+    if host in ("testclient", "localhost"):
         return True
     try:
         addr = ipaddress.ip_address(host)
@@ -260,16 +297,15 @@ def _extract_client_ip(http_request: Request | None) -> str:
 
     # Only inspect forwarded headers when the immediate socket peer is a trusted proxy
     if _is_trusted_proxy_peer(client_host):
-        real_ip = _normalize_valid_ip(http_request.headers.get("x-real-ip"))
-        if real_ip:
-            return real_ip
-
-        trust_xff = (
-            client_host in ("", "testclient")
-            or os.getenv("TRUST_X_FORWARDED_FOR", "").strip().lower()
-            in ("1", "true", "yes", "on")
+        explicit_xff = os.getenv("TRUST_X_FORWARDED_FOR", "").strip().lower() in (
+            "1",
+            "true",
+            "yes",
+            "on",
         )
-        if trust_xff:
+        # In cloud-LB deployments (TRUST_X_FORWARDED_FOR=true), prefer rightmost X-Forwarded-For
+        # so an untrusted client cannot spoof X-Real-IP past a load balancer that only sets XFF.
+        if explicit_xff:
             forwarded = (http_request.headers.get("x-forwarded-for") or "").strip()
             if forwarded:
                 valid_ips = [
@@ -278,7 +314,21 @@ def _extract_client_ip(http_request: Request | None) -> str:
                     if (norm := _normalize_valid_ip(part)) is not None
                 ]
                 if valid_ips:
-                    # Take the rightmost IP appended by the nearest reverse proxy, never ips[0]
+                    return valid_ips[-1]
+        else:
+            real_ip = _normalize_valid_ip(http_request.headers.get("x-real-ip"))
+            if real_ip:
+                return real_ip
+
+        if client_host == "testclient":
+            forwarded = (http_request.headers.get("x-forwarded-for") or "").strip()
+            if forwarded:
+                valid_ips = [
+                    norm
+                    for part in forwarded.split(",")
+                    if (norm := _normalize_valid_ip(part)) is not None
+                ]
+                if valid_ips:
                     return valid_ips[-1]
 
     if client_host:
@@ -287,22 +337,27 @@ def _extract_client_ip(http_request: Request | None) -> str:
 
 
 def _is_demo_enabled() -> bool:
-    """Check if demo users should be enabled at runtime (never in production)."""
+    """Check if demo users (admin/teacher/user) are enabled at runtime.
+
+    In production, demo users are OFF by default unless the operator explicitly sets
+    ``DEMO_USERS_ENABLED=true`` (honoring quick demo-login deployments while keeping
+    debug/outbox endpoints strictly disabled in production).
+    """
     settings = get_settings()
     app_env = (os.getenv("APP_ENV") or settings.app.env or "").strip().lower()
     demo_enabled = os.getenv("DEMO_USERS_ENABLED", "").strip().lower()
-
-    # Never allow demo users in production
-    if is_production_env(app_env):
-        return False
 
     # Disabled explicitly
     if demo_enabled in ("false", "0", "no"):
         return False
 
-    # Enabled explicitly (in non-production)
+    # Enabled explicitly (honored in all environments including production demo deployments)
     if demo_enabled in ("true", "1", "yes"):
         return True
+
+    # Never auto-enable in production when DEMO_USERS_ENABLED is unset
+    if is_production_env(app_env):
+        return False
 
     # Auto-enable in test/dev environments
     if app_env in ("test", "testing", "development", "dev") or is_test_runtime():
@@ -346,15 +401,17 @@ CURRENT_PRIVACY_POLICY_VERSION = "1.0"
 
 
 class LoginRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     username: str = Field(min_length=1, max_length=255)
     password: str = Field(min_length=1, max_length=256)
 
 
 class GoogleLoginRequest(BaseModel):
-    credential: str | None = None
-    access_token: str | None = None
-    code: str | None = None
-    redirect_uri: str | None = None
+    model_config = ConfigDict(extra="forbid")
+    credential: str | None = Field(default=None, max_length=8192)
+    access_token: str | None = Field(default=None, max_length=4096)
+    code: str | None = Field(default=None, max_length=2048)
+    redirect_uri: str | None = Field(default=None, max_length=512)
     privacy_consent: bool | None = None
     privacy_policy_version: str | None = Field(default=None, max_length=20)
 
@@ -370,12 +427,13 @@ class LoginResponse(BaseModel):
 
 
 class RegisterRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     username: str = Field(min_length=3, max_length=50)
     email: EmailStr
     password: str = Field(min_length=6, max_length=128)
     full_name: str | None = Field(default=None, max_length=120)
     institution: str | None = Field(default=None, max_length=255)
-    lang: str = "vi"
+    lang: str = Field(default="vi", max_length=10)
     privacy_consent: bool = False
     privacy_policy_version: str | None = Field(default=None, max_length=20)
 
@@ -389,7 +447,8 @@ class RegisterResponse(BaseModel):
 
 
 class ActivateAccountRequest(BaseModel):
-    token: str
+    model_config = ConfigDict(extra="forbid")
+    token: str = Field(min_length=1, max_length=512)
 
 
 class ActivateAccountResponse(BaseModel):
@@ -401,13 +460,20 @@ class ActivateAccountResponse(BaseModel):
 
 
 class ResendActivationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     identifier: str = Field(min_length=1, max_length=255)
-    lang: str = "vi"
+    lang: str = Field(default="vi", max_length=10)
 
 
 class ForgotPasswordRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     email: EmailStr
-    lang: str = "vi"
+    lang: str = Field(default="vi", max_length=10)
+
+
+class VerifyResetTokenRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token: str = Field(min_length=1, max_length=512)
 
 
 class VerifyResetTokenResponse(BaseModel):
@@ -419,9 +485,10 @@ class VerifyResetTokenResponse(BaseModel):
 
 
 class ResetPasswordRequest(BaseModel):
-    token: str
+    model_config = ConfigDict(extra="forbid")
+    token: str = Field(min_length=1, max_length=512)
     new_password: str = Field(min_length=6, max_length=128)
-    lang: str = "vi"
+    lang: str = Field(default="vi", max_length=10)
 
 
 class UserResponse(BaseModel):
@@ -456,8 +523,8 @@ class MessageResponse(BaseModel):
     message: str
 
 
-def _hash_password(password: str) -> str:
-    _validate_password(password)
+def _hash_password(password: str, *, min_length: int = 8) -> str:
+    _validate_password(password, min_length=min_length)
     return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode()
 
 
@@ -576,8 +643,8 @@ def _create_token(user: User) -> tuple[str, datetime]:
         "role": user.role,
         "exp": expires_at,
         "iat": now,
-        # jti ensures tokens are unique even when issued in the same second
-        "jti": f"{user.id}-{now.timestamp()}",
+        # Cryptographically random jti ensures unpredictable unique token IDs
+        "jti": secrets.token_hex(16),
     }
     token = jwt.encode(payload, settings.auth.jwt_secret, algorithm="HS256")
     return token, expires_at
@@ -614,6 +681,15 @@ def login(
         if not _verify_password(request.password, user.password_hash):
             _login_ip_rate_limiter.record_failure(client_ip)
             _login_rate_limiter.record_failure(rate_key)
+            repo.log_security_event(
+                "auth.login_failed",
+                actor_id=user.id,
+                actor_username=user.username,
+                actor_role=user.role,
+                ip_address=client_ip,
+                metadata={"reason": "invalid_password"},
+            )
+            repo.commit()
             raise HTTPException(status_code=401, detail="Invalid username or password")
         if not user.is_active:
             if not getattr(user, "email_verified", True):
@@ -633,14 +709,28 @@ def login(
         if identifier not in hardcoded_users:
             _login_ip_rate_limiter.record_failure(client_ip)
             _login_rate_limiter.record_failure(rate_key)
+            repo.log_security_event(
+                "auth.login_failed",
+                actor_username=identifier[:120],
+                ip_address=client_ip,
+                metadata={"reason": "unknown_account"},
+            )
+            repo.commit()
             raise HTTPException(status_code=401, detail="Invalid username or password")
         expected_password, role = hardcoded_users[identifier]
-        if request.password != expected_password:
+        if not secrets.compare_digest(request.password, expected_password):
             _login_ip_rate_limiter.record_failure(client_ip)
             _login_rate_limiter.record_failure(rate_key)
+            repo.log_security_event(
+                "auth.login_failed",
+                actor_username=identifier[:120],
+                ip_address=client_ip,
+                metadata={"reason": "invalid_demo_password"},
+            )
+            repo.commit()
             raise HTTPException(status_code=401, detail="Invalid username or password")
-        # Create DB entry on first login for hardcoded users
-        password_hash = _hash_password(request.password)
+        # Create DB entry on first login for hardcoded demo users (allows 7-char demo 'user123')
+        password_hash = _hash_password(request.password, min_length=6)
         user = repo.create_user(
             username=identifier,
             password_hash=password_hash,
@@ -659,6 +749,13 @@ def login(
     # Create session
     token, expires_at = _create_token(user)
     repo.create_session(user.id, token, expires_at)
+    repo.log_security_event(
+        "auth.login_success",
+        actor_id=user.id,
+        actor_username=user.username,
+        actor_role=user.role,
+        ip_address=client_ip,
+    )
     repo.commit()
 
     return LoginResponse(token=token, user=_to_response_dict(user))
@@ -1088,6 +1185,13 @@ def google_login(
 
     token, expires_at = _create_token(user)
     repo.create_session(user.id, token, expires_at)
+    repo.log_security_event(
+        "auth.google_login_success",
+        actor_id=user.id,
+        actor_username=user.username,
+        actor_role=user.role,
+        ip_address=_extract_client_ip(http_request),
+    )
     repo.commit()
 
     return LoginResponse(token=token, user=_to_response_dict(user))
@@ -1162,6 +1266,14 @@ def register(
         lang=request.lang,
     )
 
+    repo.log_security_event(
+        "auth.register",
+        actor_id=user.id,
+        actor_username=user.username,
+        actor_role=user.role,
+        ip_address=_extract_client_ip(http_request),
+    )
+    repo.commit()
     return RegisterResponse(
         message="Account created successfully. Please check your email to activate your account.",
         username=username,
@@ -1216,14 +1328,26 @@ def _perform_account_activation(raw_token: str, db) -> ActivateAccountResponse:
 
 
 @router.post("/activate", response_model=ActivateAccountResponse)
-def activate_account(request: ActivateAccountRequest, db=Depends(get_db)):
+def activate_account(
+    request: ActivateAccountRequest,
+    http_request: Request | None = Depends(_optional_http_request),
+    db=Depends(get_db),
+):
     """Activate an account using the one-time token sent via email."""
+    client_ip = _extract_client_ip(http_request)
+    _token_verify_rate_limiter.hit(f"activate:{client_ip}")
     return _perform_account_activation(request.token, db)
 
 
-@router.get("/activate", response_model=ActivateAccountResponse)
-def activate_account_get(token: str = Query(..., min_length=1), db=Depends(get_db)):
-    """GET variant of account activation for direct token verification."""
+@router.get("/activate", response_model=ActivateAccountResponse, deprecated=True)
+def activate_account_get(
+    token: str = Query(..., min_length=1, max_length=512),
+    http_request: Request | None = Depends(_optional_http_request),
+    db=Depends(get_db),
+):
+    """Deprecated GET variant of account activation (use POST /api/auth/activate)."""
+    client_ip = _extract_client_ip(http_request)
+    _token_verify_rate_limiter.hit(f"activate:{client_ip}")
     return _perform_account_activation(token, db)
 
 
@@ -1325,12 +1449,18 @@ def forgot_password(
         lang=request.lang,
     )
 
+    repo.log_security_event(
+        "auth.forgot_password_requested",
+        actor_id=user.id,
+        actor_username=user.username,
+        actor_role=user.role,
+        ip_address=_extract_client_ip(http_request),
+    )
+    repo.commit()
     return MessageResponse(message=generic_msg)
 
 
-@router.get("/verify-reset-token", response_model=VerifyResetTokenResponse)
-def verify_reset_token(token: str = Query(..., min_length=1), db=Depends(get_db)):
-    """Verify whether a password reset token is valid before showing the new password form."""
+def _perform_verify_reset_token(token: str, db) -> VerifyResetTokenResponse:
     repo = Repository(db)
     token_row = repo.get_auth_token(token, "password_reset")
     if not token_row:
@@ -1362,6 +1492,12 @@ def verify_reset_token(token: str = Query(..., min_length=1), db=Depends(get_db)
             reason="invalid",
             message="User account not found.",
         )
+    if not user.is_active and getattr(user, "email_verified", True):
+        return VerifyResetTokenResponse(
+            valid=False,
+            reason="deactivated",
+            message="Account has been deactivated by an administrator.",
+        )
 
     return VerifyResetTokenResponse(
         valid=True,
@@ -1371,13 +1507,41 @@ def verify_reset_token(token: str = Query(..., min_length=1), db=Depends(get_db)
     )
 
 
+@router.post("/verify-reset-token", response_model=VerifyResetTokenResponse)
+def verify_reset_token_post(
+    request: VerifyResetTokenRequest,
+    http_request: Request | None = Depends(_optional_http_request),
+    db=Depends(get_db),
+):
+    """Verify password reset token via POST JSON body (avoids leaking secret token in URL/logs)."""
+    client_ip = _extract_client_ip(http_request)
+    _token_verify_rate_limiter.hit(f"verify_reset:{client_ip}")
+    return _perform_verify_reset_token(request.token, db)
+
+
+@router.get("/verify-reset-token", response_model=VerifyResetTokenResponse, deprecated=True)
+def verify_reset_token(
+    token: str = Query(..., min_length=1, max_length=512),
+    http_request: Request | None = Depends(_optional_http_request),
+    db=Depends(get_db),
+):
+    """Legacy GET variant — prefer POST /api/auth/verify-reset-token."""
+    client_ip = _extract_client_ip(http_request)
+    _token_verify_rate_limiter.hit(f"verify_reset:{client_ip}")
+    return _perform_verify_reset_token(token, db)
+
+
 @router.post("/reset-password", response_model=MessageResponse)
 def reset_password(
     request: ResetPasswordRequest,
     background_tasks: BackgroundTasks | None = Depends(_optional_background_tasks),
+    http_request: Request | None = Depends(_optional_http_request),
     db=Depends(get_db),
 ):
-    """Reset a user's password using a valid password_reset token and revoke old sessions."""
+    """Reset a user's password using a valid password_reset token and revoke all sessions & API keys."""
+    client_ip = _extract_client_ip(http_request)
+    _token_verify_rate_limiter.hit(f"reset_pw:{client_ip}")
+
     repo = Repository(db)
     token_row = repo.get_auth_token(request.token, "password_reset")
     if not token_row:
@@ -1399,6 +1563,11 @@ def reset_password(
     user = repo.get_user_by_id(token_row.user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found.")
+    if not user.is_active and getattr(user, "email_verified", True):
+        raise HTTPException(
+            status_code=403,
+            detail="ACCOUNT_DEACTIVATED: Your account has been deactivated by an administrator.",
+        )
 
     update_fields: dict = {"password_hash": _hash_password(request.new_password)}
     # If user had not activated via email yet, proving email ownership via reset link activates it
@@ -1412,6 +1581,16 @@ def reset_password(
     repo.update_user(user.id, **update_fields)
     repo.mark_auth_token_used(token_row)
     repo.delete_user_sessions(user.id)
+    repo.revoke_user_api_keys(user.id)
+    repo.log_security_event(
+        "auth.password_reset",
+        actor_id=user.id,
+        actor_username=user.username,
+        actor_role=user.role,
+        target_type="user",
+        target_id=user.id,
+        ip_address=client_ip,
+    )
     repo.commit()
 
     if user.email:
@@ -1432,6 +1611,7 @@ def reset_password(
 @router.post("/logout", response_model=MessageResponse)
 def logout(
     authorization: str | None = Header(None),
+    http_request: Request | None = Depends(_optional_http_request),
     db=Depends(get_db),
 ):
     """Logout current user.
@@ -1443,8 +1623,30 @@ def logout(
 
     if authorization and authorization.startswith("Bearer "):
         token = authorization[7:].strip()
-        # Try to delete session - will silently succeed if session doesn't exist
-        repo.delete_session(token)
+        # Require a structurally valid signed JWT (ignoring exp) before revoking DB sessions
+        # so a leaked DB sha256 digest can never be replayed to log out arbitrary users.
+        if token and not token.startswith("sha256:"):
+            settings = get_settings()
+            try:
+                jwt.decode(
+                    token,
+                    settings.auth.jwt_secret,
+                    algorithms=["HS256"],
+                    options={"verify_exp": False},
+                )
+            except jwt.InvalidTokenError:
+                token = ""
+        else:
+            token = ""
+        if token:
+            sess = repo.get_session_by_token(token)
+            if sess is not None:
+                repo.log_security_event(
+                    "auth.logout",
+                    actor_id=sess.user_id,
+                    ip_address=_extract_client_ip(http_request),
+                )
+                repo.delete_session(token)
 
     repo.commit()
     return MessageResponse(message="Logged out successfully")
@@ -1463,17 +1665,19 @@ def get_me(
 
 @router.get("/dev/latest-email")
 def get_latest_dev_email(email: str = Query(..., min_length=3)):
-    """Dev/test-only helper to inspect the latest transactional email sent to an address."""
+    """Dev/test-only helper to inspect the latest transactional email sent to an address.
+
+    Strictly disabled (HTTP 404) in production unconditionally — even if
+    ``DEMO_USERS_ENABLED=true`` is set for quick demo-account logins (SEC-CRIT-01).
+    """
     settings = get_settings()
     app_env = (os.getenv("APP_ENV") or settings.app.env or "").strip().lower()
-    demo_enabled = os.getenv("DEMO_USERS_ENABLED", "").strip().lower() in ("true", "1", "yes")
-    if not demo_enabled:
-        if app_env in ("production", "prod", "live"):
-            raise HTTPException(status_code=404, detail="Not found")
-        if app_env not in ("development", "dev", "test", "testing") and not is_test_runtime():
-            raise HTTPException(status_code=404, detail="Not found")
-        if not settings.app.debug and not is_test_runtime():
-            raise HTTPException(status_code=404, detail="Not found")
+    if is_production_env(app_env):
+        raise HTTPException(status_code=404, detail="Not found")
+    if app_env not in ("development", "dev", "test", "testing") and not is_test_runtime():
+        raise HTTPException(status_code=404, detail="Not found")
+    if not settings.app.debug and not is_test_runtime():
+        raise HTTPException(status_code=404, detail="Not found")
 
     target = email.strip().lower()
     outbox = get_email_service().outbox

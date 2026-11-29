@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
 from integrity_checker.api.deps import get_current_user, get_db
@@ -238,9 +238,10 @@ def _build_verdict_schema(
 
 
 class OverrideRequest(BaseModel):
-    verdict_id: str | None = None
-    new_label: str
-    new_mapping_status: str | None = None
+    model_config = ConfigDict(extra="forbid")
+    verdict_id: str | None = Field(default=None, max_length=64)
+    new_label: str = Field(max_length=64)
+    new_mapping_status: str | None = Field(default=None, max_length=64)
     reason: str | None = Field(default=None, max_length=2000)
 
     @field_validator("new_label")
@@ -438,14 +439,17 @@ def override_verdict(
     # Recalculate essay CIS score so report reflects the override immediately
     repo.recalculate_essay_cis(essay_id)
 
-    # AuditLog: capture original label & mapping_status transitions so the override trail is auditable.
+    # AuditLog: capture original label, mapping_status, or override-note transitions so trail is complete.
     label_changed = original_label is not None and original_label != body.new_label
     mapping_changed = (
         body.new_mapping_status is not None
         and original_mapping_status != body.new_mapping_status
     )
+    prev_note = (getattr(existing_verdict, "override_note", None) or "").strip()
+    new_note = (body.reason or "").strip()
+    note_changed = prev_note != new_note
     if original_label is not None and (
-        label_changed or mapping_changed or not was_already_overridden
+        label_changed or mapping_changed or note_changed or not was_already_overridden
     ):
         audit_note = body.reason
         if mapping_changed:
@@ -457,6 +461,21 @@ def override_verdict(
             new_label=body.new_label,
             user=current_user.username,
             note=audit_note,
+        )
+        repo.log_security_event(
+            "verdict.overridden",
+            actor_id=current_user.id,
+            actor_username=current_user.username,
+            actor_role=current_user.role,
+            target_type="verdict",
+            target_id=v_id,
+            metadata={
+                "essay_id": essay_id,
+                "original_label": original_label,
+                "new_label": body.new_label,
+                "mapping_changed": mapping_changed,
+                "note_changed": note_changed,
+            },
         )
 
     # Commit
