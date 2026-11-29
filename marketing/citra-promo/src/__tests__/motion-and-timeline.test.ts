@@ -14,6 +14,8 @@ import {
   morphRect,
   isSentientSafe,
   assertSentientSafe,
+  quantizeClock,
+  parseOdometerTokens,
   sec,
   clamp,
   clamp01,
@@ -178,4 +180,55 @@ test('isSentientSafe and assertSentientSafe reject Vietnamese diacritics and all
   assert.equal(isSentientSafe('Đồ án Tốt nghiệp CNTT 2026'), false);
   assert.equal(isSentientSafe('Kiểm chứng trích dẫn'), false);
   assert.throws(() => assertSentientSafe('Đồ án Tốt nghiệp CNTT 2026'));
+});
+
+test('quantizeClock steps cleanly at 12fps increments and clamps outputs within [0, 1]', () => {
+  assert.equal(quantizeClock(-0.25, 12), 0);
+  assert.equal(quantizeClock(0, 12), 0);
+  assert.equal(quantizeClock(0.04, 12), 0);
+  assert.equal(quantizeClock(0.08, 12), 0);
+  assert.ok(Math.abs(quantizeClock(1 / 12, 12) - 1 / 12) < 1e-9);
+  assert.ok(Math.abs(quantizeClock(0.15, 12) - 1 / 12) < 1e-9);
+  assert.ok(Math.abs(quantizeClock(0.5, 12) - 0.5) < 1e-9);
+  assert.ok(Math.abs(quantizeClock(0.54, 12) - 0.5) < 1e-9);
+  assert.ok(Math.abs(quantizeClock(11 / 12 + 0.01, 12) - 11 / 12) < 1e-9);
+  assert.equal(quantizeClock(1, 12), 1);
+  assert.equal(quantizeClock(1.4, 12), 1);
+
+  const distinct = new Set<number>();
+  let prev = 0;
+  for (let i = 0; i <= 120; i++) {
+    const val = quantizeClock(i / 120, 12);
+    assert.ok(val >= 0 && val <= 1);
+    assert.ok(val >= prev - 1e-9, `quantizeClock regressed at ${i}: ${val} < ${prev}`);
+    prev = val;
+    distinct.add(Number(val.toFixed(9)));
+  }
+  assert.equal(distinct.size, 13, '12fps clock over [0, 1] should hit exact 13 grid stops (0/12..12/12)');
+});
+
+test('parseOdometerTokens separates numeric digit slots from fixed punctuation without horizontal drift', () => {
+  assert.deepEqual(parseOdometerTokens('99.96%'), [
+    { kind: 'digit', char: '9', value: 9 },
+    { kind: 'digit', char: '9', value: 9 },
+    { kind: 'static', char: '.' },
+    { kind: 'digit', char: '9', value: 9 },
+    { kind: 'digit', char: '6', value: 6 },
+    { kind: 'static', char: '%' },
+  ]);
+
+  const formatted = parseOdometerTokens('120,000');
+  assert.equal(formatted.filter((t) => t.kind === 'digit').length, 6);
+  assert.deepEqual(formatted[3], { kind: 'static', char: ',' });
+  assert.equal(formatted.map((t) => t.char).join(''), '120,000');
+
+  assert.deepEqual(parseOdometerTokens('0'), [{ kind: 'digit', char: '0', value: 0 }]);
+  assert.deepEqual(parseOdometerTokens('+84.0%').map((t) => t.kind), [
+    'static',
+    'digit',
+    'digit',
+    'static',
+    'digit',
+    'static',
+  ]);
 });

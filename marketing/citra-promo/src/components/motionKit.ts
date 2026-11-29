@@ -243,3 +243,31 @@ export function assertSentientSafe(text: string): void {
     );
   }
 }
+
+/**
+ * Quantizes normalized progress `[0, 1]` onto a discrete step clock (e.g. `12` fps for ink strokes)
+ * while clamping outputs cleanly inside `[0, 1]`.
+ */
+export function quantizeClock(progress: number, hz = 12): number {
+  if (!Number.isFinite(progress) || progress <= 0) return 0;
+  if (progress >= 1) return 1;
+  if (!Number.isFinite(hz) || hz <= 0) return clamp01(progress);
+  return clamp01(Math.floor(progress * hz + 1e-9) / hz);
+}
+
+export type OdometerToken =
+  | { kind: 'digit'; char: string; value: number }
+  | { kind: 'static'; char: string };
+
+/**
+ * Splits numeric readout strings (e.g. `'99.96%'`, `'120,000'`) into fixed-width scrolling
+ * digit slots and stationary punctuation tokens so decimals, commas, and units never jitter.
+ */
+export function parseOdometerTokens(value: string): OdometerToken[] {
+  return Array.from(value).map((char) => {
+    if (char >= '0' && char <= '9') {
+      return { kind: 'digit', char, value: char.charCodeAt(0) - 48 };
+    }
+    return { kind: 'static', char };
+  });
+}
