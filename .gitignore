@@ -26,9 +26,14 @@ web/.env.*.local
 
 # Environment & local MCP secrets
 .env
+.env.*
+!.env.example
 .env.local
 .env.*.local
 .mcp.json
+*.pem
+*.key
+*.p12
 
 # IDE
 .vscode/

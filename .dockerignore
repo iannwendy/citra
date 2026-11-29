@@ -53,6 +53,7 @@ docs/
 graphify-out/
 FinalReport_TDTU/
 FinalReport_TDTU_VN/
+poster_citra/
 
 # Frontend & Marketing (build riêng)
 node_modules/
@@ -95,6 +96,11 @@ TDTU-MidtermReport/
 .mcp.json
 *.pem
 *.key
+*.p12
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
 
 # Docker
 Dockerfile*

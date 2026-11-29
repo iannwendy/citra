@@ -16,5 +16,8 @@ tsconfig.e2e.json
 .env
 .env.*
 !/.env.example
+*.pem
+*.key
+*.p12
 **/*.log
 **/*.tsbuildinfo

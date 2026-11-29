@@ -13,11 +13,14 @@ typing-extensions>=4.9,<5.0
 # --- HTTP / async ---
 httpx>=0.27,<1.0
 httpcore>=1.0,<2.0
-requests>=2.31,<3.0
+requests>=2.32.4,<3.0
+urllib3>=2.5.0,<3.0
+certifi>=2025.1.31
 
-# --- PDF parsing ---
+# --- PDF & Image parsing ---
 PyMuPDF>=1.24,<2.0
 pdfplumber>=0.10,<1.0
+Pillow>=11.1,<13.0
 
 # --- NLP / ML / embeddings ---
 torch>=2.2,<3.0
@@ -37,7 +40,7 @@ fastapi>=0.110,<1.0
 uvicorn[standard]>=0.27,<1.0
 python-multipart>=0.0.9,<1.0
 bcrypt>=4.0,<5.0
-pyjwt>=2.0,<3.0
+pyjwt>=2.10.1,<3.0
 
 # --- Docker (GROBID container management) ---
 docker>=7.0,<8.0
