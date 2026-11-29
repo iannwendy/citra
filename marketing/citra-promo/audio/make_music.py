@@ -449,6 +449,16 @@ EM9 = [40, 52, 55, 59, 62, 66]
 FSM7 = [42, 54, 57, 61, 64, 69]
 BM_DARK = [47, 54, 61, 62, 66]
 
+beats_by_id = {b["id"]: b for b in TL["beats"]}
+
+
+def beat_span(bid: str) -> tuple[float, float, float]:
+    """Return `(start, mid, end)` in seconds for a beat ID from `timeline.json`."""
+    b = beats_by_id[bid]
+    s, e = float(b["start"]), float(b["end"])
+    return s, 0.5 * (s + e), e
+
+
 fx = TL["foley"]
 rb0, rb1 = (float(x) for x in fx["redlineBreath"])
 hb0, hb1 = (float(x) for x in fx["hallucinationBreath"])
@@ -456,46 +466,56 @@ t_pen = float(fx["penStroke"])
 t_hit = float(fx["hallucinationHit"])
 t_resolve = float(fx["autoHealResolve"])
 
-# === Movement I (0.0s - 8.6s): The Quiet Crack ===
-add_rhodes_chord(DMAJ9, 0.04, dur=1.80, vel=0.66, roll_sec=0.022, tine_amt=0.07)
-add_rhodes_chord(BM9, 1.62, dur=2.15, vel=0.72, roll_sec=0.022, tine_amt=0.07)
-add_bass(0.04, 38, dur=1.60, vel=0.68)
-add_bass(1.62, 47, dur=2.05, vel=0.72)
+# === Movement I (Beats 1.1 - 1.3): The Quiet Crack ===
+s11, m11, e11 = beat_span("1.1")
+s12, _, e12 = beat_span("1.2")
+s13, m13, e13 = beat_span("1.3")
+
+add_rhodes_chord(DMAJ9, s11 + 0.04, dur=(m11 - s11) + 0.20, vel=0.66, roll_sec=0.022, tine_amt=0.07)
+add_rhodes_chord(BM9, m11 + 0.02, dur=(e11 - m11) + 0.55, vel=0.72, roll_sec=0.022, tine_amt=0.07)
+add_bass(s11 + 0.04, 38, dur=(m11 - s11), vel=0.68)
+add_bass(m11 + 0.02, 47, dur=(e11 - m11) + 0.45, vel=0.72)
 add_marimba_line(
     [
-        (0.42, 74, 0.56, 1.5),
-        (0.84, 78, 0.60, 1.5),
-        (1.26, 76, 0.54, 1.5),
-        (2.02, 73, 0.60, 1.3),
-        (2.48, 69, 0.58, 1.1),
+        (s11 + 0.42, 74, 0.56, 1.5),
+        (s11 + 0.84, 78, 0.60, 1.5),
+        (s11 + 1.26, 76, 0.54, 1.5),
+        (m11 + 0.42, 73, 0.60, 1.3),
+        (m11 + 0.88, 69, 0.58, 1.1),
     ],
     instrument="harp",
 )
 
-# redlineBreath (-12 dB duck) -> penStroke -> minor turn
-add_rhodes_chord(BM9, rb1 + 0.01, dur=1.65, vel=0.80, roll_sec=0.018, tine_amt=0.10)
-add_rhodes_chord(GMAJ7, 5.20, dur=1.65, vel=0.82, roll_sec=0.018, tine_amt=0.10)
-add_bass(rb1 + 0.01, 35, dur=1.50, vel=0.82)
-add_bass(5.20, 43, dur=1.55, vel=0.84)
+# Beat 1.2: redlineBreath (-12 dB duck) -> penStroke -> minor turn
+m12_post = 0.5 * (rb1 + e12)
+add_rhodes_chord(BM9, rb1 + 0.01, dur=(m12_post - rb1) + 0.15, vel=0.80, roll_sec=0.018, tine_amt=0.10)
+add_rhodes_chord(GMAJ7, m12_post, dur=(e12 - m12_post) + 0.10, vel=0.82, roll_sec=0.018, tine_amt=0.10)
+add_bass(rb1 + 0.01, 35, dur=(m12_post - rb1), vel=0.82)
+add_bass(m12_post, 43, dur=(e12 - m12_post), vel=0.84)
 add_marimba_line(
     [
-        (4.05, 69, 0.66, 0.72),
-        (4.45, 73, 0.70, 0.72),
-        (4.85, 74, 0.66, 0.72),
-        (5.60, 71, 0.70, 0.78),
-        (6.05, 74, 0.74, 0.78),
-        (6.42, 78, 0.72, 0.78),
+        (rb1 + 0.40, 69, 0.66, 0.72),
+        (rb1 + 0.80, 73, 0.70, 0.72),
+        (rb1 + 1.20, 74, 0.66, 0.72),
+        (m12_post + 0.38, 71, 0.70, 0.78),
+        (m12_post + 0.82, 74, 0.74, 0.78),
+        (e12 - 0.38, 78, 0.72, 0.78),
     ],
     instrument="marimba",
 )
 
-# 6.80-8.60s: Beat 1.3 Botanical Brand Stamp
-add_rhodes_chord(DMAJ9, 6.80, dur=1.10, vel=0.88, roll_sec=0.015, tine_amt=0.12)
-add_rhodes_chord(A6_9, 7.75, dur=1.00, vel=0.86, roll_sec=0.015, tine_amt=0.12)
-add_bass(6.80, 42, dur=0.95, vel=0.88)
-add_bass(7.75, 45, dur=0.90, vel=0.88)
+# Beat 1.3: Botanical Brand Stamp
+add_rhodes_chord(DMAJ9, s13, dur=(m13 - s13) + 0.20, vel=0.88, roll_sec=0.015, tine_amt=0.12)
+add_rhodes_chord(A6_9, m13 + 0.05, dur=(e13 - m13) + 0.15, vel=0.86, roll_sec=0.015, tine_amt=0.12)
+add_bass(s13, 42, dur=(m13 - s13) + 0.05, vel=0.88)
+add_bass(m13 + 0.05, 45, dur=(e13 - m13) + 0.05, vel=0.88)
 add_marimba_line(
-    [(7.05, 74, 0.76, 1.4), (7.40, 78, 0.78, 1.4), (7.95, 81, 0.80, 1.4), (8.28, 76, 0.74, 1.3)],
+    [
+        (s13 + 0.25, 74, 0.76, 1.4),
+        (s13 + 0.60, 78, 0.78, 1.4),
+        (m13 + 0.25, 81, 0.80, 1.4),
+        (e13 - 0.32, 76, 0.74, 1.3),
+    ],
     instrument="harp",
 )
 
@@ -543,65 +563,86 @@ def schedule_pulse_section(
     add_marimba_line(ev, instrument="harp" if use_harp else "marimba")
 
 
-# === Movement II (8.6s - 25.6s): Ingest & Federated Verification ===
-schedule_pulse_section(8.60, 10.80, DMAJ9, 38, [66, 69, 74, 73, 69], intensity=0.92)
-schedule_pulse_section(10.80, 13.00, BM9, 35, [62, 66, 69, 73, 74], intensity=0.94)
-schedule_pulse_section(13.00, 15.25, GMAJ7, 43, [62, 66, 67, 71, 74], intensity=0.96)
-schedule_pulse_section(15.25, 17.50, A6_9, 45, [64, 66, 69, 73, 76], intensity=0.98)
-schedule_pulse_section(17.50, 19.65, DMAJ9, 38, [66, 73, 74, 78, 76, 73], intensity=1.02)
-schedule_pulse_section(19.65, 21.80, FSM7, 42, [64, 69, 73, 76, 73, 69], intensity=1.00)
+# === Movement II (Beats 2.1 - 2.4): Ingest & Federated Verification ===
+s21, m21, e21 = beat_span("2.1")
+s22, m22, e22 = beat_span("2.2")
+s23, m23, e23 = beat_span("2.3")
+s24, _, e24 = beat_span("2.4")
 
-# Beat 2.4 (21.8-24.5s) sustains gently into the 24.5-25.0s -12 dB silence breath
-schedule_pulse_section(21.80, hb0, EM9, 40, [64, 67, 71, 74, 71, 67], intensity=0.94, chord_dur=3.1)
+schedule_pulse_section(s21, m21, DMAJ9, 38, [66, 69, 74, 73, 69], intensity=0.92)
+schedule_pulse_section(m21, e21, BM9, 35, [62, 66, 69, 73, 74], intensity=0.94)
+schedule_pulse_section(s22, m22, GMAJ7, 43, [62, 66, 67, 71, 74], intensity=0.96)
+schedule_pulse_section(m22, e22, A6_9, 45, [64, 66, 69, 73, 76], intensity=0.98)
+schedule_pulse_section(s23, m23, DMAJ9, 38, [66, 73, 74, 78, 76, 73], intensity=1.02)
+schedule_pulse_section(m23, e23, FSM7, 42, [64, 69, 73, 76, 73, 69], intensity=1.00)
 
-# 25.00s: HALLUCINATION lock (deep felt thud + low dark Bm resonance)
-add_rhodes_chord(BM_DARK, t_hit, dur=0.95, vel=0.92, roll_sec=0.008, tine_amt=0.14)
-add_bass(t_hit, 35, dur=0.80, vel=0.96)
-add_marimba_line([(t_hit + 0.18, 62, 0.72, 0.60), (t_hit + 0.38, 66, 0.68, 0.55)], instrument="marimba")
+# Beat 2.4 sustains gently into the hallucinationBreath (-12 dB duck) before t_hit
+schedule_pulse_section(s24, hb0, EM9, 40, [64, 67, 71, 74, 71, 67], intensity=0.94, chord_dur=(hb0 - s24) + 0.4)
 
-# === Movement III (25.6s - 48.0s): Explainable Forensic Proof ===
-schedule_pulse_section(25.60, 27.90, BM9, 35, [62, 66, 69, 74, 73], intensity=0.92)
-schedule_pulse_section(27.90, 30.20, GMAJ7, 43, [62, 67, 71, 74, 78], intensity=0.92)
-schedule_pulse_section(30.20, 32.80, DMAJ9, 42, [66, 69, 73, 74, 78, 76], intensity=0.95)
-schedule_pulse_section(32.80, 35.40, A6_9, 45, [64, 69, 73, 76, 73, 69], intensity=0.95, use_harp=True)
-schedule_pulse_section(35.40, 38.00, GMAJ7, 43, [62, 66, 71, 74, 71, 67], intensity=0.96)
-schedule_pulse_section(38.00, 40.60, EM9, 40, [64, 67, 71, 74, 76, 71], intensity=0.96)
-schedule_pulse_section(40.60, 43.05, DMAJ9, 38, [66, 69, 74, 78, 76], intensity=0.94, use_harp=True)
-schedule_pulse_section(43.05, 45.50, BM9, 35, [62, 66, 69, 73, 74], intensity=0.92)
+# HALLUCINATION lock (deep felt thud + low dark Bm resonance)
+lock_dur = max(0.55, (e24 - t_hit) + 0.35)
+add_rhodes_chord(BM_DARK, t_hit, dur=lock_dur, vel=0.92, roll_sec=0.008, tine_amt=0.14)
+add_bass(t_hit, 35, dur=min(0.80, lock_dur), vel=0.96)
+add_marimba_line([(t_hit + 0.18, 62, 0.72, 0.55), (t_hit + 0.38, 66, 0.68, 0.50)], instrument="marimba")
 
-# Beat 3.5 (45.5-48.0s): 5-Stage Trace ascending wooden marimba steps
-add_rhodes_chord(A6_9, 45.50, dur=2.35, vel=0.84, roll_sec=0.015, tine_amt=0.11)
-add_bass(45.50, 45, dur=1.90, vel=0.82)
+# === Movement III (Beats 3.1 - 3.5): Explainable Forensic Proof ===
+s31, m31, e31 = beat_span("3.1")
+s32, m32, e32 = beat_span("3.2")
+s33, m33, e33 = beat_span("3.3")
+s34, m34, e34 = beat_span("3.4")
+s35, _, e35 = beat_span("3.5")
+
+schedule_pulse_section(s31, m31, BM9, 35, [62, 66, 69, 74, 73], intensity=0.92)
+schedule_pulse_section(m31, e31, GMAJ7, 43, [62, 67, 71, 74, 78], intensity=0.92)
+schedule_pulse_section(s32, m32, DMAJ9, 42, [66, 69, 73, 74, 78, 76], intensity=0.95)
+schedule_pulse_section(m32, e32, A6_9, 45, [64, 69, 73, 76, 73, 69], intensity=0.95, use_harp=True)
+schedule_pulse_section(s33, m33, GMAJ7, 43, [62, 66, 71, 74, 71, 67], intensity=0.96)
+schedule_pulse_section(m33, e33, EM9, 40, [64, 67, 71, 74, 76, 71], intensity=0.96)
+schedule_pulse_section(s34, m34, DMAJ9, 38, [66, 69, 74, 78, 76], intensity=0.94, use_harp=True)
+schedule_pulse_section(m34, e34, BM9, 35, [62, 66, 69, 73, 74], intensity=0.92)
+
+# Beat 3.5: 5-Stage Trace ascending wooden marimba steps
+trace_span = e35 - s35
+add_rhodes_chord(A6_9, s35, dur=max(1.0, trace_span - 0.15), vel=0.84, roll_sec=0.015, tine_amt=0.11)
+add_bass(s35, 45, dur=max(0.8, trace_span - 0.55), vel=0.82)
+trace_notes = [62, 64, 66, 69, 73]
 add_marimba_line(
     [
-        (45.75, 62, 0.72, 0.75),
-        (46.15, 64, 0.76, 0.75),
-        (46.55, 66, 0.80, 0.75),
-        (46.95, 69, 0.84, 0.75),
-        (47.35, 73, 0.88, 0.75),
+        (s35 + 0.25 + k * ((trace_span - 0.90) / max(len(trace_notes) - 1, 1)), note, 0.72 + 0.04 * k, 0.72)
+        for k, note in enumerate(trace_notes)
     ],
     instrument="marimba",
 )
 
-# === Movement IV (48.0s - 63.5s): One-Click Auto-Remediation ===
-# Beat 4.1 (48.0-50.0s): Charcoal plate — solitary deep warm Bm9 statement
-add_rhodes_chord(BM9, 48.02, dur=2.05, vel=0.86, roll_sec=0.024, tine_amt=0.09)
-add_bass(48.02, 35, dur=1.85, vel=0.90)
-add_marimba_line([(48.75, 74, 0.68, 1.4), (49.35, 73, 0.66, 1.3)], instrument="harp")
+# === Movement IV (Beats 4.1 - 4.4): One-Click Auto-Remediation ===
+s41, _, e41 = beat_span("4.1")
+s42, m42, e42 = beat_span("4.2")
+s43, m43, e43 = beat_span("4.3")
+s44, _, e44 = beat_span("4.4")
 
-# Beats 4.2 - 4.3 (50.0-59.6s)
-schedule_pulse_section(50.00, 52.20, GMAJ7, 43, [62, 66, 69, 71, 74], intensity=0.96)
-schedule_pulse_section(52.20, 54.40, A6_9, 45, [64, 69, 73, 76, 78], intensity=1.00)
-schedule_pulse_section(54.40, 57.00, DMAJ9, 38, [66, 69, 74, 78, 81, 78], intensity=1.04)
-schedule_pulse_section(57.00, 59.60, BM9, 35, [62, 66, 73, 74, 78, 74], intensity=1.02)
+# Beat 4.1: Charcoal plate — solitary deep warm Bm9 statement
+charcoal_span = e41 - s41
+add_rhodes_chord(BM9, s41 + 0.02, dur=charcoal_span + 0.05, vel=0.86, roll_sec=0.024, tine_amt=0.09)
+add_bass(s41 + 0.02, 35, dur=max(0.8, charcoal_span - 0.15), vel=0.90)
+add_marimba_line(
+    [(s41 + 0.375 * charcoal_span, 74, 0.68, 1.35), (s41 + 0.675 * charcoal_span, 73, 0.66, 1.25)],
+    instrument="harp",
+)
 
-# Beat 4.4 (59.6-63.5s): Pre-resolution lift into autoHealResolve luminous Dmaj9 bloom
-add_rhodes_chord(GMAJ7, 59.60, dur=0.72, vel=0.78, roll_sec=0.012, tine_amt=0.10)
-add_bass(59.60, 43, dur=0.62, vel=0.80)
+# Beats 4.2 - 4.3
+schedule_pulse_section(s42, m42, GMAJ7, 43, [62, 66, 69, 71, 74], intensity=0.96)
+schedule_pulse_section(m42, e42, A6_9, 45, [64, 69, 73, 76, 78], intensity=1.00)
+schedule_pulse_section(s43, m43, DMAJ9, 38, [66, 69, 74, 78, 81, 78], intensity=1.04)
+schedule_pulse_section(m43, e43, BM9, 35, [62, 66, 73, 74, 78, 74], intensity=1.02)
 
-# autoHealResolve: warm rolled Dmaj9 marimba + harp + Rhodes cadence
-add_rhodes_chord([50, 57, 64, 66, 73, 78], t_resolve, dur=3.20, vel=0.92, roll_sec=0.020, tine_amt=0.13)
-add_bass(t_resolve, 38, dur=2.60, vel=0.90)
+# Beat 4.4: Pre-resolution lift into autoHealResolve luminous Dmaj9 bloom
+pre_res = max(0.35, t_resolve - s44)
+add_rhodes_chord(GMAJ7, s44, dur=pre_res + 0.12, vel=0.78, roll_sec=0.012, tine_amt=0.10)
+add_bass(s44, 43, dur=pre_res, vel=0.80)
+
+res_dur = max(1.5, (e44 - t_resolve) - 0.10)
+add_rhodes_chord([50, 57, 64, 66, 73, 78], t_resolve, dur=res_dur, vel=0.92, roll_sec=0.020, tine_amt=0.13)
+add_bass(t_resolve, 38, dur=min(2.60, res_dur * 0.82), vel=0.90)
 add_marimba_line(
     [
         (t_resolve + 0.00, 62, 0.80, 0.85),
@@ -621,38 +662,68 @@ add_marimba_line(
     instrument="marimba",
 )
 
-# === Movement V (63.5s - 90.0s): Cohort Scale, Honest Proof & Quiet Authority ===
-schedule_pulse_section(63.50, 65.75, DMAJ9, 38, [66, 69, 73, 74, 78], intensity=1.02)
-schedule_pulse_section(65.75, 68.00, A6_9, 49, [64, 69, 73, 76, 78], intensity=1.02)
-schedule_pulse_section(68.00, 70.50, BM9, 35, [62, 66, 69, 74, 78], intensity=1.04)
-schedule_pulse_section(70.50, 73.00, GMAJ7, 43, [62, 67, 71, 74, 78], intensity=1.04)
-schedule_pulse_section(73.00, 75.25, EM9, 40, [64, 67, 71, 74, 76, 78], intensity=1.08)
-schedule_pulse_section(75.25, 77.50, A6_9, 45, [64, 69, 73, 76, 81, 78], intensity=1.10)
-schedule_pulse_section(77.50, 79.35, DMAJ9, 38, [66, 73, 74, 78, 81], intensity=1.06, use_harp=True)
-schedule_pulse_section(79.35, 81.20, GMAJ7, 43, [62, 66, 71, 74, 78], intensity=1.00)
+# === Movement V (Beats 5.1 - 5.6): Cohort Scale, Honest Proof & Quiet Authority ===
+s51, m51, e51 = beat_span("5.1")
+s52, m52, e52 = beat_span("5.2")
+s53, m53, e53 = beat_span("5.3")
+s54, m54, e54 = beat_span("5.4")
+s55, m55, _ = beat_span("5.5")
+s56, _, e56 = beat_span("5.6")
+t_resolve_end = float(beats_by_id["5.6"].get("resolveAt", e56 - 1.25))
+t_solo_rhodes = s56 - 0.50  # 85.5s: strict solo warm felt Rhodes handoff
 
-# Beat 5.5 (81.2-85.5s): Graceful ensemble taper before 85.5s solo Rhodes handoff
-add_rhodes_chord(A6_9, 81.20, dur=2.25, vel=0.84, roll_sec=0.022, tine_amt=0.09)
-add_bass(81.20, 45, dur=1.80, vel=0.80)
+schedule_pulse_section(s51, m51, DMAJ9, 38, [66, 69, 73, 74, 78], intensity=1.02)
+schedule_pulse_section(m51, e51, A6_9, 49, [64, 69, 73, 76, 78], intensity=1.02)
+schedule_pulse_section(s52, m52, BM9, 35, [62, 66, 69, 74, 78], intensity=1.04)
+schedule_pulse_section(m52, e52, GMAJ7, 43, [62, 67, 71, 74, 78], intensity=1.04)
+schedule_pulse_section(s53, m53, EM9, 40, [64, 67, 71, 74, 76, 78], intensity=1.08)
+schedule_pulse_section(m53, e53, A6_9, 45, [64, 69, 73, 76, 81, 78], intensity=1.10)
+schedule_pulse_section(s54, m54, DMAJ9, 38, [66, 73, 74, 78, 81], intensity=1.06, use_harp=True)
+schedule_pulse_section(m54, e54, GMAJ7, 43, [62, 66, 71, 74, 78], intensity=1.00)
+
+# Beat 5.5 (up to t_solo_rhodes = 85.5s): Ensemble taper; ALL marimba/harp/bass finish before 85.5s
+m55_taper = m55 - 0.15  # 83.45s
+add_rhodes_chord(A6_9, s55, dur=(m55_taper - s55), vel=0.84, roll_sec=0.022, tine_amt=0.09)
+add_bass(s55, 45, dur=min(1.80, (m55_taper - s55) * 0.82), vel=0.80)
 add_marimba_line(
-    [(81.55, 73, 0.72, 1.4), (82.00, 76, 0.70, 1.4), (82.50, 78, 0.68, 1.4), (83.00, 74, 0.64, 1.3)],
+    [
+        (s55 + 0.35, 73, 0.72, 1.4),
+        (s55 + 0.80, 76, 0.70, 1.4),
+        (s55 + 1.30, 78, 0.68, 1.4),
+        (s55 + 1.80, 74, 0.64, min(1.3, m55_taper - (s55 + 1.80))),
+    ],
     instrument="harp",
 )
 
-add_rhodes_chord(DMAJ9, 83.45, dur=2.00, vel=0.76, roll_sec=0.025, tine_amt=0.08)
-add_bass(83.45, 38, dur=1.75, vel=0.74)
-add_marimba_line([(83.85, 73, 0.62, 1.3), (84.40, 69, 0.58, 1.2), (84.95, 66, 0.52, 0.9)], instrument="marimba")
+add_rhodes_chord(DMAJ9, m55_taper, dur=max(1.2, t_solo_rhodes - m55_taper), vel=0.76, roll_sec=0.025, tine_amt=0.08)
+add_bass(m55_taper, 38, dur=max(0.5, t_solo_rhodes - m55_taper - 0.10), vel=0.74)
 
-# 85.5s -> 90.0s: SOLO warm felt Rhodes decaying naturally to clean silence before 89.9s
-add_rhodes_chord([50, 57, 64, 66, 73], 85.65, dur=3.55, vel=0.78, roll_sec=0.032, tine_amt=0.07)
-place(music_dry, music_send, felt_rhodes(78, dur=2.75, vel=0.66, pan=0.14, tine_amt=0.08), 86.45, send_level=0.34)
-place(music_dry, music_send, felt_rhodes(76, dur=2.30, vel=0.60, pan=0.10, tine_amt=0.07), 87.10, send_level=0.34)
-place(music_dry, music_send, felt_rhodes(74, dur=2.05, vel=0.58, pan=0.04, tine_amt=0.06), 87.75, send_level=0.36)
+# Clamp final marimba notes so dry energy completes strictly before 85.5s (t_solo_rhodes)
+taper_marimba = [
+    (m55_taper + 0.35, 73, 0.62, 0.85),
+    (m55_taper + 0.85, 69, 0.58, 0.70),
+    (m55_taper + 1.30, 66, 0.52, 0.55),
+]
+add_marimba_line(
+    [
+        (t_note, note, vel, min(d_note, max(0.20, t_solo_rhodes - t_note - 0.05)))
+        for t_note, note, vel, d_note in taper_marimba
+        if t_note + 0.25 < t_solo_rhodes
+    ],
+    instrument="marimba",
+)
+
+# 85.5s -> 90.0s (Beat 5.6): SOLO warm felt Rhodes decaying naturally to clean silence before 89.9s
+solo_start = t_solo_rhodes + 0.15  # 85.65s
+add_rhodes_chord([50, 57, 64, 66, 73], solo_start, dur=(e56 - solo_start) - 0.80, vel=0.78, roll_sec=0.032, tine_amt=0.07)
+place(music_dry, music_send, felt_rhodes(78, dur=2.75, vel=0.66, pan=0.14, tine_amt=0.08), s56 + 0.45, send_level=0.34)
+place(music_dry, music_send, felt_rhodes(76, dur=2.30, vel=0.60, pan=0.10, tine_amt=0.07), s56 + 1.10, send_level=0.34)
+place(music_dry, music_send, felt_rhodes(74, dur=2.05, vel=0.58, pan=0.04, tine_amt=0.06), t_resolve_end - 1.00, send_level=0.36)
 
 # === Synchronized Tactile Foley from timeline.json["foley"] ===
 place(foley_dry, foley_send, foley_pen_scratch(0.62), t_pen, gain=0.92, send_level=0.15)
 
-hero_turns = {6.8, 48.0, 81.2}
+hero_turns = {round(float(beats_by_id[bid]["start"]), 2) for bid in ("1.3", "4.1", "5.5")}
 for t_turn in fx.get("paperTurns", []):
     g = 0.85 if round(float(t_turn), 2) in hero_turns else 0.52
     place(foley_dry, foley_send, foley_parchment_lift(0.36, gain=g), float(t_turn), gain=1.0, send_level=0.14)
