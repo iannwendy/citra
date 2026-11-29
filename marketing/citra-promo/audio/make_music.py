@@ -1,10 +1,20 @@
-"""CITRA 90s · 120fps Keynote Spatial Cinema — Procedural 5-Act Score + Foley (48 kHz, 24-bit Stereo).
+"""CITRA 90s Editorial Flagship Film — Shared-Room Organic Acoustic Score & Foley.
 
-Synthesised 100% from first principles (zero external samples, royalty-free by construction)
-and locked to src/timeline.json so every sub-drop, riser, whoosh, Loupe chime, API ping,
-and Bento spotlight click lands frame-accurately on the 120 BPM musical grid.
+Synthesised 100% deterministically from first principles (48 kHz, 24-bit Stereo,
+exact 90.0s / 4,320,000 frames) and locked to ``src/timeline.json`` (`beats` and
+`foley`). Built around a D Major / B Minor chamber palette:
+  - Warm felt Rhodes / electric piano (damped hammer attack + bell tine + warm decay)
+  - Karplus-Strong physical wooden marimba & plucked harp counter-melodies
+  - Warm resonant upright bass pluck
+  - Tactile shared-room desk foley (pen scratch, parchment lifts, muted clicks,
+    deep damped felt thud, warm marimba resolution)
+All voices and foley share ONE wooden chamber convolution reverb (`IR_CHAMBER`),
+with explicit -12 dB breath ducks before `[3] Kowalski`'s redline (`3.2-3.65s`) and
+before the `HALLUCINATION` lock (`24.5-25.0s`), stripping cleanly to solo warm
+felt Rhodes from `85.5s` to a natural silence before `89.9s`.
 
-Usage:  .venv/bin/python marketing/citra-promo/audio/make_music.py  -> public/audio/soundtrack.wav
+Usage:
+    .venv/bin/python marketing/citra-promo/audio/make_music.py
 """
 
 from __future__ import annotations
@@ -14,536 +24,741 @@ import wave
 from pathlib import Path
 
 import numpy as np
-from scipy import signal
+from scipy import ndimage, signal
 
 ROOT = Path(__file__).resolve().parents[1]
-TL = json.loads((ROOT / "src" / "timeline.json").read_text())
+TL = json.loads((ROOT / "src" / "timeline.json").read_text(encoding="utf-8"))
 SR = 48_000
 DUR = float(TL["durationSec"])
-N = int(SR * DUR)
-BPM = float(TL["bpm"])
-BEAT = 60.0 / BPM  # 0.5 s
-BAR = BEAT * 4  # 2.0 s
-rng = np.random.default_rng(2026)
+N = int(round(SR * DUR))
+rng = np.random.default_rng(20261129)
 
 
 # ----------------------------------------------------------------- DSP helpers
 def t_arr(n: int) -> np.ndarray:
-    return np.arange(n) / SR
+    return np.arange(n, dtype=np.float64) / SR
 
 
 def midi(m: float) -> float:
     return 440.0 * 2.0 ** ((m - 69.0) / 12.0)
 
 
-def place(buf: np.ndarray, x: np.ndarray, at: float, gain: float = 1.0) -> None:
-    """Mix mono or stereo clip `x` into stereo `buf` at `at` seconds."""
+def stereo_pan(mono: np.ndarray, pan: float) -> np.ndarray:
+    """Equal-power stereo pan in [-0.9, 0.9]."""
+    p = float(np.clip(pan, -0.9, 0.9))
+    theta = (p + 1.0) * (np.pi / 4.0)
+    return np.stack([mono * np.cos(theta), mono * np.sin(theta)], axis=1)
+
+
+def place(
+    dry_buf: np.ndarray,
+    send_buf: np.ndarray | None,
+    clip: np.ndarray,
+    at: float,
+    gain: float = 1.0,
+    send_level: float = 0.25,
+) -> None:
+    """Mix mono or stereo `clip` into `dry_buf` and optional shared chamber `send_buf`."""
     i = int(round(at * SR))
-    if i >= buf.shape[0] or i + x.shape[0] <= 0:
+    if i >= dry_buf.shape[0] or i + clip.shape[0] <= 0:
         return
-    if x.ndim == 1:
-        x = np.stack([x, x], axis=1)
-    j = min(buf.shape[0], i + x.shape[0])
-    s = max(0, -i)
-    buf[max(i, 0) : j] += gain * x[s : s + (j - max(i, 0))]
+    if clip.ndim == 1:
+        clip = np.stack([clip, clip], axis=1)
+    dst_start = max(i, 0)
+    dst_end = min(dry_buf.shape[0], i + clip.shape[0])
+    src_start = max(0, -i)
+    src_end = src_start + (dst_end - dst_start)
+    seg = gain * clip[src_start:src_end]
+    dry_buf[dst_start:dst_end] += seg
+    if send_buf is not None and send_level > 0.0:
+        send_buf[dst_start:dst_end] += send_level * seg
 
 
 def lp(x: np.ndarray, fc: float, order: int = 2) -> np.ndarray:
-    b, a = signal.butter(order, min(fc, SR / 2 - 120) / (SR / 2), "low")
-    return signal.lfilter(b, a, x, axis=0)
+    cutoff = min(max(fc, 20.0), SR / 2 - 120.0) / (SR / 2)
+    sos = signal.butter(order, cutoff, "low", output="sos")
+    return signal.sosfilt(sos, x, axis=0)
 
 
 def hp(x: np.ndarray, fc: float, order: int = 2) -> np.ndarray:
-    b, a = signal.butter(order, max(16.0, fc) / (SR / 2), "high")
-    return signal.lfilter(b, a, x, axis=0)
+    cutoff = min(max(fc, 16.0), SR / 2 - 120.0) / (SR / 2)
+    sos = signal.butter(order, cutoff, "high", output="sos")
+    return signal.sosfilt(sos, x, axis=0)
 
 
 def bp(x: np.ndarray, lo: float, hi: float, order: int = 2) -> np.ndarray:
-    b, a = signal.butter(order, [max(20.0, lo) / (SR / 2), min(hi, SR / 2 - 120) / (SR / 2)], "band")
-    return signal.lfilter(b, a, x, axis=0)
+    lo_n = max(20.0, lo) / (SR / 2)
+    hi_n = min(hi, SR / 2 - 120.0) / (SR / 2)
+    if lo_n >= hi_n:
+        return np.zeros_like(x)
+    sos = signal.butter(order, [lo_n, hi_n], "band", output="sos")
+    return signal.sosfilt(sos, x, axis=0)
 
 
-def saw(freq: float, n: int, phase: float = 0.0) -> np.ndarray:
+def build_wooden_chamber_ir(seconds: float = 1.9, predelay: float = 0.014) -> np.ndarray:
+    """Create ONE shared warm wooden chamber IR (early reflections + damped wood tail)."""
+    n = int(round(seconds * SR))
     t = t_arr(n)
-    return 2.0 * ((freq * t + phase) % 1.0) - 1.0
 
+    # Dual-band decay: warm wood lows/mids linger (1.9s), upper sheen absorbs smoothly
+    low_noise = lp(rng.standard_normal((n, 2)), 1650.0, order=2)
+    high_noise = hp(lp(rng.standard_normal((n, 2)), 5200.0, order=2), 1650.0, order=2)
+    tail = low_noise * np.exp(-t * 3.0)[:, None] + high_noise * 0.42 * np.exp(-t * 7.2)[:, None]
 
-def adsr(n: int, a: float = 0.01, d: float = 0.1, s: float = 0.7, r: float = 0.2) -> np.ndarray:
-    env = np.ones(n) * s
-    na, nd, nr = int(a * SR), int(d * SR), int(r * SR)
-    na = min(na, n)
-    if na > 0:
-        env[:na] = np.linspace(0, 1, na, endpoint=False)
-    nd = min(nd, n - na)
-    if nd > 0:
-        env[na : na + nd] = np.linspace(1, s, nd, endpoint=False)
-    if 0 < nr < n:
-        env[-nr:] *= np.linspace(1, 0, nr)
-    return env
+    # Subtle asymmetric wooden early reflections (9ms .. 58ms)
+    early = np.zeros((n, 2))
+    reflections = [
+        (0.0092, 0.55, 0.35),
+        (0.0147, 0.34, 0.52),
+        (0.0213, 0.44, 0.28),
+        (0.0285, 0.25, 0.41),
+        (0.0361, 0.34, 0.24),
+        (0.0448, 0.20, 0.31),
+        (0.0532, 0.25, 0.18),
+        (0.0615, 0.15, 0.21),
+    ]
+    for delay_s, gl, gr in reflections:
+        idx = int(round(delay_s * SR))
+        if idx < n:
+            early[idx, 0] += gl
+            early[idx, 1] += gr
+    early = lp(early, 3400.0, order=2) * 0.65
 
-
-def reverb_ir(seconds: float = 2.8, predelay: float = 0.022, damp: float = 3.1) -> np.ndarray:
-    n = int(seconds * SR)
-    t = t_arr(n)
-    env = np.exp(-damp * t / seconds * 2.2)
-    ir = rng.standard_normal((n, 2)) * env[:, None]
-    ir = lp(ir, 6800)
-    pd = np.zeros((int(predelay * SR), 2))
-    ir = np.concatenate([pd, ir])
-    ir /= np.sqrt((ir**2).sum(axis=0))
+    pd = np.zeros((int(round(predelay * SR)), 2))
+    ir = np.concatenate([pd, early + tail * 0.34], axis=0)[:n]
+    ir *= np.clip((seconds - np.arange(len(ir)) / SR) / 0.12, 0.0, 1.0)[:, None]
+    ir /= np.sqrt(np.sum(ir**2, axis=0)) + 1e-12
     return ir
 
 
-IR_HALL = reverb_ir(2.8, 0.022, 3.1)
-IR_ROOM = reverb_ir(1.05, 0.01, 3.2)
+IR_CHAMBER = build_wooden_chamber_ir(seconds=1.9, predelay=0.014)
 
 
-def reverb(x: np.ndarray, ir: np.ndarray = IR_HALL, mix: float = 0.28) -> np.ndarray:
-    wet = np.stack([signal.fftconvolve(x[:, c], ir[:, c])[: x.shape[0]] for c in range(2)], axis=1)
-    return x * (1.0 - mix) + wet * mix * 1.55
-
-
-def delay_pingpong(x: np.ndarray, time_sec: float, fb: float = 0.33, mix: float = 0.24) -> np.ndarray:
-    d = int(time_sec * SR)
-    out = x.copy()
-    tap = x.copy()
-    for k in range(1, 6):
-        shifted = np.zeros_like(x)
-        if d * k < len(x):
-            shifted[d * k :] = tap[: -d * k]
-        g = fb**k
-        if k % 2:
-            out[:, 0] += shifted[:, 1] * g * mix
-            out[:, 1] += shifted[:, 0] * g * mix
-        else:
-            out += shifted * g * mix
-    return out
-
-
-# ----------------------------------------------------------------- Instruments
-def kick() -> np.ndarray:
-    n = int(0.44 * SR)
-    t = t_arr(n)
-    f = 45.0 + 124.0 * np.exp(-t * 34.0)
-    ph = 2.0 * np.pi * np.cumsum(f) / SR
-    body = np.sin(ph) * np.exp(-t * 7.6)
-    click = hp(rng.standard_normal(n), 3100) * np.exp(-t * 420.0) * 0.24
-    return np.tanh((body + click) * 1.65) * 0.9
-
-
-def clap() -> np.ndarray:
-    n = int(0.34 * SR)
-    t = t_arr(n)
-    nz = bp(rng.standard_normal(n), 950, 4400)
-    env = np.zeros(n)
-    for off in (0.0, 0.011, 0.021):
-        k = int(off * SR)
-        env[k:] += np.exp(-t[: n - k] * 62.0) * 0.58
-    env += np.exp(-t * 14.5) * 0.34
-    return nz * env * 0.54
-
-
-def hat(open_: bool = False) -> np.ndarray:
-    n = int((0.24 if open_ else 0.058) * SR)
-    t = t_arr(n)
-    nz = hp(rng.standard_normal(n), 7600, 3)
-    return nz * np.exp(-t * (14.5 if open_ else 78.0)) * 0.26
-
-
-def pad_note(m: float, dur: float, bright: float = 1900.0) -> np.ndarray:
-    n = int(dur * SR)
-    out = np.zeros((n, 2))
-    for c, det in enumerate((-0.09, 0.09)):
-        v = np.zeros(n)
-        for d in (-1, 0, 1):
-            v += saw(midi(m + det + d * 0.055), n, phase=float(rng.random()))
-        out[:, c] = v / 3.0
-    out = lp(out, bright, 2)
-    return out * adsr(n, 0.42, 0.38, 0.82, 0.68)[:, None] * 0.115
-
-
-def bass_note(m: float, dur: float) -> np.ndarray:
-    n = int(dur * SR)
-    t = t_arr(n)
-    f = midi(m)
-    v = 0.58 * saw(f, n) + 0.62 * np.sin(2.0 * np.pi * (f / 2.0) * t)
-    v = lp(v, 430, 2)
-    return np.tanh(v * 1.45) * adsr(n, 0.005, 0.075, 0.76, 0.05) * 0.32
-
-
-def pluck(m: float, dur: float = 0.38, pan: float = 0.0) -> np.ndarray:
-    n = int(dur * SR)
-    t = t_arr(n)
-    f = midi(m)
-    v = saw(f, n) * 0.55 + np.sin(2.0 * np.pi * f * t) * 0.5
-    bright = lp(v, 5400)
-    dark = lp(v, 920)
-    k = np.exp(-t * 18.0)
-    mono = (bright * k + dark * (1.0 - k)) * np.exp(-t * 7.2) * 0.155
-    lg = np.sqrt(0.5 * (1.0 - np.clip(pan, -0.8, 0.8)))
-    rg = np.sqrt(0.5 * (1.0 + np.clip(pan, -0.8, 0.8)))
-    return np.stack([mono * lg * 1.4, mono * rg * 1.4], axis=1)
-
-
-def piano(m: float, dur: float = 2.6, vel: float = 1.0) -> np.ndarray:
-    n = int(dur * SR)
-    t = t_arr(n)
-    f = midi(m)
-    v = np.zeros(n)
-    for h, a in ((1, 1.0), (2, 0.44), (3, 0.21), (4, 0.11), (5, 0.05)):
-        v += a * np.sin(2.0 * np.pi * f * h * t * (1.0 + 0.00035 * h)) * np.exp(-t * (1.15 + h * 0.88))
-    v *= 1.0 - np.exp(-t * 420.0)
-    return v * 0.145 * vel
-
-
-# ----------------------------------------------------------------- Foley & SFX
-def riser(dur: float = 2.0) -> np.ndarray:
-    n = int(dur * SR)
-    t = t_arr(n)
-    nz = rng.standard_normal(n)
-    out = np.zeros(n)
-    seg = 64
-    for i in range(seg):
-        a, b = i * n // seg, (i + 1) * n // seg
-        fc = 380.0 + (i / seg) ** 2 * 9200.0
-        out[a:b] = bp(nz, fc * 0.7, fc * 1.4)[a:b]
-    sweep = np.sin(2.0 * np.pi * np.cumsum(170.0 + 940.0 * (t / dur) ** 2.2) / SR) * 0.16
-    env = (t / dur) ** 2.3
-    return (out * 0.48 + sweep) * env * 0.52
-
-
-def impact() -> np.ndarray:
-    n = int(2.8 * SR)
-    t = t_arr(n)
-    f = 36.0 + 74.0 * np.exp(-t * 9.5)
-    boom = np.sin(2.0 * np.pi * np.cumsum(f) / SR) * np.exp(-t * 1.95)
-    crack = lp(rng.standard_normal(n), 2600) * np.exp(-t * 9.5) * 0.48
-    return np.tanh((boom + crack) * 1.55) * 0.78
-
-
-def whoosh(dur: float = 0.48) -> np.ndarray:
-    n = int(dur * SR)
-    t = t_arr(n)
-    nz = rng.standard_normal(n)
-    out = np.zeros(n)
-    seg = 24
-    for i in range(seg):
-        a, b = i * n // seg, (i + 1) * n // seg
-        x = i / seg
-        fc = 480.0 + 5200.0 * np.sin(np.pi * x) ** 1.5
-        out[a:b] = bp(nz, fc * 0.6, fc * 1.6)[a:b]
-    env = np.sin(np.pi * np.clip(t / dur, 0, 1)) ** 2
-    st = np.stack([out * env * (1.0 - t / dur * 0.55), out * env * (0.45 + t / dur * 0.55)], axis=1)
-    return st * 0.27
-
-
-def laser_scan_sfx(dur: float = 0.42) -> np.ndarray:
-    n = int(dur * SR)
-    t = t_arr(n)
-    f = 1400.0 * np.exp(-t * 2.4) + 320.0
-    ph = 2.0 * np.pi * np.cumsum(f) / SR
-    tone = np.sin(ph) * np.sin(np.pi * np.clip(t / dur, 0, 1)) * 0.12
-    air = bp(rng.standard_normal(n), 1800, 6200) * np.exp(-t * 8.0) * 0.08
-    return tone + air
-
-
-def glass_chime(root_midi: float = 79.0) -> np.ndarray:
-    """Crystalline harmonic GlassLoupe / UI confirmation chime."""
-    n = int(0.85 * SR)
-    t = t_arr(n)
-    f1 = midi(root_midi)
-    f2 = midi(root_midi + 7)
-    v = (
-        0.65 * np.sin(2.0 * np.pi * f1 * t) * np.exp(-t * 5.2)
-        + 0.45 * np.sin(2.0 * np.pi * f2 * t) * np.exp(-t * 6.8)
-        + 0.22 * np.sin(2.0 * np.pi * f1 * 2.0 * t) * np.exp(-t * 10.0)
+def convolve_chamber(send_buf: np.ndarray) -> np.ndarray:
+    """Convolve a stereo room-send buffer through the single shared `IR_CHAMBER`."""
+    wet = np.stack(
+        [signal.fftconvolve(send_buf[:, c], IR_CHAMBER[:, c])[: send_buf.shape[0]] for c in range(2)],
+        axis=1,
     )
-    v *= 1.0 - np.exp(-t * 500.0)
-    return np.stack([v * 0.16, np.roll(v, int(0.008 * SR)) * 0.16], axis=1)
+    return wet
 
 
-def api_ping(m: float, pan: float) -> np.ndarray:
-    n = int(0.28 * SR)
+# ----------------------------------------------------------------- Organic Acoustic Instruments
+def felt_rhodes(
+    m: float,
+    dur: float = 2.6,
+    vel: float = 0.85,
+    pan: float = 0.0,
+    tine_amt: float = 0.11,
+    felt_hammer: float = 0.10,
+) -> np.ndarray:
+    """Warm felt Rhodes / electric piano (damped hammer attack + bell tine + warm decay)."""
+    n = max(64, int(round(dur * SR)))
     t = t_arr(n)
     f = midi(m)
-    v = np.sin(2.0 * np.pi * f * t) * np.exp(-t * 15.0) * (1.0 - np.exp(-t * 600.0)) * 0.11
-    lg = np.sqrt(0.5 * (1.0 - pan))
-    rg = np.sqrt(0.5 * (1.0 + pan))
-    return np.stack([v * lg * 1.4, v * rg * 1.4], axis=1)
+    vel_c = float(np.clip(vel, 0.15, 1.15))
 
+    # Fundamental + soft warm harmonics (upper partials decay faster for felt warmth)
+    reg_scale = np.clip(440.0 / max(f, 80.0), 0.55, 1.5)
+    d1 = 0.92 / reg_scale
+    d2 = 1.95 / reg_scale
+    d3 = 3.80 / reg_scale
 
-def bento_tick(pan: float) -> np.ndarray:
-    n = int(0.09 * SR)
-    t = t_arr(n)
-    v = (
-        np.sin(2.0 * np.pi * 1480.0 * t) * np.exp(-t * 65.0) * 0.12
-        + hp(rng.standard_normal(n), 4200) * np.exp(-t * 220.0) * 0.08
+    tone = (
+        1.00 * np.sin(2.0 * np.pi * f * t) * np.exp(-t * d1)
+        + 0.30 * vel_c * np.sin(2.0 * np.pi * 2.0 * f * t + 0.08) * np.exp(-t * d2)
+        + 0.09 * vel_c * np.sin(2.0 * np.pi * 3.0 * f * t + 0.16) * np.exp(-t * d3)
     )
-    lg = np.sqrt(0.5 * (1.0 - pan))
-    rg = np.sqrt(0.5 * (1.0 + pan))
-    return np.stack([v * lg * 1.4, v * rg * 1.4], axis=1)
+
+    # Bell tine attack (soft vintage Rhodes fork ping, damped quickly)
+    tine_f = min(f * 4.0, 5200.0)
+    tine = (
+        tine_amt
+        * vel_c
+        * np.sin(2.0 * np.pi * tine_f * t)
+        * np.exp(-t * 17.5)
+    )
+
+    # Soft felt hammer thump
+    hammer = (
+        bp(rng.standard_normal(n), 140.0, 560.0, order=2)
+        * np.exp(-t * 105.0)
+        * felt_hammer
+        * vel_c
+    )
+
+    # Subtle gentle stereo chorus / warmth + slow tremolo breathe
+    onset = 1.0 - np.exp(-t * 480.0)
+    fade_n = min(n, int(0.045 * SR))
+    release = np.ones(n)
+    if fade_n > 0:
+        release[-fade_n:] = 0.5 * (1.0 + np.cos(np.pi * np.arange(fade_n) / fade_n))
+
+    core = (tone + tine + hammer) * onset * release * 0.088 * vel_c
+    core = lp(core, 3500.0 + 1300.0 * vel_c, order=2)
+
+    # Gentle stereo width: slight left/right micro-detune and soft pan
+    trem_l = 1.0 + 0.045 * np.sin(2.0 * np.pi * 0.55 * t)
+    trem_r = 1.0 - 0.045 * np.sin(2.0 * np.pi * 0.55 * t)
+    shimmer = 0.02 * vel_c * np.sin(2.0 * np.pi * (f * 1.0012) * t) * np.exp(-t * d1 * 1.1) * onset * release
+    st = stereo_pan(core, pan)
+    st[:, 0] = (st[:, 0] + shimmer * 0.45) * trem_l
+    st[:, 1] = (st[:, 1] - shimmer * 0.45) * trem_r
+    return st
 
 
-def type_click() -> np.ndarray:
-    n = int(0.028 * SR)
-    t = t_arr(n)
-    c = hp(rng.standard_normal(n), 2600) * np.exp(-t * 520.0)
-    th = np.sin(2.0 * np.pi * 185.0 * t) * np.exp(-t * 210.0) * 0.48
-    return (c + th) * (0.11 + 0.05 * float(rng.random()))
+def _karplus_strong_waveguide(
+    freq: float,
+    dur: float,
+    tau_sec: float,
+    bright: float,
+    b: float,
+    excitation_tone: float,
+) -> np.ndarray:
+    """Tuned block-vectorized Karplus-Strong physical waveguide with fractional delay."""
+    n = max(256, int(round(dur * SR)))
+    d_eff = max(6.0, SR / freq - b)
+    d_int = int(np.floor(d_eff))
+    frac = d_eff - d_int
+    init_len = min(n, d_int + 2)
 
+    noise_burst = rng.standard_normal(init_len * 4)
+    exc = lp(noise_burst, min(freq * bright, SR / 2 - 200.0), order=2)[-init_len:]
+    exc = exc / (np.max(np.abs(exc)) + 1e-9)
+    u = np.arange(init_len, dtype=np.float64) / max(init_len, 1)
+    exc = exc * (1.0 - excitation_tone) + np.sin(2.0 * np.pi * u) * excitation_tone
+    exc -= np.mean(exc)
 
-def glitch_burst(dur: float = 0.52) -> np.ndarray:
-    n = int(dur * SR)
-    out = np.zeros(n)
-    i = 0
+    y = np.zeros(n, dtype=np.float64)
+    y[:init_len] = exc
+
+    rho = float(np.clip(np.exp(-1.0 / max(freq * tau_sec, 1e-3)), 0.90, 0.9993))
+    step = max(1, d_int - 2)
+    i = init_len
     while i < n:
-        L = int(SR * float(rng.uniform(0.01, 0.045)))
-        kind = int(rng.integers(0, 3))
-        tt = t_arr(L)
-        if kind == 0:
-            seg = np.sign(np.sin(2.0 * np.pi * float(rng.uniform(90, 920)) * tt)) * 0.38
-        elif kind == 1:
-            seg = np.round(rng.standard_normal(L) * 2.2) / 6.0
-        else:
-            seg = np.zeros(L)
-        out[i : i + L] = seg[: n - i]
+        L = min(step, n - i)
+        idx = np.arange(i, i + L)
+        w0 = (1.0 - frac) * y[idx - d_int] + frac * y[idx - d_int - 1]
+        w1 = (1.0 - frac) * y[idx - d_int - 1] + frac * y[idx - d_int - 2]
+        y[i : i + L] = rho * ((1.0 - b) * w0 + b * w1)
         i += L
-    out = lp(out, 7200)
-    return np.stack([out * 0.44, -np.roll(out, 24) * 0.44], axis=1)
+
+    # Soft onset & tail release
+    t = t_arr(n)
+    y *= 1.0 - np.exp(-t * 620.0)
+    fade_n = min(n, int(0.03 * SR))
+    if fade_n > 0:
+        y[-fade_n:] *= np.linspace(1.0, 0.0, fade_n)
+    return y
 
 
-# ----------------------------------------------------------------- 5-Act Arrangement (90.0s = 45 bars)
-music = np.zeros((N, 2))
-drums = np.zeros((N, 2))
-sfx = np.zeros((N, 2))
-side = np.ones(N)
+def karplus_marimba(m: float, dur: float = 0.78, vel: float = 0.80, pan: float = 0.0) -> np.ndarray:
+    """Organic Karplus-Strong wooden marimba bar pluck with rosewood body resonance."""
+    n = max(256, int(round(dur * SR)))
+    t = t_arr(n)
+    f = midi(m)
+    vel_c = float(np.clip(vel, 0.15, 1.15))
 
-# Progression A (Acts I-IV): Fmaj7 - C/E - Am7 - G6
-PROG_A = [
-    [53, 57, 60, 64],
-    [52, 55, 60, 64],
-    [57, 60, 64, 67],
-    [55, 59, 62, 67],
-]
-BASS_A = [41, 40, 45, 43]
-
-# Progression B (Act V Climax 72-86s): Dm9 - Am7 - Fmaj7 - Gsus4/G (heroic lift)
-PROG_B = [
-    [50, 57, 60, 64],
-    [57, 60, 64, 67],
-    [53, 57, 60, 64],
-    [55, 59, 62, 67],
-]
-BASS_B = [38, 45, 41, 43]
-
-# --- ACT I: Hook (0-10s, bars 0..4) — Obsidian Forensic Tension
-for at, m in [
-    (0.0, 69),
-    (1.5, 64),
-    (2.5, 72),
-    (4.0, 67),
-    (5.2, 63),
-    (6.4, 69),
-    (7.2, 72),
-    (8.0, 74),
-    (8.8, 76),
-]:
-    place(music, piano(m, 2.6, 0.88), at)
-
-drone_n = int(10.0 * SR)
-td = t_arr(drone_n)
-drone = (np.sin(2.0 * np.pi * midi(33) * td) + 0.45 * np.sin(2.0 * np.pi * midi(45) * td + 0.3)) * 0.08
-drone *= np.clip(td / 2.2, 0, 1) * np.clip((10.0 - td) / 0.4, 0, 1)
-place(music, drone, 0.0)
-place(music, pad_note(57, 4.6, 950) * 0.85, 5.2)
-place(music, pad_note(60, 4.6, 950) * 0.65, 5.2)
-place(music, pad_note(64, 3.2, 1200) * 0.65, 6.8)
-place(sfx, riser(2.0), 8.0, 0.92)
+    ks = _karplus_strong_waveguide(
+        freq=f,
+        dur=dur,
+        tau_sec=0.46,
+        bright=2.5 + 0.6 * vel_c,
+        b=0.44,
+        excitation_tone=0.58,
+    )
+    # Rosewood bar modal warmth (fundamental + 3.98x overtone transient) + yarn mallet knock
+    wood_bar = (
+        0.52 * np.sin(2.0 * np.pi * f * t) * np.exp(-t * 9.5)
+        + 0.14 * vel_c * np.sin(2.0 * np.pi * min(3.98 * f, 6500.0) * t) * np.exp(-t * 36.0)
+    )
+    mallet = bp(rng.standard_normal(n), 280.0, 1450.0, order=2) * np.exp(-t * 170.0) * 0.16
+    mono = lp(ks * 0.42 + wood_bar + mallet, 3400.0, order=2) * 0.155 * vel_c
+    return stereo_pan(mono, pan)
 
 
-def bar_energy(t0: float) -> int:
-    """Energy contour across bars 5..42 (10.0s .. 86.0s):
-    0 = suspended atmospheric pad breath
-    1 = warm pad + pulse kick + deep bass (Brand Reveal)
-    2 = propulsive groove (+ hats & claps: Ingest)
-    3 = intricate stereo arpeggio + 16th hats (Architecture, Hallucination, Retraction)
-    4 = full ensemble + upper octave pad + open hats (Auto-Fix, Educator, Bento)
-    5 = triumphant Act V Empirical Climax (+ lead octave piano motif: Ablation & Scale)
-    """
-    if t0 < 16.0:
-        return 1  # 10-16s Brand Reveal
-    if t0 < 22.0:
-        return 2  # 16-22s Ingest
-    if 28.0 <= t0 < 30.0:
-        return 0  # 28-30s Breath into Act III
-    if t0 < 44.0:
-        return 3  # 22-28s Architecture & 30-44s Hallucination + Retraction
-    if t0 < 50.0:
-        return 2  # 44-50s Dual Trace crystalline focus
-    if t0 < 70.0:
-        return 4  # 50-70s AutoFix, Educator, Ecosystem Bento
-    if t0 < 72.0:
-        return 0  # 70-72s Pre-climax riser break
-    if t0 < 80.0:
-        return 5  # 72-80s 120K Ablation Climax
-    if t0 < 86.0:
-        return 3  # 80-86s Engineering Scale Monument
-    return -1
+def karplus_harp(m: float, dur: float = 1.85, vel: float = 0.74, pan: float = 0.0) -> np.ndarray:
+    """Warm Karplus-Strong plucked chamber harp string."""
+    f = midi(m)
+    vel_c = float(np.clip(vel, 0.15, 1.1))
+    ks = _karplus_strong_waveguide(
+        freq=f,
+        dur=dur,
+        tau_sec=1.55,
+        bright=4.2 + 1.1 * vel_c,
+        b=0.28,
+        excitation_tone=0.42,
+    )
+    mono = lp(ks, 4800.0, order=2) * 0.110 * vel_c
+    return stereo_pan(mono, pan)
 
 
-kick_s, clap_s, hat_c, hat_o = kick(), clap(), hat(False), hat(True)
+def upright_bass(m: float, dur: float = 1.65, vel: float = 0.86) -> np.ndarray:
+    """Warm resonant acoustic upright bass finger pluck (fundamental + damped harmonics)."""
+    n = max(128, int(round(dur * SR)))
+    t = t_arr(n)
+    f = midi(m)
+    vel_c = float(np.clip(vel, 0.2, 1.15))
 
-for bar in range(5, 43):
-    t0 = bar * BAR
-    e = bar_energy(t0)
-    is_climax = t0 >= 72.0
-    chord = (PROG_B if is_climax else PROG_A)[bar % 4]
-    bass_m = (BASS_B if is_climax else BASS_A)[bar % 4]
+    # Subtle acoustic pitch settle on finger pluck (+1.4% settling in ~22ms)
+    inst_f = f * (1.0 + 0.014 * np.exp(-t * 135.0))
+    phase = 2.0 * np.pi * np.cumsum(inst_f) / SR
 
-    # Stereo harmonic pads
-    for m in chord:
-        place(music, pad_note(m, BAR + 0.55, 1450 + 520 * max(e, 1)), t0)
-    if e >= 3:
-        place(music, pad_note(chord[0] + 12, BAR + 0.55, 2800) * 0.52, t0)
-    if e >= 5:
-        place(music, pad_note(chord[2] + 12, BAR + 0.55, 3400) * 0.45, t0)
-        # Heroic keynote piano motif on beats 1 and 2.5
-        place(music, piano(chord[3] + 12, 1.8, 0.92), t0)
-        place(music, piano(chord[2] + 12, 1.4, 0.78), t0 + 1.5 * BEAT)
-        place(music, piano(chord[0] + 24, 1.6, 0.85), t0 + 3.0 * BEAT)
+    body = (
+        1.00 * np.sin(phase) * np.exp(-t * 1.45)
+        + 0.46 * np.sin(2.0 * phase + 0.1) * np.exp(-t * 2.85)
+        + 0.16 * np.sin(3.0 * phase + 0.2) * np.exp(-t * 5.20)
+    )
+    wood_knock = bp(rng.standard_normal(n), 95.0, 390.0, order=2) * np.exp(-t * 72.0) * 0.22
+    mono = lp(body + wood_knock, 540.0, order=2)
+    mono = np.tanh(mono * 1.15) * (1.0 - np.exp(-t * 280.0))
 
-    if e == 0:
-        continue
+    fade_n = min(n, int(0.04 * SR))
+    if fade_n > 0:
+        mono[-fade_n:] *= np.linspace(1.0, 0.0, fade_n)
 
-    # Bassline (8th notes)
-    for k in range(8):
-        oct_jump = 12 if (k % 4 == 3 and e >= 3) else 0
-        place(music, bass_note(bass_m + oct_jump, BEAT / 2 * 0.88), t0 + k * BEAT / 2)
+    mono *= 0.24 * vel_c
+    return stereo_pan(mono, -0.05)
 
-    # Drums & sidechain envelope
-    for b in range(4):
-        tb = t0 + b * BEAT
-        place(drums, kick_s, tb, 0.96 if e >= 4 else 0.88)
-        i0 = int(tb * SR)
-        dk = int(0.27 * SR)
-        seg_len = len(side[i0 : i0 + dk])
-        if seg_len > 0:
-            side[i0 : i0 + dk] = np.minimum(
-                side[i0 : i0 + dk],
-                0.36 + 0.64 * np.linspace(0, 1, seg_len) ** 0.82,
-            )
 
-        if e >= 2 and b in (1, 3):
-            place(drums, clap_s, tb, 0.88)
-        if e >= 2:
-            place(drums, hat_c, tb + BEAT / 2, 0.88)
-            if e >= 3:
-                place(drums, hat_c, tb + BEAT / 4, 0.42)
-                place(drums, hat_c, tb + 3 * BEAT / 4, 0.42)
-        if e >= 4 and b == 3:
-            place(drums, hat_o, tb + BEAT / 2, 0.68)
+# ----------------------------------------------------------------- Shared-Room Tactile Foley
+def foley_pen_scratch(dur: float = 0.62) -> np.ndarray:
+    """Fountain-pen nib scratching thick cotton rag paper (2 fluid strokes)."""
+    n = int(round(dur * SR))
+    t = t_arr(n)
+    nz = rng.standard_normal(n)
+    nib_grit = bp(nz, 1500.0, 4400.0, order=2)
+    fiber = bp(nz, 480.0, 1300.0, order=2)
 
-    # Stereo 16th-note arpeggiator
-    if e >= 3:
-        arp_notes = [
-            chord[0] + 12,
-            chord[1] + 12,
-            chord[2] + 12,
-            chord[3] + 12,
-            chord[2] + 12,
-            chord[1] + 12,
-            chord[3] + 12,
-            chord[2] + 24,
-        ]
-        for k in range(16):
-            pan = 0.38 if (k % 2 == 0) else -0.38
-            vel = 0.92 if (k % 4 == 0) else 0.64
-            place(music, pluck(arp_notes[k % len(arp_notes)], 0.34, pan=pan), t0 + k * BEAT / 4, vel)
+    # Stroke 1: curved vermilion circle (0.04..0.37s); Stroke 2: quick strike (0.41..0.58s)
+    s1 = np.exp(-((t - 0.21) / 0.10) ** 2) * (0.65 + 0.35 * np.sin(2.0 * np.pi * 16.0 * t))
+    s2 = np.exp(-((t - 0.49) / 0.055) ** 2) * 1.15
+    env = (s1 + s2) * np.clip(t / 0.055, 0.0, 1.0) * np.clip((dur - t) / 0.04, 0.0, 1.0)
+    mono = (nib_grit * 0.72 + fiber * 0.48) * env * 0.30
+    return stereo_pan(mono, 0.14)
 
-# --- Transitions & Snare Fills
-place(sfx, riser(1.5), 20.5, 0.65)  # into 22s Dark Obsidian Architecture
-place(sfx, riser(1.2), 28.8, 0.65)  # into 30s Hallucination Dive
-place(sfx, riser(2.0), 70.0, 0.92)  # into 72s 120K Ablation Climax
-for k in range(16):
-    tt = 71.0 + k * (1.0 / 16.0)
-    place(drums, clap_s * (0.25 + 0.75 * k / 16.0), tt, 0.72)
 
-# --- ACT V Grand Finale (86.0s - 90.0s): Luminous Cmaj9 / Fmaj9 Resolve
-for m in [48, 55, 60, 64, 67, 71]:
-    place(music, pad_note(m, 3.85, 2400) * 0.92, 86.0)
-for at, m in [(86.0, 72), (86.45, 76), (86.9, 79), (87.4, 84)]:
-    place(music, piano(m, 2.3, 0.95), at)
-place(music, bass_note(36, 2.6) * 1.15, 86.0)
-place(drums, kick_s, 86.0, 1.0)
+def foley_parchment_lift(dur: float = 0.36, gain: float = 1.0) -> np.ndarray:
+    """Soft archival parchment / page lift whisper."""
+    n = int(round(dur * SR))
+    t = t_arr(n)
+    nz = rng.standard_normal(n)
+    rustle = bp(nz, 620.0, 2500.0, order=2)
+    air_bend = bp(nz, 190.0, 480.0, order=2)
+    u = np.clip(t / dur, 0.0, 1.0)
+    env = (np.sin(np.pi * u) ** 1.6) * (0.78 + 0.22 * np.sin(2.0 * np.pi * 11.0 * t))
+    mono = (rustle * 0.68 + air_bend * 0.42) * env * 0.17 * gain
+    return stereo_pan(mono, -0.10)
 
-# --- Synchronized Foley Cues from timeline.json
-sx = TL["sfx"]
-for at in sx.get("laserScan", []):
-    place(sfx, laser_scan_sfx(0.42), float(at), 0.95)
 
-for key in ("typeA", "typeB", "typeC"):
-    if key in sx:
-        s = sx[key]
-        for c in range(int(s["chars"])):
-            jitter = float(rng.uniform(-0.0035, 0.0035))
-            place(sfx, type_click(), float(s["start"]) + c / float(s["cps"]) + jitter)
+def foley_muted_click(pan: float = 0.08) -> np.ndarray:
+    """Crisp, muted mechanical/trackpad press + soft release."""
+    n = int(round(0.065 * SR))
+    t = t_arr(n)
+    nz = rng.standard_normal(n)
 
-place(sfx, glitch_burst(0.52), float(sx["glitch"]), 1.0)
+    # Press at 0ms
+    press_thump = np.sin(2.0 * np.pi * 215.0 * t) * np.exp(-t * 240.0) * 0.42
+    press_snap = bp(nz, 1400.0, 3600.0, order=2) * np.exp(-t * 480.0) * 0.38
 
-for at in sx.get("impact", []):
-    place(sfx, impact(), float(at), 1.0)
+    # Soft release at 24ms
+    rel_idx = int(0.024 * SR)
+    rel = np.zeros(n)
+    tr = t_arr(n - rel_idx)
+    rel[rel_idx:] = (
+        np.sin(2.0 * np.pi * 285.0 * tr) * np.exp(-tr * 290.0) * 0.18
+        + bp(nz[rel_idx:], 1600.0, 3900.0, order=2) * np.exp(-tr * 520.0) * 0.15
+    )
 
-for at in sx.get("whoosh", []):
-    place(sfx, whoosh(0.48), float(at), 0.88)
+    mono = (press_thump + press_snap + rel) * 0.38
+    return stereo_pan(mono, pan)
 
-chime_scale = [79, 81, 84, 76, 79, 81, 84, 86, 88, 79, 84, 88]
-for idx, at in enumerate(sx.get("chimes", [])):
-    place(sfx, glass_chime(chime_scale[idx % len(chime_scale)]), float(at), 0.85)
 
-ping_scale = [72, 74, 76, 79, 81, 84, 86, 88]
-for idx, at in enumerate(sx.get("apiPings", [])):
-    pan = -0.65 + 1.3 * ((idx * 37) % 15) / 14.0
-    place(sfx, api_ping(ping_scale[idx % len(ping_scale)], pan), float(at), 0.82)
+def foley_felt_thud() -> np.ndarray:
+    """Deep, damped felt mallet / ledger stamp thud for the 25.0s HALLUCINATION lock."""
+    n = int(round(0.72 * SR))
+    t = t_arr(n)
+    f = 48.0 + 52.0 * np.exp(-t * 28.0)
+    ph = 2.0 * np.pi * np.cumsum(f) / SR
+    sub = np.sin(ph) * np.exp(-t * 5.6) * (1.0 - np.exp(-t * 360.0))
+    felt = lp(rng.standard_normal(n), 410.0, order=2) * np.exp(-t * 42.0) * 0.55
+    wood = bp(rng.standard_normal(n), 110.0, 290.0, order=2) * np.exp(-t * 24.0) * 0.32
+    mono = np.tanh((sub * 0.88 + felt + wood) * 1.25) * 0.46
+    fade_n = int(0.04 * SR)
+    mono[-fade_n:] *= np.linspace(1.0, 0.0, fade_n)
+    return stereo_pan(mono, 0.0)
 
-for idx, at in enumerate(sx.get("bentoTicks", [])):
-    pan = -0.5 + (idx % 4) * (1.0 / 3.0)
-    place(sfx, bento_tick(pan), float(at), 0.9)
 
-if "ablationRiser" in sx:
-    place(sfx, riser(1.6), float(sx["ablationRiser"]), 0.65)
+# ----------------------------------------------------------------- Composition (D Major / B Minor)
+music_dry = np.zeros((N, 2), dtype=np.float64)
+music_send = np.zeros((N, 2), dtype=np.float64)
+foley_dry = np.zeros((N, 2), dtype=np.float64)
+foley_send = np.zeros((N, 2), dtype=np.float64)
 
-if "endHit" in sx:
-    place(sfx, glass_chime(84), float(sx["endHit"]) + 0.05, 0.9)
 
-# ----------------------------------------------------------------- Master Bus & Export
-music *= side[:, None]
-music = delay_pingpong(music, BEAT * 0.75, 0.31, 0.21)
-music = reverb(music, IR_HALL, 0.27)
-drums = reverb(drums, IR_ROOM, 0.11)
-sfx = reverb(sfx, IR_HALL, 0.19)
+def add_rhodes_chord(
+    notes: list[int],
+    at: float,
+    dur: float,
+    vel: float = 0.78,
+    roll_sec: float = 0.018,
+    tine_amt: float = 0.10,
+) -> None:
+    """Play a gently rolled warm felt Rhodes chord with subtle human micro-timing."""
+    for idx, note in enumerate(notes):
+        micro = float(rng.uniform(-0.004, 0.004))
+        pan = -0.18 + 0.36 * (idx / max(len(notes) - 1, 1))
+        v = vel * (0.94 + 0.10 * (idx == len(notes) - 1))
+        place(
+            music_dry,
+            music_send,
+            felt_rhodes(note, dur=dur, vel=v, pan=pan, tine_amt=tine_amt),
+            at + idx * roll_sec + micro,
+            gain=1.0,
+            send_level=0.30,
+        )
 
-mix = music * 1.0 + drums * 0.84 + sfx * 0.88
-mix = hp(mix, 28.0)
 
-# Clean master fade-in (40ms) and smooth finale fade-out over last 1.45s so final 100ms < 0.01 RMS
+def add_marimba_line(
+    events: list[tuple[float, int, float, float]],
+    instrument: str = "marimba",
+    send_level: float = 0.28,
+) -> None:
+    """Place `(time_sec, midi_note, vel, dur)` wooden marimba or harp plucks."""
+    for idx, (at, note, vel, dur) in enumerate(events):
+        pan = float(np.clip((note - 66.0) / 22.0, -0.45, 0.45)) + (0.08 if idx % 2 else -0.08)
+        micro = float(rng.uniform(-0.003, 0.003))
+        clip = (
+            karplus_marimba(note, dur=dur, vel=vel, pan=pan)
+            if instrument == "marimba"
+            else karplus_harp(note, dur=dur, vel=vel, pan=pan)
+        )
+        place(music_dry, music_send, clip, at + micro, gain=1.0, send_level=send_level)
+
+
+def add_bass(at: float, note: int, dur: float = 1.6, vel: float = 0.84) -> None:
+    place(music_dry, music_send, upright_bass(note, dur=dur, vel=vel), at, gain=1.0, send_level=0.10)
+
+
+# Harmonic voicings in D Major / B Minor (Dmaj9 -> Bm9 -> Gmaj7 -> A6/9 + Em9/F#m7 color)
+DMAJ9 = [50, 57, 64, 66, 73]
+BM9 = [47, 54, 61, 62, 69]
+GMAJ7 = [43, 50, 54, 59, 62, 69]
+A6_9 = [45, 52, 54, 59, 61, 64]
+EM9 = [40, 52, 55, 59, 62, 66]
+FSM7 = [42, 54, 57, 61, 64, 69]
+BM_DARK = [47, 54, 61, 62, 66]
+
+fx = TL["foley"]
+rb0, rb1 = (float(x) for x in fx["redlineBreath"])
+hb0, hb1 = (float(x) for x in fx["hallucinationBreath"])
+t_pen = float(fx["penStroke"])
+t_hit = float(fx["hallucinationHit"])
+t_resolve = float(fx["autoHealResolve"])
+
+# === Movement I (0.0s - 8.6s): The Quiet Crack ===
+add_rhodes_chord(DMAJ9, 0.04, dur=1.80, vel=0.66, roll_sec=0.022, tine_amt=0.07)
+add_rhodes_chord(BM9, 1.62, dur=2.15, vel=0.72, roll_sec=0.022, tine_amt=0.07)
+add_bass(0.04, 38, dur=1.60, vel=0.68)
+add_bass(1.62, 47, dur=2.05, vel=0.72)
+add_marimba_line(
+    [
+        (0.42, 74, 0.56, 1.5),
+        (0.84, 78, 0.60, 1.5),
+        (1.26, 76, 0.54, 1.5),
+        (2.02, 73, 0.60, 1.3),
+        (2.48, 69, 0.58, 1.1),
+    ],
+    instrument="harp",
+)
+
+# redlineBreath (-12 dB duck) -> penStroke -> minor turn
+add_rhodes_chord(BM9, rb1 + 0.01, dur=1.65, vel=0.80, roll_sec=0.018, tine_amt=0.10)
+add_rhodes_chord(GMAJ7, 5.20, dur=1.65, vel=0.82, roll_sec=0.018, tine_amt=0.10)
+add_bass(rb1 + 0.01, 35, dur=1.50, vel=0.82)
+add_bass(5.20, 43, dur=1.55, vel=0.84)
+add_marimba_line(
+    [
+        (4.05, 69, 0.66, 0.72),
+        (4.45, 73, 0.70, 0.72),
+        (4.85, 74, 0.66, 0.72),
+        (5.60, 71, 0.70, 0.78),
+        (6.05, 74, 0.74, 0.78),
+        (6.42, 78, 0.72, 0.78),
+    ],
+    instrument="marimba",
+)
+
+# 6.80-8.60s: Beat 1.3 Botanical Brand Stamp
+add_rhodes_chord(DMAJ9, 6.80, dur=1.10, vel=0.88, roll_sec=0.015, tine_amt=0.12)
+add_rhodes_chord(A6_9, 7.75, dur=1.00, vel=0.86, roll_sec=0.015, tine_amt=0.12)
+add_bass(6.80, 42, dur=0.95, vel=0.88)
+add_bass(7.75, 45, dur=0.90, vel=0.88)
+add_marimba_line(
+    [(7.05, 74, 0.76, 1.4), (7.40, 78, 0.78, 1.4), (7.95, 81, 0.80, 1.4), (8.28, 76, 0.74, 1.3)],
+    instrument="harp",
+)
+
+
+def schedule_pulse_section(
+    t_start: float,
+    t_end: float,
+    chord: list[int],
+    bass_note: int,
+    marimba_pattern: list[int],
+    intensity: float = 1.0,
+    chord_dur: float | None = None,
+    use_harp: bool = False,
+) -> None:
+    """Fill an editorial phrase with warm Rhodes chord, upright bass pulse, and KS marimba/harp."""
+    span = t_end - t_start
+    c_dur = chord_dur if chord_dur is not None else min(span + 0.25, 2.8)
+    add_rhodes_chord(chord, t_start, dur=c_dur, vel=0.78 * intensity, roll_sec=0.016, tine_amt=0.10 * intensity)
+    if span > 2.2:
+        # Gentle mid-phrase Rhodes re-voicing so harmonic body stays rich
+        mid_notes = [chord[1], chord[2], chord[3], chord[-1] + 12] if len(chord) >= 4 else chord
+        add_rhodes_chord(
+            mid_notes,
+            t_start + span * 0.5,
+            dur=min(span * 0.52 + 0.2, 2.4),
+            vel=0.66 * intensity,
+            roll_sec=0.020,
+            tine_amt=0.08 * intensity,
+        )
+
+    # Upright bass on downbeat and gentle half-phrase step
+    add_bass(t_start, bass_note, dur=min(1.5, span * 0.55), vel=0.86 * intensity)
+    if span > 1.7:
+        add_bass(t_start + span * 0.5, bass_note + 7 if span > 2.1 else bass_note, dur=min(1.4, span * 0.48), vel=0.74 * intensity)
+
+    # Wooden marimba / harp rhythmic steps (~0.36-0.42s natural chamber pulse)
+    step = 0.38 if intensity >= 0.95 else 0.42
+    n_steps = max(2, int((span - 0.14) / step))
+    ev = []
+    for k in range(n_steps):
+        tk = t_start + 0.14 + k * ((span - 0.20) / n_steps)
+        m_note = marimba_pattern[k % len(marimba_pattern)]
+        vel = (0.78 if k % 2 == 0 else 0.62) * intensity
+        ev.append((tk, m_note, vel, 0.76 if not use_harp else 1.45))
+    add_marimba_line(ev, instrument="harp" if use_harp else "marimba")
+
+
+# === Movement II (8.6s - 25.6s): Ingest & Federated Verification ===
+schedule_pulse_section(8.60, 10.80, DMAJ9, 38, [66, 69, 74, 73, 69], intensity=0.92)
+schedule_pulse_section(10.80, 13.00, BM9, 35, [62, 66, 69, 73, 74], intensity=0.94)
+schedule_pulse_section(13.00, 15.25, GMAJ7, 43, [62, 66, 67, 71, 74], intensity=0.96)
+schedule_pulse_section(15.25, 17.50, A6_9, 45, [64, 66, 69, 73, 76], intensity=0.98)
+schedule_pulse_section(17.50, 19.65, DMAJ9, 38, [66, 73, 74, 78, 76, 73], intensity=1.02)
+schedule_pulse_section(19.65, 21.80, FSM7, 42, [64, 69, 73, 76, 73, 69], intensity=1.00)
+
+# Beat 2.4 (21.8-24.5s) sustains gently into the 24.5-25.0s -12 dB silence breath
+schedule_pulse_section(21.80, hb0, EM9, 40, [64, 67, 71, 74, 71, 67], intensity=0.94, chord_dur=3.1)
+
+# 25.00s: HALLUCINATION lock (deep felt thud + low dark Bm resonance)
+add_rhodes_chord(BM_DARK, t_hit, dur=0.95, vel=0.92, roll_sec=0.008, tine_amt=0.14)
+add_bass(t_hit, 35, dur=0.80, vel=0.96)
+add_marimba_line([(t_hit + 0.18, 62, 0.72, 0.60), (t_hit + 0.38, 66, 0.68, 0.55)], instrument="marimba")
+
+# === Movement III (25.6s - 48.0s): Explainable Forensic Proof ===
+schedule_pulse_section(25.60, 27.90, BM9, 35, [62, 66, 69, 74, 73], intensity=0.92)
+schedule_pulse_section(27.90, 30.20, GMAJ7, 43, [62, 67, 71, 74, 78], intensity=0.92)
+schedule_pulse_section(30.20, 32.80, DMAJ9, 42, [66, 69, 73, 74, 78, 76], intensity=0.95)
+schedule_pulse_section(32.80, 35.40, A6_9, 45, [64, 69, 73, 76, 73, 69], intensity=0.95, use_harp=True)
+schedule_pulse_section(35.40, 38.00, GMAJ7, 43, [62, 66, 71, 74, 71, 67], intensity=0.96)
+schedule_pulse_section(38.00, 40.60, EM9, 40, [64, 67, 71, 74, 76, 71], intensity=0.96)
+schedule_pulse_section(40.60, 43.05, DMAJ9, 38, [66, 69, 74, 78, 76], intensity=0.94, use_harp=True)
+schedule_pulse_section(43.05, 45.50, BM9, 35, [62, 66, 69, 73, 74], intensity=0.92)
+
+# Beat 3.5 (45.5-48.0s): 5-Stage Trace ascending wooden marimba steps
+add_rhodes_chord(A6_9, 45.50, dur=2.35, vel=0.84, roll_sec=0.015, tine_amt=0.11)
+add_bass(45.50, 45, dur=1.90, vel=0.82)
+add_marimba_line(
+    [
+        (45.75, 62, 0.72, 0.75),
+        (46.15, 64, 0.76, 0.75),
+        (46.55, 66, 0.80, 0.75),
+        (46.95, 69, 0.84, 0.75),
+        (47.35, 73, 0.88, 0.75),
+    ],
+    instrument="marimba",
+)
+
+# === Movement IV (48.0s - 63.5s): One-Click Auto-Remediation ===
+# Beat 4.1 (48.0-50.0s): Charcoal plate — solitary deep warm Bm9 statement
+add_rhodes_chord(BM9, 48.02, dur=2.05, vel=0.86, roll_sec=0.024, tine_amt=0.09)
+add_bass(48.02, 35, dur=1.85, vel=0.90)
+add_marimba_line([(48.75, 74, 0.68, 1.4), (49.35, 73, 0.66, 1.3)], instrument="harp")
+
+# Beats 4.2 - 4.3 (50.0-59.6s)
+schedule_pulse_section(50.00, 52.20, GMAJ7, 43, [62, 66, 69, 71, 74], intensity=0.96)
+schedule_pulse_section(52.20, 54.40, A6_9, 45, [64, 69, 73, 76, 78], intensity=1.00)
+schedule_pulse_section(54.40, 57.00, DMAJ9, 38, [66, 69, 74, 78, 81, 78], intensity=1.04)
+schedule_pulse_section(57.00, 59.60, BM9, 35, [62, 66, 73, 74, 78, 74], intensity=1.02)
+
+# Beat 4.4 (59.6-63.5s): Pre-resolution lift into autoHealResolve luminous Dmaj9 bloom
+add_rhodes_chord(GMAJ7, 59.60, dur=0.72, vel=0.78, roll_sec=0.012, tine_amt=0.10)
+add_bass(59.60, 43, dur=0.62, vel=0.80)
+
+# autoHealResolve: warm rolled Dmaj9 marimba + harp + Rhodes cadence
+add_rhodes_chord([50, 57, 64, 66, 73, 78], t_resolve, dur=3.20, vel=0.92, roll_sec=0.020, tine_amt=0.13)
+add_bass(t_resolve, 38, dur=2.60, vel=0.90)
+add_marimba_line(
+    [
+        (t_resolve + 0.00, 62, 0.80, 0.85),
+        (t_resolve + 0.06, 66, 0.82, 0.85),
+        (t_resolve + 0.12, 69, 0.84, 0.90),
+        (t_resolve + 0.18, 73, 0.86, 1.00),
+        (t_resolve + 0.25, 76, 0.88, 1.15),
+        (t_resolve + 0.33, 78, 0.90, 1.45),
+        (t_resolve + 0.95, 74, 0.72, 1.40),
+        (t_resolve + 1.65, 73, 0.68, 1.40),
+        (t_resolve + 2.35, 69, 0.66, 1.30),
+    ],
+    instrument="harp",
+)
+add_marimba_line(
+    [(t_resolve + 0.70, 69, 0.72, 0.8), (t_resolve + 1.30, 74, 0.74, 0.8), (t_resolve + 2.00, 78, 0.72, 0.8)],
+    instrument="marimba",
+)
+
+# === Movement V (63.5s - 90.0s): Cohort Scale, Honest Proof & Quiet Authority ===
+schedule_pulse_section(63.50, 65.75, DMAJ9, 38, [66, 69, 73, 74, 78], intensity=1.02)
+schedule_pulse_section(65.75, 68.00, A6_9, 49, [64, 69, 73, 76, 78], intensity=1.02)
+schedule_pulse_section(68.00, 70.50, BM9, 35, [62, 66, 69, 74, 78], intensity=1.04)
+schedule_pulse_section(70.50, 73.00, GMAJ7, 43, [62, 67, 71, 74, 78], intensity=1.04)
+schedule_pulse_section(73.00, 75.25, EM9, 40, [64, 67, 71, 74, 76, 78], intensity=1.08)
+schedule_pulse_section(75.25, 77.50, A6_9, 45, [64, 69, 73, 76, 81, 78], intensity=1.10)
+schedule_pulse_section(77.50, 79.35, DMAJ9, 38, [66, 73, 74, 78, 81], intensity=1.06, use_harp=True)
+schedule_pulse_section(79.35, 81.20, GMAJ7, 43, [62, 66, 71, 74, 78], intensity=1.00)
+
+# Beat 5.5 (81.2-85.5s): Graceful ensemble taper before 85.5s solo Rhodes handoff
+add_rhodes_chord(A6_9, 81.20, dur=2.25, vel=0.84, roll_sec=0.022, tine_amt=0.09)
+add_bass(81.20, 45, dur=1.80, vel=0.80)
+add_marimba_line(
+    [(81.55, 73, 0.72, 1.4), (82.00, 76, 0.70, 1.4), (82.50, 78, 0.68, 1.4), (83.00, 74, 0.64, 1.3)],
+    instrument="harp",
+)
+
+add_rhodes_chord(DMAJ9, 83.45, dur=2.00, vel=0.76, roll_sec=0.025, tine_amt=0.08)
+add_bass(83.45, 38, dur=1.75, vel=0.74)
+add_marimba_line([(83.85, 73, 0.62, 1.3), (84.40, 69, 0.58, 1.2), (84.95, 66, 0.52, 0.9)], instrument="marimba")
+
+# 85.5s -> 90.0s: SOLO warm felt Rhodes decaying naturally to clean silence before 89.9s
+add_rhodes_chord([50, 57, 64, 66, 73], 85.65, dur=3.55, vel=0.78, roll_sec=0.032, tine_amt=0.07)
+place(music_dry, music_send, felt_rhodes(78, dur=2.75, vel=0.66, pan=0.14, tine_amt=0.08), 86.45, send_level=0.34)
+place(music_dry, music_send, felt_rhodes(76, dur=2.30, vel=0.60, pan=0.10, tine_amt=0.07), 87.10, send_level=0.34)
+place(music_dry, music_send, felt_rhodes(74, dur=2.05, vel=0.58, pan=0.04, tine_amt=0.06), 87.75, send_level=0.36)
+
+# === Synchronized Tactile Foley from timeline.json["foley"] ===
+place(foley_dry, foley_send, foley_pen_scratch(0.62), t_pen, gain=0.92, send_level=0.15)
+
+hero_turns = {6.8, 48.0, 81.2}
+for t_turn in fx.get("paperTurns", []):
+    g = 0.85 if round(float(t_turn), 2) in hero_turns else 0.52
+    place(foley_dry, foley_send, foley_parchment_lift(0.36, gain=g), float(t_turn), gain=1.0, send_level=0.14)
+
+for idx, t_click in enumerate(fx.get("clicks", [])):
+    pan = -0.10 + 0.22 * (idx % 2)
+    place(foley_dry, foley_send, foley_muted_click(pan=pan), float(t_click), gain=0.88, send_level=0.12)
+
+place(foley_dry, foley_send, foley_felt_thud(), t_hit, gain=1.08, send_level=0.20)
+
+
+# ----------------------------------------------------------------- Shared Chamber Bus, Breaths & Mastering
+music_wet = convolve_chamber(music_send)
+foley_wet = convolve_chamber(foley_send)
+
+music_bus = music_dry + 0.58 * music_wet
+foley_bus = foley_dry + 0.40 * foley_wet
+
+# Apply explicit -12 dB breath envelopes (smoothed cosine transitions, no clicks)
 tt = t_arr(N)
-fade_out = np.clip((DUR - tt) / 1.45, 0.0, 1.0) ** 1.85
-fade_in = np.clip(tt / 0.04, 0.0, 1.0)
+breath_env = np.ones(N, dtype=np.float64)
+
+
+def apply_breath_duck(
+    env: np.ndarray,
+    t0: float,
+    t1: float,
+    dip_gain: float = 0.251,
+    ramp_in: float = 0.065,
+    ramp_out: float = 0.035,
+) -> None:
+    i0 = int(round((t0 - ramp_in * 0.5) * SR))
+    i1 = int(round((t0 + ramp_in * 0.5) * SR))
+    i2 = int(round((t1 - ramp_out * 0.5) * SR))
+    i3 = int(round((t1 + ramp_out * 0.5) * SR))
+    if i1 > i0:
+        u = np.linspace(0.0, np.pi, i1 - max(i0, 0), endpoint=False)
+        env[max(i0, 0) : i1] = np.minimum(env[max(i0, 0) : i1], 1.0 - (1.0 - dip_gain) * 0.5 * (1.0 - np.cos(u)))
+    env[max(i1, 0) : min(i2, N)] = np.minimum(env[max(i1, 0) : min(i2, N)], dip_gain)
+    if i3 > i2:
+        u = np.linspace(0.0, np.pi, min(i3, N) - max(i2, 0), endpoint=False)
+        env[max(i2, 0) : min(i3, N)] = np.minimum(
+            env[max(i2, 0) : min(i3, N)],
+            dip_gain + (1.0 - dip_gain) * 0.5 * (1.0 - np.cos(u)),
+        )
+
+
+apply_breath_duck(breath_env, rb0, rb1, dip_gain=0.251, ramp_in=0.07, ramp_out=0.045)
+apply_breath_duck(breath_env, hb0, hb1, dip_gain=0.251, ramp_in=0.07, ramp_out=0.030)
+
+mix = music_bus * breath_env[:, None] + foley_bus
+mix = hp(mix, 26.0, order=2)
+
+# Gentle transparent RMS bus glue (ratio 1.65:1, soft 5 dB knee) preserving dynamic range
+rms_alpha = float(np.exp(-1.0 / (0.045 * SR)))
+power_lpf = signal.lfilter([1.0 - rms_alpha], [1.0, -rms_alpha], np.mean(mix**2, axis=1))
+env_rms = np.sqrt(np.maximum(power_lpf, 1e-12))
+env_db = 20.0 * np.log10(env_rms)
+
+thresh_db = -17.5
+ratio = 1.65
+knee_db = 5.0
+over_db = env_db - thresh_db
+gain_db = np.zeros_like(env_db)
+
+in_knee = np.abs(over_db) <= (knee_db / 2.0)
+above_knee = over_db > (knee_db / 2.0)
+gain_db[in_knee] = (1.0 / ratio - 1.0) * ((over_db[in_knee] + knee_db / 2.0) ** 2) / (2.0 * knee_db)
+gain_db[above_knee] = (1.0 / ratio - 1.0) * over_db[above_knee]
+
+rel_alpha = float(np.exp(-1.0 / (0.240 * SR)))
+smooth_gain_db = signal.lfilter([1.0 - rel_alpha], [1.0, -rel_alpha], gain_db)
+mix *= (10.0 ** (smooth_gain_db / 20.0))[:, None]
+
+# Gentle gain trim + transparent lookahead peak ceiling (target ~ -15 LUFS & true peak <= -1.3 dBTP)
+mix *= 1.52
+lookahead_n = int(0.008 * SR)
+peak_env = ndimage.maximum_filter1d(np.max(np.abs(mix), axis=1), size=lookahead_n)
+smooth_peak = lp(peak_env, 160.0, order=1)
+ceiling = 0.840
+lim_gain = np.minimum(1.0, ceiling / np.maximum(smooth_peak, 1e-9))
+mix *= lim_gain[:, None]
+
+# Subtle tape warmth without flattening dynamics; ensure peak in [0.74, 0.88]
+mix = np.tanh(mix * 1.03) / np.tanh(1.03)
+peak_now = float(np.abs(mix).max())
+if peak_now > 0.85:
+    mix *= 0.840 / peak_now
+elif peak_now < 0.76:
+    mix *= 0.810 / peak_now
+
+# Clean 35ms fade-in and natural acoustic decay fade over 89.20s..89.88s so final 100ms is silent
+fade_in = np.clip(tt / 0.035, 0.0, 1.0)
+fade_out = np.where(tt < 89.20, 1.0, np.clip((89.88 - tt) / 0.68, 0.0, 1.0) ** 1.65)
 mix *= (fade_in * fade_out)[:, None]
 
-# Warm analog-style saturation & normalization to -1.0 dBFS (~0.891 peak)
-mix = mix / (np.abs(mix).max() + 1e-9) * 1.38
-mix = np.tanh(mix) / np.tanh(1.38)
-mix *= 10.0 ** (-1.0 / 20.0)
 
+# ----------------------------------------------------------------- Export 24-bit Stereo WAV
 out_dir = ROOT / "public" / "audio"
 out_dir.mkdir(parents=True, exist_ok=True)
 wav_file = out_dir / "soundtrack.wav"
 
 pcm = (np.clip(mix, -1.0, 1.0) * (2**23 - 1)).astype(np.int32)
 raw = np.zeros((N, 2, 3), dtype=np.uint8)
-for b in range(3):
-    raw[:, :, b] = (pcm >> (8 * b)) & 0xFF
+for byte_idx in range(3):
+    raw[:, :, byte_idx] = (pcm >> (8 * byte_idx)) & 0xFF
 
 with wave.open(str(wav_file), "wb") as w:
     w.setnchannels(2)
@@ -551,4 +766,5 @@ with wave.open(str(wav_file), "wb") as w:
     w.setframerate(SR)
     w.writeframes(raw.tobytes())
 
-print(f"wrote {wav_file} ({DUR:.1f}s, {N} frames, peak={np.abs(mix).max():.4f})")
+overall_rms_db = 20.0 * np.log10(max(float(np.sqrt(np.mean(mix**2))), 1e-12))
+print(f"wrote {wav_file} ({DUR:.1f}s, {N} frames, peak={np.abs(mix).max():.4f}, rms={overall_rms_db:.2f} dBFS)")
