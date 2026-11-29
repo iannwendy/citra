@@ -104,19 +104,19 @@ export const CitraPoster: React.FC = () => {
 
         {/* Dead Center (`y: 35%–63%`): Intentionally calm breathing space for `CitraFilm.tsx`'s Play pill */}
 
-        {/* Lower Third (`y: 66%–92%`): Iconic Forensic Bibliography Excerpt */}
+        {/* Lower Third (`y: 65%–90%`): Iconic Forensic Bibliography Excerpt */}
         <div
           style={{
             position: 'absolute',
             left: 190,
             right: 190,
-            top: 716,
+            top: 700,
           }}
         >
           <SolvaCard
             radius={22}
             elevation="lg"
-            padding="24px 36px"
+            padding="20px 34px"
             style={{
               backgroundColor: 'rgba(255, 253, 249, 0.96)',
               border: `1px solid ${C.lineStrong}`,
@@ -128,8 +128,8 @@ export const CitraPoster: React.FC = () => {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                paddingBottom: 12,
-                marginBottom: 12,
+                paddingBottom: 10,
+                marginBottom: 10,
                 borderBottom: `1px solid ${C.line}`,
                 fontFamily: F.mono,
                 fontSize: 16,
@@ -145,17 +145,26 @@ export const CitraPoster: React.FC = () => {
             </div>
 
             {/* Quiet Contrast Context Rows (`[1]` Verified + `[2]` Repaired) */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 12 }}>
               <div
                 style={{
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  fontSize: 20,
-                  padding: '4px 6px',
+                  gap: 16,
+                  fontSize: 19,
+                  padding: '3px 6px',
                 }}
               >
-                <span style={{ fontFamily: F.serif, color: C.inkSoft }}>
+                <span
+                  style={{
+                    fontFamily: F.serif,
+                    color: C.inkSoft,
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
                   <strong style={{ fontFamily: F.sans, color: C.ink }}>{vaswani.shortLabel}</strong> · {vaswani.title}
                 </span>
                 <span
@@ -179,11 +188,20 @@ export const CitraPoster: React.FC = () => {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  fontSize: 20,
-                  padding: '4px 6px',
+                  gap: 16,
+                  fontSize: 19,
+                  padding: '3px 6px',
                 }}
               >
-                <span style={{ fontFamily: F.serif, color: C.inkSoft }}>
+                <span
+                  style={{
+                    fontFamily: F.serif,
+                    color: C.inkSoft,
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
                   <strong style={{ fontFamily: F.sans, color: C.ink }}>
                     {devlin.refNumber} Devlin et al. ({devlin.repairedYear})
                   </strong>{' '}
@@ -206,76 +224,118 @@ export const CitraPoster: React.FC = () => {
               </div>
             </div>
 
-            {/* Focal Hero Row: Vermilion-circled `[3] Kowalski, M. (2024)` */}
+            {/* Focal Hero Row: Guaranteed 2-line layout with single-line strike & circled DOI */}
             <div
               style={{
                 backgroundColor: '#FDF7F6',
                 border: '1.5px solid rgba(184, 50, 39, 0.36)',
                 borderRadius: 14,
-                padding: '18px 24px',
+                padding: '16px 24px',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 gap: 24,
               }}
             >
-              <div style={{ fontFamily: F.serif, fontSize: 23, lineHeight: 1.45, color: C.ink }}>
-                <span style={{ fontFamily: F.sans, fontWeight: 700 }}>{kowalski.shortLabel}. </span>
-                <span style={{ position: 'relative', display: 'inline-block' }}>
-                  {kowalski.title}.
-                  <span
-                    style={{
-                      position: 'absolute',
-                      left: '-1%',
-                      right: '-1%',
-                      top: '12%',
-                      height: '76%',
-                      pointerEvents: 'none',
-                    }}
-                  >
-                    <FountainPenRedline
-                      width={620}
-                      height={30}
-                      variant="strike"
-                      progress={1}
-                      color={C.vermilion}
-                      strokeWidth={3.2}
-                      style={{ width: '100%', height: '100%' }}
-                    />
-                  </span>
-                </span>{' '}
-                <span
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                  minWidth: 0,
+                }}
+              >
+                {/* Line 1: Author/Year + Title on one predictable line for single-line strike */}
+                <div
                   style={{
-                    position: 'relative',
-                    display: 'inline-block',
-                    padding: '0 8px',
-                    marginLeft: 4,
+                    display: 'flex',
+                    alignItems: 'baseline',
+                    gap: 10,
+                    whiteSpace: 'nowrap',
+                    color: C.ink,
                   }}
                 >
-                  <span style={{ fontFamily: F.mono, fontSize: 21, color: C.ink }}>
-                    doi:{kowalski.doi}
+                  <span style={{ fontFamily: F.sans, fontWeight: 700, fontSize: 21, flexShrink: 0 }}>
+                    {kowalski.shortLabel}.
                   </span>
                   <span
                     style={{
-                      position: 'absolute',
-                      left: -14,
-                      right: -14,
-                      top: -10,
-                      bottom: -10,
-                      pointerEvents: 'none',
+                      position: 'relative',
+                      display: 'inline-block',
+                      fontFamily: F.serif,
+                      fontSize: 21,
+                      lineHeight: 1.35,
                     }}
                   >
-                    <FountainPenRedline
-                      width={310}
-                      height={50}
-                      variant="oval"
-                      progress={1}
-                      color={C.vermilion}
-                      strokeWidth={3.4}
-                      style={{ width: '100%', height: '100%' }}
-                    />
+                    {kowalski.title}.
+                    <span
+                      style={{
+                        position: 'absolute',
+                        left: '-1%',
+                        right: '-1%',
+                        top: '12%',
+                        height: '76%',
+                        pointerEvents: 'none',
+                      }}
+                    >
+                      <FountainPenRedline
+                        width={600}
+                        height={28}
+                        variant="strike"
+                        progress={1}
+                        color={C.vermilion}
+                        strokeWidth={3.2}
+                        style={{ width: '100%', height: '100%' }}
+                      />
+                    </span>
                   </span>
-                </span>
+                </div>
+
+                {/* Line 2: Vermilion-circled Fabricated DOI + Venue */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 16,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <span
+                    style={{
+                      position: 'relative',
+                      display: 'inline-block',
+                      padding: '0 8px',
+                      marginLeft: -8,
+                    }}
+                  >
+                    <span style={{ fontFamily: F.mono, fontSize: 20, fontWeight: 600, color: C.ink }}>
+                      doi:{kowalski.doi}
+                    </span>
+                    <span
+                      style={{
+                        position: 'absolute',
+                        left: -12,
+                        right: -12,
+                        top: -9,
+                        bottom: -9,
+                        pointerEvents: 'none',
+                      }}
+                    >
+                      <FountainPenRedline
+                        width={300}
+                        height={46}
+                        variant="oval"
+                        progress={1}
+                        color={C.vermilion}
+                        strokeWidth={3.3}
+                        style={{ width: '100%', height: '100%' }}
+                      />
+                    </span>
+                  </span>
+                  <span style={{ fontFamily: F.serif, fontSize: 19, color: C.muted }}>
+                    · {kowalski.venue}
+                  </span>
+                </div>
               </div>
 
               <div

@@ -152,7 +152,8 @@ export const Movement5CohortProofClose: React.FC<MovementProps> = ({ tSec }) => 
   const cohortPushU = progress(t, BEAT_5_2.start - 1.55, 1.65, 'heavy'); // 66.45 -> 68.10s push into Radar pane
   const cohortPushScale = lerp(1.0, 1.24, cohortPushU);
   const cohortPushX = lerp(0, -250, cohortPushU);
-  const cohortOpacity = 1 - clamp01((cohortPushU - 0.56) / 0.44);
+  const cohortOpacity =
+    t < BEAT_5_2.start - 0.35 ? 1 : 1 - progress(t, BEAT_5_2.start - 0.35, 0.48, 'leave');
 
   // Carried Row #1 docks cleanly underneath the root carry card by `64.16s`
   const row1DockOpacity = clamp01((t - (BEAT_5_1.start + 0.50)) / 0.16);
