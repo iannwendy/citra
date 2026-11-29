@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -15,10 +17,12 @@ router = APIRouter()
 
 @router.get("/report")
 def get_system_report(
+    limit: Annotated[int, Query(ge=1, le=2000)] = 500,
+    offset: Annotated[int, Query(ge=0)] = 0,
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    """Get full system report (admin only) using SQL GROUP BY aggregations."""
+    """Get system report (admin only) using SQL GROUP BY aggregations and bounded lists."""
     del admin
 
     # 1. Users summary via SQL GROUP BY role + lightweight column projection
@@ -33,6 +37,8 @@ def get_system_report(
     user_rows = (
         db.query(User.id, User.username, User.role, User.created_at)
         .order_by(User.id.asc())
+        .offset(offset)
+        .limit(limit)
         .all()
     )
     user_summaries = [
@@ -56,6 +62,8 @@ def get_system_report(
             EssayRecord.uploaded_at,
         )
         .order_by(EssayRecord.uploaded_at.desc())
+        .offset(offset)
+        .limit(limit)
         .all()
     )
     essay_summaries = [

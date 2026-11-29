@@ -342,8 +342,9 @@ def validate_vnpay_production_secret(
     hash_secret: str | None = None,
 ) -> None:
     """Raise ValueError in production when VNPAY_HASH_SECRET is missing, default, or weak."""
-    effective_env = (app_env or os.getenv("APP_ENV") or "").strip().lower()
-    is_prod = effective_env in ("production", "prod", "live")
+    from integrity_checker.config import is_production_env
+
+    is_prod = is_production_env(app_env)
     raw_secret = (
         hash_secret.strip()
         if hash_secret is not None
@@ -717,6 +718,28 @@ class VNPayService:
                 tmn_code=tmn_code,
                 message_en="VNPay checksum verification failed (vnp_SecureHash mismatch).",
                 message_vi="Xác thực chữ ký bảo mật VNPay thất bại (sai lệch vnp_SecureHash).",
+            )
+
+        if not tmn_code or not hmac.compare_digest(
+            tmn_code.upper(), self.tmn_code.upper()
+        ):
+            return VNPayVerifyResult(
+                is_verified=False,
+                is_success=False,
+                response_code=response_code,
+                transaction_status=transaction_status,
+                txn_ref=txn_ref,
+                amount_vnd=amount_vnd,
+                raw_vnp_amount=raw_vnp_amount,
+                bank_code=bank_code,
+                bank_tran_no=bank_tran_no,
+                card_type=card_type,
+                transaction_no=transaction_no,
+                pay_date=pay_date,
+                order_info=order_info,
+                tmn_code=tmn_code,
+                message_en="VNPay terminal code (vnp_TmnCode) mismatch.",
+                message_vi="Mã đơn vị thanh toán VNPay (vnp_TmnCode) không khớp.",
             )
 
         is_success = response_code == "00" and transaction_status == "00" and raw_vnp_amount >= 0

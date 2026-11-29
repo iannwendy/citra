@@ -79,9 +79,16 @@ def clear_cache(
     from integrity_checker.api.routes import essays
     from integrity_checker.retrieval import persistent_cache as persistent_cache_mod
 
-    del admin
     repo = Repository(db)
     deleted_count = repo.clear_cache()
+    repo.log_security_event(
+        "admin.cache_cleared",
+        actor_id=admin.id,
+        actor_username=admin.username,
+        actor_role=admin.role,
+        target_type="cache",
+        metadata={"deleted_count": deleted_count},
+    )
     repo.commit()
 
     clear_local_query_cache()

@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
 import os
 import re
 import secrets
 import threading
+import time
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
@@ -21,7 +24,11 @@ from integrity_checker.api.deps import (
     get_db,
     require_admin,
 )
-from integrity_checker.api.routes.auth import _extract_client_ip, _to_response_dict
+from integrity_checker.api.routes.auth import (
+    _extract_client_ip,
+    _SlidingWindowRateLimiter,
+    _to_response_dict,
+)
 from integrity_checker.billing.plans import (
     BILLING_CYCLES,
     PLAN_CATALOG,
@@ -56,6 +63,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 _PROMO_REDEMPTION_LOCK = threading.Lock()
+_promo_validate_limiter = _SlidingWindowRateLimiter(max_attempts=20, window_seconds=60.0)
+_checkout_create_limiter = _SlidingWindowRateLimiter(max_attempts=15, window_seconds=60.0)
 
 PROMO_CODE_RE = re.compile(r"^[A-Z0-9]{6}$")
 VALID_PAYMENT_METHODS = ("card", "apple_pay", "google_pay", "vnpay")
@@ -100,19 +109,25 @@ def _ensure_utc(dt: datetime | None) -> datetime | None:
 
 
 class CreateCheckoutSessionRequest(BaseModel):
-    plan_tier: str = Field(..., description="Target tier: 'pro' or 'ultra'")
-    billing_cycle: str = Field(default="monthly", description="'monthly' or 'annual'")
+    model_config = ConfigDict(extra="forbid")
+
+    plan_tier: str = Field(..., max_length=20, description="Target tier: 'pro' or 'ultra'")
+    billing_cycle: str = Field(default="monthly", max_length=20, description="'monthly' or 'annual'")
     force_demo: bool = Field(default=False, description="Force built-in Stripe demo sandbox")
     promo_code: str | None = Field(default=None, max_length=16, description="Optional 6-char promo code")
 
 
 class ValidatePromoCodeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     code: str = Field(..., min_length=1, max_length=16, description="6-character promo code")
-    plan_tier: str = Field(default="pro", description="'pro' or 'ultra'")
-    billing_cycle: str = Field(default="annual", description="'monthly' or 'annual'")
+    plan_tier: str = Field(default="pro", max_length=20, description="'pro' or 'ultra'")
+    billing_cycle: str = Field(default="annual", max_length=20, description="'monthly' or 'annual'")
 
 
 class ApplySessionPromoRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     code: str | None = Field(
         default=None,
         max_length=16,
@@ -188,11 +203,27 @@ class VNPaySandboxAuthorizeRequest(BaseModel):
 class VNPayVerifyReturnRequest(BaseModel):
     """Payload containing VNPay ReturnURL query parameters to verify via HMAC-SHA512."""
 
+    model_config = ConfigDict(extra="forbid")
+
     session_id: str | None = Field(default=None, max_length=120)
     vnp_params: dict[str, Any] = Field(default_factory=dict)
 
+    @field_validator("vnp_params")
+    @classmethod
+    def _validate_vnp_params_bounds(cls, v: dict[str, Any]) -> dict[str, Any]:
+        if len(v) > 50:
+            raise ValueError("vnp_params exceeds maximum allowed parameter count (50).")
+        for k, val in v.items():
+            if len(str(k)) > 64:
+                raise ValueError("vnp_params key exceeds maximum length (64).")
+            if val is not None and len(str(val)) > 512:
+                raise ValueError("vnp_params value exceeds maximum length (512).")
+        return v
+
 
 class CancelSubscriptionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     immediate: bool = Field(
         default=False,
         description="If True, immediately downgrade to basic; otherwise cancel at period end.",
@@ -200,17 +231,20 @@ class CancelSubscriptionRequest(BaseModel):
 
 
 class PromoCodeCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     code: str | None = Field(
         default=None,
+        max_length=16,
         description="6-character uppercase alphanumeric code (auto-generated if omitted)",
     )
     description: str | None = Field(default=None, max_length=255)
-    discount_type: str = Field(default="percent", description="'percent' or 'fixed'")
+    discount_type: str = Field(default="percent", max_length=20, description="'percent' or 'fixed'")
     discount_value: float = Field(..., gt=0)
     max_discount_usd: float | None = Field(default=None, ge=0)
     min_amount_usd: float = Field(default=0.0, ge=0)
-    applicable_tiers: str = Field(default="all", description="'all', 'pro', or 'ultra'")
-    applicable_cycles: str = Field(default="all", description="'all', 'monthly', or 'annual'")
+    applicable_tiers: str = Field(default="all", max_length=20, description="'all', 'pro', or 'ultra'")
+    applicable_cycles: str = Field(default="all", max_length=20, description="'all', 'monthly', or 'annual'")
     max_uses: int | None = Field(default=None, ge=1)
     max_uses_per_user: int = Field(default=1, ge=1, le=100)
     is_active: bool = Field(default=True)
@@ -218,13 +252,15 @@ class PromoCodeCreateRequest(BaseModel):
 
 
 class PromoCodeUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     description: str | None = Field(default=None, max_length=255)
-    discount_type: str | None = Field(default=None)
+    discount_type: str | None = Field(default=None, max_length=20)
     discount_value: float | None = Field(default=None, gt=0)
     max_discount_usd: float | None = Field(default=None, ge=0)
     min_amount_usd: float | None = Field(default=None, ge=0)
-    applicable_tiers: str | None = Field(default=None)
-    applicable_cycles: str | None = Field(default=None)
+    applicable_tiers: str | None = Field(default=None, max_length=20)
+    applicable_cycles: str | None = Field(default=None, max_length=20)
     max_uses: int | None = Field(default=None, ge=1)
     max_uses_per_user: int | None = Field(default=None, ge=1, le=100)
     is_active: bool | None = Field(default=None)
@@ -489,7 +525,7 @@ def _build_checkout_session_details(
             "vnp_txn_ref": getattr(tx, "vnp_txn_ref", None),
             "external_redirect": vnpay.external_redirect,
             "supported_banks": list(VNPAY_SUPPORTED_BANKS),
-            "sandbox_test_cards": VNPAY_SANDBOX_TEST_CARDS,
+            "sandbox_test_cards": {} if _is_production_runtime() else VNPAY_SANDBOX_TEST_CARDS,
         },
         "features_en": list(policy.features_en[:6]),
         "features_vi": list(policy.features_vi[:6]),
@@ -541,6 +577,7 @@ def validate_promo_code_endpoint(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Validate a 6-character promo code for a target plan & billing cycle and return discount breakdown."""
+    _promo_validate_limiter.hit(f"promo:user:{current_user.id}")
     tier = request.plan_tier.strip().lower()
     cycle = request.billing_cycle.strip().lower()
     if tier not in PLAN_TIERS or tier == "basic":
@@ -579,6 +616,7 @@ def create_checkout_session(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Create a Stripe Checkout Session (Real Stripe Test Mode if configured, else Built-in Stripe Demo Sandbox)."""
+    _checkout_create_limiter.hit(f"checkout:user:{current_user.id}")
     tier = request.plan_tier.strip().lower()
     cycle = request.billing_cycle.strip().lower()
 
@@ -761,8 +799,14 @@ def create_checkout_session(
             "transaction_id": tx.id,
         }
 
-    # Built-in Interactive Stripe Demo Checkout Session (works 100% offline/local without external keys)
-    session_id = f"cs_test_demo_{secrets.token_hex(16)}"
+    # Built-in Interactive Checkout Session (works offline/local in dev; pending VNPay/waiver checkout in prod)
+    is_prod_no_stripe = _is_production_runtime()
+    session_id = (
+        f"cs_vnp_pending_{secrets.token_hex(16)}"
+        if is_prod_no_stripe
+        else f"cs_test_demo_{secrets.token_hex(16)}"
+    )
+    checkout_mode = "vnpay_pending" if is_prod_no_stripe else "stripe_demo"
     vnpay = VNPayService()
     amount_vnd = vnpay.usd_to_vnd(amount_usd)
     tx = repo.create_billing_transaction(
@@ -776,14 +820,14 @@ def create_checkout_session(
         amount_usd=amount_usd,
         amount_vnd=amount_vnd,
         status="pending",
-        payment_mode="stripe_demo",
+        payment_mode=checkout_mode,
     )
     repo.commit()
 
     return {
         "session_id": session_id,
         "checkout_url": f"/billing/checkout?session_id={session_id}",
-        "mode": "stripe_demo",
+        "mode": checkout_mode,
         "plan_tier": tier,
         "plan_name": policy.name,
         "billing_cycle": cycle,
@@ -823,6 +867,7 @@ def apply_or_remove_session_promo(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Apply or remove a 6-character promo code on a pending checkout session."""
+    _promo_validate_limiter.hit(f"promo:user:{current_user.id}")
     repo = Repository(db)
     tx = repo.get_billing_transaction_by_session(session_id)
     if not tx:
@@ -846,13 +891,14 @@ def apply_or_remove_session_promo(
     raw_code = (request.code or "").strip()
     vnpay = VNPayService()
     if not raw_code:
-        # Remove applied promo code
+        # Remove applied promo code & invalidate any prior VNPay txn ref minted for the old amount
         tx.promo_code = None
         tx.discount_usd = 0.0
         tx.amount_usd = subtotal_usd
         tx.amount_vnd = vnpay.usd_to_vnd(subtotal_usd)
+        tx.vnp_txn_ref = None
         if tx.payment_mode == "promo_waiver":
-            tx.payment_mode = "stripe_demo"
+            tx.payment_mode = "vnpay_pending" if _is_production_runtime() else "stripe_demo"
         repo.commit()
         db.refresh(tx)
     else:
@@ -869,10 +915,11 @@ def apply_or_remove_session_promo(
         tx.discount_usd = discount_usd
         tx.amount_usd = final_amount_usd
         tx.amount_vnd = vnpay.usd_to_vnd(final_amount_usd)
+        tx.vnp_txn_ref = None
         if final_amount_usd <= 0.0:
             tx.payment_mode = "promo_waiver"
         elif tx.payment_mode == "promo_waiver":
-            tx.payment_mode = "stripe_demo"
+            tx.payment_mode = "vnpay_pending" if _is_production_runtime() else "stripe_demo"
         repo.commit()
         db.refresh(tx)
 
@@ -899,6 +946,11 @@ def _activate_paid_transaction(
     vnp_card_type: str | None = None,
     vnp_response_code: str | None = None,
     amount_vnd: int | None = None,
+    stripe_customer_id: str | None = None,
+    stripe_subscription_id: str | None = None,
+    stripe_payment_intent_id: str | None = None,
+    commit: bool = True,
+    honor_paid_webhook_promo: bool = False,
 ) -> None:
     """Idempotently activate a paid BillingTransaction, redeem promo code, and upgrade user subscription."""
     tx_id = tx.id
@@ -906,10 +958,11 @@ def _activate_paid_transaction(
 
     with _PROMO_REDEMPTION_LOCK:
         # Release any stale SQLite WAL read snapshot opened before acquiring _PROMO_REDEMPTION_LOCK
-        # so concurrent redemption checks see committed rows and never hit SQLITE_BUSY_SNAPSHOT.
-        if not (db.new or db.dirty or db.deleted) and db.in_transaction():
+        # ONLY when not inside an outer atomic transaction (e.g. Stripe webhook idempotency ledger).
+        if commit and not (db.new or db.dirty or db.deleted) and db.in_transaction():
             db.commit()
-        db.expire_all()
+        if commit:
+            db.expire_all()
 
         fresh_tx = db.get(BillingTransaction, tx_id)
         fresh_user = db.get(User, user_id)
@@ -937,28 +990,44 @@ def _activate_paid_transaction(
             else tx.promo_code
         )
         if effective_promo_code:
-            promo, discount_usd, final_amount_usd = _validate_and_calculate_promo(
-                repo=repo,
-                raw_code=effective_promo_code,
-                user_id=target_user.id,
-                plan_tier=tx.plan_tier,
-                billing_cycle=tx.billing_cycle,
-                subtotal_usd=subtotal_usd,
-                current_tx_id=tx.id,
-            )
-            tx.promo_code = promo.code
-            tx.discount_usd = discount_usd
-            tx.amount_usd = final_amount_usd
             try:
-                repo.record_promo_redemption(
-                    promo=promo,
+                promo, discount_usd, final_amount_usd = _validate_and_calculate_promo(
+                    repo=repo,
+                    raw_code=effective_promo_code,
                     user_id=target_user.id,
-                    transaction_id=tx.id,
-                    discount_usd=discount_usd,
+                    plan_tier=tx.plan_tier,
+                    billing_cycle=tx.billing_cycle,
+                    subtotal_usd=subtotal_usd,
+                    current_tx_id=tx.id,
                 )
-            except ValueError as exc:
-                db.rollback()
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
+                tx.promo_code = promo.code
+                tx.discount_usd = discount_usd
+                tx.amount_usd = final_amount_usd
+                try:
+                    repo.record_promo_redemption(
+                        promo=promo,
+                        user_id=target_user.id,
+                        transaction_id=tx.id,
+                        discount_usd=discount_usd,
+                    )
+                except ValueError as exc:
+                    if honor_paid_webhook_promo:
+                        logger.warning(
+                            "Promo redemption limit reached on already-paid webhook for tx {}: {}",
+                            tx.id,
+                            exc,
+                        )
+                    else:
+                        db.rollback()
+                        raise HTTPException(status_code=400, detail=str(exc)) from exc
+            except HTTPException:
+                if honor_paid_webhook_promo:
+                    logger.warning(
+                        "Honoring already-paid Stripe webhook for tx {} despite post-checkout promo state",
+                        tx.id,
+                    )
+                else:
+                    raise
         else:
             tx.discount_usd = 0.0
             tx.amount_usd = subtotal_usd
@@ -980,6 +1049,8 @@ def _activate_paid_transaction(
                 if vnp_transaction_no
                 else f"vnp_{secrets.token_hex(8)}"
             )
+        elif stripe_payment_intent_id and stripe_payment_intent_id.strip():
+            tx.stripe_payment_intent_id = stripe_payment_intent_id.strip()[:120]
         elif not tx.stripe_payment_intent_id:
             tx.stripe_payment_intent_id = f"pi_demo_{secrets.token_hex(12)}"
 
@@ -1014,19 +1085,41 @@ def _activate_paid_transaction(
         target_user.cancel_at_period_end = False
         target_user.current_period_start = now
         target_user.current_period_end = now + timedelta(days=period_days)
-        if not target_user.stripe_customer_id:
+        if stripe_customer_id and stripe_customer_id.strip():
+            target_user.stripe_customer_id = stripe_customer_id.strip()[:120]
+        elif not target_user.stripe_customer_id:
             target_user.stripe_customer_id = f"cus_demo_{target_user.id}"
-        target_user.stripe_subscription_id = (
-            f"sub_vnp_{secrets.token_hex(8)}"
-            if payment_method == "vnpay"
-            else f"sub_demo_{secrets.token_hex(8)}"
-        )
+        if stripe_subscription_id and stripe_subscription_id.strip():
+            target_user.stripe_subscription_id = stripe_subscription_id.strip()[:120]
+        else:
+            target_user.stripe_subscription_id = (
+                f"sub_vnp_{secrets.token_hex(8)}"
+                if payment_method == "vnpay"
+                else f"sub_demo_{secrets.token_hex(8)}"
+            )
         if target_user.quota_reset_at is None:
             target_user.quota_reset_at = now + timedelta(days=30)
 
-        repo.commit()
-        db.refresh(target_user)
-        db.refresh(tx)
+        repo.log_security_event(
+            "billing.subscription_activated",
+            actor_id=target_user.id,
+            actor_username=target_user.username,
+            actor_role=target_user.role,
+            target_type="billing_transaction",
+            target_id=tx.id,
+            metadata={
+                "plan_tier": tx.plan_tier,
+                "billing_cycle": tx.billing_cycle,
+                "payment_method": payment_method,
+                "amount_usd": float(tx.amount_usd),
+            },
+        )
+        if commit:
+            repo.commit()
+            db.refresh(target_user)
+            db.refresh(tx)
+        else:
+            db.flush()
 
 
 _STRIPE_LIVE_KEY_PREFIXES = ("sk_live_", "rk_live_")
@@ -1074,6 +1167,7 @@ def _verify_stripe_session_paid(
             f"https://api.stripe.com/v1/checkout/sessions/{session_id}",
             auth=(stripe_secret, ""),
             timeout=10.0,
+            follow_redirects=False,
         )
     except Exception as exc:
         logger.error(f"Failed to verify checkout session with Stripe: {exc}")
@@ -1186,8 +1280,8 @@ def verify_checkout_session(
         "yes",
     )
     is_demo_session = not is_promo_waiver and (
-        request.session_id.startswith(("cs_test_demo_", "cs_demo_"))
-        or tx_mode in ("demo", "stripe_demo")
+        request.session_id.startswith(("cs_test_demo_", "cs_demo_", "cs_vnp_pending_"))
+        or tx_mode in ("demo", "stripe_demo", "vnpay_pending")
     )
     if is_prod and is_demo_session and not allow_demo_in_prod:
         raise HTTPException(
@@ -1196,14 +1290,23 @@ def verify_checkout_session(
         )
 
     stripe_secret = os.getenv("STRIPE_SECRET_KEY", "").strip()
+    stripe_customer_id: str | None = None
+    stripe_subscription_id: str | None = None
+    stripe_payment_intent_id: str | None = None
     if not is_promo_waiver:
         if stripe_secret.startswith(_STRIPE_ALL_KEY_PREFIXES) and not is_demo_session:
-            _verify_stripe_session_paid(
+            stripe_data = _verify_stripe_session_paid(
                 request.session_id,
                 stripe_secret,
                 expected_amount_usd=float(tx.amount_usd),
                 expected_currency=str(tx.currency or "usd"),
             )
+            raw_cust = stripe_data.get("customer")
+            raw_sub = stripe_data.get("subscription")
+            raw_pi = stripe_data.get("payment_intent")
+            stripe_customer_id = str(raw_cust).strip() if isinstance(raw_cust, str) and raw_cust.strip() else None
+            stripe_subscription_id = str(raw_sub).strip() if isinstance(raw_sub, str) and raw_sub.strip() else None
+            stripe_payment_intent_id = str(raw_pi).strip() if isinstance(raw_pi, str) and raw_pi.strip() else None
         elif is_prod and not is_demo_session:
             raise HTTPException(
                 status_code=503,
@@ -1232,6 +1335,9 @@ def verify_checkout_session(
         promo_code_override=(
             None if is_stripe_hosted else (req_promo_norm if is_promo_waiver else None)
         ),
+        stripe_customer_id=stripe_customer_id,
+        stripe_subscription_id=stripe_subscription_id,
+        stripe_payment_intent_id=stripe_payment_intent_id,
     )
     db.refresh(tx)
     db.refresh(target_user)
@@ -1326,7 +1432,7 @@ def create_vnpay_payment_url(
         "session_id": tx.stripe_session_id,
         **built,
         "supported_banks": list(VNPAY_SUPPORTED_BANKS),
-        "sandbox_test_cards": VNPAY_SANDBOX_TEST_CARDS,
+        "sandbox_test_cards": {} if _is_production_runtime() else VNPAY_SANDBOX_TEST_CARDS,
     }
 
 
@@ -1690,6 +1796,10 @@ def vnpay_ipn_webhook(
     - 00: Confirm Success
     """
     try:
+        try:
+            _enforce_vnpay_secret_for_env()
+        except HTTPException:
+            return dict(IpnUnknownError)
         query_params = dict(http_request.query_params)
         vnpay = VNPayService()
         verify_result = vnpay.verify_ipn_call(query_params)
@@ -1758,6 +1868,356 @@ def vnpay_ipn_webhook(
         return dict(IpnUnknownError)
 
 
+def _verify_stripe_webhook_signature(
+    raw_body: bytes,
+    sig_header: str,
+    webhook_secret: str,
+    *,
+    tolerance_seconds: int = 300,
+) -> None:
+    """Verify Stripe-Signature header (HMAC-SHA256 over '{t}.{payload}') with replay tolerance."""
+    if not sig_header or not webhook_secret:
+        raise HTTPException(status_code=400, detail="Missing Stripe-Signature header.")
+    timestamp_str: str | None = None
+    v1_signatures: list[str] = []
+    for part in sig_header.split(","):
+        kv = part.strip().split("=", 1)
+        if len(kv) != 2:
+            continue
+        k, v = kv[0].strip(), kv[1].strip()
+        if k == "t":
+            timestamp_str = v
+        elif k == "v1" and v:
+            v1_signatures.append(v)
+    if not timestamp_str or not v1_signatures:
+        raise HTTPException(status_code=400, detail="Malformed Stripe-Signature header.")
+    try:
+        ts_int = int(timestamp_str)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid Stripe-Signature timestamp.") from exc
+
+    if abs(time.time() - ts_int) > tolerance_seconds:
+        raise HTTPException(status_code=400, detail="Stripe webhook signature timestamp outside tolerance.")
+
+    signed_payload = f"{timestamp_str}.".encode() + raw_body
+    expected_sig = hmac.new(
+        webhook_secret.encode("utf-8"),
+        signed_payload,
+        hashlib.sha256,
+    ).hexdigest()
+    if not any(hmac.compare_digest(expected_sig, cand.lower()) for cand in v1_signatures):
+        raise HTTPException(status_code=400, detail="Invalid Stripe webhook signature.")
+
+
+@router.post("/stripe/webhook")
+async def stripe_webhook(
+    http_request: Request,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Server-to-server Stripe Webhook handler with HMAC-SHA256 verification and replay protection."""
+    import json as _json
+
+    webhook_secret = os.getenv("STRIPE_WEBHOOK_SECRET", "").strip()
+    if not webhook_secret:
+        raise HTTPException(
+            status_code=503,
+            detail="Stripe webhook endpoint is not configured on the server.",
+        )
+
+    # Bounded streaming body read so oversized payloads are aborted with 413 before buffering RAM
+    max_webhook_bytes = 512 * 1024
+    chunks: list[bytes] = []
+    total_bytes = 0
+    async for chunk in http_request.stream():
+        if not chunk:
+            continue
+        total_bytes += len(chunk)
+        if total_bytes > max_webhook_bytes:
+            raise HTTPException(status_code=413, detail="Webhook payload too large.")
+        chunks.append(chunk)
+    raw_body = b"".join(chunks)
+
+    sig_header = http_request.headers.get("stripe-signature") or ""
+    _verify_stripe_webhook_signature(raw_body, sig_header, webhook_secret)
+
+    try:
+        event = _json.loads(raw_body.decode("utf-8"))
+    except (UnicodeDecodeError, _json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid JSON webhook body.") from exc
+
+    if not isinstance(event, dict):
+        raise HTTPException(status_code=400, detail="Invalid Stripe event structure.")
+
+    event_id = str(event.get("id") or "").strip()
+    event_type = str(event.get("type") or "").strip()
+    if not event_id or not event_type:
+        raise HTTPException(status_code=400, detail="Missing Stripe event id or type.")
+
+    repo = Repository(db)
+    if not repo.record_stripe_event_if_new(event_id, event_type):
+        return {"received": True, "duplicate": True, "event_id": event_id}
+
+    data_obj = (event.get("data") or {}).get("object") or {}
+    if not isinstance(data_obj, dict):
+        data_obj = {}
+
+    def _resolve_subscription_user(sub_id: str, cust_id: str) -> User | None:
+        """Match by stripe_subscription_id first; only fall back to customer_id if no newer sub is active."""
+        if sub_id:
+            u = repo.get_user_by_stripe_subscription_id(sub_id)
+            if u is not None:
+                return u
+        if cust_id:
+            u = repo.get_user_by_stripe_customer_id(cust_id)
+            if u is not None:
+                if not sub_id or not u.stripe_subscription_id or u.stripe_subscription_id == sub_id:
+                    return u
+        return None
+
+    try:
+        if event_type == "checkout.session.completed":
+            session_id = str(data_obj.get("id") or "").strip()
+            payment_status = str(data_obj.get("payment_status") or "").strip().lower()
+            if session_id and payment_status == "paid":
+                tx = repo.get_billing_transaction_by_session(session_id)
+                if tx and tx.status != "succeeded":
+                    expected_cents = int(round(float(tx.amount_usd) * 100))
+                    raw_total = data_obj.get("amount_total")
+                    raw_currency = data_obj.get("currency")
+                    # Fail closed if amount_total or currency is missing/malformed
+                    actual_cents: int | None = None
+                    if isinstance(raw_total, int) and not isinstance(raw_total, bool):
+                        actual_cents = raw_total
+                    elif isinstance(raw_total, str) and raw_total.strip().isdigit():
+                        actual_cents = int(raw_total.strip())
+                    actual_currency = str(raw_currency or "").strip().lower()
+                    expected_currency = str(tx.currency or "usd").strip().lower()
+                    if actual_cents is not None and actual_cents == expected_cents and actual_currency == expected_currency:
+                        target_user = repo.get_user_by_id(tx.user_id)
+                        if target_user is not None:
+                            _activate_paid_transaction(
+                                repo=repo,
+                                db=db,
+                                tx=tx,
+                                target_user=target_user,
+                                payment_method="card",
+                                stripe_customer_id=(
+                                    str(data_obj.get("customer")).strip()
+                                    if isinstance(data_obj.get("customer"), str)
+                                    else None
+                                ),
+                                stripe_subscription_id=(
+                                    str(data_obj.get("subscription")).strip()
+                                    if isinstance(data_obj.get("subscription"), str)
+                                    else None
+                                ),
+                                stripe_payment_intent_id=(
+                                    str(data_obj.get("payment_intent")).strip()
+                                    if isinstance(data_obj.get("payment_intent"), str)
+                                    else None
+                                ),
+                                commit=False,
+                                honor_paid_webhook_promo=True,
+                            )
+        elif event_type in ("invoice.paid", "invoice.payment_succeeded"):
+            sub_id = str(data_obj.get("subscription") or "").strip()
+            cust_id = str(data_obj.get("customer") or "").strip()
+            pi_id = str(data_obj.get("payment_intent") or "").strip()
+            target_user = _resolve_subscription_user(sub_id, cust_id)
+            if target_user is not None:
+                now = datetime.now(UTC)
+                latest_tx = repo.get_latest_paid_transaction_for_user(target_user.id)
+                # Restore plan_tier / billing_cycle if ensure_user_quota_current() downgraded before delayed renewal webhook
+                if (
+                    (target_user.plan_tier or "basic").lower() == "basic"
+                    and latest_tx is not None
+                    and latest_tx.status == "succeeded"
+                    and (latest_tx.plan_tier or "").lower() in ("pro", "ultra")
+                ):
+                    target_user.plan_tier = latest_tx.plan_tier.lower()
+                    if not target_user.billing_cycle and latest_tx.billing_cycle:
+                        target_user.billing_cycle = latest_tx.billing_cycle
+                period_days = 365 if (target_user.billing_cycle or "").lower() == "annual" else 30
+                new_period_end = now + timedelta(days=period_days)
+                lines_data = (data_obj.get("lines") or {}).get("data") or []
+                if isinstance(lines_data, list) and lines_data and isinstance(lines_data[0], dict):
+                    period_obj = lines_data[0].get("period") or {}
+                    raw_end = period_obj.get("end") if isinstance(period_obj, dict) else None
+                    if isinstance(raw_end, (int, float)) and raw_end > now.timestamp():
+                        new_period_end = datetime.fromtimestamp(float(raw_end), tz=UTC)
+                target_user.subscription_status = "active"
+                target_user.cancel_at_period_end = False
+                target_user.current_period_end = new_period_end
+                if sub_id:
+                    target_user.stripe_subscription_id = sub_id[:120]
+                if pi_id and latest_tx is not None:
+                    # Always record the most recent invoice payment_intent for Month 2+ refund/dispute matching
+                    latest_tx.stripe_payment_intent_id = pi_id[:120]
+                repo.log_security_event(
+                    "billing.stripe_invoice_paid",
+                    target_type="user",
+                    target_id=target_user.id,
+                    metadata={"event_id": event_id, "subscription_id": sub_id, "payment_intent": pi_id},
+                )
+        elif event_type == "customer.subscription.deleted":
+            sub_id = str(data_obj.get("id") or "").strip()
+            cust_id = str(data_obj.get("customer") or "").strip()
+            target_user = _resolve_subscription_user(sub_id, cust_id)
+            if target_user is not None:
+                target_user.plan_tier = "basic"
+                target_user.billing_cycle = None
+                target_user.subscription_status = "canceled"
+                target_user.cancel_at_period_end = False
+                target_user.current_period_end = None
+                target_user.stripe_subscription_id = None
+                repo.log_security_event(
+                    "billing.stripe_subscription_deleted",
+                    target_type="user",
+                    target_id=target_user.id,
+                    metadata={"event_id": event_id, "subscription_id": sub_id},
+                )
+        elif event_type in ("charge.refunded", "charge.dispute.created"):
+            # Only revoke on full refund for charge.refunded; disputes always revoke immediately
+            should_revoke = True
+            if event_type == "charge.refunded":
+                is_full_flag = data_obj.get("refunded") is True
+                raw_amt = data_obj.get("amount")
+                raw_ref = data_obj.get("amount_refunded")
+                has_full_amounts = (
+                    isinstance(raw_amt, (int, float))
+                    and isinstance(raw_ref, (int, float))
+                    and raw_amt > 0
+                    and raw_ref >= raw_amt
+                )
+                # Backward-compatible when neither refunded flag nor amounts are supplied in minimal fixtures
+                if "refunded" in data_obj or ("amount" in data_obj and "amount_refunded" in data_obj):
+                    should_revoke = is_full_flag or has_full_amounts
+            if should_revoke:
+                pi_id = str(data_obj.get("payment_intent") or "").strip()
+                cust_id = str(data_obj.get("customer") or "").strip()
+                sub_id = str(data_obj.get("subscription") or "").strip()
+                tx = repo.get_billing_transaction_by_payment_intent(pi_id) if pi_id else None
+                if tx is not None:
+                    tx.status = "refunded" if event_type == "charge.refunded" else "disputed"
+                    target_user = repo.get_user_by_id(tx.user_id)
+                else:
+                    target_user = _resolve_subscription_user(sub_id, cust_id)
+                    if target_user is None:
+                        meta = data_obj.get("metadata")
+                        if isinstance(meta, dict) and str(meta.get("user_id") or "").isdigit():
+                            target_user = repo.get_user_by_id(int(meta["user_id"]))
+                    # Stripe Dispute objects carry `charge` without top-level `customer`; resolve customer via Stripe API
+                    if target_user is None and event_type == "charge.dispute.created":
+                        charge_id = str(data_obj.get("charge") or "").strip()
+                        stripe_secret = os.getenv("STRIPE_SECRET_KEY", "").strip()
+                        if (
+                            re.fullmatch(r"(?:ch|py)_[A-Za-z0-9_]{4,120}", charge_id)
+                            and stripe_secret.startswith(_STRIPE_ALL_KEY_PREFIXES)
+                        ):
+                            import httpx
+
+                            try:
+                                async with httpx.AsyncClient(
+                                    trust_env=False, follow_redirects=False, timeout=10.0
+                                ) as sc:
+                                    ch_resp = await sc.get(
+                                        f"https://api.stripe.com/v1/charges/{charge_id}",
+                                        auth=(stripe_secret, ""),
+                                    )
+                                if ch_resp.status_code == 200:
+                                    ch_data = ch_resp.json()
+                                    resolved_cust = str(ch_data.get("customer") or "").strip()
+                                    if resolved_cust:
+                                        target_user = repo.get_user_by_stripe_customer_id(
+                                            resolved_cust
+                                        )
+                            except Exception as exc:
+                                logger.warning(
+                                    "Could not resolve Stripe dispute charge customer: {}", exc
+                                )
+                    if target_user is not None:
+                        latest_tx = repo.get_latest_paid_transaction_for_user(target_user.id)
+                        if latest_tx is not None:
+                            latest_tx.status = "refunded" if event_type == "charge.refunded" else "disputed"
+                if target_user is not None:
+                    target_user.plan_tier = "basic"
+                    target_user.billing_cycle = None
+                    target_user.subscription_status = "canceled"
+                    target_user.cancel_at_period_end = False
+                    target_user.current_period_end = None
+                    target_user.stripe_subscription_id = None
+                    repo.log_security_event(
+                        f"billing.{event_type.replace('.', '_')}",
+                        target_type="user",
+                        target_id=target_user.id,
+                        metadata={"event_id": event_id, "payment_intent": pi_id},
+                    )
+        elif event_type == "invoice.payment_failed":
+            sub_id = str(data_obj.get("subscription") or "").strip()
+            cust_id = str(data_obj.get("customer") or "").strip()
+            target_user = _resolve_subscription_user(sub_id, cust_id)
+            if target_user is not None:
+                target_user.subscription_status = "past_due"
+                repo.log_security_event(
+                    "billing.stripe_invoice_payment_failed",
+                    target_type="user",
+                    target_id=target_user.id,
+                    metadata={"event_id": event_id, "subscription_id": sub_id},
+                )
+
+        repo.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return {"received": True, "event_id": event_id, "event_type": event_type}
+
+
+def _sync_live_stripe_subscription(
+    sub_id: str | None,
+    *,
+    action: str,
+) -> None:
+    """Propagate cancel/reactivate mutations to Stripe API for live Stripe subscription IDs."""
+    cleaned_sub = (sub_id or "").strip()
+    if not cleaned_sub or not cleaned_sub.startswith("sub_") or cleaned_sub.startswith(("sub_demo_", "sub_vnp_")):
+        return
+    stripe_secret = os.getenv("STRIPE_SECRET_KEY", "").strip()
+    if not stripe_secret.startswith(_STRIPE_ALL_KEY_PREFIXES):
+        return
+    import httpx
+
+    try:
+        with httpx.Client(trust_env=False, follow_redirects=False, timeout=10.0) as client:
+            if action == "cancel_immediate":
+                resp = client.delete(
+                    f"https://api.stripe.com/v1/subscriptions/{cleaned_sub}",
+                    auth=(stripe_secret, ""),
+                )
+            elif action == "cancel_at_period_end":
+                resp = client.post(
+                    f"https://api.stripe.com/v1/subscriptions/{cleaned_sub}",
+                    auth=(stripe_secret, ""),
+                    data={"cancel_at_period_end": "true"},
+                )
+            elif action == "reactivate":
+                resp = client.post(
+                    f"https://api.stripe.com/v1/subscriptions/{cleaned_sub}",
+                    auth=(stripe_secret, ""),
+                    data={"cancel_at_period_end": "false"},
+                )
+            else:
+                return
+        if resp.status_code >= 400:
+            raise RuntimeError(f"Stripe HTTP {resp.status_code}")
+    except Exception as exc:
+        logger.error(f"Stripe subscription sync failed ({action}): {exc}")
+        if _is_production_runtime():
+            raise HTTPException(
+                status_code=502,
+                detail="Payment gateway is temporarily unavailable.",
+            ) from exc
+
+
 @router.post("/cancel")
 def cancel_subscription(
     request: CancelSubscriptionRequest,
@@ -1766,12 +2226,19 @@ def cancel_subscription(
 ) -> dict[str, Any]:
     """Cancel auto-renewal at period end or downgrade immediately to Basic."""
     repo = Repository(db)
+    if ensure_user_quota_current(current_user):
+        repo.commit()
     current_tier = (current_user.plan_tier or "basic").lower()
     if current_tier == "basic":
         raise HTTPException(
             status_code=400,
             detail="You are currently on the free Basic plan.",
         )
+
+    _sync_live_stripe_subscription(
+        current_user.stripe_subscription_id,
+        action="cancel_immediate" if request.immediate else "cancel_at_period_end",
+    )
 
     if request.immediate:
         current_user.plan_tier = "basic"
@@ -1785,6 +2252,15 @@ def cancel_subscription(
         current_user.cancel_at_period_end = True
         msg = "Subscription auto-renewal canceled. You will retain paid benefits until the end of your billing period."
 
+    repo.log_security_event(
+        "billing.subscription_canceled",
+        actor_id=current_user.id,
+        actor_username=current_user.username,
+        actor_role=current_user.role,
+        target_type="user",
+        target_id=current_user.id,
+        metadata={"immediate": bool(request.immediate), "previous_tier": current_tier},
+    )
     repo.commit()
     db.refresh(current_user)
 
@@ -1802,14 +2278,43 @@ def reactivate_subscription(
 ) -> dict[str, Any]:
     """Resume auto-renewal for a subscription scheduled to cancel at period end."""
     repo = Repository(db)
+    if ensure_user_quota_current(current_user):
+        repo.commit()
+        db.refresh(current_user)
     if (current_user.plan_tier or "basic").lower() == "basic":
         raise HTTPException(
             status_code=400,
             detail="No active paid subscription to reactivate.",
         )
+    sub_status = (current_user.subscription_status or "").strip().lower()
+    if sub_status != "active" or not bool(current_user.cancel_at_period_end):
+        raise HTTPException(
+            status_code=400,
+            detail="Only active subscriptions scheduled for cancellation can be reactivated.",
+        )
+    period_end = _ensure_utc(current_user.current_period_end)
+    if period_end is not None and period_end <= datetime.now(UTC):
+        raise HTTPException(
+            status_code=400,
+            detail="Your paid billing period has already expired. Please purchase a new subscription.",
+        )
+
+    _sync_live_stripe_subscription(
+        current_user.stripe_subscription_id,
+        action="reactivate",
+    )
 
     current_user.cancel_at_period_end = False
     current_user.subscription_status = "active"
+    repo.log_security_event(
+        "billing.subscription_reactivated",
+        actor_id=current_user.id,
+        actor_username=current_user.username,
+        actor_role=current_user.role,
+        target_type="user",
+        target_id=current_user.id,
+        metadata={"plan_tier": current_user.plan_tier},
+    )
     repo.commit()
     db.refresh(current_user)
 
@@ -1865,13 +2370,15 @@ def _validate_promo_fields(
 
 @router.get("/admin/promos")
 def admin_list_promo_codes(
+    limit: Annotated[int, Query(ge=1, le=500)] = 200,
+    offset: Annotated[int, Query(ge=0)] = 0,
     admin_user: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """List all promotional codes and redemption telemetry (Admin only)."""
+    """List promotional codes and redemption telemetry (Admin only)."""
     _ = admin_user
     repo = Repository(db)
-    promos = repo.list_promo_codes()
+    promos = repo.list_promo_codes()[offset : offset + limit]
     return {
         "stats": repo.get_promo_summary_stats(),
         "promos": [_serialize_promo(p) for p in promos],
@@ -1936,6 +2443,15 @@ def admin_create_promo_code(
         expires_at=_ensure_utc(request.expires_at),
         created_by=admin_user.id,
     )
+    repo.log_security_event(
+        "admin.promo_created",
+        actor_id=admin_user.id,
+        actor_username=admin_user.username,
+        actor_role=admin_user.role,
+        target_type="promo_code",
+        target_id=promo.id,
+        metadata={"code": promo.code, "discount_type": dtype, "discount_value": dval},
+    )
     repo.commit()
     db.refresh(promo)
     return _serialize_promo(promo)
@@ -1950,7 +2466,6 @@ def admin_update_promo_code(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Update an existing promo code's status, limits, or discount settings (Admin only)."""
-    _ = admin_user
     repo = Repository(db)
     promo = repo.get_promo_code_by_id(promo_id)
     if not promo:
@@ -1986,6 +2501,15 @@ def admin_update_promo_code(
         updates["expires_at"] = _ensure_utc(request.expires_at)
 
     updated = repo.update_promo_code(promo_id, **updates)
+    repo.log_security_event(
+        "admin.promo_updated",
+        actor_id=admin_user.id,
+        actor_username=admin_user.username,
+        actor_role=admin_user.role,
+        target_type="promo_code",
+        target_id=promo_id,
+        metadata={"code": promo.code, "fields": sorted(updates.keys())},
+    )
     repo.commit()
     assert updated is not None
     db.refresh(updated)
@@ -1999,13 +2523,21 @@ def admin_delete_promo_code(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Delete a promo code (Admin only)."""
-    _ = admin_user
     repo = Repository(db)
     promo = repo.get_promo_code_by_id(promo_id)
     if not promo:
         raise HTTPException(status_code=404, detail="Promo code not found")
     code = promo.code
     repo.delete_promo_code(promo_id)
+    repo.log_security_event(
+        "admin.promo_deleted",
+        actor_id=admin_user.id,
+        actor_username=admin_user.username,
+        actor_role=admin_user.role,
+        target_type="promo_code",
+        target_id=promo_id,
+        metadata={"code": code},
+    )
     repo.commit()
     return {
         "message": f"Promo code '{code}' deleted.",

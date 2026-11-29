@@ -12,7 +12,7 @@ import unicodedata
 from datetime import UTC, datetime
 from html import escape
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse, Response, StreamingResponse
@@ -67,6 +67,7 @@ def get_report(
     style: str = "apa",
     compare_with: int | None = None,
     lang: str = "en",
+    include_share_link: Annotated[bool, Query()] = True,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Response:
@@ -160,7 +161,15 @@ def get_report(
             current_user=current_user,
         )
     if format == "pdf":
-        return _pdf_response(essay.filename, essay, verdicts, lang=norm_lang)
+        return _pdf_response(
+            essay.filename,
+            essay,
+            verdicts,
+            lang=norm_lang,
+            include_share_link=include_share_link,
+            db=db,
+            created_by=current_user.id,
+        )
     if format == "docx":
         if auto_heal:
             norm_style = (style or "apa").strip().lower()
@@ -172,7 +181,15 @@ def get_report(
             return _healed_docx_response(
                 essay.filename, essay, verdicts, style=norm_style, lang=norm_lang
             )
-        return _docx_response(essay.filename, essay, verdicts, lang=norm_lang)
+        return _docx_response(
+            essay.filename,
+            essay,
+            verdicts,
+            lang=norm_lang,
+            include_share_link=include_share_link,
+            db=db,
+            created_by=current_user.id,
+        )
     raise HTTPException(status_code=400, detail=f"Unsupported format: {format}")
 
 
@@ -1673,9 +1690,15 @@ def _generate_pdf_bytes(
     citations: list | None = None,
     *,
     lang: str = "en",
+    include_share_link: bool = True,
+    db: Session | None = None,
+    created_by: int | None = None,
 ) -> bytes:
     """Generate PDF report bytes with Unicode TTF fonts, Digital Verification Receipt & QR seal."""
-    from integrity_checker.api.routes.essays import create_essay_share_token
+    from integrity_checker.api.routes.essays import (
+        create_essay_share_token,
+        persist_share_token_record,
+    )
 
     is_vi = str(lang or "en").strip().lower().startswith("vi")
     font_reg, font_bold = _register_unicode_pdf_fonts()
@@ -1803,53 +1826,59 @@ def _generate_pdf_bytes(
         elements.append(Paragraph(f"<b>Pages:</b> {getattr(essay, 'num_pages', 0)}", body_style))
         elements.append(Paragraph(f"<b>Generated:</b> {utc_now_str}", body_style))
 
-    # Digital Verification Receipt & Vector QR Seal (Task 6.2)
-    share_info = create_essay_share_token(essay_id_val)
-    receipt_id = str(share_info["receipt_id"])
-    sig_prefix = str(share_info.get("signature_prefix") or "")
-    verification_url = str(
-        share_info.get("verification_url")
-        or f"https://citra.io.vn/verify/share/{share_info['share_token']}"
-    )
+    # Digital Verification Receipt & Vector QR Seal (Task 6.2; opt-out via include_share_link=False)
+    if include_share_link:
+        share_info = create_essay_share_token(essay_id_val)
+        if db is not None:
+            persist_share_token_record(db, essay_id_val, share_info, created_by=created_by)
+            db.commit()
+        receipt_id = str(share_info["receipt_id"])
+        sig_prefix = str(share_info.get("signature_prefix") or "")
+        verification_url = str(
+            share_info.get("verification_url")
+            or f"https://citra.io.vn/verify/share/{share_info['share_token']}"
+        )
 
-    qr_drawing = _build_qr_seal_drawing(verification_url, size=68.0)
-    receipt_text_block = (
-        [
-            Paragraph("<b>Chứng nhận kiểm tra trích dẫn CITRA</b>", receipt_style),
-            Paragraph(f"<b>Mã chứng nhận:</b> {escape(receipt_id)}", receipt_style),
-            Paragraph(f"<b>Mã xác thực:</b> {escape(sig_prefix)}", receipt_style),
-            Paragraph(f"<b>Liên kết kiểm tra:</b> {escape(verification_url)}", receipt_style),
-        ]
-        if is_vi
-        else [
-            Paragraph("<b>CITRA Digital Verification Receipt</b>", receipt_style),
-            Paragraph(f"<b>Receipt ID:</b> {escape(receipt_id)}", receipt_style),
-            Paragraph(f"<b>Verification Code:</b> {escape(sig_prefix)}", receipt_style),
-            Paragraph(f"<b>Verification URL:</b> {escape(verification_url)}", receipt_style),
-        ]
-    )
-    receipt_box = Table(
-        [[receipt_text_block, qr_drawing]],
-        colWidths=[13.8 * cm, 2.8 * cm],
-    )
-    receipt_box.setStyle(
-        TableStyle(
+        qr_drawing = _build_qr_seal_drawing(verification_url, size=68.0)
+        receipt_text_block = (
             [
-                ("FONTNAME", (0, 0), (-1, -1), font_reg),
-                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
-                ("BOX", (0, 0), (-1, -1), 0.75, colors.HexColor("#6366f1")),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("ALIGN", (1, 0), (1, 0), "CENTER"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 8),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-                ("TOPPADDING", (0, 0), (-1, -1), 6),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+                Paragraph("<b>Chứng nhận kiểm tra trích dẫn CITRA</b>", receipt_style),
+                Paragraph(f"<b>Mã chứng nhận:</b> {escape(receipt_id)}", receipt_style),
+                Paragraph(f"<b>Mã xác thực:</b> {escape(sig_prefix)}", receipt_style),
+                Paragraph(f"<b>Liên kết kiểm tra:</b> {escape(verification_url)}", receipt_style),
+            ]
+            if is_vi
+            else [
+                Paragraph("<b>CITRA Digital Verification Receipt</b>", receipt_style),
+                Paragraph(f"<b>Receipt ID:</b> {escape(receipt_id)}", receipt_style),
+                Paragraph(f"<b>Verification Code:</b> {escape(sig_prefix)}", receipt_style),
+                Paragraph(f"<b>Verification URL:</b> {escape(verification_url)}", receipt_style),
             ]
         )
-    )
-    elements.append(Spacer(1, 0.25 * cm))
-    elements.append(receipt_box)
-    elements.append(Spacer(1, 0.4 * cm))
+        receipt_box = Table(
+            [[receipt_text_block, qr_drawing]],
+            colWidths=[13.8 * cm, 2.8 * cm],
+        )
+        receipt_box.setStyle(
+            TableStyle(
+                [
+                    ("FONTNAME", (0, 0), (-1, -1), font_reg),
+                    ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
+                    ("BOX", (0, 0), (-1, -1), 0.75, colors.HexColor("#6366f1")),
+                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    ("ALIGN", (1, 0), (1, 0), "CENTER"),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                    ("TOPPADDING", (0, 0), (-1, -1), 6),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+                ]
+            )
+        )
+        elements.append(Spacer(1, 0.25 * cm))
+        elements.append(receipt_box)
+        elements.append(Spacer(1, 0.4 * cm))
+    else:
+        elements.append(Spacer(1, 0.25 * cm))
 
     # Document Processing Notes (never expose internal parser mode like grobid/regex; localize scanned warning)
     style_profile_dict = None
@@ -2116,9 +2145,25 @@ def _generate_pdf_bytes(
     return buffer.getvalue()
 
 
-def _pdf_response(filename: str, essay, verdicts: list, *, lang: str = "en") -> StreamingResponse:
-    """Generate PDF report with 2-layer analysis and Digital Verification Receipt."""
-    pdf_bytes = _generate_pdf_bytes(essay, verdicts, lang=lang)
+def _pdf_response(
+    filename: str,
+    essay,
+    verdicts: list,
+    *,
+    lang: str = "en",
+    include_share_link: bool = True,
+    db: Session | None = None,
+    created_by: int | None = None,
+) -> StreamingResponse:
+    """Generate PDF report with 2-layer analysis and optional Digital Verification Receipt."""
+    pdf_bytes = _generate_pdf_bytes(
+        essay,
+        verdicts,
+        lang=lang,
+        include_share_link=include_share_link,
+        db=db,
+        created_by=created_by,
+    )
     return StreamingResponse(
         iter([pdf_bytes]),
         media_type="application/pdf",
@@ -2128,7 +2173,16 @@ def _pdf_response(filename: str, essay, verdicts: list, *, lang: str = "en") -> 
     )
 
 
-def _docx_response(filename: str, essay, verdicts: list, *, lang: str = "en") -> StreamingResponse:
+def _docx_response(
+    filename: str,
+    essay,
+    verdicts: list,
+    *,
+    lang: str = "en",
+    include_share_link: bool = True,
+    db: Session | None = None,
+    created_by: int | None = None,
+) -> StreamingResponse:
     """Generate DOCX report with 2-layer analysis."""
     # Compute statistics
     total = len(verdicts)
@@ -2191,6 +2245,19 @@ def _docx_response(filename: str, essay, verdicts: list, *, lang: str = "en") ->
 
     doc_diag = _extract_document_diagnostics(essay, style_profile, [], verdicts)
 
+    share_info_docx: dict[str, Any] | None = None
+    essay_id_val = int(getattr(essay, "id", 1) or 1)
+    if include_share_link:
+        from integrity_checker.api.routes.essays import (
+            create_essay_share_token,
+            persist_share_token_record,
+        )
+
+        share_info_docx = create_essay_share_token(essay_id_val)
+        if db is not None:
+            persist_share_token_record(db, essay_id_val, share_info_docx, created_by=created_by)
+            db.commit()
+
     docx_bytes = export_report_to_docx(
         filename=filename,
         cis_score=cis_score,
@@ -2202,13 +2269,15 @@ def _docx_response(filename: str, essay, verdicts: list, *, lang: str = "en") ->
         num_resource=resource,
         verdicts=verdict_list,
         generated_at=datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S UTC"),
-        essay_id=int(getattr(essay, "id", 1) or 1),
+        essay_id=essay_id_val,
         cis_components=cis_components,
         linking_summary=linking_summary,
         style_profile=style_profile,
         cis_weights=cis_weights_used,
         document_diagnostics=doc_diag,
         lang=lang,
+        include_share_link=include_share_link,
+        share_info=share_info_docx,
     )
 
     return StreamingResponse(

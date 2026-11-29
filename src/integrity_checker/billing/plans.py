@@ -278,6 +278,9 @@ def get_user_plan_policy(user: Any) -> PlanPolicy:
     raw_tier = getattr(user, "plan_tier", None)
     if not isinstance(raw_tier, str) or not raw_tier.strip():
         raw_tier = default_plan_for_role(role)
+    sub_status = str(getattr(user, "subscription_status", "") or "").strip().lower()
+    if sub_status in ("past_due", "unpaid", "canceled", "expired") and raw_tier.strip().lower() != "basic":
+        return PLAN_CATALOG["basic"]
     period_end = _ensure_utc(getattr(user, "current_period_end", None))
     if (
         period_end is not None

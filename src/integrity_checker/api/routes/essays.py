@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import inspect
 import io
 import json
@@ -17,7 +18,7 @@ from collections import OrderedDict
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import (
     APIRouter,
@@ -26,6 +27,7 @@ from fastapi import (
     File,
     Form,
     HTTPException,
+    Query,
     Request,
     UploadFile,
 )
@@ -42,9 +44,16 @@ from integrity_checker.api.progress import (
     get_tracker,
     refresh_live_snapshot_elapsed,
 )
+from integrity_checker.api.routes.auth import _SlidingWindowRateLimiter
 from integrity_checker.billing.plans import ensure_user_quota_current, get_user_plan_policy
 from integrity_checker.config import PROJECT_ROOT, is_test_runtime
-from integrity_checker.db.models import CitationRecord, EssayRecord, User, VerdictRecord
+from integrity_checker.db.models import (
+    CitationRecord,
+    EssayRecord,
+    EssayShareToken,
+    User,
+    VerdictRecord,
+)
 from integrity_checker.db.repository import Repository
 from integrity_checker.models.api_schemas import EssayUploadResponse
 from integrity_checker.pipeline.integrity_pipeline import IntegrityPipeline
@@ -86,6 +95,28 @@ _public_sandbox_rate_buckets: dict[str, list[float]] = {}
 SSE_POLL_INTERVAL_SECONDS: float = 1.0
 SSE_HEARTBEAT_INTERVAL_SECONDS: float = 15.0
 SSE_DISCONNECT_CHECK_SECONDS: float = 0.25
+SSE_MAX_DURATION_SECONDS: float = float(
+    os.getenv("CITRA_SSE_MAX_DURATION_SECONDS", "900")
+)
+MAX_SSE_STREAMS_PER_USER: int = int(
+    os.getenv("CITRA_MAX_SSE_STREAMS_PER_USER", "5")
+)
+_sse_active_lock = threading.Lock()
+_sse_active_by_user: dict[int, int] = {}
+
+_reanalyze_rate_limiter = _SlidingWindowRateLimiter(
+    max_attempts=5, window_seconds=600.0
+)
+_reanalyze_basic_daily_limiter = _SlidingWindowRateLimiter(
+    max_attempts=3, window_seconds=86400.0
+)
+_share_create_rate_limiter = _SlidingWindowRateLimiter(
+    max_attempts=30, window_seconds=60.0
+)
+_share_public_read_limiter = _SlidingWindowRateLimiter(
+    max_attempts=60, window_seconds=60.0
+)
+
 SSE_RESPONSE_HEADERS: dict[str, str] = {
     "Cache-Control": "no-cache, no-transform",
     "Connection": "keep-alive",
@@ -1207,27 +1238,47 @@ async def stream_essay_events(
         raise HTTPException(status_code=403, detail="Access denied")
 
     essay_user_id = essay.user_id or current_user.id
+    stream_owner_id = current_user.id
 
     # Release the request-scoped DB connection before opening a long-lived SSE stream
     db.close()
+
+    with _sse_active_lock:
+        active_cnt = _sse_active_by_user.get(stream_owner_id, 0)
+        if active_cnt >= MAX_SSE_STREAMS_PER_USER:
+            raise HTTPException(
+                status_code=429,
+                detail="Too many concurrent progress event streams. Please close an existing tab.",
+            )
 
     tracker = get_tracker()
     poll_interval = max(0.01, float(SSE_POLL_INTERVAL_SECONDS))
     heartbeat_interval = max(0.02, float(SSE_HEARTBEAT_INTERVAL_SECONDS))
     disconnect_interval = max(0.01, float(SSE_DISCONNECT_CHECK_SECONDS))
+    max_duration = max(1.0, float(SSE_MAX_DURATION_SECONDS))
 
     async def _event_stream() -> AsyncIterator[str]:
+        slot_acquired = False
+        with _sse_active_lock:
+            cur_cnt = _sse_active_by_user.get(stream_owner_id, 0)
+            if cur_cnt >= MAX_SSE_STREAMS_PER_USER:
+                return
+            _sse_active_by_user[stream_owner_id] = cur_cnt + 1
+            slot_acquired = True
         sub_iter = tracker.subscribe(
             essay_id,
             poll_interval=poll_interval,
             heartbeat_interval=heartbeat_interval,
         )
         next_task: asyncio.Task[dict[str, Any]] | None = None
-        last_frame_at = time.monotonic()
+        stream_started_at = time.monotonic()
+        last_frame_at = stream_started_at
 
         try:
             while True:
                 if await request.is_disconnected():
+                    break
+                if (time.monotonic() - stream_started_at) >= max_duration:
                     break
                 if next_task is None:
                     next_task = asyncio.create_task(sub_iter.__anext__())
@@ -1348,6 +1399,13 @@ async def stream_essay_events(
                 except (asyncio.CancelledError, StopAsyncIteration):
                     pass
             await sub_iter.aclose()
+            if slot_acquired:
+                with _sse_active_lock:
+                    cur = _sse_active_by_user.get(stream_owner_id, 0)
+                    if cur <= 1:
+                        _sse_active_by_user.pop(stream_owner_id, None)
+                    else:
+                        _sse_active_by_user[stream_owner_id] = cur - 1
 
     return StreamingResponse(
         _event_stream(),
@@ -1390,6 +1448,8 @@ async def reanalyze_essay(
     pipeline: IntegrityPipeline = Depends(get_pipeline),
 ) -> dict[str, Any]:
     """Re-run the verification pipeline in-place for an existing essay if its file is persisted on disk."""
+    _reanalyze_rate_limiter.hit(f"reanalyze:user:{current_user.id}")
+
     def _prepare_reanalyze_sync() -> tuple[EssayRecord | None, Path | None, dict[str, Any] | None]:
         repo = Repository(db)
         essay_obj = repo.get_essay(essay_id)
@@ -1398,6 +1458,25 @@ async def reanalyze_essay(
 
         if not repo.can_user_access_essay(current_user, essay_obj):
             raise HTTPException(status_code=403, detail="Access denied")
+
+        if current_user.role == "user" and repo.has_overridden_verdicts(essay_id):
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "code": "ESSAY_LOCKED_AFTER_REVIEW",
+                    "message": (
+                        "This submission has already been reviewed by an instructor "
+                        "and cannot be re-analyzed by a student."
+                    ),
+                },
+            )
+        # Prevent Basic-tier users from abusing free re-analysis of completed essays indefinitely
+        if (
+            current_user.role == "user"
+            and get_user_plan_policy(current_user).tier == "basic"
+            and getattr(essay_obj, "cis_json", None) is not None
+        ):
+            _reanalyze_basic_daily_limiter.hit(f"reanalyze_daily:{current_user.id}:{essay_id}")
 
         if _is_essay_genuinely_inflight(essay_obj):
             return None, None, {"status": essay_obj.job_status, "essay_id": essay_obj.id}
@@ -1459,7 +1538,11 @@ async def reanalyze_essay(
                     quota_user = db.get(User, quota_owner_id) or db.get(User, current_user.id)
                     if quota_user is None:
                         raise HTTPException(status_code=401, detail="User not found")
-                    if quota_user.role != "admin":
+                    teacher_retrying_student = (
+                        current_user.role in ("teacher", "admin")
+                        and quota_user.id != current_user.id
+                    )
+                    if quota_user.role != "admin" and not teacher_retrying_student:
                         if ensure_user_quota_current(quota_user):
                             db.commit()
                             db.refresh(quota_user)
@@ -1700,6 +1783,8 @@ def _serialize_essay_summaries_batch(
 
 @router.get("", response_model=list[dict])
 def list_essays(
+    limit: Annotated[int, Query(ge=1, le=500)] = 200,
+    offset: Annotated[int, Query(ge=0)] = 0,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -1718,19 +1803,22 @@ def list_essays(
     else:
         grouped = repo.get_all_essays_deduped(user_id=current_user.id)
 
-    return _serialize_essay_summaries_batch(repo, grouped)
+    return _serialize_essay_summaries_batch(repo, grouped[offset : offset + limit])
 
 
 @router.get("/all", response_model=list[dict])
 def list_all_essays(
+    limit: Annotated[int, Query(ge=1, le=500)] = 200,
+    offset: Annotated[int, Query(ge=0)] = 0,
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
     """List all essays (admin only), collapsing duplicate uploads."""
+    _ = admin
     repo = Repository(db)
     grouped = repo.get_all_essays_deduped()
 
-    return _serialize_essay_summaries_batch(repo, grouped)
+    return _serialize_essay_summaries_batch(repo, grouped[offset : offset + limit])
 
 
 @router.get("/stats")
@@ -1835,22 +1923,48 @@ def generate_qr_matrix(data: str) -> list[list[int]]:
     return [[1 if cell else 0 for cell in row] for row in qr.modules]
 
 
-def create_essay_share_token(essay_id: int, expires_days: int | float = 30) -> dict[str, Any]:
-    """Create an HMAC-SHA256 signed shareable verification token and Digital Receipt ID."""
-    import hashlib
+def _derive_share_signing_key() -> bytes:
+    """Derive a domain-separated HMAC signing key for essay share tokens."""
     import hmac
-    from datetime import UTC, datetime, timedelta
 
     from integrity_checker.config import get_settings
+
+    raw_secret = (get_settings().auth.jwt_secret or "").strip()
+    if not raw_secret:
+        raise HTTPException(
+            status_code=503,
+            detail="Share token signing key is not configured.",
+        )
+    return hmac.new(
+        raw_secret.encode("utf-8"),
+        b"citra:share-token-signing-key:v1",
+        hashlib.sha256,
+    ).digest()
+
+
+def _hash_share_token(token: str) -> str:
+    return hashlib.sha256(token.strip().encode("utf-8")).hexdigest()
+
+
+def create_essay_share_token(essay_id: int, expires_days: int | float = 30) -> dict[str, Any]:
+    """Create a non-deterministic HMAC-SHA256 signed shareable verification token and Digital Receipt ID.
+
+    Each call embeds a fresh 64-bit CSPRNG nonce so re-issuing a share link after revocation
+    can never collide with or resurrect a previously revoked token.
+    """
+    import hmac
+    import secrets
+    from datetime import UTC, datetime, timedelta
 
     eid = int(essay_id)
     exp_dt = datetime.now(UTC) + timedelta(days=float(expires_days))
     exp_unix = int(exp_dt.timestamp())
-    secret = (get_settings().auth.jwt_secret or "change-me-in-production-use-env-var").encode()
-    payload = f"citra:share:{eid}:{exp_unix}".encode()
+    nonce16 = secrets.token_hex(8)
+    secret = _derive_share_signing_key()
+    payload = f"citra:share:{eid}:{exp_unix}:{nonce16}".encode()
     hmac_hex = hmac.new(secret, payload, hashlib.sha256).hexdigest()
     sig24 = hmac_hex[:24]
-    token = f"sh_{eid}_{exp_unix}_{sig24}"
+    token = f"sh_{eid}_{exp_unix}_{nonce16}{sig24}"
     receipt_id = f"CITRA-{eid:05d}-{hmac_hex[:8].upper()}"
     verification_url = f"https://citra.io.vn/verify/share/{token}"
     return {
@@ -1865,26 +1979,68 @@ def create_essay_share_token(essay_id: int, expires_days: int | float = 30) -> d
     }
 
 
-def verify_essay_share_token(token: str) -> int:
-    """Verify HMAC-SHA256 signature and expiration of a share token, returning essay_id."""
-    import hashlib
-    import hmac
+def persist_share_token_record(
+    db: Session,
+    essay_id: int,
+    share_result: dict[str, Any],
+    *,
+    created_by: int | None = None,
+) -> None:
+    """Persist a newly minted share token hash into essay_share_tokens (immutable once revoked)."""
     from datetime import UTC, datetime
 
-    from integrity_checker.config import get_settings
+    tok = str(share_result.get("share_token") or "").strip()
+    if not tok:
+        return
+    exp_str = str(share_result.get("expires_at") or "")
+    try:
+        exp_dt = datetime.strptime(exp_str, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    except ValueError:
+        exp_dt = datetime.now(UTC)
+    tok_hash = _hash_share_token(tok)
+    existing = (
+        db.query(EssayShareToken.id)
+        .filter(EssayShareToken.token_hash == tok_hash)
+        .first()
+    )
+    if existing is None:
+        db.add(
+            EssayShareToken(
+                essay_id=int(essay_id),
+                token_hash=tok_hash,
+                created_by=created_by,
+                expires_at=exp_dt,
+                revoked_at=None,
+            )
+        )
+        db.flush()
+
+
+def verify_essay_share_token(token: str) -> int:
+    """Verify HMAC-SHA256 signature and expiration of a share token, returning essay_id."""
+    import hmac
+    from datetime import UTC, datetime
 
     raw = (token or "").strip()
     parts = raw.split("_")
     if len(parts) != 4 or parts[0] != "sh":
         raise HTTPException(status_code=403, detail="Invalid share token format")
-    _, essay_id_str, exp_str, sig_part = parts
-    if not essay_id_str.isdigit() or not exp_str.lstrip("-").isdigit() or len(sig_part) != 24:
+    _, essay_id_str, exp_str, sig_blob = parts
+    if not essay_id_str.isdigit() or not exp_str.lstrip("-").isdigit():
         raise HTTPException(status_code=403, detail="Invalid share token structure")
 
     essay_id = int(essay_id_str)
     exp_unix = int(exp_str)
-    secret = (get_settings().auth.jwt_secret or "change-me-in-production-use-env-var").encode()
-    payload = f"citra:share:{essay_id}:{exp_unix}".encode()
+    secret = _derive_share_signing_key()
+    if len(sig_blob) == 40:
+        nonce16, sig_part = sig_blob[:16], sig_blob[16:]
+        payload = f"citra:share:{essay_id}:{exp_unix}:{nonce16}".encode()
+    elif len(sig_blob) == 24:
+        sig_part = sig_blob
+        payload = f"citra:share:{essay_id}:{exp_unix}".encode()
+    else:
+        raise HTTPException(status_code=403, detail="Invalid share token structure")
+
     expected_hex = hmac.new(secret, payload, hashlib.sha256).hexdigest()
     if not hmac.compare_digest(sig_part.lower(), expected_hex[:24].lower()):
         raise HTTPException(status_code=403, detail="Invalid or tampered share token signature")
@@ -1895,6 +2051,38 @@ def verify_essay_share_token(token: str) -> int:
     return essay_id
 
 
+def _is_share_token_revoked(db: Session, essay_id: int, share_token: str) -> bool:
+    """Check whether a share token or all prior share links for essay_id have been revoked."""
+    tok_hash = _hash_share_token(share_token)
+    tok_row = (
+        db.query(EssayShareToken)
+        .filter(EssayShareToken.token_hash == tok_hash)
+        .first()
+    )
+    if tok_row is not None and tok_row.revoked_at is not None:
+        return True
+
+    sentinel_hash = f"revoke_all:{essay_id}"
+    sentinel = (
+        db.query(EssayShareToken)
+        .filter(EssayShareToken.token_hash == sentinel_hash)
+        .first()
+    )
+    if sentinel is not None and sentinel.revoked_at is not None:
+        if tok_row is None or tok_row.revoked_at is not None:
+            return True
+        tok_created = tok_row.created_at
+        rev_at = sentinel.revoked_at
+        if tok_created is not None and rev_at is not None:
+            if tok_created.tzinfo is None:
+                tok_created = tok_created.replace(tzinfo=UTC)
+            if rev_at.tzinfo is None:
+                rev_at = rev_at.replace(tzinfo=UTC)
+            if tok_created < rev_at:
+                return True
+    return False
+
+
 @router.post("/{essay_id}/share")
 def create_essay_share_link(
     essay_id: int,
@@ -1902,7 +2090,8 @@ def create_essay_share_link(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Generate a cryptographic HMAC-SHA256 shareable verification link (owner, teacher, or admin)."""
+    """Generate a revocable HMAC-SHA256 shareable verification link (owner, teacher, or admin)."""
+    _share_create_rate_limiter.hit(f"share:user:{current_user.id}")
     repo = Repository(db)
     essay = repo.get_essay(essay_id)
     if not essay:
@@ -1910,21 +2099,85 @@ def create_essay_share_link(
     if not repo.can_user_access_essay(current_user, essay):
         raise HTTPException(status_code=403, detail="Access denied")
     clamped_days = max(1, min(365, int(expires_days or 30)))
-    return create_essay_share_token(essay.id, expires_days=clamped_days)
+    result = create_essay_share_token(essay.id, expires_days=clamped_days)
+    persist_share_token_record(db, essay.id, result, created_by=current_user.id)
+    repo.log_security_event(
+        "essay.share_created",
+        actor_id=current_user.id,
+        actor_username=current_user.username,
+        actor_role=current_user.role,
+        target_type="essay",
+        target_id=essay.id,
+        metadata={"expires_days": clamped_days},
+    )
+    repo.commit()
+    return result
+
+
+@router.delete("/{essay_id}/share")
+def revoke_essay_share_links(
+    essay_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Revoke all active shareable verification links for an essay (owner, class teacher, or admin)."""
+    repo = Repository(db)
+    essay = repo.get_essay(essay_id)
+    if not essay:
+        raise HTTPException(status_code=404, detail="Essay not found")
+    if not repo.can_user_access_essay(current_user, essay):
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    now = datetime.now(UTC)
+    revoked_count = repo.revoke_essay_share_tokens(essay.id)
+    sentinel_hash = f"revoke_all:{essay.id}"
+    sentinel = (
+        db.query(EssayShareToken)
+        .filter(EssayShareToken.token_hash == sentinel_hash)
+        .first()
+    )
+    if sentinel is None:
+        sentinel = EssayShareToken(
+            essay_id=essay.id,
+            token_hash=sentinel_hash,
+            created_by=current_user.id,
+            expires_at=now,
+            revoked_at=now,
+        )
+        db.add(sentinel)
+    else:
+        sentinel.revoked_at = now
+
+    repo.log_security_event(
+        "essay.share_revoked",
+        actor_id=current_user.id,
+        actor_username=current_user.username,
+        actor_role=current_user.role,
+        target_type="essay",
+        target_id=essay.id,
+        metadata={"revoked_count": revoked_count},
+    )
+    repo.commit()
+    return {"status": "revoked", "essay_id": essay.id, "revoked_count": revoked_count}
 
 
 @router.get("/shared/{share_token}")
 def get_shared_essay_report(
     share_token: str,
+    http_request: Request,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Public (unauthenticated) verification report for a cryptographically signed share token."""
     import json
     from datetime import UTC, datetime
 
+    from integrity_checker.api.routes.auth import _extract_client_ip
     from integrity_checker.config import get_settings
 
+    _share_public_read_limiter.hit(f"shared_read:{_extract_client_ip(http_request)}")
     essay_id = verify_essay_share_token(share_token)
+    if _is_share_token_revoked(db, essay_id, share_token):
+        raise HTTPException(status_code=403, detail="Share token has been revoked")
     repo = Repository(db)
     essay = repo.get_essay(essay_id)
     if not essay:
@@ -1932,7 +2185,8 @@ def get_shared_essay_report(
 
     parts = share_token.strip().split("_")
     exp_unix = int(parts[2])
-    sig_part = parts[3]
+    sig_blob = parts[3]
+    sig_part = sig_blob[16:] if len(sig_blob) == 40 else sig_blob
     receipt_id = f"CITRA-{essay.id:05d}-{sig_part[:8].upper()}"
     expires_at = datetime.fromtimestamp(exp_unix, tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -2199,6 +2453,21 @@ def delete_essay(
     if current_user.role != "admin" and essay.user_id != current_user.id:
         raise HTTPException(status_code=403, detail="Access denied")
 
+    # SEC-HIGH-02: Prevent students from erasing instructor verdict overrides & audit trail
+    if current_user.role == "user" and repo.has_overridden_verdicts(essay_id):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "ESSAY_LOCKED_AFTER_REVIEW",
+                "message": (
+                    "This submission has already been reviewed by an instructor "
+                    "and cannot be deleted by a student."
+                ),
+            },
+        )
+
+    essay_filename_snapshot = essay.filename
+    essay_class_snapshot = essay.class_id
     # Clean up queued admission slot, progress tracker, and persisted PDF / DOCX / BIB / RIS
     get_pipeline_admission_controller().cancel(essay_id)
     get_tracker().clear(essay_id)
@@ -2233,8 +2502,20 @@ def delete_essay(
     db.query(CitationRecord).filter(CitationRecord.essay_id == essay_id).delete(
         synchronize_session=False
     )
+    db.query(EssayShareToken).filter(EssayShareToken.essay_id == essay_id).delete(
+        synchronize_session=False
+    )
     if essay is not None:
         db.delete(essay)
+    repo.log_security_event(
+        "essay.deleted",
+        actor_id=current_user.id,
+        actor_username=current_user.username,
+        actor_role=current_user.role,
+        target_type="essay",
+        target_id=essay_id,
+        metadata={"filename": essay_filename_snapshot, "class_id": essay_class_snapshot},
+    )
     db.commit()
 
     return {"message": f"Essay {essay_id} deleted"}
@@ -2244,12 +2525,28 @@ def delete_essay(
 def get_essay_page_preview(
     essay_id: int,
     page_num: int,
-    highlight: str | None = None,
+    highlight: Annotated[str | None, Query(max_length=500)] = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Response:
     """Render an interactive PNG page preview with bounding-box citation highlighting (Sprint 3.3)."""
     import fitz
+
+    if current_user.role != "admin":
+        policy = get_user_plan_policy(current_user)
+        if not policy.allow_deep_inspector:
+            raise HTTPException(
+                status_code=402,
+                detail={
+                    "code": "DEEP_INSPECTOR_REQUIRED",
+                    "message": (
+                        f"Interactive PDF Page Preview is a Pro / Ultra feature. "
+                        f"Your current plan is {policy.name}."
+                    ),
+                    "current_tier": policy.tier,
+                    "required_tier": "pro",
+                },
+            )
 
     repo = Repository(db)
     essay = repo.get_essay(essay_id)
@@ -2984,6 +3281,11 @@ async def generate_sandbox_pdf_manuscript(
                 else "Vui lòng chọn hoặc nhập ít nhất 1 tài liệu để kiểm tra."
             ),
         )
+    if len(items) > 25:
+        raise HTTPException(
+            status_code=400,
+            detail="Maximum 25 references per sandbox manuscript generation request.",
+        )
 
     bounded_items: list[dict[str, Any]] = []
     for raw_it in items[:25]:
@@ -2998,9 +3300,14 @@ async def generate_sandbox_pdf_manuscript(
             ("doi", 150),
             ("url", 500),
             ("year", 20),
+            ("in_text_year_override", 20),
         ):
             if isinstance(it_copy.get(field_key), str):
                 it_copy[field_key] = it_copy[field_key][:max_len]
+        if isinstance(it_copy.get("authors"), list):
+            it_copy["authors"] = [
+                str(a)[:120] for a in it_copy["authors"][:30] if isinstance(a, str)
+            ]
         bounded_items.append(it_copy)
 
     if not bounded_items:
@@ -3954,12 +4261,47 @@ async def verify_sandbox_citations_instant(
     items = payload.get("items")
     raw_references_text = str(payload.get("references_text") or "").strip()
     claim_context = str(payload.get("claim_context") or "").strip()
+    if isinstance(items, list) and len(items) > 20:
+        raise HTTPException(
+            status_code=400,
+            detail="Maximum 20 items per sandbox verification request.",
+        )
+    if len(raw_references_text) > 50_000:
+        raise HTTPException(
+            status_code=400,
+            detail="references_text exceeds maximum length of 50,000 characters.",
+        )
+    if len(claim_context) > 5_000:
+        raise HTTPException(
+            status_code=400,
+            detail="claim_context exceeds maximum length of 5,000 characters.",
+        )
 
     parsed_citations: list[Citation] = []
     layer1_statuses: list[dict[str, Any]] = []
 
     if isinstance(items, list) and items:
-        for idx, it in enumerate(items[:20], start=1):
+        for idx, raw_it in enumerate(items[:20], start=1):
+            if not isinstance(raw_it, dict):
+                continue
+            it = dict(raw_it)
+            for _fk, _ml in (
+                ("title", 500),
+                ("authors_text", 500),
+                ("venue", 300),
+                ("in_text_context", 1000),
+                ("doi", 150),
+                ("url", 600),
+                ("year", 20),
+                ("in_text_year_override", 20),
+                ("raw_text", 1500),
+            ):
+                if isinstance(it.get(_fk), str):
+                    it[_fk] = it[_fk][:_ml]
+            if isinstance(it.get("authors"), list):
+                it["authors"] = [
+                    str(a)[:120] for a in it["authors"][:30] if isinstance(a, str)
+                ]
             ref_line = _format_sandbox_ref_entry(it, style=style, ref_number=idx)
             authors_raw = it.get("authors") or []
             if isinstance(authors_raw, str):
