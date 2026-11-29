@@ -71,7 +71,7 @@ export const PaperWorld: React.FC<PaperWorldProps> = ({
   const resolvedGrainOpacity = grainOpacity ?? (isCharcoal ? 0.02 : 0.026);
   const resolvedVignette = vignetteStrength ?? (isCharcoal ? 0.24 : 0.065);
 
-  const background = isCharcoal
+  const backgroundImage = isCharcoal
     ? `radial-gradient(118% 108% at ${22 + keyLightShiftX}% ${18 + keyLightShiftY}%, rgba(255, 253, 249, 0.045) 0%, transparent 56%, rgba(0, 0, 0, ${resolvedVignette}) 100%)`
     : [
         `linear-gradient(138deg, rgba(255, 253, 249, 0.54) 0%, rgba(250, 248, 243, 0) 46%, rgba(229, 223, 209, 0.34) 100%)`,
@@ -82,7 +82,7 @@ export const PaperWorld: React.FC<PaperWorldProps> = ({
     <AbsoluteFill
       style={{
         backgroundColor: isCharcoal ? C.charcoal : C.ivory,
-        background,
+        backgroundImage,
         overflow: 'hidden',
         ...style,
       }}
@@ -157,6 +157,7 @@ export const BotanicalMat: React.FC<BotanicalMatProps> = ({
   return (
     <AbsoluteFill
       style={{
+        boxSizing: 'border-box',
         padding: safePadding,
         backgroundColor: outerBackground,
         ...style,
@@ -391,7 +392,11 @@ export const FountainPenRedline: React.FC<FountainPenRedlineProps> = ({
           : 0
         : clamp01((frame / fps - startSec) / durationSec);
 
-  const q = quantizeClock(rawProgress, 12);
+  const steps =
+    controlledProgress !== undefined
+      ? 12
+      : Math.max(1, Math.round(Math.max(0, durationSec) * 12));
+  const q = quantizeClock(rawProgress, steps);
 
   const px = (nx: number) => (nx * width).toFixed(2);
   const py = (ny: number) => (ny * height).toFixed(2);
@@ -423,8 +428,8 @@ export const FountainPenRedline: React.FC<FountainPenRedlineProps> = ({
   } else if (variant === 'strike') {
     strikeT = easeRole('heavy', q);
   } else {
-    ovalT = easeRole('heavy', clamp01(q / 0.62));
-    strikeT = easeRole('snap', clamp01((q - 0.66) / 0.34));
+    ovalT = easeRole('heavy', clamp01(q / 0.52));
+    strikeT = easeRole('heavy', clamp01((q - 0.56) / 0.44));
   }
 
   const ovalBellyT = clamp01((ovalT - 0.23) / 0.52);

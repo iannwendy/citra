@@ -232,3 +232,26 @@ test('parseOdometerTokens separates numeric digit slots from fixed punctuation w
     'static',
   ]);
 });
+
+test('EditorialPrimitives preserves charcoal backgroundColor, border-box mat padding, and 12Hz multi-step redline strike clock', () => {
+  const durationSec = 1.5;
+  const steps = Math.max(1, Math.round(durationSec * 12));
+  const strikeIntermediate = new Set<number>();
+  for (let f = 0; f <= durationSec * 120; f++) {
+    const q = quantizeClock(f / (durationSec * 120), steps);
+    const strikeT = easeRole('heavy', clamp01((q - 0.56) / 0.44));
+    if (strikeT > 0 && strikeT < 1) {
+      strikeIntermediate.add(Number(strikeT.toFixed(4)));
+    }
+  }
+  assert.ok(
+    strikeIntermediate.size >= 5,
+    `expected >= 5 intermediate 12Hz strike steps over ${durationSec}s, got ${strikeIntermediate.size}`,
+  );
+
+  const primitivesPath = path.resolve(import.meta.dirname, '..', 'components', 'EditorialPrimitives.tsx');
+  const src = fs.readFileSync(primitivesPath, 'utf8');
+  assert.ok(src.includes('backgroundImage,'), 'PaperWorld must apply gradient via backgroundImage so backgroundColor is not reset');
+  assert.ok(src.includes("boxSizing: 'border-box'") && src.includes('padding: safePadding'), 'BotanicalMat must use border-box sizing with padding');
+  assert.ok(src.includes('durationSec) * 12'), 'FountainPenRedline must quantize uncontrolled time onto a true 12Hz clock');
+});
