@@ -937,6 +937,88 @@ def _downgrade_0013(conn: Connection, op: Operations) -> None:
         )
 
 
+def _upgrade_0014(conn: Connection, op: Operations) -> None:
+    """OWASP Top 10:2025 hardening: hash plaintext sessions, api_keys.expires_at,
+    append-only security_audit_events, revocable essay_share_tokens, and processed_stripe_events."""
+    if _table_exists(conn, "api_keys") and "expires_at" not in _column_names(conn, "api_keys"):
+        op.add_column("api_keys", sa.Column("expires_at", sa.DateTime(), nullable=True))
+
+    if not _table_exists(conn, "security_audit_events"):
+        op.create_table(
+            "security_audit_events",
+            sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
+            sa.Column("actor_id", sa.Integer(), nullable=True),
+            sa.Column("actor_username", sa.String(120), nullable=True),
+            sa.Column("actor_role", sa.String(30), nullable=True),
+            sa.Column("action", sa.String(80), nullable=False),
+            sa.Column("target_type", sa.String(50), nullable=True),
+            sa.Column("target_id", sa.String(120), nullable=True),
+            sa.Column("ip_address", sa.String(64), nullable=True),
+            sa.Column("request_id", sa.String(128), nullable=True),
+            sa.Column("metadata_json", sa.Text(), nullable=True),
+            sa.Column("created_at", sa.DateTime(), nullable=False),
+        )
+        conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS idx_sec_audit_action_created "
+            "ON security_audit_events(action, created_at)"
+        )
+
+    if not _table_exists(conn, "essay_share_tokens"):
+        op.create_table(
+            "essay_share_tokens",
+            sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
+            sa.Column(
+                "essay_id",
+                sa.Integer(),
+                sa.ForeignKey("essays.id", ondelete="CASCADE"),
+                nullable=False,
+            ),
+            sa.Column("token_hash", sa.String(64), nullable=False, unique=True),
+            sa.Column("created_by", sa.Integer(), nullable=True),
+            sa.Column("created_at", sa.DateTime(), nullable=False),
+            sa.Column("expires_at", sa.DateTime(), nullable=False),
+            sa.Column("revoked_at", sa.DateTime(), nullable=True),
+        )
+        conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS idx_share_tokens_essay_revoked "
+            "ON essay_share_tokens(essay_id, revoked_at)"
+        )
+
+    if not _table_exists(conn, "processed_stripe_events"):
+        op.create_table(
+            "processed_stripe_events",
+            sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
+            sa.Column("event_id", sa.String(128), nullable=False, unique=True),
+            sa.Column("event_type", sa.String(80), nullable=False),
+            sa.Column("processed_at", sa.DateTime(), nullable=False),
+        )
+
+    # Hash any existing plaintext session tokens in-place to SHA-256 digests
+    if _table_exists(conn, "sessions"):
+        rows = conn.execute(text("SELECT id, token FROM sessions")).fetchall()
+        for row_id, raw_tok in rows:
+            tok_str = str(raw_tok or "")
+            if tok_str and not tok_str.startswith("sha256:"):
+                digest = "sha256:" + hashlib.sha256(tok_str.encode("utf-8")).hexdigest()
+                conn.execute(
+                    text("UPDATE sessions SET token = :digest WHERE id = :id"),
+                    {"digest": digest, "id": row_id},
+                )
+
+
+def _downgrade_0014(conn: Connection, op: Operations) -> None:
+    _drop_index_if_exists(conn, "idx_sec_audit_action_created")
+    _drop_index_if_exists(conn, "idx_share_tokens_essay_revoked")
+    for tbl in ("processed_stripe_events", "essay_share_tokens", "security_audit_events"):
+        if _table_exists(conn, tbl):
+            op.drop_table(tbl)
+    if _table_exists(conn, "api_keys") and "expires_at" in _column_names(conn, "api_keys"):
+        with op.batch_alter_table("api_keys") as batch_op:
+            batch_op.drop_column("expires_at")
+    if _table_exists(conn, "sessions"):
+        conn.execute(text("DELETE FROM sessions WHERE token LIKE 'sha256:%'"))
+
+
 MIGRATIONS: tuple[MigrationStep, ...] = (
     MigrationStep(
         version="0001",
@@ -1028,6 +1110,13 @@ MIGRATIONS: tuple[MigrationStep, ...] = (
         description="Widen sessions.token to VARCHAR(512), add LOWER() user indexes, and drop duplicate indexes",
         upgrade=_upgrade_0013,
         downgrade=_downgrade_0013,
+    ),
+    MigrationStep(
+        version="0014",
+        name="v3_92_owasp_security_hardening",
+        description="Hash plaintext sessions, add api_keys.expires_at, security_audit_events, essay_share_tokens, and processed_stripe_events",
+        upgrade=_upgrade_0014,
+        downgrade=_downgrade_0014,
     ),
 )
 

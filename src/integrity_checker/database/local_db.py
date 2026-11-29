@@ -345,6 +345,13 @@ class LocalDatabase:
         )
         conn.execute("PRAGMA cache_size=-16000")
         conn.execute("PRAGMA temp_store=MEMORY")
+        try:
+            for suffix in ("", "-wal", "-shm"):
+                p = Path(f"{self.db_path}{suffix}")
+                if p.exists():
+                    os.chmod(p, 0o600)
+        except OSError:
+            pass
         return conn
 
     @contextmanager
@@ -817,7 +824,7 @@ class LocalDatabase:
         Returns:
             List of matching papers
         """
-        tokens = title_tokens(title)
+        tokens = title_tokens(title)[:24]
         if not tokens:
             return []
         key = self._cache_key(
@@ -836,52 +843,55 @@ class LocalDatabase:
             # This tolerates terminal punctuation and Unicode dash variants.
             fts_query = " AND ".join(f'"{token}"' for token in tokens)
 
-            if year and author:
-                escaped_author = _escape_sql_like(author)
-                query = """
-                    SELECT p.*, bm25(papers_fts) as rank
-                    FROM papers_fts
-                    JOIN papers p ON papers_fts.rowid = p.id
-                    WHERE papers_fts MATCH ? AND p.year = ? AND p.authors LIKE ? ESCAPE '\\'
-                    ORDER BY rank
-                    LIMIT ?
-                """
-                rows = conn.execute(
-                    query, (fts_query, year, f"%{escaped_author}%", limit)
-                ).fetchall()
-            elif year:
-                query = """
-                    SELECT p.*, bm25(papers_fts) as rank
-                    FROM papers_fts
-                    JOIN papers p ON papers_fts.rowid = p.id
-                    WHERE papers_fts MATCH ? AND p.year = ?
-                    ORDER BY rank
-                    LIMIT ?
-                """
-                rows = conn.execute(query, (fts_query, year, limit)).fetchall()
-            elif author:
-                escaped_author = _escape_sql_like(author)
-                query = """
-                    SELECT p.*, bm25(papers_fts) as rank
-                    FROM papers_fts
-                    JOIN papers p ON papers_fts.rowid = p.id
-                    WHERE papers_fts MATCH ? AND p.authors LIKE ? ESCAPE '\\'
-                    ORDER BY rank
-                    LIMIT ?
-                """
-                rows = conn.execute(
-                    query, (fts_query, f"%{escaped_author}%", limit)
-                ).fetchall()
-            else:
-                query = """
-                    SELECT p.*, bm25(papers_fts) as rank
-                    FROM papers_fts
-                    JOIN papers p ON papers_fts.rowid = p.id
-                    WHERE papers_fts MATCH ?
-                    ORDER BY rank
-                    LIMIT ?
-                """
-                rows = conn.execute(query, (fts_query, limit)).fetchall()
+            try:
+                if year and author:
+                    escaped_author = _escape_sql_like(author)
+                    query = """
+                        SELECT p.*, bm25(papers_fts) as rank
+                        FROM papers_fts
+                        JOIN papers p ON papers_fts.rowid = p.id
+                        WHERE papers_fts MATCH ? AND p.year = ? AND p.authors LIKE ? ESCAPE '\\'
+                        ORDER BY rank
+                        LIMIT ?
+                    """
+                    rows = conn.execute(
+                        query, (fts_query, year, f"%{escaped_author}%", limit)
+                    ).fetchall()
+                elif year:
+                    query = """
+                        SELECT p.*, bm25(papers_fts) as rank
+                        FROM papers_fts
+                        JOIN papers p ON papers_fts.rowid = p.id
+                        WHERE papers_fts MATCH ? AND p.year = ?
+                        ORDER BY rank
+                        LIMIT ?
+                    """
+                    rows = conn.execute(query, (fts_query, year, limit)).fetchall()
+                elif author:
+                    escaped_author = _escape_sql_like(author)
+                    query = """
+                        SELECT p.*, bm25(papers_fts) as rank
+                        FROM papers_fts
+                        JOIN papers p ON papers_fts.rowid = p.id
+                        WHERE papers_fts MATCH ? AND p.authors LIKE ? ESCAPE '\\'
+                        ORDER BY rank
+                        LIMIT ?
+                    """
+                    rows = conn.execute(
+                        query, (fts_query, f"%{escaped_author}%", limit)
+                    ).fetchall()
+                else:
+                    query = """
+                        SELECT p.*, bm25(papers_fts) as rank
+                        FROM papers_fts
+                        JOIN papers p ON papers_fts.rowid = p.id
+                        WHERE papers_fts MATCH ?
+                        ORDER BY rank
+                        LIMIT ?
+                    """
+                    rows = conn.execute(query, (fts_query, limit)).fetchall()
+            except sqlite3.OperationalError:
+                rows = []
 
             res = [Paper.from_dict(dict(row)) for row in rows]
         self._cache_set(key, res)
@@ -899,38 +909,44 @@ class LocalDatabase:
         """Fuzzy search for papers by title/authors/year."""
         query_authors = author_keys(authors)
         query_year = year_key(year)
-        query_tokens = title_tokens(title)
+        query_tokens = title_tokens(title)[:24]
 
         def _query_rows(conn: sqlite3.Connection) -> list[sqlite3.Row]:
             found_rows: list[sqlite3.Row] = []
             if query_tokens:
                 fts_query = " AND ".join(f'title:"{token}"' for token in query_tokens)
-                found_rows = conn.execute(
-                    """
-                    SELECT p.*
-                    FROM papers_fts
-                    JOIN papers p ON papers_fts.rowid = p.id
-                    WHERE papers_fts MATCH ?
-                    ORDER BY length(p.title) ASC
-                    LIMIT ?
-                    """,
-                    (fts_query, max(limit * 20, 50)),
-                ).fetchall()
+                try:
+                    found_rows = conn.execute(
+                        """
+                        SELECT p.*
+                        FROM papers_fts
+                        JOIN papers p ON papers_fts.rowid = p.id
+                        WHERE papers_fts MATCH ?
+                        ORDER BY length(p.title) ASC
+                        LIMIT ?
+                        """,
+                        (fts_query, max(limit * 20, 50)),
+                    ).fetchall()
+                except sqlite3.OperationalError:
+                    found_rows = []
 
             if not found_rows and len(query_tokens) >= 3:
                 # Fallback if first token lost a hyphen (e.g. "Scikitlearn" vs "Scikit-learn")
                 sub_fts = " AND ".join(f'title:"{token}"' for token in query_tokens[1:])
-                found_rows = conn.execute(
-                    """
-                    SELECT p.*
-                    FROM papers_fts
-                    JOIN papers p ON papers_fts.rowid = p.id
-                    WHERE papers_fts MATCH ?
-                    ORDER BY length(p.title) ASC
-                    LIMIT ?
-                    """,
-                    (sub_fts, max(limit * 20, 50)),
-                ).fetchall()
+                try:
+                    found_rows = conn.execute(
+                        """
+                        SELECT p.*
+                        FROM papers_fts
+                        JOIN papers p ON papers_fts.rowid = p.id
+                        WHERE papers_fts MATCH ?
+                        ORDER BY length(p.title) ASC
+                        LIMIT ?
+                        """,
+                        (sub_fts, max(limit * 20, 50)),
+                    ).fetchall()
+                except sqlite3.OperationalError:
+                    found_rows = []
 
             if not found_rows and title:
                 first_token = query_tokens[0] if query_tokens else str(title)
@@ -996,7 +1012,7 @@ class LocalDatabase:
         """
         global _QUERY_LOG_PRUNE_COUNTER
         param_str = json.dumps(query_params, sort_keys=True)
-        query_hash = hashlib.md5(param_str.encode()).hexdigest()
+        query_hash = hashlib.sha256(param_str.encode()).hexdigest()[:32]
 
         with _DB_CACHE_LOCK:
             _QUERY_LOG_PRUNE_COUNTER += 1

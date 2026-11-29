@@ -18,7 +18,20 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from integrity_checker.__version__ import __version__ as _package_version
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+def _resolve_project_root() -> Path:
+    import os
+
+    override = os.getenv("CITRA_PROJECT_ROOT", "").strip()
+    if override:
+        return Path(override).resolve()
+    file_path = Path(__file__).resolve()
+    if "site-packages" in file_path.parts or "dist-packages" in file_path.parts:
+        return Path.cwd().resolve()
+    return file_path.parents[2]
+
+
+PROJECT_ROOT = _resolve_project_root()
 MAIN_APP_DB_PATH = (PROJECT_ROOT / "data" / "app.db").resolve()
 
 

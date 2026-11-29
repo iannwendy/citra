@@ -178,6 +178,7 @@ class ApiKey(Base):
         DateTime, default=lambda: datetime.now(UTC)
     )
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     is_active: Mapped[bool] = mapped_column(IntFlag, default=1)
 
     user: Mapped[User] = relationship(back_populates="api_keys")
@@ -520,6 +521,57 @@ class SchemaMigrationRecord(Base):
     )
 
 
+class SecurityAuditEvent(Base):
+    """Append-only security audit trail decoupled from CASCADE deletes on essays/users."""
+
+    __tablename__ = "security_audit_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    actor_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    actor_username: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    actor_role: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    action: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    target_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    target_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    ip_address: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    request_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    metadata_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(UTC), index=True
+    )
+
+
+class EssayShareToken(Base):
+    """Revocable server-tracked share token for public report links."""
+
+    __tablename__ = "essay_share_tokens"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    essay_id: Mapped[int] = mapped_column(
+        ForeignKey("essays.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(UTC)
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class ProcessedStripeEvent(Base):
+    """Idempotency ledger for verified Stripe webhook events (anti-replay guard)."""
+
+    __tablename__ = "processed_stripe_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    event_id: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
+    event_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    processed_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(UTC)
+    )
+
+
 # ---------------------------------------------------------------------------
 # Strategic Composite B-Tree Indexes (Performance Optimization)
 # ---------------------------------------------------------------------------
@@ -539,3 +591,5 @@ Index("idx_verdicts_label", VerdictRecord.label)
 Index("idx_audit_logs_user_logged", AuditLog.user, AuditLog.logged_at)
 Index("idx_audit_logs_logged_at", AuditLog.logged_at)
 Index("idx_promo_redemptions_promo_user", PromoRedemption.promo_code_id, PromoRedemption.user_id)
+Index("idx_sec_audit_action_created", SecurityAuditEvent.action, SecurityAuditEvent.created_at)
+Index("idx_share_tokens_essay_revoked", EssayShareToken.essay_id, EssayShareToken.revoked_at)

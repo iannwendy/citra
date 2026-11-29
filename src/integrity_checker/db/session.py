@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,6 +29,8 @@ from integrity_checker.db.sqlite_tuning import (
     detect_sqlite_filesystem_type,
     resolve_sqlite_journal_mode,
 )
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -193,8 +196,18 @@ def get_engine() -> Engine:
             try:
                 with _engine.connect():
                     pass
-            except Exception:
-                pass
+                for sidecar in (
+                    db_path_obj,
+                    Path(f"{db_path_obj}-wal"),
+                    Path(f"{db_path_obj}-shm"),
+                ):
+                    if sidecar.exists():
+                        try:
+                            os.chmod(sidecar, 0o600)
+                        except OSError:
+                            pass
+            except Exception as exc:
+                logger.debug("Initial SQLite connection/chmod check skipped: %s", exc)
 
         _engine_url = url
         _SessionLocal = None
@@ -236,17 +249,22 @@ def _run_inline_migrations(engine: Engine) -> None:
 
 
 def _seed_default_users(engine: Engine) -> None:
-    """Ensure default demo accounts (admin, teacher, user) exist in the main DB (dev/test only)."""
+    """Ensure default demo accounts (admin, teacher, user) exist in the main DB.
+
+    In production, demo seeding is disabled by default unless ``DEMO_USERS_ENABLED=true``
+    is explicitly opted in by the operator (e.g., for thesis defense / demo deployments).
+    """
     if is_test_runtime() or not is_main_app_db_url(str(engine.url)):
         return
     settings = get_settings()
     app_env = (os.getenv("APP_ENV") or settings.app.env or "").strip().lower()
-    if app_env in ("production", "prod", "live"):
-        return
     demo_enabled = os.getenv("DEMO_USERS_ENABLED", "").strip().lower()
     if demo_enabled in ("false", "0", "no"):
         return
-    if app_env not in ("development", "dev", "test", "testing") and demo_enabled not in (
+    if app_env in ("production", "prod", "live"):
+        if demo_enabled not in ("true", "1", "yes"):
+            return
+    elif app_env not in ("development", "dev", "test", "testing") and demo_enabled not in (
         "true",
         "1",
         "yes",

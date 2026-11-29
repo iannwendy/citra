@@ -6,7 +6,7 @@ import hashlib
 import json
 import re
 import secrets
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import delete, func, select
@@ -23,8 +23,11 @@ from integrity_checker.db.models import (
     Class,
     ClassMembership,
     EssayRecord,
+    EssayShareToken,
+    ProcessedStripeEvent,
     PromoCode,
     PromoRedemption,
+    SecurityAuditEvent,
     Session,
     User,
     VerdictRecord,
@@ -32,6 +35,65 @@ from integrity_checker.db.models import (
 from integrity_checker.models.citation import Citation
 from integrity_checker.models.validation import CitationVerdict
 from integrity_checker.pipeline.integrity_pipeline import _serialize_matched_sources
+
+_USER_UPDATABLE_FIELDS: frozenset[str] = frozenset(
+    {
+        "username",
+        "email",
+        "full_name",
+        "password_hash",
+        "role",
+        "is_active",
+        "email_verified",
+        "avatar_path",
+        "institution",
+        "can_override_verdicts",
+        "last_login_at",
+        "plan_tier",
+        "billing_cycle",
+        "subscription_status",
+        "cancel_at_period_end",
+        "current_period_start",
+        "current_period_end",
+        "stripe_customer_id",
+        "stripe_subscription_id",
+        "monthly_uploads_used",
+        "quota_reset_at",
+        "google_id",
+        "auth_provider",
+        "username_customized",
+        "google_onboarded",
+        "privacy_consented_at",
+        "privacy_policy_version",
+    }
+)
+
+_PROMO_UPDATABLE_FIELDS: frozenset[str] = frozenset(
+    {
+        "code",
+        "description",
+        "discount_type",
+        "discount_value",
+        "max_discount_usd",
+        "min_amount_usd",
+        "applicable_tiers",
+        "applicable_cycles",
+        "max_uses",
+        "max_uses_per_user",
+        "is_active",
+        "expires_at",
+    }
+)
+
+
+def hash_session_token(raw_token: str) -> str:
+    """Compute prefixed SHA-256 digest of a raw JWT session token unconditionally.
+
+    Never short-circuit on ``sha256:`` input so a leaked DB digest can never be
+    replayed as a bearer credential (prevents pass-the-hash).
+    """
+    clean = (raw_token or "").strip()
+    return "sha256:" + hashlib.sha256(clean.encode("utf-8")).hexdigest()
 
 
 class Repository:
@@ -873,6 +935,8 @@ class Repository:
             "privacy_policy_version",
         }
         for key, value in kwargs.items():
+            if key not in _USER_UPDATABLE_FIELDS:
+                raise ValueError(f"Disallowed user update field: {key!r}")
             if value is None and key not in nullable_fields:
                 # Skip None values to keep partial-update semantics
                 continue
@@ -888,8 +952,7 @@ class Repository:
                 and isinstance(value, bool)
             ):
                 value = 1 if value else 0
-            if hasattr(user, key):
-                setattr(user, key, value)
+            setattr(user, key, value)
         self.session.flush()
         return user
 
@@ -1048,14 +1111,15 @@ class Repository:
             return None
         nullable_fields = {"description", "max_discount_usd", "max_uses", "expires_at"}
         for key, value in kwargs.items():
+            if key not in _PROMO_UPDATABLE_FIELDS:
+                raise ValueError(f"Disallowed promo code update field: {key!r}")
             if value is None and key not in nullable_fields:
                 continue
             if key == "is_active" and isinstance(value, bool):
                 value = 1 if value else 0
             if key == "code" and isinstance(value, str):
                 value = value.strip().upper()
-            if hasattr(promo, key):
-                setattr(promo, key, value)
+            setattr(promo, key, value)
         self.session.flush()
         return promo
 
@@ -1100,6 +1164,12 @@ class Repository:
         if existing:
             return existing
         from sqlalchemy import or_
+
+        max_per_user = max(1, int(promo.max_uses_per_user or 1))
+        if self.count_user_promo_redemptions(promo.id, user_id) >= max_per_user:
+            raise ValueError(
+                f"Promo code '{promo.code}' has reached its per-user redemption limit."
+            )
 
         updated_rows = (
             self.session.query(PromoCode)
@@ -1177,13 +1247,50 @@ class Repository:
         if user.avatar_path:
             get_avatar_service().delete(user.avatar_path)
 
-        # 1. Purge all essays owned by this user + child verdicts/citations/audit_logs + uploaded files
-        essay_ids = [
-            row[0]
-            for row in self.session.query(EssayRecord.id)
+        # 1. Separate personal unreviewed essays from institutional/reviewed essays.
+        # Class submissions to surviving classes (owned by another teacher) or essays
+        # with teacher-overridden verdicts MUST preserve their grading & AuditLog evidence
+        # (anonymize user_id=None rather than cascading delete).
+        owned_class_ids: set[int] = {
+            int(row[0])
+            for row in self.session.query(Class.id)
+            .filter(Class.teacher_id == user_id)
+            .all()
+        }
+        owned_essays = (
+            self.session.query(EssayRecord.id, EssayRecord.class_id)
             .filter(EssayRecord.user_id == user_id)
             .all()
+        )
+        all_owned_ids = [int(row[0]) for row in owned_essays]
+        overridden_essay_ids: set[int] = set()
+        if all_owned_ids:
+            overridden_essay_ids = {
+                int(row[0])
+                for row in self.session.query(VerdictRecord.essay_id)
+                .filter(
+                    VerdictRecord.essay_id.in_(all_owned_ids),
+                    VerdictRecord.is_overridden == 1,
+                )
+                .distinct()
+                .all()
+            }
+        preserved_essay_ids = [
+            int(eid)
+            for eid, cid in owned_essays
+            if (cid is not None and int(cid) not in owned_class_ids)
+            or int(eid) in overridden_essay_ids
         ]
+        essay_ids = [
+            int(eid)
+            for eid, cid in owned_essays
+            if (cid is None or int(cid) in owned_class_ids)
+            and int(eid) not in overridden_essay_ids
+        ]
+        if preserved_essay_ids:
+            self.session.query(EssayRecord).filter(
+                EssayRecord.id.in_(preserved_essay_ids)
+            ).update({EssayRecord.user_id: None}, synchronize_session=False)
         if essay_ids:
             verdict_ids = [
                 row[0]
@@ -1239,8 +1346,50 @@ class Repository:
         self.session.flush()
         return True
 
-    def get_all_users(self) -> list[User]:
-        return list(self.session.query(User).all())
+    def get_all_users(
+        self,
+        *,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[User]:
+        q = self.session.query(User).order_by(User.id.asc())
+        if offset > 0:
+            q = q.offset(offset)
+        if limit is not None:
+            q = q.limit(limit)
+        return list(q.all())
+
+    def get_user_by_stripe_subscription_id(self, sub_id: str) -> User | None:
+        cleaned = (sub_id or "").strip()
+        if not cleaned:
+            return None
+        return (
+            self.session.query(User)
+            .filter(User.stripe_subscription_id == cleaned)
+            .first()
+        )
+
+    def get_user_by_stripe_customer_id(self, customer_id: str) -> User | None:
+        cleaned = (customer_id or "").strip()
+        if not cleaned:
+            return None
+        return (
+            self.session.query(User)
+            .filter(User.stripe_customer_id == cleaned)
+            .first()
+        )
+
+    def get_billing_transaction_by_payment_intent(
+        self, payment_intent_id: str
+    ) -> BillingTransaction | None:
+        cleaned = (payment_intent_id or "").strip()
+        if not cleaned:
+            return None
+        return (
+            self.session.query(BillingTransaction)
+            .filter(BillingTransaction.stripe_payment_intent_id == cleaned)
+            .first()
+        )
 
     # -- Sessions --
 
@@ -1249,13 +1398,22 @@ class Repository:
         self.session.execute(
             delete(Session).where(Session.user_id == user_id, Session.expires_at < now)
         )
-        session = Session(user_id=user_id, token=token, expires_at=expires_at)
+        stored_token = hash_session_token(token)
+        session = Session(user_id=user_id, token=stored_token, expires_at=expires_at)
         self.session.add(session)
         self.session.flush()
         return session
 
     def get_session_by_token(self, token: str) -> Session | None:
-        return self.session.query(Session).filter(Session.token == token).first()
+        clean = (token or "").strip()
+        if not clean or clean.startswith("sha256:"):
+            return None
+        hashed = hash_session_token(clean)
+        return (
+            self.session.query(Session)
+            .filter(Session.token.in_([hashed, clean]))
+            .first()
+        )
 
     def delete_session(self, token: str) -> bool:
         session = self.get_session_by_token(token)
@@ -1354,16 +1512,23 @@ class Repository:
 
     # -- Personal Developer API Keys (X-API-Key) --
 
-    def create_api_key(self, user_id: int, name: str) -> tuple[str, ApiKey]:
+    def create_api_key(
+        self,
+        user_id: int,
+        name: str,
+        expires_in_days: int = 90,
+    ) -> tuple[str, ApiKey]:
         """Issue a new personal API key (`citra_live_...`), storing only its SHA-256 hash."""
         raw_key = f"citra_live_{secrets.token_urlsafe(24)}"
         key_prefix = raw_key[:16]
         key_hash = self.hash_token(raw_key)
+        safe_days = max(1, min(365, int(expires_in_days or 90)))
         key_row = ApiKey(
             user_id=user_id,
             name=name.strip(),
             key_prefix=key_prefix,
             key_hash=key_hash,
+            expires_at=datetime.now(UTC) + timedelta(days=safe_days),
             is_active=1,
         )
         self.session.add(key_row)
@@ -1380,15 +1545,25 @@ class Repository:
         )
 
     def get_active_api_key_by_raw(self, raw_key: str) -> ApiKey | None:
-        """Look up an active ApiKey row by its raw secret string."""
+        """Look up an active, unexpired ApiKey row by its raw secret string."""
         if not raw_key or not raw_key.strip():
             return None
         key_hash = self.hash_token(raw_key)
-        return (
+        row = (
             self.session.query(ApiKey)
             .filter(ApiKey.key_hash == key_hash, ApiKey.is_active == 1)
             .first()
         )
+        if row is None:
+            return None
+        exp = getattr(row, "expires_at", None)
+        if exp is not None:
+            exp_utc = exp.replace(tzinfo=UTC) if exp.tzinfo is None else exp
+            if exp_utc < datetime.now(UTC):
+                row.is_active = False
+                self.session.flush()
+                return None
+        return row
 
     def revoke_api_key(self, user_id: int, key_id: int) -> bool:
         """Revoke and delete a personal API key owned by `user_id`."""
@@ -1402,6 +1577,179 @@ class Repository:
         self.session.delete(row)
         self.session.flush()
         return True
+
+    def revoke_user_api_keys(self, user_id: int) -> int:
+        """Revoke and delete all personal API keys owned by `user_id`."""
+        deleted = (
+            self.session.query(ApiKey)
+            .filter(ApiKey.user_id == user_id)
+            .delete(synchronize_session=False)
+        )
+        self.session.flush()
+        return deleted
+
+    def has_overridden_verdicts(self, essay_id: int) -> bool:
+        """Return True if the essay has any manually overridden verdict."""
+        return (
+            self.session.query(VerdictRecord.id)
+            .filter(
+                VerdictRecord.essay_id == essay_id,
+                VerdictRecord.is_overridden == 1,
+            )
+            .first()
+            is not None
+        )
+
+    # -- Revocable Essay Share Tokens --
+
+    def create_share_token(
+        self,
+        essay_id: int,
+        created_by: int | None,
+        expires_at: datetime,
+    ) -> tuple[str, EssayShareToken]:
+        """Create a revocable 256-bit random share token (only SHA-256 stored in DB)."""
+        raw_token = f"sh2_{secrets.token_urlsafe(32)}"
+        row = EssayShareToken(
+            essay_id=essay_id,
+            token_hash=self.hash_token(raw_token),
+            created_by=created_by,
+            expires_at=expires_at,
+            revoked_at=None,
+        )
+        self.session.add(row)
+        self.session.flush()
+        return raw_token, row
+
+    def get_active_share_token(self, raw_token: str) -> EssayShareToken | None:
+        """Resolve an active, non-revoked, non-expired DB-backed share token."""
+        if not raw_token or not raw_token.strip():
+            return None
+        row = (
+            self.session.query(EssayShareToken)
+            .filter(
+                EssayShareToken.token_hash == self.hash_token(raw_token),
+                EssayShareToken.revoked_at.is_(None),
+            )
+            .first()
+        )
+        if row is None:
+            return None
+        exp = row.expires_at
+        exp_utc = exp.replace(tzinfo=UTC) if exp.tzinfo is None else exp
+        if exp_utc < datetime.now(UTC):
+            return None
+        return row
+
+    def revoke_essay_share_tokens(self, essay_id: int) -> int:
+        """Revoke all active public share tokens for an essay."""
+        now = datetime.now(UTC)
+        updated = (
+            self.session.query(EssayShareToken)
+            .filter(
+                EssayShareToken.essay_id == essay_id,
+                EssayShareToken.revoked_at.is_(None),
+            )
+            .update({EssayShareToken.revoked_at: now}, synchronize_session=False)
+        )
+        self.session.flush()
+        return int(updated or 0)
+
+    # -- Append-only Security Audit Events --
+
+    def log_security_event(
+        self,
+        action: str,
+        *,
+        actor_id: int | None = None,
+        actor_username: str | None = None,
+        actor_role: str | None = None,
+        target_type: str | None = None,
+        target_id: str | int | None = None,
+        ip_address: str | None = None,
+        request_id: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> SecurityAuditEvent:
+        """Persist an immutable security audit event decoupled from CASCADE deletes."""
+        if request_id is None:
+            try:
+                from integrity_checker.logging import get_request_id
+
+                rid = get_request_id()
+                request_id = None if rid in ("", "-") else rid
+            except Exception:
+                request_id = None
+        row = SecurityAuditEvent(
+            actor_id=actor_id,
+            actor_username=(actor_username or None),
+            actor_role=(actor_role or None),
+            action=action[:80],
+            target_type=(target_type[:50] if target_type else None),
+            target_id=(str(target_id)[:120] if target_id is not None else None),
+            ip_address=(ip_address[:64] if ip_address else None),
+            request_id=(request_id[:128] if request_id else None),
+            metadata_json=json.dumps(metadata, ensure_ascii=False, default=str) if metadata else None,
+        )
+        self.session.add(row)
+        self.session.flush()
+        return row
+
+    def list_security_events(
+        self,
+        *,
+        limit: int = 100,
+        offset: int = 0,
+        action: str | None = None,
+    ) -> list[SecurityAuditEvent]:
+        q = self.session.query(SecurityAuditEvent)
+        if action:
+            q = q.filter(SecurityAuditEvent.action == action)
+        return list(
+            q.order_by(SecurityAuditEvent.created_at.desc(), SecurityAuditEvent.id.desc())
+            .offset(max(0, offset))
+            .limit(max(1, min(500, limit)))
+            .all()
+        )
+
+    # -- Stripe Webhook Idempotency Ledger --
+
+    def record_stripe_event_if_new(self, event_id: str, event_type: str) -> bool:
+        """Record a Stripe event ID once (concurrency-safe); returns False if already processed."""
+        from sqlalchemy.exc import IntegrityError
+
+        clean_id = (event_id or "").strip()
+        if not clean_id:
+            return False
+        existing = (
+            self.session.query(ProcessedStripeEvent.id)
+            .filter(ProcessedStripeEvent.event_id == clean_id)
+            .first()
+        )
+        if existing is not None:
+            return False
+        try:
+            with self.session.begin_nested():
+                self.session.add(
+                    ProcessedStripeEvent(
+                        event_id=clean_id[:128],
+                        event_type=(event_type or "unknown")[:80],
+                    )
+                )
+                self.session.flush()
+            return True
+        except IntegrityError:
+            return False
+
+    def get_latest_paid_transaction_for_user(self, user_id: int) -> BillingTransaction | None:
+        return (
+            self.session.query(BillingTransaction)
+            .filter(
+                BillingTransaction.user_id == user_id,
+                BillingTransaction.status == "succeeded",
+            )
+            .order_by(BillingTransaction.paid_at.desc(), BillingTransaction.id.desc())
+            .first()
+        )
 
     # -- Essays with user_id --
 
@@ -1500,7 +1848,7 @@ class Repository:
             list of ``(canonical_essay, duplicate_ids)`` ordered by the
             canonical essay's ``uploaded_at`` descending.
         """
-        from sqlalchemy import and_, or_
+        from sqlalchemy import or_
 
         query = self.session.query(EssayRecord)
         if completed_only:
@@ -1514,21 +1862,6 @@ class Repository:
             teacher_conds = [EssayRecord.user_id == teacher_id]
             if teacher_class_ids:
                 teacher_conds.append(EssayRecord.class_id.in_(teacher_class_ids))
-                enrolled_student_ids = [
-                    sid
-                    for (sid,) in self.session.query(ClassMembership.student_id)
-                    .filter(ClassMembership.class_id.in_(teacher_class_ids))
-                    .distinct()
-                    .all()
-                    if sid is not None
-                ]
-                if enrolled_student_ids:
-                    teacher_conds.append(
-                        and_(
-                            EssayRecord.class_id.is_(None),
-                            EssayRecord.user_id.in_(enrolled_student_ids),
-                        )
-                    )
             query = query.filter(or_(*teacher_conds))
         elif user_ids is not None:
             if not user_ids:
@@ -1572,30 +1905,20 @@ class Repository:
         return result
 
     def can_user_access_essay(self, user: User, essay: EssayRecord) -> bool:
-        """Return True if ``user`` owns ``essay``, is admin, or teaches the scoped class/student.
+        """Return True if ``user`` owns ``essay``, is admin, or teaches the scoped class.
 
-        When ``essay.class_id`` is set, access for teachers is strictly restricted to the
-        teacher owning ``essay.class_id`` (even if the student later left that class, and
-        never leaking to another teacher whose class also has the student).
-        When ``essay.class_id`` is None, enrolled students' essays remain visible to their
-        enrolled class teachers.
+        Teachers can strictly access ONLY essays explicitly submitted to one of their
+        own classes (``essay.class_id in teacher_class_ids``) or essays they uploaded
+        themselves. Unassigned personal student essays (``essay.class_id is None``)
+        remain strictly private to the owning student and administrators (OWASP API1).
         """
         if user.role == "admin" or (essay.user_id is not None and essay.user_id == user.id):
             return True
         if user.role == "teacher":
-            teacher_class_ids = {c.id for c in self.list_classes_for_teacher(user.id)}
-            if not teacher_class_ids:
+            if essay.class_id is None:
                 return False
-            if essay.class_id is not None:
-                return essay.class_id in teacher_class_ids
-            if essay.user_id is not None:
-                student_class_ids = {
-                    m.class_id
-                    for m in self.session.query(ClassMembership)
-                    .filter(ClassMembership.student_id == essay.user_id)
-                    .all()
-                }
-                return bool(teacher_class_ids & student_class_ids)
+            teacher_class_ids = {c.id for c in self.list_classes_for_teacher(user.id)}
+            return essay.class_id in teacher_class_ids
         return False
 
     # -- Citation Cache --
@@ -1800,16 +2123,14 @@ class Repository:
     # -- Classes (v1.15 — Phase 3 + v2.3 join_code) --
 
     def _generate_join_code(self) -> str:
-        """Generate a unique human-friendly join code like CITRA-4F8K."""
-        import secrets
-
+        """Generate a high-entropy (40-bit) human-friendly join code like CITRA-4F8K9P2Q."""
         alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
         for _ in range(30):
-            suffix = "".join(secrets.choice(alphabet) for _ in range(4))
+            suffix = "".join(secrets.choice(alphabet) for _ in range(8))
             candidate = f"CITRA-{suffix}"
             if not self.get_class_by_join_code(candidate):
                 return candidate
-        return f"CITRA-{secrets.token_hex(3).upper()}"
+        return f"CITRA-{secrets.token_hex(5).upper()}"
 
     def create_class(
         self,
@@ -1970,13 +2291,17 @@ class Repository:
         teacher_id: int,
         q: str | None = None,
         limit: int = 20,
+        institution: str | None = None,
+        restrict_institution: bool = True,
     ) -> list[User]:
-        """Search students for a teacher per Contract C1.
+        """Search students for a teacher per Contract C1 with institutional tenant isolation.
 
         When ``q`` is None or shorter than 2 chars after stripping, returns only
         students already enrolled in classes owned by ``teacher_id``.
         When ``len(q.strip()) >= 2``, performs a case-insensitive substring search
         across username, email, and full_name for users with ``role == 'user'``.
+        If ``institution`` is configured on the teacher, cross-institution students
+        belonging to a different institution are excluded.
         """
         from sqlalchemy import or_
 
@@ -1999,19 +2324,31 @@ class Repository:
             )
         escaped_q = re.sub(r"([\\%_])", r"\\\1", cleaned_q)
         pattern = f"%{escaped_q}%"
+        query = self.session.query(User).filter(
+            User.role == "user",
+            or_(
+                User.username.ilike(pattern, escape="\\"),
+                User.email.ilike(pattern, escape="\\"),
+                User.full_name.ilike(pattern, escape="\\"),
+            ),
+        )
+        if restrict_institution:
+            clean_inst = (institution or "").strip()
+            if clean_inst:
+                query = query.filter(
+                    User.institution.is_not(None),
+                    func.lower(func.trim(User.institution)) == clean_inst.lower(),
+                )
+            else:
+                # A non-admin teacher without an institution must not enumerate students belonging to a named institution
+                query = query.filter(
+                    or_(
+                        User.institution.is_(None),
+                        func.trim(User.institution) == "",
+                    )
+                )
         return list(
-            self.session.query(User)
-            .filter(
-                User.role == "user",
-                or_(
-                    User.username.ilike(pattern, escape="\\"),
-                    User.email.ilike(pattern, escape="\\"),
-                    User.full_name.ilike(pattern, escape="\\"),
-                ),
-            )
-            .order_by(User.username.asc())
-            .limit(safe_limit)
-            .all()
+            query.order_by(User.username.asc()).limit(safe_limit).all()
         )
 
     def count_students_in_class(self, class_id: int) -> int:
@@ -2061,48 +2398,17 @@ class Repository:
     def _get_essay_ids_by_class_ids(
         self, class_ids: list[int] | set[int]
     ) -> dict[int, set[int]]:
-        """Batch resolve essay IDs per class without loading JSON blobs."""
-        from sqlalchemy import and_, or_
-
+        """Batch resolve essay IDs explicitly submitted to each class (excludes private class_id=NULL essays)."""
         ids = [int(cid) for cid in class_ids if cid is not None]
         if not ids:
             return {}
         out: dict[int, set[int]] = {cid: set() for cid in ids}
 
-        students_by_class: dict[int, set[int]] = {cid: set() for cid in ids}
-        all_students: set[int] = set()
-        for cid, sid in self.session.execute(
-            select(ClassMembership.class_id, ClassMembership.student_id).where(
-                ClassMembership.class_id.in_(ids)
-            )
+        for eid, ecid in self.session.execute(
+            select(EssayRecord.id, EssayRecord.class_id).where(EssayRecord.class_id.in_(ids))
         ).all():
-            if cid is not None and sid is not None:
-                students_by_class.setdefault(int(cid), set()).add(int(sid))
-                all_students.add(int(sid))
-
-        conditions: list[Any] = [EssayRecord.class_id.in_(ids)]
-        if all_students:
-            conditions.append(
-                and_(
-                    EssayRecord.class_id.is_(None),
-                    EssayRecord.user_id.in_(all_students),
-                )
-            )
-
-        for eid, ecid, euid in self.session.execute(
-            select(EssayRecord.id, EssayRecord.class_id, EssayRecord.user_id).where(
-                or_(*conditions)
-            )
-        ).all():
-            if eid is None:
-                continue
-            if ecid is not None and int(ecid) in out:
+            if eid is not None and ecid is not None and int(ecid) in out:
                 out[int(ecid)].add(int(eid))
-            elif ecid is None and euid is not None:
-                uid_int = int(euid)
-                for cid, stu_set in students_by_class.items():
-                    if uid_int in stu_set:
-                        out[cid].add(int(eid))
         return out
 
     def count_essays_by_class_ids(
@@ -2113,26 +2419,10 @@ class Repository:
         return {cid: len(eids) for cid, eids in essay_ids_map.items()}
 
     def get_class_essays(self, class_id: int) -> list[EssayRecord]:
-        """Essays gán trực tiếp vào class_id hoặc của students trong class (khi chưa gán class_id)."""
-        from sqlalchemy import and_, or_
-
-        student_ids = [
-            row[0]
-            for row in self.session.query(ClassMembership.student_id)
-            .filter(ClassMembership.class_id == class_id)
-            .all()
-        ]
-        conditions = [EssayRecord.class_id == class_id]
-        if student_ids:
-            conditions.append(
-                and_(
-                    EssayRecord.class_id.is_(None),
-                    EssayRecord.user_id.in_(student_ids),
-                )
-            )
+        """Return only essays explicitly submitted to ``class_id`` (private class_id=NULL essays stay private)."""
         return list(
             self.session.query(EssayRecord)
-            .filter(or_(*conditions))
+            .filter(EssayRecord.class_id == class_id)
             .order_by(EssayRecord.uploaded_at.desc())
             .all()
         )
