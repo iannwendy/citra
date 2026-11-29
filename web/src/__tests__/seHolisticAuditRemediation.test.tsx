@@ -1527,9 +1527,7 @@ describe('Track 4 Holistic SE Remediation Suite (FE-01..FE-15, QA-10, QA-11)', (
       });
       const onGoogleErr = vi.fn();
       const { unmount: uGoogle } = render(
-        <MemoryRouter
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-        >
+        <MemoryRouter>
           <GoogleAuthButton onError={onGoogleErr} />
         </MemoryRouter>,
       );

@@ -357,7 +357,7 @@ class TestDeleteUser:
             "/api/users",
             json={
                 "username": "teacher_to_del",
-                "password": "password123",
+                "password": "StrongPass123!",
                 "role": "teacher",
                 "email": "tdel@example.com",
             },
@@ -419,7 +419,7 @@ class TestUpdateMe:
 
         resp = client.patch(
             "/api/users/me",
-            json={"full_name": "My Full Name", "email": "my@email.com"},
+            json={"full_name": "My Full Name", "email": "my@email.com", "current_password": "user123"},
             headers=auth_header(token),
         )
         assert resp.status_code == 200
@@ -437,27 +437,28 @@ class TestUpdateMe:
             json={"role": "admin"},
             headers=auth_header(token),
         )
-        # Schema doesn't have role — it's ignored silently
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["role"] == "user"
+        # Schema uses extra="forbid" — unknown privileged fields are explicitly rejected (422)
+        assert resp.status_code == 422
+        me = client.get("/api/users/me", headers=auth_header(token)).json()
+        assert me["role"] == "user"
 
     def test_update_email_duplicate_fails(self, clean_db):
         token = get_admin_token()
         client = TestClient(app)
 
         # Set admin email
-        client.patch(
+        r_admin = client.patch(
             "/api/users/me",
-            json={"email": "taken@email.com"},
+            json={"email": "taken@email.com", "current_password": "admin123"},
             headers=auth_header(token),
         )
+        assert r_admin.status_code == 200
 
         # Regular user tries same email
         user_token = get_user_token()
         resp = client.patch(
             "/api/users/me",
-            json={"email": "taken@email.com"},
+            json={"email": "taken@email.com", "current_password": "user123"},
             headers=auth_header(user_token),
         )
         assert resp.status_code == 400
@@ -479,7 +480,7 @@ class TestUpdateMe:
         # Changing email resets email_verified=False and dispatches a new activation email
         resp = client.patch(
             "/api/users/me",
-            json={"email": "NewAddress@Example.com"},
+            json={"email": "NewAddress@Example.com", "current_password": "user123"},
             headers=auth_header(token),
         )
         assert resp.status_code == 200, resp.text
@@ -576,16 +577,14 @@ class TestChangePassword:
 
 class TestAvatarUpload:
     def test_upload_valid_jpeg(self, clean_db):
+        from PIL import Image
+
         token = get_user_token()
         client = TestClient(app)
 
-        # Minimal JPEG header (enough for MIME detection)
-        jpeg_bytes = (
-            b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
-            b"\xff\xdb\x00C\x00\x08\x06\x06\x07\x06\x05\x08\x07\x07\x07\t\t\x08\n"
-            b"\x0c\x14\r\x0c\x0b\x0b\x0c\x19\x12\x13\x0f\x14\x1d\x1a\x1f\x1e\x1d"
-            b"\x1a\x1c\x1c $.' \",#\x1c\x1c(7),01444\x1f'9LI"
-        )
+        buf = io.BytesIO()
+        Image.new("RGB", (4, 4), color=(120, 40, 200)).save(buf, format="JPEG")
+        jpeg_bytes = buf.getvalue()
 
         resp = client.post(
             "/api/users/me/avatar",
@@ -618,11 +617,14 @@ class TestAvatarUpload:
         assert ".png" in resp.json()["avatar_url"]
 
     def test_upload_webp(self, clean_db):
+        from PIL import Image
+
         token = get_user_token()
         client = TestClient(app)
 
-        # Minimal WebP header
-        webp_bytes = b"RIFF" + b"\x00\x00\x00\x00" + b"WEBP" + b"VP8 \x00\x00\x00\x00"
+        buf = io.BytesIO()
+        Image.new("RGB", (4, 4), color=(10, 180, 90)).save(buf, format="WEBP")
+        webp_bytes = buf.getvalue()
 
         resp = client.post(
             "/api/users/me/avatar",

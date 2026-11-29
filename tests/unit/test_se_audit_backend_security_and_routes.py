@@ -532,10 +532,10 @@ def test_api05_update_me_email_rate_limit_and_google_presquat_isolation(
     finally:
         s.close()
 
-    # 1. Squatter sets unverified email to victim@uni.edu
+    # 1. Squatter sets unverified email to victim@uni.edu (requires current_password for local account)
     r_patch = client.patch(
         "/api/users/me",
-        json={"email": "victim@uni.edu"},
+        json={"email": "victim@uni.edu", "current_password": "ValidPass123!"},
         headers=squatter_headers,
     )
     assert r_patch.status_code == 200
@@ -548,7 +548,7 @@ def test_api05_update_me_email_rate_limit_and_google_presquat_isolation(
         for idx in range(7):
             resp = client.patch(
                 "/api/users/me",
-                json={"email": f"flood_{idx}@uni.edu"},
+                json={"email": f"flood_{idx}@uni.edu", "current_password": "ValidPass123!"},
                 headers=squatter_headers,
             )
             patch_codes.append(resp.status_code)
@@ -874,8 +874,10 @@ def test_api11_api12_batched_class_counts_revision_diff_and_wildcard_escape(
         e1.class_id = cls.id
         e2 = repo.create_essay("unrelated_other.pdf", num_pages=5)
         e2.user_id = enrolled_id
+        e2.class_id = cls.id
         e3 = repo.create_essay("thesis_v2.pdf", num_pages=6)
         e3.user_id = enrolled_id
+        e3.class_id = cls.id
         s.commit()
 
         # API-11: batched class essay count matches get_class_essays parity
@@ -912,7 +914,7 @@ def test_api13_expired_session_commit_api_key_refresh_and_token_pruning(
     isolated_app_env,
 ) -> None:
     client, _ = isolated_app_env
-    uid, _ = _create_user_and_headers("session_prune_u")
+    uid, _ = _create_user_and_headers("session_prune_u", plan_tier="pro")
 
     s = session_mod.get_session()
     try:
@@ -1151,8 +1153,8 @@ def test_api16_api17_api18_ops06_ops09_headers_health_request_id_paths_logging_b
     assert paths.data_dir == PROJECT_ROOT / "data"
     assert paths.data_dir.is_absolute()
 
-    # 3. API-04: Session.token is String(512) and LATEST_SCHEMA_VERSION == "0013"
-    assert LATEST_SCHEMA_VERSION == "0013"
+    # 3. API-04: Session.token is String(512) and LATEST_SCHEMA_VERSION == "0014"
+    assert LATEST_SCHEMA_VERSION == "0014"
     assert DbSessionModel.__table__.c.token.type.length == 512
 
     # 4. API-04: _downgrade_0012 drops constraint before index on PostgreSQL

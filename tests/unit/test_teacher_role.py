@@ -602,8 +602,8 @@ class TestClassEssays:
         )
         s = get_session()
         repo = Repository(s)
-        repo.create_essay_with_user("test1.pdf", 5, sid)
-        repo.create_essay_with_user("test2.pdf", 3, sid)
+        repo.create_essay_with_user("test1.pdf", 5, sid, class_id=class_id)
+        repo.create_essay_with_user("test2.pdf", 3, sid, class_id=class_id)
         s.commit()
         s.close()
 
@@ -650,7 +650,7 @@ class TestTeacherDashboard:
             json={"student_id": sid}, headers=auth_header(token),
         )
         s = get_session()
-        Repository(s).create_essay_with_user("dash.pdf", 4, sid)
+        Repository(s).create_essay_with_user("dash.pdf", 4, sid, class_id=class_id)
         s.commit()
         s.close()
 

@@ -315,10 +315,11 @@ class TestOps04Ops05Ops06Ops07ContainerAndNginxHardening:
         assert runtime_stage.count("apt-get update") == 1
         assert "fonts-dejavu-core" in runtime_stage
 
-        # Editable install must leave /app/src (.egg-info) owned by appuser:appgroup
-        editable_idx = runtime_stage.index("pip install --no-cache-dir --no-build-isolation --no-deps -e .")
-        after_editable = runtime_stage[editable_idx:]
-        assert re.search(r"chown\s+-R\s+appuser:appgroup\s+/app/src", after_editable)
+        # Editable install keeps PROJECT_ROOT=/app while /app/src is owned by root:root and read-only (SEC-MED-08)
+        install_idx = runtime_stage.index("pip install --no-cache-dir --no-build-isolation --no-deps -e .")
+        after_install = runtime_stage[install_idx:]
+        assert re.search(r"chown\s+-R\s+root:root\s+/app/src", after_install)
+        assert re.search(r"chmod\s+-R\s+a-w\s+/app/src", after_install)
 
         # Standalone image must bake trained 120K Neuro-Symbolic + Platt calibration weights
         assert (REPO_ROOT / "data" / "models" / "neuro_symbolic_weights.json").is_file()
@@ -403,7 +404,7 @@ class TestOps04Ops05Ops06Ops07ContainerAndNginxHardening:
         # X-Request-ID correlation, deduplicated $citra_csp map & Permissions-Policy hide header
         for name, conf, expected_proxies in (
             ("nginx.prod.conf", prod_conf, 6),
-            ("nginx.conf", dev_conf, 3),
+            ("nginx.conf", dev_conf, 5),
         ):
             assert "$http_x_request_id" in conf, f"{name} missing $http_x_request_id map"
             assert 'map "" $citra_csp' in conf, f"{name} missing deduplicated $citra_csp map"

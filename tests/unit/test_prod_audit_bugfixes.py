@@ -240,7 +240,7 @@ def test_bug43_teacher_pending_reviews_and_admin_audit_log_batch_enrichment(
         filename="NoName_Report.docx",
         num_pages=6,
         user_id=stu_noname.id,
-        class_id=None,  # enrolled student without explicit essay.class_id
+        class_id=cls.id,  # submitted to the class (personal class_id=None essays stay private)
         job_status="completed",
     )
     mem_db.add_all([e1, e2])

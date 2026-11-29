@@ -109,13 +109,14 @@ def _create_essay_with_verdict(
     label: str = "verified",
     confidence: float = 0.9,
     is_overridden: int = 0,
+    class_id: int | None = None,
 ) -> tuple[int, int]:
     """Create an essay (owned by user_id) with one VerdictRecord. Returns (essay_id, verdict_id)."""
     from integrity_checker.db.session import get_session
 
     session = get_session()
     try:
-        essay = EssayRecord(filename=filename, num_pages=1, user_id=user_id)
+        essay = EssayRecord(filename=filename, num_pages=1, user_id=user_id, class_id=class_id)
         session.add(essay)
         session.flush()
         verdict = VerdictRecord(
@@ -138,13 +139,15 @@ def _create_essay_with_verdict(
         session.close()
 
 
-def _create_essay_no_verdict(user_id: int, filename: str = "no_verdict.pdf") -> int:
+def _create_essay_no_verdict(
+    user_id: int, filename: str = "no_verdict.pdf", class_id: int | None = None
+) -> int:
     """Create an essay with no verdicts. Returns essay_id."""
     from integrity_checker.db.session import get_session
 
     session = get_session()
     try:
-        essay = EssayRecord(filename=filename, num_pages=1, user_id=user_id)
+        essay = EssayRecord(filename=filename, num_pages=1, user_id=user_id, class_id=class_id)
         session.add(essay)
         session.commit()
         return essay.id
@@ -178,14 +181,14 @@ def test_export_class_csv_returns_one_row_per_essay(clean_db):
     finally:
         session.close()
 
-    # 2 essays with verdicts + 1 essay with no verdicts → 4 CSV lines
+    # 2 essays with verdicts + 1 essay with no verdicts submitted to the class → 4 CSV lines
     essay_a_id, verdict_a_id = _create_essay_with_verdict(
-        student_id, filename="alpha.pdf", label="verified", confidence=0.95,
+        student_id, filename="alpha.pdf", label="verified", confidence=0.95, class_id=class_id,
     )
     essay_b_id, verdict_b_id = _create_essay_with_verdict(
-        student_id, filename="beta.pdf", label="metadata_error", confidence=0.4,
+        student_id, filename="beta.pdf", label="metadata_error", confidence=0.4, class_id=class_id,
     )
-    _create_essay_no_verdict(student_id, filename="gamma.pdf")
+    _create_essay_no_verdict(student_id, filename="gamma.pdf", class_id=class_id)
 
     # act
     token = get_teacher_token()

@@ -189,8 +189,12 @@ def test_cross_user_pdf_preview_rglob_blocked_and_decision_support_virtual_badge
     monkeypatch.setattr(essays_route, "PROJECT_ROOT", fake_project_root)
     monkeypatch.setattr(essays_route, "UPLOADS_DIR", nested_essays_dir)
 
-    user_a, headers_a = _make_auth_user(isolated_env.session, username="victim_alice")
-    user_b, headers_b = _make_auth_user(isolated_env.session, username="attacker_bob")
+    user_a, headers_a = _make_auth_user(
+        isolated_env.session, username="victim_alice", plan_tier="pro"
+    )
+    user_b, headers_b = _make_auth_user(
+        isolated_env.session, username="attacker_bob", plan_tier="pro"
+    )
 
     essay_a = EssayRecord(
         filename="alice_private.pdf",
@@ -679,12 +683,20 @@ def test_teacher_rbac_class_isolation_unenrolled_override_and_revision_diff_guar
         cis_json=json.dumps({"score": 72.0}),
         job_status="completed",
     )
-    essay_draft = EssayRecord(
+    essay_c2 = EssayRecord(
         filename="Capstone_v2.pdf",
         num_pages=11,
         user_id=student_s.id,
-        class_id=None,  # Unscoped essay remains visible to enrolled teachers
+        class_id=c2.id,  # Explicitly submitted to Teacher B's class C2
         cis_json=json.dumps({"score": 88.0}),
+        job_status="completed",
+    )
+    essay_personal = EssayRecord(
+        filename="Personal_Draft.pdf",
+        num_pages=4,
+        user_id=student_s.id,
+        class_id=None,  # Personal essay must remain private even when enrolled in classes
+        cis_json=json.dumps({"score": 91.0}),
         job_status="completed",
     )
     essay_stranger = EssayRecord(
@@ -703,7 +715,7 @@ def test_teacher_rbac_class_isolation_unenrolled_override_and_revision_diff_guar
         cis_json=json.dumps({"score": 81.0}),
         job_status="completed",
     )
-    isolated_env.session.add_all([essay_c1, essay_draft, essay_stranger, essay_anon])
+    isolated_env.session.add_all([essay_c1, essay_c2, essay_personal, essay_stranger, essay_anon])
     isolated_env.session.flush()
 
     v_c1 = VerdictRecord(
@@ -725,9 +737,13 @@ def test_teacher_rbac_class_isolation_unenrolled_override_and_revision_diff_guar
     isolated_env.session.add_all([v_c1, v_stranger])
     isolated_env.session.commit()
 
-    # 1. Teacher B (C2) CANNOT view or override essay_c1 (submitted to C1)!
+    # 1. Teacher B (C2) CANNOT view or override essay_c1 (submitted to C1) or essay_personal (class_id=None)!
     assert (
         isolated_env.client.get(f"/api/essays/{essay_c1.id}", headers=headers_tb).status_code
+        == 403
+    )
+    assert (
+        isolated_env.client.get(f"/api/essays/{essay_personal.id}", headers=headers_tb).status_code
         == 403
     )
     assert (
@@ -749,11 +765,12 @@ def test_teacher_rbac_class_isolation_unenrolled_override_and_revision_diff_guar
         for e in isolated_env.client.get("/api/essays", headers=headers_tb).json()
     }
     assert essay_c1.id not in tb_essay_ids
-    assert essay_draft.id in tb_essay_ids
+    assert essay_personal.id not in tb_essay_ids
+    assert essay_c2.id in tb_essay_ids
 
-    # 2. Teacher B calling revision-diff on essay_draft with ?compare_with=essay_c1.id MUST NOT leak essay_c1
+    # 2. Teacher B calling revision-diff on essay_c2 with ?compare_with=essay_c1.id MUST NOT leak essay_c1
     diff_tb = isolated_env.client.get(
-        f"/api/essays/{essay_draft.id}/revision-diff?compare_with={essay_c1.id}",
+        f"/api/essays/{essay_c2.id}/revision-diff?compare_with={essay_c1.id}",
         headers=headers_tb,
     )
     assert diff_tb.status_code == 200
@@ -1133,7 +1150,16 @@ def test_classroom_crud_zip_export_csv_formula_bom_docx_ctrl_chars_and_admin_rep
     assert rep_rows[1][0].startswith("' \t+SUM(1,2)")
     assert rep_rows[1][5].startswith("'|calc.exe")
 
-    # 6. Class ZIP export: UTF-8-BOM gradebook_summary.csv + verdicts_detail.csv (w/ cis_score) + JSON
+    # 6. Class ZIP export: Pro teacher gets 402; upgrading to Ultra allows ZIP export with UTF-8-BOM CSVs + JSON
+    pro_zip_resp = isolated_env.client.get(
+        f"/api/teacher/classes/{c1_id}/export.zip", headers=headers_t1
+    )
+    assert pro_zip_resp.status_code == 402, pro_zip_resp.text
+    t1_row = isolated_env.session.query(User).filter(User.username == "lecturer_one").first()
+    assert t1_row is not None
+    t1_row.plan_tier = "ultra"
+    isolated_env.session.commit()
+
     zip_resp = isolated_env.client.get(
         f"/api/teacher/classes/{c1_id}/export.zip", headers=headers_t1
     )

@@ -240,12 +240,14 @@ describe('Track 5 Remediation Suite (Wave 1, 2 & 3)', () => {
       expect(nginxConf).toMatch(/proxy_buffering\s+off;/);
     });
 
-    it('configures 105M body limit and reset-password|activate auth rate-limiting in web/nginx.prod.conf', () => {
+    it('configures scoped 105M upload body limit and reset-password|activate auth rate-limiting in web/nginx.prod.conf', () => {
       const nginxProdConf = fs.readFileSync(path.join(WEB_ROOT, 'nginx.prod.conf'), 'utf8');
       const bodyLimitMatches = nginxProdConf.match(/client_max_body_size\s+105M;/g) ?? [];
-      expect(bodyLimitMatches.length).toBeGreaterThanOrEqual(2);
+      // Only the HTTPS dedicated upload route (/api/essays) permits 105M; general /api/ is 2M
+      expect(bodyLimitMatches.length).toBe(1);
+      expect(nginxProdConf).toMatch(/location\s+~\s+\^\/api\/essays\/\?\$/);
       expect(nginxProdConf).toMatch(
-        /location\s+~\s+\^\/api\/auth\/\(.*reset-password.*activate.*\)\$/,
+        /location\s+~\s+\^\/api\/\(auth\/\(.*reset-password.*activate.*\)\|users\/me\/password\)\/\?\$/,
       );
     });
   });

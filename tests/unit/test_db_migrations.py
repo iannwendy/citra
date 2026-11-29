@@ -83,11 +83,11 @@ def test_fresh_db_create_all_then_run_migrations_is_idempotent(tmp_path) -> None
         Base.metadata.create_all(bind=engine)
         applied_first = run_migrations(engine)
         assert applied_first == [m.version for m in MIGRATIONS]
-        assert LATEST_SCHEMA_VERSION == "0013"
+        assert LATEST_SCHEMA_VERSION == "0014"
 
         status = get_migration_status(engine)
         assert status.is_up_to_date is True
-        assert status.current_version == "0013"
+        assert status.current_version == "0014"
         assert status.pending_versions == ()
         assert status.checksum_verified is True
         assert verify_migrations(engine) is True
@@ -141,7 +141,7 @@ def test_legacy_database_upgrades_to_latest_and_backfills_data(tmp_path) -> None
         )
 
     applied = run_migrations(engine)
-    assert len(applied) == 13
+    assert len(applied) == 14
 
     with engine.connect() as conn:
         admin_tier = conn.execute(text("SELECT plan_tier FROM users WHERE id = 1")).scalar_one()
@@ -185,11 +185,11 @@ def test_downgrade_and_reupgrade_roundtrip_on_sqlite(tmp_path) -> None:
         run_migrations(engine)
 
         reverted = downgrade_migrations(engine, "0006", create_backup=True, backup_dir=tmp_path)
-        assert reverted == ["0013", "0012", "0011", "0010", "0009", "0008", "0007"]
+        assert reverted == ["0014", "0013", "0012", "0011", "0010", "0009", "0008", "0007"]
 
         status = get_migration_status(engine)
         assert status.current_version == "0006"
-        assert status.pending_versions == ("0007", "0008", "0009", "0010", "0011", "0012", "0013")
+        assert status.pending_versions == ("0007", "0008", "0009", "0010", "0011", "0012", "0013", "0014")
 
         inspector = inspect(engine)
         user_cols = {c["name"] for c in inspector.get_columns("users")}
@@ -197,9 +197,9 @@ def test_downgrade_and_reupgrade_roundtrip_on_sqlite(tmp_path) -> None:
         assert "google_id" not in user_cols
         assert "plan_tier" in user_cols
 
-        # Re-apply pending migrations back to 0013
+        # Re-apply pending migrations back to 0014
         reapplied = run_migrations(engine)
-        assert reapplied == ["0007", "0008", "0009", "0010", "0011", "0012", "0013"]
+        assert reapplied == ["0007", "0008", "0009", "0010", "0011", "0012", "0013", "0014"]
         user_cols_after = {c["name"] for c in inspector.get_columns("users")}
         assert {"privacy_consented_at", "google_id", "plan_tier"}.issubset(user_cols_after)
     finally:
@@ -285,7 +285,7 @@ def test_session_inline_migrations_delegates_to_versioned_runner(tmp_path) -> No
 
     status = get_migration_status(engine)
     assert status.is_up_to_date is True
-    assert status.current_version == "0013"
+    assert status.current_version == "0014"
 
     for symbol in (
         "SchemaMigrationRecord",
@@ -306,8 +306,8 @@ def test_full_chain_0009_to_0000_downgrade_and_stepped_reupgrade(tmp_path) -> No
         Base.metadata.create_all(bind=engine)
         run_migrations(engine)
 
-        # No-op downgrade when already at 0013
-        assert downgrade_migrations(engine, "0013", create_backup=False) == []
+        # No-op downgrade when already at 0014
+        assert downgrade_migrations(engine, "0014", create_backup=False) == []
 
         # Roll back all the way to 0000
         reverted = downgrade_migrations(engine, "0000", create_backup=False)
@@ -316,15 +316,15 @@ def test_full_chain_0009_to_0000_downgrade_and_stepped_reupgrade(tmp_path) -> No
         status_zero = get_migration_status(engine)
         assert status_zero.current_version is None
         assert status_zero.is_up_to_date is False
-        assert len(status_zero.pending_versions) == 13
+        assert len(status_zero.pending_versions) == 14
 
-        # Stepped upgrade to 0004 first, then to 0013
+        # Stepped upgrade to 0004 first, then to 0014
         applied_partial = run_migrations(engine, target_version="0004")
         assert applied_partial == ["0001", "0002", "0003", "0004"]
         assert get_migration_status(engine).current_version == "0004"
 
         applied_rest = run_migrations(engine)
-        assert applied_rest == ["0005", "0006", "0007", "0008", "0009", "0010", "0011", "0012", "0013"]
+        assert applied_rest == ["0005", "0006", "0007", "0008", "0009", "0010", "0011", "0012", "0013", "0014"]
         assert get_migration_status(engine).is_up_to_date is True
     finally:
         engine.dispose()

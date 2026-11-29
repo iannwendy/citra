@@ -28,13 +28,6 @@ import { TermsOfServicePage } from './TermsOfServicePage';
 function renderRealRouter(initialPath: string, theme: 'light' | 'dark' = 'light') {
   const testRouter = createMemoryRouter(appRoutes, {
     initialEntries: [initialPath],
-    future: {
-      v7_relativeSplatPath: true,
-      v7_fetcherPersist: true,
-      v7_normalizeFormMethod: true,
-      v7_partialHydration: true,
-      v7_skipActionErrorRevalidation: true,
-    },
   });
   const qc = createTestQueryClient();
   const view = render(
@@ -54,7 +47,7 @@ function renderRealRouter(initialPath: string, theme: 'light' | 'dark' = 'light'
                 refreshUser: async () => {},
               }}
             >
-              <RouterProvider router={testRouter} future={{ v7_startTransition: true }} />
+              <RouterProvider router={testRouter} />
             </AuthContext.Provider>
           </ToastProvider>
         </CitraMotionProvider>

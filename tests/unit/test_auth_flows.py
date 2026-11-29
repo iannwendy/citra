@@ -113,7 +113,7 @@ class TestRegisterAndActivateFlow:
             json={
                 "username": "bad user space",
                 "email": "a@example.com",
-                "password": "password123",
+                "password": "StrongPass123!",
                 "privacy_consent": True,
             },
         )
@@ -125,7 +125,7 @@ class TestRegisterAndActivateFlow:
             json={
                 "username": "scholar1",
                 "email": "scholar1@example.com",
-                "password": "password123",
+                "password": "StrongPass123!",
                 "privacy_consent": True,
             },
         )
@@ -137,7 +137,7 @@ class TestRegisterAndActivateFlow:
             json={
                 "username": "scholar1",
                 "email": "other@example.com",
-                "password": "password123",
+                "password": "StrongPass123!",
                 "privacy_consent": True,
             },
         )
@@ -150,7 +150,7 @@ class TestRegisterAndActivateFlow:
             json={
                 "username": "scholar2",
                 "email": "SCHOLAR1@EXAMPLE.COM",
-                "password": "password123",
+                "password": "StrongPass123!",
                 "privacy_consent": True,
             },
         )
@@ -166,7 +166,7 @@ class TestRegisterAndActivateFlow:
             json={
                 "username": "resend_user",
                 "email": "resend@example.com",
-                "password": "password123",
+                "password": "StrongPass123!",
                 "privacy_consent": True,
             },
         )
@@ -215,7 +215,7 @@ class TestRegisterAndActivateFlow:
             json={
                 "username": "exp_user",
                 "email": "exp@example.com",
-                "password": "password123",
+                "password": "StrongPass123!",
                 "privacy_consent": True,
             },
         )
@@ -378,8 +378,15 @@ class TestProductionSecurityGuards:
         from integrity_checker.api.routes.auth import _is_demo_enabled
 
         monkeypatch.setenv("APP_ENV", "production")
-        monkeypatch.setenv("DEMO_USERS_ENABLED", "true")
+        monkeypatch.delenv("DEMO_USERS_ENABLED", raising=False)
         assert _is_demo_enabled() is False
+
+        monkeypatch.setenv("DEMO_USERS_ENABLED", "false")
+        assert _is_demo_enabled() is False
+
+        # Explicit opt-in keeps demo login working in production while dev email endpoints remain blocked
+        monkeypatch.setenv("DEMO_USERS_ENABLED", "true")
+        assert _is_demo_enabled() is True
 
     def test_login_rate_limiter_blocks_brute_force(self, monkeypatch):
         from integrity_checker.api.routes.auth import _login_rate_limiter

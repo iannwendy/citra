@@ -644,7 +644,7 @@ async def test_sse_inline_queued_reanalysis_never_emits_stale_sql_completed_on_p
 
 
 def test_nginx_prod_conf_defines_unbuffered_sse_locations_before_api_proxy() -> None:
-    """Both Nginx server blocks proxying /api/ must define unbuffered SSE location before location /api/."""
+    """HTTPS (:443) Nginx server proxying /api/ must define unbuffered SSE location before location /api/, while HTTP (:80) redirects to HTTPS."""
     nginx_conf_path = PROJECT_ROOT / "web" / "nginx.prod.conf"
     content = nginx_conf_path.read_text(encoding="utf-8")
 
@@ -655,7 +655,8 @@ def test_nginx_prod_conf_defines_unbuffered_sse_locations_before_api_proxy() -> 
             flags=re.DOTALL,
         )
     )
-    assert len(sse_matches) == 2, "Expected unbuffered SSE location block in both HTTP (:80) and HTTPS (:443) servers"
+    assert len(sse_matches) == 1, "Expected unbuffered SSE location block in hardened HTTPS (:443) server"
+    assert "return 301 https://citra.io.vn$request_uri;" in content
 
     for match in sse_matches:
         block_body = match.group(1)
@@ -666,11 +667,10 @@ def test_nginx_prod_conf_defines_unbuffered_sse_locations_before_api_proxy() -> 
         assert "chunked_transfer_encoding on;" in block_body
         assert "proxy_read_timeout 600s;" in block_body
 
-    # Verify each SSE location appears immediately prior to its server's `location /api/ {`
+    # Verify the SSE location appears immediately prior to `location /api/ {`
     api_matches = list(re.finditer(r"location\s+/api/\s*\{", content))
-    assert len(api_matches) == 2
+    assert len(api_matches) == 1
     assert sse_matches[0].start() < api_matches[0].start()
-    assert api_matches[0].start() < sse_matches[1].start() < api_matches[1].start()
 
 
 async def test_db_fallback_and_status_refresh_live_elapsed_seconds_for_active_persisted_snapshot(

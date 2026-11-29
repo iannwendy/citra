@@ -235,7 +235,7 @@ def test_teacher_list_pending_reviews_composite_and_url_meta(mem_db: Session) ->
 
 @pytest.mark.asyncio
 async def test_teacher_analytics_and_class_csv_contracts(mem_db: Session) -> None:
-    teacher = User(username="prof_duc", password_hash="x", role="teacher", is_active=1)
+    teacher = User(username="prof_duc", password_hash="x", role="teacher", plan_tier="pro", is_active=1)
     s1 = User(username="alice_vn", password_hash="x", role="user", is_active=1)
     s2 = User(username="bob_vn", password_hash="x", role="user", is_active=1)
     mem_db.add_all([teacher, s1, s2])

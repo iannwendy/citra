@@ -106,7 +106,7 @@ def _hardcoded_teacher_id() -> int:
 
 
 def _create_essay_with_verdict(
-    user_id: int, label: str = "metadata_error",
+    user_id: int, label: str = "metadata_error", class_id: int | None = None,
 ) -> tuple[int, int]:
     """Create an essay (owned by user_id) with one VerdictRecord. Returns (essay_id, verdict_id)."""
     from integrity_checker.db.repository import Repository
@@ -116,7 +116,7 @@ def _create_essay_with_verdict(
     try:
         repo = Repository(session)
         essay = repo.create_essay_with_user(
-            filename="test_essay.pdf", num_pages=1, user_id=user_id,
+            filename="test_essay.pdf", num_pages=1, user_id=user_id, class_id=class_id,
         )
         verdict = VerdictRecord(
             essay_id=essay.id,
@@ -158,12 +158,15 @@ def test_teacher_can_override_verdict_on_class_essay(clean_db):
     try:
         repo = Repository(session)
         cls = repo.create_class(name="TeacherClass", teacher_id=teacher_id)
+        class_id = cls.id
         repo.add_student_to_class(cls.id, student_id)
         session.commit()
     finally:
         session.close()
 
-    essay_id, verdict_id = _create_essay_with_verdict(student_id, label="metadata_error")
+    essay_id, verdict_id = _create_essay_with_verdict(
+        student_id, label="metadata_error", class_id=class_id,
+    )
 
     # act: login as the teacher and POST /override
     token = get_teacher_token()

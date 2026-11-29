@@ -110,6 +110,7 @@ def _create_essay_with_verdict(
     filename: str = "test_essay.pdf",
     label: str = "metadata_error",
     is_overridden: int = 0,
+    class_id: int | None = None,
 ) -> tuple[int, int]:
     """Create an essay (owned by user_id) with one VerdictRecord. Returns (essay_id, verdict_id)."""
     from integrity_checker.db.repository import Repository
@@ -119,7 +120,7 @@ def _create_essay_with_verdict(
     try:
         repo = Repository(session)
         essay = repo.create_essay_with_user(
-            filename=filename, num_pages=1, user_id=user_id,
+            filename=filename, num_pages=1, user_id=user_id, class_id=class_id,
         )
         verdict = VerdictRecord(
             essay_id=essay.id,
@@ -170,10 +171,10 @@ def test_list_pending_reviews_for_class(clean_db):
     # essay A: metadata_error (not overridden) -> SHOULD appear
     # essay B: verified -> SHOULD NOT appear
     essay_a_id, verdict_a_id = _create_essay_with_verdict(
-        student_id, filename="needs_review.pdf", label="metadata_error",
+        student_id, filename="needs_review.pdf", label="metadata_error", class_id=class_id,
     )
     essay_b_id, verdict_b_id = _create_essay_with_verdict(
-        student_id, filename="all_good.pdf", label="verified",
+        student_id, filename="all_good.pdf", label="verified", class_id=class_id,
     )
 
     # act
@@ -216,9 +217,9 @@ def test_pending_reviews_excludes_overridden(clean_db):
     finally:
         session.close()
 
-    # essay with metadata_error verdict
+    # essay with metadata_error verdict submitted to class
     essay_id, verdict_id = _create_essay_with_verdict(
-        student_id, label="metadata_error", is_overridden=0,
+        student_id, label="metadata_error", is_overridden=0, class_id=class_id,
     )
 
     # act: override the verdict to verified via the existing override endpoint

@@ -115,8 +115,16 @@ def test_smtp_ssl_delivery_when_forced():
                 force_smtp=True,
             )
 
+            import ssl
+
             assert msg.delivered_via_smtp is True
-            mock_ssl.assert_called_once_with("smtp.gmail.com", 465, timeout=20)
+            mock_ssl.assert_called_once()
+            args, kwargs = mock_ssl.call_args
+            assert args == ("smtp.gmail.com", 465)
+            assert kwargs["timeout"] == 20
+            assert isinstance(kwargs["context"], ssl.SSLContext)
+            assert kwargs["context"].verify_mode == ssl.CERT_REQUIRED
+            assert kwargs["context"].check_hostname is True
             mock_server.login.assert_called_once_with("wendyxsausage@gmail.com", "zyemoditzzdmlshd")
             assert mock_server.sendmail.call_count == 1
 

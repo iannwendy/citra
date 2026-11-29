@@ -215,7 +215,7 @@ class TestCallGrobidFulltext:
         assert captured_payloads[-1]["teiCoordinates"] == "biblStruct,ref"
 
     def test_default_http_uses_connect_read_tuple_while_injected_gets_scalar(self, tmp_path, monkeypatch):
-        """Default requests.post receives (connect, read) tuple timeout; injected post gets scalar."""
+        """Default hardened GROBID session receives (connect, read) tuple timeout + allow_redirects=False; injected gets scalar."""
         import requests
 
         from integrity_checker.config import GrobidConfig
@@ -227,22 +227,33 @@ class TestCallGrobidFulltext:
         class MockResponse:
             status_code = 200
             text = "<TEI/>"
+            encoding = "utf-8"
             closed = False
+
+            def iter_content(self, chunk_size=65536):
+                yield b"<TEI/>"
 
             def close(self):
                 self.closed = True
 
         resp_default = MockResponse()
         seen_default_timeouts = []
+        seen_kwargs = []
 
-        def fake_requests_post(url, files, data, timeout):
-            seen_default_timeouts.append(timeout)
-            return resp_default
+        class FakeNoEnvSession:
+            trust_env = False
 
-        monkeypatch.setattr(requests, "post", fake_requests_post)
+            def post(self, url, files, data, timeout, **kwargs):
+                seen_default_timeouts.append(timeout)
+                seen_kwargs.append(kwargs)
+                return resp_default
+
+        monkeypatch.setattr(requests, "_citra_grobid_noenv_session", FakeNoEnvSession(), raising=False)
         out = call_grobid_fulltext(str(f), GrobidConfig(timeout_seconds=120))
         assert out == "<TEI/>"
         assert seen_default_timeouts == [(10.0, 120.0)]
+        assert seen_kwargs[-1].get("allow_redirects") is False
+        assert seen_kwargs[-1].get("stream") is True
         assert resp_default.closed is True
 
         # Small timeout clamps connect_t <= read_t
