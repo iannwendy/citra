@@ -16,7 +16,7 @@ import {
 import { api, type BillingCycle } from '@/api/client';
 import { SCHOLARLY_APIS_LABEL } from '@/lib/productFacts';
 import { formatUserError } from '@/lib/academicTaxonomy';
-import { toSafeExternalHref } from '@/lib/utils';
+import { toSafeInternalPath, toSafePaymentRedirectUrl } from '@/lib/utils';
 import { useRole } from '@/hooks/useRole';
 import {
   Dialog,
@@ -93,16 +93,16 @@ export function UpgradeModal({
         plan_tier: tier,
         billing_cycle: billingCycle,
       });
-      const safeCheckoutUrl = toSafeExternalHref(session.checkout_url);
+      const safeCheckoutUrl = toSafePaymentRedirectUrl(session.checkout_url);
+      const safeInternalPath = toSafeInternalPath(session.checkout_url, {
+        requiredPrefix: '/billing/',
+      });
       if (safeCheckoutUrl) {
         onOpenChange(false);
         window.location.href = safeCheckoutUrl;
-      } else if (
-        session.checkout_url.startsWith('/') &&
-        !session.checkout_url.startsWith('//')
-      ) {
+      } else if (safeInternalPath) {
         onOpenChange(false);
-        navigate(session.checkout_url);
+        navigate(safeInternalPath);
       } else {
         setError(defaultCheckoutErr);
       }

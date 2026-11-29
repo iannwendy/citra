@@ -124,10 +124,7 @@ function makeWrapper(options: WrapperOptions = {}) {
       <QueryClientProvider client={queryClient}>
         <ThemeProvider defaultTheme="light">
           <ToastProvider>
-            <MemoryRouter
-              initialEntries={[initialRoute]}
-              future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-            >
+            <MemoryRouter initialEntries={[initialRoute]}>
               <AuthContext.Provider
                 value={{
                   user,

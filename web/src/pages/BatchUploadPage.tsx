@@ -285,6 +285,7 @@ export function BatchUploadPage() {
 
       const rawFiles = Array.from(e.dataTransfer.files);
       const droppedFiles = rawFiles.filter((file) => {
+        if (file.size <= 0) return false;
         const dotIdx = file.name.lastIndexOf('.');
         const ext =
           dotIdx >= 0 ? file.name.substring(dotIdx).toLowerCase() : '';
@@ -303,6 +304,7 @@ export function BatchUploadPage() {
     if (e.target.files) {
       const rawFiles = Array.from(e.target.files);
       const selectedFiles = rawFiles.filter((file) => {
+        if (file.size <= 0) return false;
         const dotIdx = file.name.lastIndexOf('.');
         const ext =
           dotIdx >= 0 ? file.name.substring(dotIdx).toLowerCase() : '';

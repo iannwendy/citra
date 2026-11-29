@@ -170,8 +170,8 @@ export function UserFormDialog({
     if (!isEdit && !password) {
       nextFieldErrors.password =
         lang === 'vi'
-          ? 'Vui lòng nhập mật khẩu (tối thiểu 6 ký tự).'
-          : 'Please enter a password (at least 6 characters).';
+          ? 'Vui lòng nhập mật khẩu (tối thiểu 8 ký tự).'
+          : 'Please enter a password (at least 8 characters).';
     } else if (password) {
       const pwCheck = validatePasswordClient(password, lang);
       if (!pwCheck.valid) {

@@ -898,7 +898,7 @@ export function PasswordStrengthIndicator({
 }) {
   const { t } = useTranslation();
 
-  const hasMinLen = password.length >= 6;
+  const hasMinLen = password.length >= 8;
   const hasLower = /[a-z]/.test(password);
   const hasUpper = /[A-Z]/.test(password);
   const hasDigit = /\d/.test(password);

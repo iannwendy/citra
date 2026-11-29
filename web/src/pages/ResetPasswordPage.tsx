@@ -41,7 +41,7 @@ export function ResetPasswordPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const token = searchParams.get('token') || '';
+  const [token] = useState<string>(() => searchParams.get('token') || '');
   const lang = resolveAcademicLang(i18n.language);
 
   const [tokenState, setTokenState] = useState<
@@ -75,6 +75,15 @@ export function ResetPasswordPage() {
     }
     if (verifiedTokenRef.current === token) return;
     verifiedTokenRef.current = token;
+
+    // Immediately scrub single-use reset token from browser URL bar while preserving router state
+    if (typeof window !== 'undefined' && window.location.search.includes('token=')) {
+      const nextParams = new URLSearchParams(window.location.search);
+      nextParams.delete('token');
+      const qs = nextParams.toString();
+      const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
+      window.history.replaceState(window.history.state, document.title, nextUrl);
+    }
 
     setTokenState('verifying');
     api
@@ -360,7 +369,7 @@ export function ResetPasswordPage() {
                       if (error) setError('');
                     }}
                     required
-                    minLength={6}
+                    minLength={8}
                     maxLength={128}
                     autoComplete="new-password"
                     style={{
@@ -429,7 +438,7 @@ export function ResetPasswordPage() {
                       if (error) setError('');
                     }}
                     required
-                    minLength={6}
+                    minLength={8}
                     maxLength={128}
                     autoComplete="new-password"
                     style={{

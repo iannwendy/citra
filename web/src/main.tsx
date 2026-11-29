@@ -62,7 +62,7 @@ globalWithRoot.__citraReactRoot.render(
                     void router.navigate(path);
                   }}
                 >
-                  <RouterProvider router={router} future={{ v7_startTransition: true }} />
+                  <RouterProvider router={router} />
                 </VerificationProgressProvider>
               </AuthProvider>
             </ToastProvider>

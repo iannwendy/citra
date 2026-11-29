@@ -1131,6 +1131,7 @@ export interface UserUpdate {
 export interface UserSelfUpdate {
   username?: string | null;
   email?: string | null;
+  current_password?: string | null;
   full_name?: string | null;
   complete_onboarding?: boolean | null;
   privacy_consent?: boolean | null;
@@ -1482,9 +1483,11 @@ export const api = {
       body: JSON.stringify({ email, lang }),
     }),
   verifyResetToken: (token: string) =>
-    authRequest<VerifyResetTokenResponse>(
-      `/auth/verify-reset-token?token=${encodeURIComponent(token)}`,
-    ),
+    authRequest<VerifyResetTokenResponse>('/auth/verify-reset-token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token }),
+    }),
   resetPassword: (data: { token: string; new_password: string; lang?: string }) =>
     authRequest<{ message: string }>('/auth/reset-password', {
       method: 'POST',
@@ -1539,6 +1542,11 @@ export const api = {
     );
     if (res?.token) {
       localStorage.setItem('token', res.token);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('citra:token-updated', { detail: { token: res.token } }),
+        );
+      }
     }
     return res;
   },
@@ -1651,8 +1659,6 @@ export const api = {
     const qs = user && user.trim() ? `?user=${encodeURIComponent(user.trim())}` : '';
     return request<AuditLogStats>(`/audit/stats${qs}`);
   },
-  exportClassCSV: (classId: number) =>
-    `${BASE_URL}/teacher/classes/${classId}/export.csv`,
 
 
   uploadEssay: (file: File, classId?: number | null) => {

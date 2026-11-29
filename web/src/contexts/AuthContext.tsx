@@ -36,11 +36,47 @@ function emitSessionCleared(): void {
   }
 }
 
+const SENSITIVE_STORAGE_PREFIXES = [
+  'citra_avatar_crop_cache_v1',
+  'citra_single_check_v1',
+  'citra_batch_check_v1',
+  'google_onboarding_dismissed_',
+  'citra_notification_history_v1',
+  'citra_chunk_reload_state',
+];
+
+function clearSensitiveClientStorage(): void {
+  if (typeof window === 'undefined') return;
+  for (const store of [window.localStorage, window.sessionStorage]) {
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < store.length; i += 1) {
+        const k = store.key(i);
+        if (
+          k &&
+          SENSITIVE_STORAGE_PREFIXES.some(
+            (prefix) => k === prefix || k.startsWith(prefix),
+          )
+        ) {
+          keysToRemove.push(k);
+        }
+      }
+      for (const k of keysToRemove) {
+        store.removeItem(k);
+      }
+    } catch {
+      // Ignore storage access errors in restricted browsing contexts
+    }
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const tokenRef = useRef<string | null>(null);
   const userIdRef = useRef<number | null>(null);
+  const sessionEpochRef = useRef<number>(0);
+  const authAbortRef = useRef<AbortController | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(() => {
     try {
       return typeof window !== 'undefined' && Boolean(localStorage.getItem('token'));
@@ -50,11 +86,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   });
 
   const clearSessionState = useCallback(() => {
+    sessionEpochRef.current += 1;
+    authAbortRef.current?.abort();
+    authAbortRef.current = null;
     try {
       localStorage.removeItem('token');
     } catch {
       // Ignore storage errors
     }
+    clearSensitiveClientStorage();
     queryClient.clear();
     tokenRef.current = null;
     userIdRef.current = null;
@@ -65,14 +105,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const validateToken = useCallback(
     async (tokenToValidate: string) => {
+      const epoch = ++sessionEpochRef.current;
+      authAbortRef.current?.abort();
+      const controller = new AbortController();
+      authAbortRef.current = controller;
       try {
         const res = await fetch(`${API_BASE}/auth/me`, {
           headers: { Authorization: `Bearer ${tokenToValidate}` },
+          signal: controller.signal,
         });
+        if (epoch !== sessionEpochRef.current) return;
         // 401/403 = token expired, revoked, or account deactivated — drop session cleanly.
         if (res.ok) {
           const userData: User = await res.json();
+          if (epoch !== sessionEpochRef.current) return;
           if (userIdRef.current !== null && userIdRef.current !== userData.id) {
+            clearSensitiveClientStorage();
             emitSessionCleared();
           }
           tokenRef.current = tokenToValidate;
@@ -83,14 +131,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           clearSessionState();
         } else if (res.status === 403) {
           const errText = await res.text().catch(() => '');
+          if (epoch !== sessionEpochRef.current) return;
           if (errText && DEACTIVATED_ACCOUNT_RE.test(errText)) {
             clearSessionState();
           }
         }
       } catch {
-        // Network error — keep the token; the next mount retries validation.
+        // Network or abort error — keep token only if epoch unchanged.
       } finally {
-        setIsLoading(false);
+        if (epoch === sessionEpochRef.current) {
+          setIsLoading(false);
+        }
       }
     },
     [clearSessionState],
@@ -109,21 +160,53 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } else {
       setIsLoading(false);
     }
+    return () => {
+      authAbortRef.current?.abort();
+    };
   }, [validateToken]);
 
-  // Listen for global 401/deactivated session expiry events emitted by api/client.ts
+  // Listen for global 401/deactivated session expiry & cross-tab storage logout/login sync
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handleUnauthorized = () => {
       clearSessionState();
     };
+    const handleStorage = (event: StorageEvent) => {
+      if (event.storageArea !== window.localStorage) return;
+      if (event.key === null || (event.key === 'token' && !event.newValue)) {
+        clearSessionState();
+      } else if (
+        event.key === 'token' &&
+        event.newValue &&
+        event.newValue !== tokenRef.current
+      ) {
+        clearSensitiveClientStorage();
+        queryClient.clear();
+        void validateToken(event.newValue);
+      }
+    };
+    const handleTokenUpdated = (event: Event) => {
+      const nextToken = (event as CustomEvent<{ token?: string }>).detail?.token;
+      if (nextToken && nextToken !== tokenRef.current) {
+        tokenRef.current = nextToken;
+        setToken(nextToken);
+      }
+    };
     window.addEventListener('citra:unauthorized', handleUnauthorized);
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener('citra:token-updated', handleTokenUpdated);
     return () => {
       window.removeEventListener('citra:unauthorized', handleUnauthorized);
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('citra:token-updated', handleTokenUpdated);
     };
-  }, [clearSessionState]);
+  }, [clearSessionState, validateToken]);
 
   const login = useCallback(async (username: string, password: string) => {
+    authAbortRef.current?.abort();
+    authAbortRef.current = null;
+    const loginEpoch = ++sessionEpochRef.current;
+    setIsLoading(false);
     let res: Response;
     try {
       res = await fetch(`${API_BASE}/auth/login`, {
@@ -167,6 +250,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     const data = await res.json();
+    if (loginEpoch !== sessionEpochRef.current) return;
+    sessionEpochRef.current += 1;
+    clearSensitiveClientStorage();
     queryClient.clear();
     emitSessionCleared();
     localStorage.setItem('token', data.token);
@@ -177,6 +263,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const loginWithGoogle = useCallback(async (payload: GoogleLoginPayload) => {
+    authAbortRef.current?.abort();
+    authAbortRef.current = null;
+    const loginEpoch = ++sessionEpochRef.current;
+    setIsLoading(false);
     let res: Response;
     try {
       res = await fetch(`${API_BASE}/auth/google`, {
@@ -220,6 +310,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     const data = await res.json();
+    if (loginEpoch !== sessionEpochRef.current) return;
+    sessionEpochRef.current += 1;
+    clearSensitiveClientStorage();
     queryClient.clear();
     emitSessionCleared();
     localStorage.setItem('token', data.token);
@@ -236,17 +329,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       currentToken = tokenRef.current;
     }
+    // Always clear local token & sensitive client caches FIRST (safe on immediate tab close)
+    clearSessionState();
     if (currentToken) {
       try {
         await fetch(`${API_BASE}/auth/logout`, {
           method: 'POST',
           headers: { Authorization: `Bearer ${currentToken}` },
+          keepalive: true,
         });
       } catch {
-        // Ignore logout errors - local state still cleared
+        // Ignore logout network errors — local session is already wiped
       }
     }
-    clearSessionState();
   }, [clearSessionState]);
 
   const refreshUser = useCallback(async () => {
@@ -258,13 +353,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     const activeToken = storedToken || tokenRef.current;
     if (!activeToken) return;
+    const epoch = sessionEpochRef.current;
+    const controller = new AbortController();
+    authAbortRef.current?.abort();
+    authAbortRef.current = controller;
     try {
       const res = await fetch(`${API_BASE}/users/me`, {
         headers: { Authorization: `Bearer ${activeToken}` },
+        signal: controller.signal,
       });
+      if (epoch !== sessionEpochRef.current) return;
       if (res.ok) {
         const userData: User = await res.json();
+        if (epoch !== sessionEpochRef.current) return;
         if (userIdRef.current !== null && userIdRef.current !== userData.id) {
+          clearSensitiveClientStorage();
           emitSessionCleared();
         }
         tokenRef.current = activeToken;
@@ -275,6 +378,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         clearSessionState();
       } else if (res.status === 403) {
         const errText = await res.text().catch(() => '');
+        if (epoch !== sessionEpochRef.current) return;
         if (errText && DEACTIVATED_ACCOUNT_RE.test(errText)) {
           clearSessionState();
         }

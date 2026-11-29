@@ -33,7 +33,7 @@ export function ActivateAccountPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const token = searchParams.get('token') || '';
+  const [token] = useState<string>(() => searchParams.get('token') || '');
   const lang = resolveAcademicLang(i18n.language);
 
   const [status, setStatus] = useState<'loading' | 'success' | 'error'>(
@@ -65,6 +65,15 @@ export function ActivateAccountPage() {
     }
     if (requestedTokenRef.current === token) return;
     requestedTokenRef.current = token;
+
+    // Immediately scrub single-use activation token from browser URL bar while preserving router state
+    if (typeof window !== 'undefined' && window.location.search.includes('token=')) {
+      const nextParams = new URLSearchParams(window.location.search);
+      nextParams.delete('token');
+      const qs = nextParams.toString();
+      const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
+      window.history.replaceState(window.history.state, document.title, nextUrl);
+    }
 
     setStatus('loading');
     api

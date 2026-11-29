@@ -1169,8 +1169,13 @@ export function formatUserError(
     }
   }
 
-  // Never leak unparsed JSON blobs directly to users
-  if (cleaned.startsWith('{') && cleaned.endsWith('}')) {
+  // Never leak unparsed JSON blobs, stack traces, SQL/ORM errors, or raw HTML/gateway pages to users
+  if (
+    (cleaned.startsWith('{') && cleaned.endsWith('}')) ||
+    /traceback\s*\(most recent call last\)|file\s+"[^"]+\.py",\s+line\s+\d+|sqlite3\.|sqlalchemy\.|operationalerror|integrityerror|programmingerror|\b(?:keyerror|typeerror|attributeerror):|\b(?:select\s+[\w*,"'`]+\s+from\s+\w+|insert\s+into\s+\w+|update\s+\w+\s+set\s+|delete\s+from\s+\w+)|502\s+bad\s+gateway|504\s+gateway\s+time-?out|<!doctype\s+html|<html\b/i.test(
+      cleaned,
+    )
+  ) {
     return defaultFallback;
   }
 

@@ -59,10 +59,17 @@ const PROMO_REGEX = /^[A-Z0-9]{6}$/;
 const USD_TO_VND_RATE = 25000;
 
 function generateFallback6CharCode(): string {
+  // Alphabet length is exactly 32 (2^5), so masking with 31 is unbiased with CSPRNG bytes.
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const buf = new Uint8Array(6);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(buf);
+  } else {
+    throw new Error('Cryptographically secure random generator is unavailable');
+  }
   let result = '';
   for (let i = 0; i < 6; i += 1) {
-    result += alphabet.charAt(Math.floor(Math.random() * alphabet.length));
+    result += alphabet.charAt(buf[i] & 31);
   }
   return result;
 }

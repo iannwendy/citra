@@ -29,6 +29,8 @@ import {
 import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
+import { ActivateAccountPage } from './pages/ActivateAccountPage';
+import { ResetPasswordPage } from './pages/ResetPasswordPage';
 
 /* ============================================================
    CITRA — Router Configuration
@@ -82,9 +84,7 @@ export function LegacyReportSubrouteRedirect({
 // Secondary and authenticated pages are code-split with lazyWithRetry so that the
 // landing page initial bundle stays lean and transient chunk errors recover automatically.
 const AppLayout = lazyWithRetry(() => import('./components/AppLayout').then((m) => ({ default: m.AppLayout })));
-const ActivateAccountPage = lazyWithRetry(() => import('./pages/ActivateAccountPage').then((m) => ({ default: m.ActivateAccountPage })));
 const ForgotPasswordPage = lazyWithRetry(() => import('./pages/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage })));
-const ResetPasswordPage = lazyWithRetry(() => import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })));
 const DashboardPage = lazyWithRetry(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
 const UploadPage = lazyWithRetry(() => import('./pages/UploadPage').then((m) => ({ default: m.UploadPage })));
 const SandboxPage = lazyWithRetry(() => import('./pages/SandboxPage').then((m) => ({ default: m.SandboxPage })));
@@ -521,15 +521,7 @@ export const appRoutes: RouteObject[] = [
   },
 ];
 
-export const router = createBrowserRouter(appRoutes, {
-  future: {
-    v7_relativeSplatPath: true,
-    v7_fetcherPersist: true,
-    v7_normalizeFormMethod: true,
-    v7_partialHydration: true,
-    v7_skipActionErrorRevalidation: true,
-  },
-});
+export const router = createBrowserRouter(appRoutes);
 
 if (typeof document !== 'undefined' && typeof window !== 'undefined') {
   installChunkErrorHandlers();

@@ -33,21 +33,16 @@ import {
 } from '@/components/ui/card';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { IconSwap, useErrorShake } from '@/components/ui/transitions';
+import { toSafeInternalPath } from '@/lib/utils';
 
 function resolveSafeRedirect(
   rawRedirect: string | null,
   plan: string | null,
   billing: string | null,
 ): string | null {
-  if (rawRedirect) {
-    const trimmed = rawRedirect.trim();
-    if (
-      trimmed.startsWith('/') &&
-      !trimmed.startsWith('//') &&
-      !trimmed.startsWith('/\\')
-    ) {
-      return trimmed;
-    }
+  const safePath = toSafeInternalPath(rawRedirect, { blockAuthRoutes: true });
+  if (safePath) {
+    return safePath;
   }
   if (plan && (plan === 'pro' || plan === 'ultra' || plan === 'basic')) {
     if (plan === 'basic') return '/upload';

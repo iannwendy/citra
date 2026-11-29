@@ -301,13 +301,13 @@ export function GoogleOnboardingModal() {
                     autoComplete="new-password"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    minLength={6}
+                    minLength={8}
                     maxLength={128}
                     className="rounded-xl text-sm"
                     placeholder={
                       lang === 'vi'
-                        ? 'Mật khẩu mới (tối thiểu 6 ký tự)'
-                        : 'New password (min 6 chars)'
+                        ? 'Mật khẩu mới (tối thiểu 8 ký tự)'
+                        : 'New password (min 8 chars)'
                     }
                   />
                 </div>

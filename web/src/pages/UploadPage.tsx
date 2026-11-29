@@ -256,7 +256,15 @@ export function UploadPage() {
       return;
     }
 
-    // Client-side file size pre-check against current plan quota
+    // Client-side empty-file & file size pre-check against current plan quota
+    if (file.size <= 0) {
+      setError(
+        lang === 'vi'
+          ? 'Tệp tài liệu rỗng (0 byte). Vui lòng chọn một tệp hợp lệ.'
+          : 'The selected document file is empty (0 bytes). Please choose a valid file.',
+      );
+      return;
+    }
     const maxBytes = quota.max_file_size_mb * 1024 * 1024;
     if (!sizeUnlimited && file.size > maxBytes) {
       const msg =

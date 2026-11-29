@@ -40,6 +40,7 @@ export function ProfilePage() {
   const [username, setUsername] = useState('');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [emailConfirmPassword, setEmailConfirmPassword] = useState('');
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileError, setProfileError] = useState('');
   const [profileSuccess, setProfileSuccess] = useState(false);
@@ -133,6 +134,10 @@ export function ProfilePage() {
     }
 
     const trimmedEmail = email.trim();
+    const isEmailChanging =
+      !isGoogleEmailLocked &&
+      Boolean(trimmedEmail) &&
+      trimmedEmail.toLowerCase() !== (authUser?.email ?? '').trim().toLowerCase();
     if (
       !isGoogleEmailLocked &&
       trimmedEmail &&
@@ -145,6 +150,14 @@ export function ProfilePage() {
       );
       return;
     }
+    if (isEmailChanging && hasPassword && !emailConfirmPassword.trim()) {
+      setProfileError(
+        lang === 'vi'
+          ? 'Vui lòng nhập mật khẩu hiện tại để xác nhận thay đổi email.'
+          : 'Please enter your current password to confirm your email change.',
+      );
+      return;
+    }
 
     setProfileLoading(true);
     try {
@@ -152,11 +165,15 @@ export function ProfilePage() {
         ...(canSetUsername ? { username: trimmedUsername } : {}),
         full_name: fullName || undefined,
         ...(!isGoogleEmailLocked ? { email: trimmedEmail || undefined } : {}),
+        ...(isEmailChanging && hasPassword
+          ? { current_password: emailConfirmPassword }
+          : {}),
       });
       await refreshUser();
       setUsername(updated.username ?? '');
       setFullName(updated.full_name ?? '');
       setEmail(updated.email ?? '');
+      setEmailConfirmPassword('');
       setProfileSuccess(true);
       toast.success(
         lang === 'vi' ? 'Đã lưu hồ sơ cá nhân' : 'Profile Updated',
@@ -486,6 +503,40 @@ export function ProfilePage() {
                   )}
                 </div>
               </div>
+
+              {!isGoogleEmailLocked &&
+                hasPassword &&
+                email.trim() !== '' &&
+                email.trim().toLowerCase() !==
+                  (authUser?.email ?? '').trim().toLowerCase() && (
+                  <div>
+                    <Label
+                      htmlFor="profile-email-password-field"
+                      className="input-label"
+                    >
+                      {lang === 'vi'
+                        ? 'Mật khẩu hiện tại (xác nhận đổi email)'
+                        : 'Current password (required to change email)'}
+                    </Label>
+                    <Input
+                      id="profile-email-password-field"
+                      type="password"
+                      data-testid="profile-email-password-input"
+                      autoComplete="current-password"
+                      value={emailConfirmPassword}
+                      onChange={(e) => {
+                        setEmailConfirmPassword(e.target.value);
+                        if (profileError) setProfileError('');
+                      }}
+                      className="mt-1.5 rounded-xl"
+                      placeholder={
+                        lang === 'vi'
+                          ? 'Nhập mật khẩu hiện tại của bạn'
+                          : 'Enter your current password'
+                      }
+                    />
+                  </div>
+                )}
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <Button

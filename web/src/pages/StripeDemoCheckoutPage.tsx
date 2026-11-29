@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { encodeQrMatrix } from '@/lib/qrCode';
-import { toSafeExternalHref } from '@/lib/utils';
+import { toSafeInternalPath, toSafePaymentRedirectUrl } from '@/lib/utils';
 import { formatUserError, resolveAcademicLang } from '@/lib/academicTaxonomy';
 import { isDemoEvaluatorMode } from '@/lib/productFacts';
 import {
@@ -496,14 +496,14 @@ export function StripeDemoCheckoutPage() {
           })
           .then((session) => {
             if (!active) return;
-            const safeUrl = toSafeExternalHref(session.checkout_url);
+            const safeUrl = toSafePaymentRedirectUrl(session.checkout_url);
+            const safeInternal = toSafeInternalPath(session.checkout_url, {
+              requiredPrefix: '/billing/',
+            });
             if (safeUrl) {
               window.location.href = safeUrl;
-            } else if (
-              session.checkout_url.startsWith('/') &&
-              !session.checkout_url.startsWith('//')
-            ) {
-              navigate(session.checkout_url, { replace: true });
+            } else if (safeInternal) {
+              navigate(safeInternal, { replace: true });
             } else {
               setError(
                 lang === 'vi'
@@ -833,8 +833,16 @@ export function StripeDemoCheckoutPage() {
       });
       setVnpayGatewayData(res);
       setVnpayModalTab(activeChannel === 'qr' ? 'qr' : 'atm');
-      const safeRedirectUrl = toSafeExternalHref(res.payment_url);
-      if (res.external_redirect && safeRedirectUrl) {
+      const safeRedirectUrl = toSafePaymentRedirectUrl(res.payment_url);
+      if (res.external_redirect) {
+        if (!safeRedirectUrl) {
+          setError(
+            lang === 'vi'
+              ? 'Liên kết cổng thanh toán VNPay không hợp lệ. Vui lòng thử lại.'
+              : 'Invalid VNPay payment redirect URL. Please try again.',
+          );
+          return;
+        }
         window.location.href = safeRedirectUrl;
         return;
       }
@@ -900,10 +908,10 @@ export function StripeDemoCheckoutPage() {
 
       await refreshUser();
       setVnpayModalOpen(false);
-      await runPostPaymentCelebration(
-        'vnpay',
-        res.return_url || `/billing/success?session_id=${encodeURIComponent(sessionId)}`,
-      );
+      const safeReturnUrl =
+        toSafeInternalPath(res.return_url, { requiredPrefix: '/billing/' }) ||
+        `/billing/success?session_id=${encodeURIComponent(sessionId)}`;
+      await runPostPaymentCelebration('vnpay', safeReturnUrl);
     } catch (err) {
       setVnpayModalError(
         formatUserError(

@@ -76,6 +76,75 @@ export function toSafeDoiHref(raw?: string | null): string | null {
   return toSafeExternalHref(`https://doi.org/${encoded}`);
 }
 
+const ALLOWED_PAYMENT_GATEWAY_HOSTS = new Set([
+  'checkout.stripe.com',
+  'billing.stripe.com',
+  'sandbox.vnpayment.vn',
+  'pay.vnpay.vn',
+]);
+
+/**
+ * Strictly validate an external payment-gateway checkout URL before redirecting
+ * `window.location.href`. Only HTTPS URLs targeting trusted Stripe or VNPay
+ * checkout hosts (with no userinfo credentials) are permitted.
+ */
+export function toSafePaymentRedirectUrl(raw?: string | null): string | null {
+  const safeHref = toSafeExternalHref(raw);
+  if (!safeHref) return null;
+  try {
+    const parsed = new URL(safeHref);
+    if (parsed.protocol !== 'https:') return null;
+    if (parsed.username || parsed.password) return null;
+    if (parsed.port) return null;
+    const host = parsed.hostname.toLowerCase();
+    if (!ALLOWED_PAYMENT_GATEWAY_HOSTS.has(host)) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+const AUTH_LOOP_PATH_RE =
+  /^\/(?:login|register|forgot-password|reset-password|activate-account)(?:\/|$)/i;
+
+/**
+ * Strictly validate an internal SPA navigation path after URL normalization.
+ * Defends against protocol-relative dot-segment bypasses (`/..//evil.com`),
+ * backslashes (`/\evil.com`), ASCII control characters, and optional auth-loop targets.
+ */
+export function toSafeInternalPath(
+  raw?: string | null,
+  options?: { requiredPrefix?: string; blockAuthRoutes?: boolean },
+): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) {
+    return null;
+  }
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001F\u007F]/.test(trimmed)) return null;
+  try {
+    const base =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'https://citra.io.vn';
+    const resolved = new URL(trimmed, base);
+    if (resolved.origin !== base) return null;
+    if (!resolved.pathname.startsWith('/') || resolved.pathname.startsWith('//')) {
+      return null;
+    }
+    if (options?.requiredPrefix && !resolved.pathname.startsWith(options.requiredPrefix)) {
+      return null;
+    }
+    if (options?.blockAuthRoutes && AUTH_LOOP_PATH_RE.test(resolved.pathname)) {
+      return null;
+    }
+    return `${resolved.pathname}${resolved.search}${resolved.hash}`;
+  } catch {
+    return null;
+  }
+}
+
 export interface PasswordValidationResult {
   valid: boolean;
   reason?: 'too_short' | 'too_long' | 'utf8_bytes';
@@ -84,7 +153,7 @@ export interface PasswordValidationResult {
 
 /**
  * Shared client-side password validator aligned with FastAPI + bcrypt limits:
- * - 6..128 characters
+ * - 8..128 characters
  * - not whitespace-only
  * - <= 72 UTF-8 bytes (bcrypt truncation ceiling)
  */
@@ -92,14 +161,14 @@ export function validatePasswordClient(
   password: string,
   lang: 'en' | 'vi' = 'en',
 ): PasswordValidationResult {
-  if (typeof password !== 'string' || password.length < 6 || !password.trim()) {
+  if (typeof password !== 'string' || password.length < 8 || !password.trim()) {
     return {
       valid: false,
       reason: 'too_short',
       error:
         lang === 'vi'
-          ? 'Mật khẩu phải có tối thiểu 6 ký tự và không chỉ gồm khoảng trắng.'
-          : 'Password must be at least 6 characters and not whitespace-only.',
+          ? 'Mật khẩu phải có tối thiểu 8 ký tự và không chỉ gồm khoảng trắng.'
+          : 'Password must be at least 8 characters and not whitespace-only.',
     };
   }
   if (password.length > 128) {

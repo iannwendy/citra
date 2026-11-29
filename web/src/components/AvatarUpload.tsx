@@ -204,6 +204,14 @@ export function AvatarUpload({
         );
         return;
       }
+      if (file.size <= 0) {
+        setError(
+          lang === 'vi'
+            ? 'Tệp ảnh trống. Vui lòng chọn tệp ảnh hợp lệ.'
+            : 'Image file is empty. Please choose a valid image.',
+        );
+        return;
+      }
       if (file.size > MAX_BYTES) {
         setError(
           lang === 'vi'
@@ -398,8 +406,7 @@ export function AvatarUpload({
   const generateCroppedFile = async (): Promise<File> => {
     const activeSrc = preview || currentAvatarUrl;
     if (!activeSrc) {
-      if (selectedFile) return selectedFile;
-      throw new Error('No image selected');
+      throw new Error('No image preview available for sanitization');
     }
 
     const canvas = document.createElement('canvas');
@@ -407,8 +414,7 @@ export function AvatarUpload({
     canvas.height = OUTPUT_SIZE;
     const ctx = canvas.getContext('2d');
     if (!ctx) {
-      if (selectedFile) return selectedFile;
-      throw new Error('Canvas not supported');
+      throw new Error('Canvas 2D context unavailable; cannot safely re-encode avatar');
     }
 
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -448,7 +454,6 @@ export function AvatarUpload({
     );
 
     if (!blob) {
-      if (selectedFile) return selectedFile;
       throw new Error('Failed to encode cropped avatar');
     }
 
@@ -464,16 +469,7 @@ export function AvatarUpload({
       const savedOffset = { ...offset };
       const savedZoom = zoom;
 
-      let fileToUpload: File;
-      try {
-        fileToUpload = await generateCroppedFile();
-      } catch {
-        if (selectedFile) {
-          fileToUpload = selectedFile;
-        } else {
-          throw new Error('Could not process image');
-        }
-      }
+      const fileToUpload = await generateCroppedFile();
 
       const user = await api.uploadMyAvatar(fileToUpload);
 

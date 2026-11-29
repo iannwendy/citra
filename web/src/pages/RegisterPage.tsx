@@ -711,7 +711,7 @@ export function RegisterPage() {
                         id="password"
                         type={showPassword ? 'text' : 'password'}
                         value={password}
-                        minLength={6}
+                        minLength={8}
                         maxLength={128}
                         aria-invalid={passwordInvalid}
                         aria-describedby={
@@ -783,7 +783,7 @@ export function RegisterPage() {
                         id="confirm_password"
                         type={showConfirmPassword ? 'text' : 'password'}
                         value={confirmPassword}
-                        minLength={6}
+                        minLength={8}
                         maxLength={128}
                         aria-invalid={confirmPasswordInvalid}
                         aria-describedby={

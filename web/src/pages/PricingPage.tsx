@@ -36,7 +36,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useRole } from '@/hooks/useRole';
 import { getQuotaView } from '@/lib/quotaDisplay';
 import { formatUserError, resolveAcademicLang } from '@/lib/academicTaxonomy';
-import { toSafeExternalHref } from '@/lib/utils';
+import { toSafeInternalPath, toSafePaymentRedirectUrl } from '@/lib/utils';
 import { ThemeToggle } from '@/contexts/ThemeContext';
 import {
   CardHoverTilt,
@@ -351,14 +351,14 @@ export function PricingPage() {
         plan_tier: targetTier,
         billing_cycle: billingCycle,
       });
-      const safeCheckoutUrl = toSafeExternalHref(session.checkout_url);
+      const safeCheckoutUrl = toSafePaymentRedirectUrl(session.checkout_url);
+      const safeInternalPath = toSafeInternalPath(session.checkout_url, {
+        requiredPrefix: '/billing/',
+      });
       if (safeCheckoutUrl) {
         window.location.href = safeCheckoutUrl;
-      } else if (
-        session.checkout_url.startsWith('/') &&
-        !session.checkout_url.startsWith('//')
-      ) {
-        navigate(session.checkout_url);
+      } else if (safeInternalPath) {
+        navigate(safeInternalPath);
       } else {
         throw new Error('Invalid checkout redirect URL');
       }

@@ -354,6 +354,16 @@ export function SettingsPage(): JSX.Element {
     setTimeout(() => setCopiedRawKey(false), 2000);
   };
 
+  // Auto-clear newly created raw API key secret from memory/DOM after 60 seconds
+  useEffect(() => {
+    if (!newlyCreatedKey) return;
+    const timer = window.setTimeout(() => {
+      setNewlyCreatedKey(null);
+      setCopiedRawKey(false);
+    }, 60_000);
+    return () => window.clearTimeout(timer);
+  }, [newlyCreatedKey]);
+
   const handleCancelSubscription = async (immediate: boolean = false) => {
     setBillingLoading(true);
     try {
@@ -1078,33 +1088,48 @@ export function SettingsPage(): JSX.Element {
                     <span className="text-xs font-semibold text-emerald-900 dark:text-emerald-200">
                       {t('settings.apiKeyCopyWarning')}
                     </span>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      data-testid="copy-raw-api-key-btn"
-                      onClick={handleCopyRawKey}
-                      className="h-7 px-2.5 text-xs font-mono border-emerald-300 dark:border-emerald-700 inline-flex items-center gap-1"
-                    >
-                      <IconSwap
-                        active={copiedRawKey}
-                        iconA={<Copy className="h-3.5 w-3.5" />}
-                        iconB={
-                          <Check className="h-3.5 w-3.5 text-emerald-600" />
-                        }
-                      />
-                      <TextMorph
-                        text={
-                          copiedRawKey
-                            ? lang === 'vi'
-                              ? 'Đã chép!'
-                              : 'Copied!'
-                            : lang === 'vi'
-                              ? 'Sao chép'
-                              : 'Copy'
-                        }
-                      />
-                    </Button>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        data-testid="copy-raw-api-key-btn"
+                        onClick={handleCopyRawKey}
+                        className="h-7 px-2.5 text-xs font-mono border-emerald-300 dark:border-emerald-700 inline-flex items-center gap-1"
+                      >
+                        <IconSwap
+                          active={copiedRawKey}
+                          iconA={<Copy className="h-3.5 w-3.5" />}
+                          iconB={
+                            <Check className="h-3.5 w-3.5 text-emerald-600" />
+                          }
+                        />
+                        <TextMorph
+                          text={
+                            copiedRawKey
+                              ? lang === 'vi'
+                                ? 'Đã chép!'
+                                : 'Copied!'
+                              : lang === 'vi'
+                                ? 'Sao chép'
+                                : 'Copy'
+                          }
+                        />
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        data-testid="dismiss-raw-api-key-btn"
+                        onClick={() => {
+                          setNewlyCreatedKey(null);
+                          setCopiedRawKey(false);
+                        }}
+                        className="h-7 px-2 text-xs text-emerald-800 dark:text-emerald-300"
+                      >
+                        {lang === 'vi' ? 'Ẩn khóa' : 'Hide'}
+                      </Button>
+                    </div>
                   </div>
                   <code
                     data-testid="created-api-key-secret"
