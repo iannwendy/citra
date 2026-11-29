@@ -456,7 +456,12 @@ class DocumentParser:
         else:
             mem_base = 0
         p = Path(file_path)
-        raw_text = p.read_text(encoding="utf-8", errors="replace") if p.is_file() else ""
+        if p.is_file():
+            if p.stat().st_size > 10 * 1024 * 1024:
+                raise ValueError(f"Bibliography file exceeds 10MB safety limit: {p.name}")
+            raw_text = p.read_text(encoding="utf-8", errors="replace")
+        else:
+            raw_text = ""
         t_after_read = time.perf_counter()
         parsing_peak_mb = 0.0
         if tracemalloc.is_tracing():

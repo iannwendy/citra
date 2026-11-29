@@ -723,9 +723,16 @@ class SemanticMatcher:
         from sentence_transformers import SentenceTransformer  # type: ignore
 
         try:
-            return SentenceTransformer(model_name, local_files_only=True)
+            return SentenceTransformer(
+                model_name,
+                local_files_only=True,
+                trust_remote_code=False,
+            )
         except Exception:  # noqa: BLE001
-            return SentenceTransformer(model_name)
+            return SentenceTransformer(
+                model_name,
+                trust_remote_code=False,
+            )
 
     def _get_model(self):
         if self._model is None:
@@ -772,6 +779,7 @@ class SemanticMatcher:
                     backend="onnx",
                     model_kwargs=onnx_kwargs,
                     local_files_only=True,
+                    trust_remote_code=False,
                 )
             except (ImportError, ModuleNotFoundError) as exc:
                 logger.info(
@@ -793,6 +801,7 @@ class SemanticMatcher:
                 return SentenceTransformer(
                     self.multilingual_model_name,
                     local_files_only=True,
+                    trust_remote_code=False,
                 )
             except Exception as exc:  # noqa: BLE001
                 logger.info(

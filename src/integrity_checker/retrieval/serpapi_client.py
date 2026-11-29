@@ -474,6 +474,9 @@ class SerpApiClient(BaseScholarClient):
 
                     status = resp.status_code
                     if status == 200:
+                        if len(resp.content) > 2 * 1024 * 1024:
+                            self._last_serper_error = "Serper response exceeded 2MB size limit"
+                            return None, False
                         try:
                             data = resp.json()
                         except ValueError as exc:
@@ -578,14 +581,18 @@ class SerpApiClient(BaseScholarClient):
                 self._last_serper_error = "Serper retry exhausted"
             return None, False
         except httpx.HTTPError as exc:
+            from integrity_checker.logging import sanitize_log_text
+
             self._record_transport_error(exc)
-            self._last_serper_error = str(exc) or exc.__class__.__name__
+            self._last_serper_error = sanitize_log_text(str(exc) or exc.__class__.__name__)
             logger.warning(f"Serper Scholar HTTP error: {self._last_serper_error}")
             return None, False
         except Exception as exc:  # noqa: BLE001
+            from integrity_checker.logging import sanitize_log_text
+
             self._record_transport_error(exc)
-            self._last_serper_error = str(exc) or exc.__class__.__name__
-            logger.error(f"Serper Scholar unexpected error: {exc}")
+            self._last_serper_error = sanitize_log_text(str(exc) or exc.__class__.__name__)
+            logger.error(f"Serper Scholar unexpected error: {self._last_serper_error}")
             return None, False
 
     @staticmethod
@@ -643,19 +650,28 @@ class SerpApiClient(BaseScholarClient):
         try:
             async for attempt in retry:
                 with attempt:
-                    # SerpApi SDK client is sync, run in thread pool and propagate task-local error
-                    result, api_err = await asyncio.get_running_loop().run_in_executor(
-                        None,
-                        _run_sync_in_thread,
+                    # SerpApi SDK client is sync, run in thread pool with bounded timeout
+                    result, api_err = await asyncio.wait_for(
+                        asyncio.get_running_loop().run_in_executor(
+                            None,
+                            _run_sync_in_thread,
+                        ),
+                        timeout=max(1.0, float(self.timeout)),
                     )
                     self._last_api_error = api_err
                     return result
+            return None
+        except TimeoutError:
+            self._last_api_error = f"SerpApi search timed out after {self.timeout}s"
+            logger.warning(f"SerpApi search timed out for query: {query[:60]}")
             return None
         except RetryError:
             logger.error(f"SerpApi retry exhausted for query: {query[:60]}")
             return None
         except Exception as e:  # noqa: BLE001
-            logger.error(f"SerpApi error: {e}")
+            from integrity_checker.logging import sanitize_log_text
+
+            logger.error(f"SerpApi error: {sanitize_log_text(str(e))}")
             return None
 
     def _sync_search(
@@ -718,8 +734,11 @@ class SerpApiClient(BaseScholarClient):
             return self._select_best_scholar_item(candidates, target_title=query)
 
         except Exception as e:  # noqa: BLE001
-            self._last_api_error = str(e)
-            logger.error(f"SerpApi sync search failed: {e}")
+            from integrity_checker.logging import sanitize_log_text
+
+            safe_err = sanitize_log_text(str(e) or e.__class__.__name__)
+            self._last_api_error = safe_err
+            logger.error(f"SerpApi sync search failed: {safe_err}")
             return None
 
     @staticmethod

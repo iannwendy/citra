@@ -3488,6 +3488,7 @@ def _parse_bibtex_fields(body: str) -> dict[str, str]:
 
 def _parse_bibtex_content(text: str) -> list[Citation]:
     """Parse BibTeX (.bib) text into a list of REFERENCE_LIST and matched IN_TEXT Citations."""
+    max_entries = 2000
     citations: list[Citation] = []
     entry_header_re = re.compile(r"@\s*([A-Za-z]+)\s*([{(])")
     pos = 0
@@ -3495,6 +3496,10 @@ def _parse_bibtex_content(text: str) -> list[Citation]:
     entry_idx = 0
 
     while pos < n:
+        if entry_idx >= max_entries:
+            raise ValueError(
+                f"BibTeX file exceeds maximum supported entry count ({max_entries})."
+            )
         m = entry_header_re.search(text, pos)
         if not m:
             break
@@ -3619,6 +3624,12 @@ def _parse_ris_content(text: str) -> list[Citation]:
 
     if current_record:
         records.append(current_record)
+
+    max_entries = 2000
+    if len(records) > max_entries:
+        raise ValueError(
+            f"RIS file exceeds maximum supported entry count ({max_entries})."
+        )
 
     entry_idx = 0
     for rec in records:

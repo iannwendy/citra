@@ -350,16 +350,34 @@ class NcbiBiorxivClient(BaseScholarClient):
             self._record_http_response(resp)
             if resp.status_code != 200:
                 return None
-            matches = re.findall(
-                r"<AbstractText[^>]*>(.*?)</AbstractText>",
-                resp.text,
-                flags=re.DOTALL | re.IGNORECASE,
-            )
-            if matches:
-                joined = " ".join(self._clean_text(m) or "" for m in matches).strip()
-                return joined if len(joined) >= 25 else None
+            if len(resp.content) > 5 * 1024 * 1024:
+                logger.warning("NCBI efetch XML exceeded 5MB limit for PMID %s", pmid)
+                return None
+            from defusedxml.ElementTree import fromstring as safe_fromstring
+
+            try:
+                root = safe_fromstring(
+                    resp.content,
+                    forbid_dtd=True,
+                    forbid_entities=True,
+                    forbid_external=True,
+                )
+                parts: list[str] = []
+                for el in root.iter():
+                    tag = el.tag.rsplit("}", 1)[-1].lower() if isinstance(el.tag, str) else ""
+                    if tag == "abstracttext":
+                        txt = "".join(el.itertext()).strip()
+                        if txt:
+                            parts.append(txt)
+                if parts:
+                    joined = " ".join(self._clean_text(p) or "" for p in parts).strip()
+                    return joined if len(joined) >= 25 else None
+            except Exception as xml_exc:  # noqa: BLE001
+                logger.debug(f"NCBI efetch XML parse failed for PMID {pmid}: {xml_exc.__class__.__name__}")
         except Exception as exc:  # noqa: BLE001
-            logger.debug(f"NCBI efetch abstract failed for PMID {pmid}: {exc}")
+            from integrity_checker.logging import sanitize_log_text
+
+            logger.debug(f"NCBI efetch abstract failed for PMID {pmid}: {sanitize_log_text(str(exc))}")
         return None
 
     @staticmethod
@@ -387,8 +405,13 @@ class NcbiBiorxivClient(BaseScholarClient):
             self._record_http_response(resp)
             if resp.status_code != 200:
                 return None
+            if len(resp.content) > 5 * 1024 * 1024:
+                logger.warning("NCBI/bioRxiv JSON response exceeded 5MB limit")
+                return None
             return resp.json()
         except Exception as exc:  # noqa: BLE001
+            from integrity_checker.logging import sanitize_log_text
+
             self._record_transport_error(exc)
-            logger.debug(f"NCBI/bioRxiv request failed for {url}: {exc}")
+            logger.debug(f"NCBI/bioRxiv request failed for {url}: {sanitize_log_text(str(exc))}")
             return None

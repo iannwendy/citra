@@ -297,6 +297,8 @@ class GrobidServiceManager:
                 f"{self.url}/api/isalive",
                 timeout=5,
                 headers={"Connection": "close"},
+                allow_redirects=False,
+                proxies={"http": "", "https": ""},
             )
             try:
                 if response.status_code == 200:

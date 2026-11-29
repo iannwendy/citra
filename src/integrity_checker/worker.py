@@ -114,22 +114,37 @@ async def run_worker_loop(
     failed = 0
     idle_polls = 0
     iterations = 0
+    consecutive_errors = 0
     last_orphan_check_mono = 0.0
+
+    async def _sleep_or_stop(delay: float) -> None:
+        clamped = max(0.005, delay)
+        if stop_event is not None:
+            try:
+                await asyncio.wait_for(stop_event.wait(), timeout=clamped)
+            except TimeoutError:
+                pass
+        else:
+            await asyncio.sleep(clamped)
 
     try:
         if recover_on_startup:
-            recovery_stats = await asyncio.to_thread(
-                job_recovery.recover_orphaned_essay_jobs,
-                pipe_factory,
-                session_factory=sess_factory,
-                uploads_dir=uploads_dir,
-                run_rescheduled=False,
-                include_queued=False,
-                stale_heartbeat_seconds=stale_heartbeat_seconds,
-            )
-            last_orphan_check_mono = time.monotonic()
-            if any(recovery_stats.values()):
-                logger.info(f"Worker startup orphan recovery: {recovery_stats}")
+            try:
+                recovery_stats = await asyncio.to_thread(
+                    job_recovery.recover_orphaned_essay_jobs,
+                    pipe_factory,
+                    session_factory=sess_factory,
+                    uploads_dir=uploads_dir,
+                    run_rescheduled=False,
+                    include_queued=False,
+                    stale_heartbeat_seconds=stale_heartbeat_seconds,
+                )
+                last_orphan_check_mono = time.monotonic()
+                if any(recovery_stats.values()):
+                    logger.info(f"Worker startup orphan recovery: {recovery_stats}")
+            except Exception as exc:
+                logger.exception(f"Worker startup orphan recovery failed; continuing loop: {exc}")
+                last_orphan_check_mono = time.monotonic()
         else:
             last_orphan_check_mono = time.monotonic()
 
@@ -140,90 +155,106 @@ async def run_worker_loop(
                 break
             iterations += 1
 
-            now_mono = time.monotonic()
-            if orphan_recovery_interval > 0 and (
-                last_orphan_check_mono == 0.0
-                or (now_mono - last_orphan_check_mono) >= orphan_recovery_interval
-            ):
-                periodic_stats = await asyncio.to_thread(
-                    job_recovery.recover_orphaned_essay_jobs,
-                    pipe_factory,
-                    session_factory=sess_factory,
-                    uploads_dir=uploads_dir,
-                    run_rescheduled=False,
-                    include_queued=False,
-                    stale_heartbeat_seconds=stale_heartbeat_seconds,
-                )
-                last_orphan_check_mono = time.monotonic()
-                if any(periodic_stats.values()):
-                    logger.info(f"Worker periodic orphan recovery: {periodic_stats}")
-
-            claimed_info = await asyncio.to_thread(_claim_in_thread)
-
-            if claimed_info is None:
-                idle_polls += 1
-                if stop_event is not None:
-                    try:
-                        await asyncio.wait_for(stop_event.wait(), timeout=max(0.005, poll_interval))
-                    except TimeoutError:
-                        pass
-                else:
-                    await asyncio.sleep(max(0.005, poll_interval))
-                continue
-
-            essay_id, user_id, filename = claimed_info
-            upload_path = job_recovery.resolve_persisted_upload_path(
-                essay_id, filename=filename, uploads_dir=uploads_dir
-            )
-            if upload_path is None:
-                await asyncio.to_thread(_refund_missing_in_thread, essay_id)
-                failed += 1
-                continue
-
-            if pipeline_instance is None:
-                pipeline_instance = await asyncio.to_thread(pipe_factory)
-
-            get_tracker().init(essay_id)
-            hb_stop = asyncio.Event()
-
-            async def _heartbeat_pump(
-                target_eid: int,
-                stop_ev_hb: asyncio.Event,
-            ) -> None:
-                interval_s = max(0.01, float(heartbeat_interval))
-                while not stop_ev_hb.is_set():
-                    try:
-                        await asyncio.wait_for(stop_ev_hb.wait(), timeout=interval_s)
-                        break
-                    except TimeoutError:
-                        await asyncio.to_thread(
-                            job_recovery.refresh_job_heartbeat,
-                            target_eid,
-                            session_factory=sess_factory,
-                        )
-
-            hb_task = asyncio.create_task(_heartbeat_pump(essay_id, hb_stop))
             try:
-                await essays_routes._run_pipeline_task(
-                    essay_id,
-                    str(upload_path),
-                    user_id,
-                    pipeline_instance,
-                    cleanup_file=False,
-                )
-            finally:
-                hb_stop.set()
-                hb_task.cancel()
-                try:
-                    await hb_task
-                except asyncio.CancelledError:
-                    pass
+                now_mono = time.monotonic()
+                if orphan_recovery_interval > 0 and (
+                    last_orphan_check_mono == 0.0
+                    or (now_mono - last_orphan_check_mono) >= orphan_recovery_interval
+                ):
+                    try:
+                        periodic_stats = await asyncio.to_thread(
+                            job_recovery.recover_orphaned_essay_jobs,
+                            pipe_factory,
+                            session_factory=sess_factory,
+                            uploads_dir=uploads_dir,
+                            run_rescheduled=False,
+                            include_queued=False,
+                            stale_heartbeat_seconds=stale_heartbeat_seconds,
+                        )
+                        if any(periodic_stats.values()):
+                            logger.info(f"Worker periodic orphan recovery: {periodic_stats}")
+                    except Exception as exc:
+                        logger.warning(f"Worker periodic orphan recovery error: {exc}")
+                    finally:
+                        last_orphan_check_mono = time.monotonic()
 
-            final_status = await asyncio.to_thread(_check_final_status_in_thread, essay_id)
-            if final_status == "failed":
-                failed += 1
-            else:
-                processed += 1
+                claimed_info = await asyncio.to_thread(_claim_in_thread)
+
+                if claimed_info is None:
+                    consecutive_errors = 0
+                    idle_polls += 1
+                    await _sleep_or_stop(poll_interval)
+                    continue
+
+                essay_id, user_id, filename = claimed_info
+                upload_path = job_recovery.resolve_persisted_upload_path(
+                    essay_id, filename=filename, uploads_dir=uploads_dir
+                )
+                if upload_path is None:
+                    await asyncio.to_thread(_refund_missing_in_thread, essay_id)
+                    failed += 1
+                    consecutive_errors = 0
+                    continue
+
+                if pipeline_instance is None:
+                    pipeline_instance = await asyncio.to_thread(pipe_factory)
+
+                get_tracker().init(essay_id)
+                hb_stop = asyncio.Event()
+
+                async def _heartbeat_pump(
+                    target_eid: int,
+                    stop_ev_hb: asyncio.Event,
+                ) -> None:
+                    interval_s = max(0.01, float(heartbeat_interval))
+                    while not stop_ev_hb.is_set():
+                        try:
+                            await asyncio.wait_for(stop_ev_hb.wait(), timeout=interval_s)
+                            break
+                        except TimeoutError:
+                            try:
+                                await asyncio.to_thread(
+                                    job_recovery.refresh_job_heartbeat,
+                                    target_eid,
+                                    session_factory=sess_factory,
+                                )
+                            except Exception as hb_exc:
+                                logger.warning(
+                                    f"Worker heartbeat refresh failed for essay {target_eid}: {hb_exc}"
+                                )
+
+                hb_task = asyncio.create_task(_heartbeat_pump(essay_id, hb_stop))
+                try:
+                    await essays_routes._run_pipeline_task(
+                        essay_id,
+                        str(upload_path),
+                        user_id,
+                        pipeline_instance,
+                        cleanup_file=False,
+                    )
+                finally:
+                    hb_stop.set()
+                    hb_task.cancel()
+                    try:
+                        await hb_task
+                    except asyncio.CancelledError:
+                        pass
+
+                final_status = await asyncio.to_thread(_check_final_status_in_thread, essay_id)
+                if final_status == "failed":
+                    failed += 1
+                else:
+                    processed += 1
+                consecutive_errors = 0
+            except asyncio.CancelledError:
+                raise
+            except Exception as loop_exc:
+                consecutive_errors += 1
+                backoff = min(30.0, max(0.05, poll_interval) * (2 ** min(consecutive_errors - 1, 5)))
+                logger.exception(
+                    f"Worker loop iteration error (#{consecutive_errors}); backing off {backoff:.2f}s: {loop_exc}"
+                )
+                await _sleep_or_stop(backoff)
     finally:
         await close_loop_http_clients()
 

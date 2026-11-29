@@ -260,6 +260,11 @@ def call_grobid_fulltext(
             return ""
 
         _requests_mod = _req
+        _grobid_sess = getattr(_requests_mod, "_citra_grobid_noenv_session", None)
+        if _grobid_sess is None:
+            _grobid_sess = _requests_mod.Session()
+            _grobid_sess.trust_env = False
+            _requests_mod._citra_grobid_noenv_session = _grobid_sess  # type: ignore[attr-defined]
 
         def _default_post(post_url, files, data, timeout):
             req_timeout: float | tuple[float, float] = timeout
@@ -267,8 +272,13 @@ def call_grobid_fulltext(
                 read_t = max(1.0, float(timeout))
                 connect_t = min(10.0, read_t)
                 req_timeout = (connect_t, read_t)
-            return _requests_mod.post(
-                post_url, files=files, data=data, timeout=req_timeout
+            return _grobid_sess.post(
+                post_url,
+                files=files,
+                data=data,
+                timeout=req_timeout,
+                allow_redirects=False,
+                stream=True,
             )
 
         http_post_fn = _default_post
@@ -337,7 +347,26 @@ def call_grobid_fulltext(
                 try:
                     status_code = response.status_code
                     if status_code == 200:
-                        return response.text
+                        max_tei_bytes = 20 * 1024 * 1024
+                        iter_content = getattr(response, "iter_content", None)
+                        if is_default_http and callable(iter_content):
+                            buf = bytearray()
+                            for chunk in iter_content(chunk_size=65536):
+                                if not chunk:
+                                    continue
+                                buf.extend(chunk)
+                                if len(buf) > max_tei_bytes:
+                                    logger.warning(
+                                        "GROBID TEI response exceeded 20MB limit for %s",
+                                        filename,
+                                    )
+                                    return ""
+                            return buf.decode("utf-8", errors="replace")
+                        tei_text = response.text
+                        if len(tei_text.encode("utf-8", errors="ignore")) > max_tei_bytes:
+                            logger.warning("GROBID TEI response exceeded 20MB limit for %s", filename)
+                            return ""
+                        return tei_text
                     if status_code in {502, 503, 504} and attempt < attempts_limit:
                         should_retry = True
                     else:
@@ -420,9 +449,16 @@ def parse_tei(tei_xml: str) -> GrobidOutput:
     """
     if not tei_xml:
         return GrobidOutput(is_available=False, error_message="empty TEI XML")
+    if len(tei_xml) > 20 * 1024 * 1024:
+        return GrobidOutput(is_available=False, error_message="TEI XML exceeds 20MB safety cap")
 
     try:
-        root = fromstring(tei_xml)
+        root = fromstring(
+            tei_xml,
+            forbid_dtd=True,
+            forbid_entities=True,
+            forbid_external=True,
+        )
     except ParseError as exc:
         return GrobidOutput(
             is_available=False, error_message=f"parse error: {type(exc).__name__}"
@@ -630,7 +666,7 @@ def _normalize_raw_ref_text(raw_ref_text: str) -> str:
     ).strip()
     # Join broken percent-encoding across line wraps: "% 20" or "%F0... %9F..."
     text = re.sub(r"%\s+([0-9A-Fa-f]{2})", r"%\1", text)
-    text = re.sub(r"(%[0-9A-Fa-f]{2}[0-9A-Za-z_%~:-]*)\s+(%[0-9A-Fa-f]{2})", r"\1\2", text)
+    text = re.sub(r"(%[0-9A-Fa-f]{2}[0-9A-Za-z_%~:-]{0,120})\s+(%[0-9A-Fa-f]{2})", r"\1\2", text)
     # Join domain broken across line wrap right after dot: "https://doi. org/..." -> "https://doi.org/..."
     text = re.sub(
         r"((?:https?://|www\.)[a-z0-9-]+)\.\s+((?:org|com|edu|gov|net|io|int)/)",
@@ -804,6 +840,8 @@ _ACCESS_OR_ONLINE_TAIL_RE = re.compile(
 
 def _split_single_merged_raw_reference(text: str) -> list[str]:
     """Perform one pass of splitting on a normalized raw_reference string."""
+    if len(text) > 2000:
+        return [text]
     # Case 1: Entry 1 ends with "Accessed DD Mon. YYYY." followed by optional author + quoted title
     m1 = re.match(
         r"^(.+?\bAccessed\s+\d{1,2}\s+[A-Za-z.]+\s+(?:19|20)\d{2}\.)\s+((?:[A-Z][A-Za-z0-9.\s'\u2019-]{1,40}\.\s+)?[\"\u201c][A-Z].+)$",

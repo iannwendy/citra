@@ -63,11 +63,14 @@ class BaseScholarClient(ABC):
         )
 
     def _record_transport_error(self, exc: BaseException) -> None:
-        """Record a network/timeout error without clobbering an earlier 429 in the same task."""
+        """Record a sanitized network/timeout error without leaking URL credentials or API keys."""
+        from integrity_checker.logging import sanitize_log_text
+
+        safe_msg = sanitize_log_text(f"{exc.__class__.__name__}: {exc}")
         record_task_http_status(
             self.name,
             None,
-            transport_error=f"{exc.__class__.__name__}: {exc}",
+            transport_error=safe_msg,
         )
 
     def _build_miss_or_error_candidate(

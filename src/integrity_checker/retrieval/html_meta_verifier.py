@@ -1645,6 +1645,7 @@ class SafeHtmlMetaVerifier:
                 current_url,
                 follow_redirects=False,
                 headers=self.DEFAULT_HEADERS,
+                timeout=self.timeout,
             ) as resp:
                 if resp.status_code in _REDIRECT_STATUS_CODES:
                     location = (resp.headers.get("location") or "").strip()

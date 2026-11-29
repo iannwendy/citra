@@ -396,11 +396,22 @@ class MuPdfParser(BasePDFParser):
 
             sparse_page_indices: list[int] = []
             legacy_enc_counts: dict[str, int] = {}
+            max_extracted_chars = 5_000_000
+            cumulative_chars = 0
 
             for idx in range(page_limit):
                 try:
                     page = doc[idx]
                     raw_page_text = self._extract_page_text_reading_order(page)
+                    hit_char_cap = False
+                    if cumulative_chars + len(raw_page_text) > max_extracted_chars:
+                        remaining = max(0, max_extracted_chars - cumulative_chars)
+                        raw_page_text = raw_page_text[:remaining]
+                        errors.append(
+                            f"Document exceeded {max_extracted_chars:,} character extraction limit; truncated at page {idx + 1}."
+                        )
+                        hit_char_cap = True
+                    cumulative_chars += len(raw_page_text)
                     font_hint = self._extract_page_font_hint(page)
                     decoded_text, detected_enc = (
                         VietnameseLegacyTranscoder.normalize_legacy_vietnamese(
@@ -415,11 +426,13 @@ class MuPdfParser(BasePDFParser):
                     stripped = text.strip()
                     char_len = len(stripped)
                     has_text = char_len >= 40
-                    if char_len < 45:
+                    if char_len < 45 and not hit_char_cap:
                         sparse_page_indices.append(len(pages))
                     pages.append(
                         Page(page_num=idx + 1, text=text, has_text_layer=has_text)
                     )
+                    if hit_char_cap:
+                        break
                 except Exception as e:  # noqa: BLE001
                     errors.append(f"Page {idx + 1}: {e!s}")
 

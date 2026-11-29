@@ -13,6 +13,7 @@ import re
 import unicodedata
 import zipfile
 from pathlib import Path
+from typing import Any
 
 from defusedxml import DefusedXmlException
 from defusedxml.ElementTree import fromstring as safe_fromstring
@@ -56,6 +57,107 @@ _ALLOWED_NOTES_REL_SUFFIXES: dict[str, str] = {
     "word/footnotes.xml": "/relationships/footnotes",
     "word/endnotes.xml": "/relationships/endnotes",
 }
+_ALLOWED_EXTERNAL_REL_SUFFIXES: frozenset[str] = frozenset(
+    {
+        "/relationships/hyperlink",
+    }
+)
+_ALLOWED_EXTERNAL_HYPERLINK_SCHEMES: tuple[str, ...] = (
+    "http://",
+    "https://",
+    "mailto:",
+    "#",
+)
+_DANGEROUS_WORD_FIELD_RE = re.compile(
+    r"^\s*['\"]?(?:DDEAUTO|DDE|INCLUDEPICTURE|INCLUDETEXT|INCLUDE|IMPORT|LINK|RD|DATABASE|AUTOTEXT|MACROBUTTON)\b",
+    re.IGNORECASE,
+)
+_DANGEROUS_HYPERLINK_FIELD_RE = re.compile(
+    r"^\s*['\"]?HYPERLINK\b.*?(?:file:|smb:|ms-msdt:|search-ms:|javascript:|mhtml:|\\\\)",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _is_safe_external_hyperlink_target(target: str) -> bool:
+    """Allow only safe external hyperlink schemes (http/https/mailto/fragment); block UNC/file/ms-msdt."""
+    clean = (target or "").strip()
+    if not clean:
+        return False
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in clean):
+        return False
+    if clean.startswith("\\\\") or clean.startswith("//"):
+        return False
+    lower = clean.lower()
+    return lower.startswith(_ALLOWED_EXTERNAL_HYPERLINK_SCHEMES)
+
+
+def _is_dangerous_word_field_instr(instr: str) -> bool:
+    """Return True if a Word field instruction contains dangerous DDE/external-fetch commands."""
+    if not instr:
+        return False
+    return bool(
+        _DANGEROUS_WORD_FIELD_RE.search(instr)
+        or _DANGEROUS_HYPERLINK_FIELD_RE.search(instr)
+    )
+
+
+def _check_word_xml_for_dangerous_fields(xml_root, member_name: str) -> None:
+    """Reject OOXML Word field instructions (properly tracking begin -> separate -> end nesting)."""
+    # Each stack frame is [instr_parts: list[str], in_result: bool].
+    # OOXML `separate` transitions from instruction to cached display value; ONLY `end` pops!
+    field_stack: list[list[Any]] = []
+    orphan_buf: list[str] = []
+
+    for elem in xml_root.iter():
+        local_tag = elem.tag.rsplit("}", 1)[-1].lower() if isinstance(elem.tag, str) else ""
+        if local_tag == "fldsimple":
+            instr = ""
+            for attr_k, attr_v in elem.attrib.items():
+                if attr_k.rsplit("}", 1)[-1].lower() == "instr":
+                    instr = str(attr_v or "")
+                    break
+            if _is_dangerous_word_field_instr(instr):
+                raise ValueError(
+                    f"Unsafe Word field instruction in DOCX member '{member_name}'"
+                )
+        elif local_tag == "fldchar":
+            ftype = ""
+            for ak, av in elem.attrib.items():
+                if ak.rsplit("}", 1)[-1].lower() == "fldchartype":
+                    ftype = str(av or "").strip().lower()
+                    break
+            if ftype == "begin":
+                field_stack.append([[], False])
+            elif ftype == "separate":
+                if field_stack:
+                    if _is_dangerous_word_field_instr("".join(field_stack[-1][0])):
+                        raise ValueError(
+                            f"Unsafe Word field instruction in DOCX member '{member_name}'"
+                        )
+                    field_stack[-1][1] = True
+            elif ftype == "end":
+                if field_stack:
+                    parts, _in_res = field_stack.pop()
+                    completed = "".join(parts)
+                    if _is_dangerous_word_field_instr(completed):
+                        raise ValueError(
+                            f"Unsafe Word field instruction in DOCX member '{member_name}'"
+                        )
+        elif local_tag in ("instrtext", "delinstrtext") and elem.text:
+            if field_stack and not field_stack[-1][1]:
+                field_stack[-1][0].append(elem.text)
+            else:
+                orphan_buf.append(elem.text)
+
+    for parts, _in_res in field_stack:
+        if _is_dangerous_word_field_instr("".join(parts)):
+            raise ValueError(
+                f"Unsafe Word field instruction in DOCX member '{member_name}'"
+            )
+    if orphan_buf and _is_dangerous_word_field_instr("".join(orphan_buf)):
+        raise ValueError(
+            f"Unsafe Word field instruction in DOCX member '{member_name}'"
+        )
 
 # Upper bound for word/footnotes.xml / endnotes.xml (uncompressed) — real notes
 # parts are a few hundred KB; anything bigger is treated as a zip bomb.
@@ -342,10 +444,40 @@ class DocxParser(BasePDFParser):
                                         )
                                     xml_chunks.append(chunk)
 
-                    # Notes parts (footnotes/endnotes) are validated via safe_fromstring
-                    # inside _extract_xml_notes so unsafe DTDs in notes degrade gracefully
-                    # without aborting body/reference extraction, while oversized note
-                    # ZIP-bomb streams and ContentType/relationship hijacks are rejected.
+                    # Notes parts (footnotes/endnotes): preserve graceful DTD degradation inside
+                    # _extract_xml_notes, while STILL strictly rejecting dangerous Word fields
+                    # (DDEAUTO/INCLUDEPICTURE/etc.) in valid XML footnotes/endnotes.
+                    notes_chunks: list[bytes] = []
+                    if is_notes_member:
+                        with zf.open(info, "r") as notes_fp:
+                            while True:
+                                nchunk = notes_fp.read(chunk_size)
+                                if not nchunk:
+                                    break
+                                notes_chunks.append(nchunk)
+                        if notes_chunks:
+                            try:
+                                notes_root = safe_fromstring(
+                                    b"".join(notes_chunks),
+                                    forbid_dtd=True,
+                                    forbid_entities=True,
+                                    forbid_external=True,
+                                )
+                            except Exception:
+                                notes_root = None
+                            if notes_root is not None:
+                                _check_word_xml_for_dangerous_fields(notes_root, info.filename)
+                            else:
+                                # Fallback scan if notes XML failed parsing (e.g., combined DTD + DDE payload)
+                                raw_notes = b"".join(notes_chunks).decode("utf-8", errors="ignore")
+                                if re.search(
+                                    r"(?:instrText|delInstrText|fldSimple)[^>]*>?\s*['\"]?(?:DDEAUTO|DDE|INCLUDEPICTURE|INCLUDETEXT|IMPORT|MACROBUTTON)\b",
+                                    raw_notes,
+                                    re.IGNORECASE,
+                                ):
+                                    raise ValueError(
+                                        f"Unsafe Word field instruction in DOCX member '{info.filename}'"
+                                    )
                     if should_parse_xml and xml_chunks and not is_notes_member:
                         try:
                             xml_root = safe_fromstring(
@@ -382,20 +514,35 @@ class DocxParser(BasePDFParser):
                                 )
                                 if rel_tag != "relationship":
                                     continue
+                                rel_type = (rel_el.attrib.get("Type") or "").strip().lower()
                                 if (
                                     rel_el.attrib.get("TargetMode") or ""
                                 ).strip().lower() == "external":
+                                    if not any(
+                                        rel_type.endswith(sfx)
+                                        for sfx in _ALLOWED_EXTERNAL_REL_SUFFIXES
+                                    ):
+                                        raise ValueError(
+                                            f"Unsafe external relationship '{rel_type}' in DOCX member '{info.filename}'"
+                                        )
+                                    rel_target = rel_el.attrib.get("Target") or ""
+                                    if not _is_safe_external_hyperlink_target(rel_target):
+                                        raise ValueError(
+                                            f"Unsafe external hyperlink target in DOCX member '{info.filename}'"
+                                        )
                                     continue
                                 resolved_target = _resolve_opc_rel_target(
                                     lower_name, rel_el.attrib.get("Target") or ""
                                 )
                                 required_suffix = _ALLOWED_NOTES_REL_SUFFIXES.get(resolved_target)
                                 if required_suffix is not None:
-                                    rel_type = (rel_el.attrib.get("Type") or "").strip().lower()
                                     if not rel_type.endswith(required_suffix):
                                         raise ValueError(
                                             f"Invalid relationship type '{rel_type}' targeting '{resolved_target}' in '{info.filename}'"
                                         )
+                        else:
+                            # Scan ALL parsed non-rels XML parts (regardless of extension) for dangerous fields
+                            _check_word_xml_for_dangerous_fields(xml_root, info.filename)
         except zipfile.BadZipFile as exc:
             raise ValueError(f"Invalid or corrupted DOCX ZIP archive: {path}") from exc
 

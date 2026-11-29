@@ -226,12 +226,46 @@ def _docx_xml_is_safe(docx_path: str | os.PathLike[str] | IO[bytes]) -> bool:
                             xml_chunks.append(chunk)
 
                 if should_parse_xml:
-                    safe_fromstring(
+                    xml_root = safe_fromstring(
                         b"".join(xml_chunks),
                         forbid_dtd=True,
                         forbid_entities=True,
                         forbid_external=True,
                     )
+                    root_local = (
+                        xml_root.tag.rsplit("}", 1)[-1].lower()
+                        if isinstance(xml_root.tag, str)
+                        else ""
+                    )
+                    if ext == "rels" or root_local == "relationships":
+                        from integrity_checker.extraction.docx_parser import (
+                            _is_safe_external_hyperlink_target,
+                        )
+
+                        for rel_el in xml_root.iter():
+                            rtag = (
+                                rel_el.tag.rsplit("}", 1)[-1].lower()
+                                if isinstance(rel_el.tag, str)
+                                else ""
+                            )
+                            if rtag != "relationship":
+                                continue
+                            if (
+                                rel_el.attrib.get("TargetMode") or ""
+                            ).strip().lower() == "external":
+                                rtype = (rel_el.attrib.get("Type") or "").strip().lower()
+                                if not rtype.endswith("/relationships/hyperlink"):
+                                    return False
+                                if not _is_safe_external_hyperlink_target(
+                                    rel_el.attrib.get("Target") or ""
+                                ):
+                                    return False
+                    else:
+                        from integrity_checker.extraction.docx_parser import (
+                            _check_word_xml_for_dangerous_fields,
+                        )
+
+                        _check_word_xml_for_dangerous_fields(xml_root, info.filename)
     except Exception:
         return False
     return True
@@ -568,6 +602,8 @@ def export_report_to_docx(
     cis_weights: dict[str, float] | None = None,
     document_diagnostics: dict[str, Any] | None = None,
     lang: str = "en",
+    include_share_link: bool = True,
+    share_info: dict[str, Any] | None = None,
 ) -> bytes:
     """Generate a DOCX report from analysis results.
 
@@ -619,56 +655,58 @@ def export_report_to_docx(
     meta.add_run("Hệ thống: " if is_vi else "System: ").bold = True
     meta.add_run("CITRA — Kiểm tra trích dẫn học thuật" if is_vi else "CITRA Academic Citation Checker")
 
-    # Digital Verification Receipt — Task 6.2
-    from integrity_checker.api.routes.essays import create_essay_share_token
+    # Digital Verification Receipt — Task 6.2 (opt-out via include_share_link=False)
+    if include_share_link:
+        if share_info is None:
+            from integrity_checker.api.routes.essays import create_essay_share_token
 
-    share_info = create_essay_share_token(int(essay_id or 1))
-    receipt_id = str(share_info["receipt_id"])
-    sig_prefix = str(share_info.get("signature_prefix") or "")
-    verification_url = str(
-        share_info.get("verification_url")
-        or f"https://citra.io.vn/verify/share/{share_info['share_token']}"
-    )
+            share_info = create_essay_share_token(int(essay_id or 1))
+        receipt_id = str(share_info["receipt_id"])
+        sig_prefix = str(share_info.get("signature_prefix") or "")
+        verification_url = str(
+            share_info.get("verification_url")
+            or f"https://citra.io.vn/verify/share/{share_info['share_token']}"
+        )
 
-    doc.add_heading(
-        "Chứng nhận kiểm tra trích dẫn CITRA" if is_vi else "CITRA Digital Verification Receipt",
-        level=2,
-    )
-    receipt_summary_p = doc.add_paragraph()
-    r_rec_lbl = receipt_summary_p.add_run("Mã chứng nhận: " if is_vi else "Receipt ID: ")
-    r_rec_lbl.bold = True
-    receipt_summary_p.add_run(f"{receipt_id}  |  ")
-    r_url_lbl = receipt_summary_p.add_run("Liên kết xác thực: " if is_vi else "Verification URL: ")
-    r_url_lbl.bold = True
-    receipt_summary_p.add_run(verification_url)
+        doc.add_heading(
+            "Chứng nhận kiểm tra trích dẫn CITRA" if is_vi else "CITRA Digital Verification Receipt",
+            level=2,
+        )
+        receipt_summary_p = doc.add_paragraph()
+        r_rec_lbl = receipt_summary_p.add_run("Mã chứng nhận: " if is_vi else "Receipt ID: ")
+        r_rec_lbl.bold = True
+        receipt_summary_p.add_run(f"{receipt_id}  |  ")
+        r_url_lbl = receipt_summary_p.add_run("Liên kết xác thực: " if is_vi else "Verification URL: ")
+        r_url_lbl.bold = True
+        receipt_summary_p.add_run(verification_url)
 
-    receipt_table = doc.add_table(rows=5, cols=2)
-    receipt_table.style = "Table Grid"
-    receipt_rows = (
-        [
-            ("Mã chứng nhận", receipt_id),
-            ("Thời gian (UTC)", utc_ts),
-            ("Điểm toàn vẹn (CIS)", f"{cis_score:.2f}%"),
-            ("Mã xác thực", sig_prefix),
-            ("Liên kết xác thực", verification_url),
-        ]
-        if is_vi
-        else [
-            ("Receipt ID", receipt_id),
-            ("UTC Timestamp", utc_ts),
-            ("CIS Score", f"{cis_score:.2f}%"),
-            ("HMAC-SHA256 Signature Prefix", sig_prefix),
-            ("Verification URL", verification_url),
-        ]
-    )
-    for r_idx, (r_label, r_val) in enumerate(receipt_rows):
-        row = receipt_table.rows[r_idx]
-        row.cells[0].text = r_label
-        row.cells[1].text = r_val
-        _set_cell_background(row.cells[0], "EEF2FF")
-        for paragraph in row.cells[0].paragraphs:
-            for run in paragraph.runs:
-                run.font.bold = True
+        receipt_table = doc.add_table(rows=5, cols=2)
+        receipt_table.style = "Table Grid"
+        receipt_rows = (
+            [
+                ("Mã chứng nhận", receipt_id),
+                ("Thời gian (UTC)", utc_ts),
+                ("Điểm toàn vẹn (CIS)", f"{cis_score:.2f}%"),
+                ("Mã xác thực", sig_prefix),
+                ("Liên kết xác thực", verification_url),
+            ]
+            if is_vi
+            else [
+                ("Receipt ID", receipt_id),
+                ("UTC Timestamp", utc_ts),
+                ("CIS Score", f"{cis_score:.2f}%"),
+                ("HMAC-SHA256 Signature Prefix", sig_prefix),
+                ("Verification URL", verification_url),
+            ]
+        )
+        for r_idx, (r_label, r_val) in enumerate(receipt_rows):
+            row = receipt_table.rows[r_idx]
+            row.cells[0].text = r_label
+            row.cells[1].text = r_val
+            _set_cell_background(row.cells[0], "EEF2FF")
+            for paragraph in row.cells[0].paragraphs:
+                for run in paragraph.runs:
+                    run.font.bold = True
 
     # CIS Score Section
     doc.add_heading(
@@ -1471,7 +1509,8 @@ def export_auto_healed_docx(
     if original_docx_path:
         orig_path = Path(original_docx_path)
         if (
-            orig_path.is_file()
+            not orig_path.is_symlink()
+            and orig_path.is_file()
             and orig_path.suffix.lower() == ".docx"
             and _docx_xml_is_safe(str(orig_path))
         ):

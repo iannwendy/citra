@@ -225,7 +225,7 @@ _VN_SUBLAW_RE = re.compile(
     r"^(?P<doc_type>Nghị\s+định|Thông\s+tư(?:\s+liên\s+tịch)?|Quyết\s+định"
     r"|Nghị\s+quyết(?:\s+liên\s+tịch)?|Chỉ\s+thị|Sắc\s+lệnh|Bản\s+án|Án\s+lệ"
     r"|Công\s+văn|Kết\s+luận|Văn\s+bản\s+hợp\s+nhất|Thông\s+báo)\s+"
-    r"(?:số\s*:?\s*)?(?P<doc_code>\d+\s*(?:[/\-–]\s*[0-9A-ZĐƯa-zđư\-–/]+)+)",
+    r"(?:số\s*:?\s*)?(?P<doc_code>\d{1,6}(?:\s*[/\-–]\s*[0-9A-ZĐƯa-zđư]{1,24}){1,6})",
     re.IGNORECASE,
 )
 

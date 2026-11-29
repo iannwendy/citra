@@ -807,13 +807,47 @@ class HybridMLScorer:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> HybridMLScorer:
+        if not isinstance(data, dict):
+            raise ValueError("HybridMLScorer weights payload must be a JSON object")
+        classes = list(data.get("classes") or cls.CLASSES)
+        weights = data.get("weights")
+        bias = data.get("bias")
+        alpha = float(data.get("symbolic_blend_alpha", 0.72))
+        if not math.isfinite(alpha) or not (0.0 <= alpha <= 1.0):
+            raise ValueError(f"Invalid symbolic_blend_alpha: {alpha!r}")
+
+        if weights is not None:
+            if not isinstance(weights, list) or len(weights) != len(classes):
+                raise ValueError("Invalid weights matrix row count")
+            validated_weights: list[list[float]] = []
+            for row in weights:
+                if not isinstance(row, list) or len(row) != len(cls.FEATURE_NAMES):
+                    raise ValueError("Invalid weights matrix feature column count")
+                parsed_row = [float(v) for v in row]
+                if not all(math.isfinite(v) for v in parsed_row):
+                    raise ValueError("Non-finite value in weights matrix")
+                validated_weights.append(parsed_row)
+            weights = validated_weights
+
+        if bias is not None:
+            if not isinstance(bias, list) or len(bias) != len(classes):
+                raise ValueError("Invalid bias vector length")
+            parsed_bias = [float(b) for b in bias]
+            if not all(math.isfinite(b) for b in parsed_bias):
+                raise ValueError("Non-finite value in bias vector")
+            bias = parsed_bias
+
         platt_data = data.get("platt_calibrator") or {}
+        platt = PlattCalibrator.from_dict(platt_data)
+        if not (math.isfinite(platt.a) and math.isfinite(platt.b)):
+            raise ValueError("Non-finite Platt calibrator parameters")
+
         return cls(
-            weights=data.get("weights"),
-            bias=data.get("bias"),
-            classes=data.get("classes") or cls.CLASSES,
-            platt=PlattCalibrator.from_dict(platt_data),
-            symbolic_blend_alpha=float(data.get("symbolic_blend_alpha", 0.72)),
+            weights=weights,
+            bias=bias,
+            classes=classes,
+            platt=platt,
+            symbolic_blend_alpha=alpha,
             training_metadata=data.get("training_metadata") or {},
         )
 
@@ -837,6 +871,11 @@ class HybridMLScorer:
         if target.exists():
             try:
                 return cls.load(target)
-            except Exception:
+            except Exception as exc:  # noqa: BLE001
+                from integrity_checker.logging import get_logger
+
+                get_logger(__name__).warning(
+                    f"Failed to load HybridMLScorer weights from {target.name} ({exc}); falling back to analytical defaults."
+                )
                 return cls()
         return cls()

@@ -445,9 +445,17 @@ class ArxivClient(BaseScholarClient):
 
     @classmethod
     def _parse_atom_entries(cls, xml_text: str) -> list[SourceCandidate]:
+        if len(xml_text.encode("utf-8", errors="ignore")) > 5 * 1024 * 1024:
+            logger.warning("arXiv XML response exceeded 5MB size cap")
+            return []
         try:
             # Remote (untrusted) XML: defusedxml blocks entity expansion / XXE.
-            root = safe_fromstring(xml_text, forbid_dtd=True)
+            root = safe_fromstring(
+                xml_text,
+                forbid_dtd=True,
+                forbid_entities=True,
+                forbid_external=True,
+            )
         except (ParseError, DefusedXmlException) as exc:
             logger.warning(f"arXiv XML parse error: {exc}")
             return []
