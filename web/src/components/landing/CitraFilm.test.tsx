@@ -107,4 +107,108 @@ describe('CitraFilm 90s · 120fps hybrid ladder & landing section', () => {
       expect(fs.statSync(abs).size, `empty asset: ${abs}`).toBeGreaterThan(10_000);
     }
   });
+
+  it('mounts toggleable vi and en WebVTT subtitle tracks on play, defaulting vi on when lang="vi" and all tracks off when lang="en"', () => {
+    const playStub = vi
+      .spyOn(HTMLMediaElement.prototype, 'play')
+      .mockImplementation(() => Promise.resolve());
+
+    const assertTracks = (video: HTMLVideoElement, expectViDefault: boolean) => {
+      const tracks = Array.from(video.querySelectorAll('track'));
+      expect(tracks).toHaveLength(2);
+
+      const viTrack = tracks.find((t) => t.getAttribute('srclang') === 'vi');
+      const enTrack = tracks.find((t) => t.getAttribute('srclang') === 'en');
+      expect(viTrack).toBeTruthy();
+      expect(enTrack).toBeTruthy();
+
+      expect(viTrack!.getAttribute('src')).toBe('/media/citra-film-v2/subtitles-vi.vtt');
+      expect(viTrack!.getAttribute('kind')).toBe('subtitles');
+      expect(viTrack!.getAttribute('label')).toBe('Tiếng Việt');
+      expect(viTrack!.hasAttribute('default')).toBe(expectViDefault);
+      expect(viTrack!.default).toBe(expectViDefault);
+
+      expect(enTrack!.getAttribute('src')).toBe('/media/citra-film-v2/subtitles-en.vtt');
+      expect(enTrack!.getAttribute('kind')).toBe('subtitles');
+      expect(enTrack!.getAttribute('label')).toBe('English');
+      expect(enTrack!.hasAttribute('default')).toBe(false);
+      expect(enTrack!.default).toBe(false);
+    };
+
+    try {
+      const { unmount } = render(<SolvaFilmSection lang="vi" />);
+      fireEvent.click(screen.getByTestId('citra-film-play'));
+      assertTracks(screen.getByLabelText('Xem phim giới thiệu CITRA') as HTMLVideoElement, true);
+      unmount();
+
+      render(<SolvaFilmSection lang="en" />);
+      fireEvent.click(screen.getByTestId('citra-film-play'));
+      assertTracks(screen.getByLabelText('Watch the CITRA film') as HTMLVideoElement, false);
+    } finally {
+      playStub.mockRestore();
+    }
+  });
+
+  it('ships valid, non-overlapping cinema-paced WebVTT subtitle files for both vi and en on disk', () => {
+    const publicDir = path.resolve(__dirname, '../../../public');
+    const silentBreaths: Array<[number, number]> = [
+      [3.2, 3.65],
+      [24.5, 25.0],
+    ];
+    const parseVttSec = (stamp: string): number => {
+      const m = /^(?:(\d{2}):)?(\d{2}):(\d{2}\.\d{3})$/.exec(stamp);
+      expect(m, `invalid WebVTT timestamp: "${stamp}"`).not.toBeNull();
+      const hours = Number(m![1] ?? '0');
+      const mins = Number(m![2]);
+      const secs = Number(m![3]);
+      expect(mins).toBeLessThan(60);
+      expect(secs).toBeLessThan(60);
+      return hours * 3600 + mins * 60 + secs;
+    };
+
+    for (const rel of ['media/citra-film-v2/subtitles-vi.vtt', 'media/citra-film-v2/subtitles-en.vtt']) {
+      const abs = path.join(publicDir, rel);
+      expect(fs.existsSync(abs), `missing subtitle file: ${abs}`).toBe(true);
+      const raw = fs.readFileSync(abs, 'utf8').replace(/\r\n/g, '\n').trim();
+      expect(raw.length).toBeGreaterThan(0);
+      expect(raw.startsWith('WEBVTT\n\n')).toBe(true);
+
+      const blocks = raw
+        .slice('WEBVTT'.length)
+        .trim()
+        .split(/\n{2,}/)
+        .filter((b) => !b.startsWith('NOTE'));
+      expect(blocks.length).toBeGreaterThanOrEqual(15);
+
+      let prevEnd = 0;
+      for (const block of blocks) {
+        const lines = block.split('\n').map((l) => l.trimEnd());
+        const timingIdx = lines[0]?.includes('-->') ? 0 : 1;
+        const timingLine = lines[timingIdx] ?? '';
+        const match = /^(\S+)\s+-->\s+(\S+)(?:\s+.*)?$/.exec(timingLine);
+        expect(match, `invalid cue timing line in ${rel}: "${timingLine}"`).not.toBeNull();
+
+        const start = parseVttSec(match![1]);
+        const end = parseVttSec(match![2]);
+        expect(start).toBeGreaterThanOrEqual(0);
+        expect(end).toBeLessThanOrEqual(88.5);
+        expect(start).toBeLessThan(end);
+        expect(prevEnd).toBeLessThanOrEqual(start);
+        for (const [bStart, bEnd] of silentBreaths) {
+          expect(
+            end <= bStart || start >= bEnd,
+            `cue [${start}, ${end}] overlaps silent breath [${bStart}, ${bEnd}] in ${rel}`,
+          ).toBe(true);
+        }
+        prevEnd = end;
+
+        const textLines = lines.slice(timingIdx + 1).filter((l) => l.trim().length > 0);
+        expect(textLines.length).toBeGreaterThanOrEqual(1);
+        expect(textLines.length).toBeLessThanOrEqual(2);
+        for (const textLine of textLines) {
+          expect(textLine.length, `cue line too long in ${rel}: "${textLine}"`).toBeLessThanOrEqual(46);
+        }
+      }
+    }
+  });
 });

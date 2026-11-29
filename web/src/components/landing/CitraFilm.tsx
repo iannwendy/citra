@@ -459,7 +459,23 @@ function CitraFilmPlayer({ lang }: { lang: Lang }) {
             setMode('ended');
           }}
           className="absolute inset-0 w-full h-full bg-[#FAF8F3] object-contain"
-        />
+        >
+          <track
+            key={`vi-${lang}`}
+            kind="subtitles"
+            src={`${FILM_MEDIA_BASE}/subtitles-vi.vtt`}
+            srcLang="vi"
+            label="Tiếng Việt"
+            default={lang === 'vi'}
+          />
+          <track
+            key={`en-${lang}`}
+            kind="subtitles"
+            src={`${FILM_MEDIA_BASE}/subtitles-en.vtt`}
+            srcLang="en"
+            label="English"
+          />
+        </video>
       )}
 
       {mode === 'poster' && warm && filmSrc && (

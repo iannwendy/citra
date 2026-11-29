@@ -1,0 +1,92 @@
+WEBVTT
+
+00:00.250 --> 00:03.100
+A thesis bibliography.
+At first glance, every entry looks real.
+
+00:03.700 --> 00:06.650
+[3] Kowalski (2024) looks authentic.
+In truth, it doesn't exist.
+
+00:06.850 --> 00:08.500
+CITRA — Verify every citation.
+Trace every source.
+
+00:08.750 --> 00:12.850
+Upload thesis_2026.pdf — 24 references
+across 12 styles and VN Legal.
+
+00:13.050 --> 00:17.350
+Three key citations queued for audit:
+Vaswani (2017), Devlin (2018), Kowalski.
+
+00:17.550 --> 00:19.650
+Checking 15+ libraries: ACL 128K, Crossref,
+OpenAlex, arXiv, Retraction Watch, Wayback.
+
+00:19.700 --> 00:21.700
+[1] Vaswani verified. [2] Devlin shows
+year drift (2018 → 2019). [3] escalates.
+
+00:21.850 --> 00:24.450
+[3] Kowalski (2024): 0 / 15+ libraries.
+Zero canonical match across any archive.
+
+00:25.050 --> 00:30.000
+Verdict: AI hallucination.
+Opening the Explainable Forensic Inspector.
+
+00:30.250 --> 00:35.200
+Rule R-FABRICATED-DOI flags [3]: fake
+10.9999 prefix and 0.00 title/author match.
+
+00:35.450 --> 00:40.400
+[2] Devlin diff: 2018 → 2019, arXiv draft
+to NAACL-HLT 2019 via Crossref & ACL.
+
+00:40.650 --> 00:45.300
+Source abstract matches the thesis claim:
+BERT claim verified as Supported.
+
+00:45.550 --> 00:47.900
+Five-stage Neuro-Symbolic trace:
+transparent evidence, no black box.
+
+00:48.050 --> 00:49.950
+Every verified source repaired.
+Every fabricated one removed.
+
+00:50.100 --> 00:54.250
+One-click Auto-Remediation Studio:
+APA 7th, IEEE, Harvard · TDTU, and BibTeX.
+
+00:54.450 --> 00:59.450
+[2] Devlin repaired in place to 2019;
+[3] Kowalski struck and removed cleanly.
+
+00:59.650 --> 01:03.350
+Export thesis_2026_healed.docx:
+23 verified, 1 repaired, 1 removed, logged.
+
+01:03.600 --> 01:07.850
+Faculty Cohort workspace: 42 students,
+42 submissions, cohort avg CIS 91.4.
+
+01:08.050 --> 01:12.850
+Hallucination Radar flags fake [3] Kowalski
+across 3 essays: Minh N., Linh T., Huy P.
+
+01:13.050 --> 01:17.350
+Retracted & fake URL stress test: Pure ML
+drops to 57.33%; CITRA 68 rules hold 99.96%.
+
+01:17.550 --> 01:21.100
+120,000 papers audited · 99.67% accuracy.
+Zero false accusations · 128,000 indexed.
+
+01:21.300 --> 01:25.800
+Every claim traceable.
+Verified against primary scholarly records.
+
+01:26.050 --> 01:28.400
+CITRA · citra.io.vn
