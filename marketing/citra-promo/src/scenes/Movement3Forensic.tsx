@@ -108,10 +108,17 @@ export const Movement3Forensic: React.FC<MovementProps> = ({ tSec }) => {
   const lightX = lerp(-2, 5, clamp01((t - BEAT_3_1.start) / movementSpan));
   const lightY = lerp(0, 3, clamp01((t - BEAT_3_1.start) / movementSpan));
 
-  // --- Beat 3.1 -> 3.2 Camera Push Transition (`29.85s – 30.50s`) ---
+  // --- Beat 3.1 Selection Causality, Subtle Push & 3.1 -> 3.2 Camera Push Transition ---
   const showSplitPane = t <= BEAT_3_2.start + 0.32;
+  const kowalskiSelectU = progress(t, BEAT_3_1.start + 1.50, 0.34, 'land'); // 27.10 -> 27.44s as cursor lands
+  const splitVerdictLockU = progress(t, BEAT_3_1.start + 2.75, 0.34, 'snap'); // 28.35 -> 28.69s verdict lock
+  const splitDriftPushScale = lerp(
+    1.0,
+    1.03,
+    progress(t, BEAT_3_1.start + 1.80, BEAT_3_2.start - 0.35 - (BEAT_3_1.start + 1.80), 'heavy'),
+  );
   const splitOutU = progress(t, BEAT_3_2.start - 0.35, 0.48, 'leave');
-  const splitPushScale = lerp(1.0, 1.24, splitOutU);
+  const splitPushScale = splitDriftPushScale * lerp(1.0, 1.24, splitOutU);
   const splitPushX = lerp(0, -180, splitOutU);
   const splitOpacity = 1 - clamp01((splitOutU - 0.38) / 0.62);
 
@@ -137,6 +144,8 @@ export const Movement3Forensic: React.FC<MovementProps> = ({ tSec }) => {
   const traceExitOpacity = 1 - clamp01((traceExitU - 0.58) / 0.42);
 
   // Interior cross-dissolve alphas inside the single morphing container
+  const switcherAlpha =
+    clamp01(panelEnterU) * (1 - clamp01((morph33to34U - 0.12) / 0.36));
   const reasoningAlpha =
     clamp01(panelEnterU) * (1 - clamp01((morph32to33U - 0.12) / 0.36));
   const diffAlpha =
@@ -307,7 +316,8 @@ export const Movement3Forensic: React.FC<MovementProps> = ({ tSec }) => {
                   </div>
 
                   {CITATIONS.map((cit, idx) => {
-                    const isSelected = cit.id === '3';
+                    const isTarget = cit.id === '3';
+                    const isHighlighted = isTarget && kowalskiSelectU > 0.25;
                     const itemU = progress(t, BEAT_3_1.start + 0.08 + reactSec(idx), 0.28, 'land');
                     const badgeStyle =
                       cit.status === 'VERIFIED'
@@ -322,15 +332,19 @@ export const Movement3Forensic: React.FC<MovementProps> = ({ tSec }) => {
                         style={{
                           opacity: itemU,
                           transform: `translate3d(0, ${((1 - itemU) * 12).toFixed(2)}px, 0)`,
-                          backgroundColor: isSelected ? '#FDF6F5' : C.paper,
-                          border: isSelected
-                            ? '1.5px solid rgba(184, 50, 39, 0.46)'
+                          backgroundColor: isTarget
+                            ? `rgba(253, 246, 245, ${lerp(0.25, 1, kowalskiSelectU).toFixed(3)})`
+                            : C.paper,
+                          border: isHighlighted
+                            ? `1.5px solid rgba(184, 50, 39, ${lerp(0.18, 0.46, kowalskiSelectU).toFixed(3)})`
                             : `1px solid ${C.line}`,
-                          borderLeft: isSelected ? `4px solid ${C.vermilion}` : `1px solid ${C.line}`,
+                          borderLeft: isHighlighted
+                            ? `4px solid rgba(184, 50, 39, ${lerp(0.25, 1, kowalskiSelectU).toFixed(3)})`
+                            : `1px solid ${C.line}`,
                           borderRadius: 14,
                           padding: '20px 22px',
-                          boxShadow: isSelected
-                            ? `0 10px 26px -12px rgba(184, 50, 39, 0.22)`
+                          boxShadow: isHighlighted
+                            ? `0 10px 26px -12px rgba(184, 50, 39, ${(0.22 * kowalskiSelectU).toFixed(3)})`
                             : 'none',
                         }}
                       >
@@ -346,7 +360,7 @@ export const Movement3Forensic: React.FC<MovementProps> = ({ tSec }) => {
                             style={{
                               fontFamily: F.sans,
                               fontSize: 23,
-                              fontWeight: isSelected ? 700 : 600,
+                              fontWeight: isHighlighted ? 700 : 600,
                               color: C.ink,
                             }}
                           >
@@ -441,6 +455,8 @@ export const Movement3Forensic: React.FC<MovementProps> = ({ tSec }) => {
                           border: `1px solid rgba(184, 50, 39, 0.35)`,
                           padding: '7px 15px',
                           borderRadius: 9,
+                          opacity: clamp01(splitVerdictLockU / 0.35),
+                          transform: `scale(${lerp(1.12, 1.0, splitVerdictLockU).toFixed(4)})`,
                         }}
                       >
                         {kowalski.guardrailRule}
@@ -455,6 +471,7 @@ export const Movement3Forensic: React.FC<MovementProps> = ({ tSec }) => {
                       lineHeight: 1.38,
                       color: C.inkSoft,
                       marginTop: 22,
+                      opacity: clamp01(0.45 + 0.55 * kowalskiSelectU),
                     }}
                   >
                     {kowalski.title}
@@ -465,12 +482,13 @@ export const Movement3Forensic: React.FC<MovementProps> = ({ tSec }) => {
                       fontSize: 20,
                       color: C.muted,
                       marginTop: 8,
+                      opacity: clamp01(0.45 + 0.55 * kowalskiSelectU),
                     }}
                   >
                     {kowalski.authors} ({kowalski.year}) · doi:{kowalski.doi}
                   </div>
 
-                  {/* Preview Forensic Checks */}
+                  {/* Preview Forensic Checks (populate after cursor locks [3] at ~27.4s) */}
                   <div
                     style={{
                       display: 'flex',
@@ -480,7 +498,7 @@ export const Movement3Forensic: React.FC<MovementProps> = ({ tSec }) => {
                     }}
                   >
                     {(kowalski.forensicReasons ?? []).map((reason, idx) => {
-                      const rowU = progress(t, BEAT_3_1.start + 0.65 + reactSec(idx), 0.34, 'land');
+                      const rowU = progress(t, BEAT_3_1.start + 1.85 + reactSec(idx), 0.34, 'land');
                       return (
                         <div
                           key={reason}
@@ -523,10 +541,23 @@ export const Movement3Forensic: React.FC<MovementProps> = ({ tSec }) => {
                       fontFamily: F.sans,
                       fontSize: 20,
                       color: C.muted,
+                      opacity: clamp01(splitVerdictLockU / 0.4),
+                      transform: `translate3d(0, ${((1 - splitVerdictLockU) * 8).toFixed(2)}px, 0)`,
                     }}
                   >
                     <span>Neuro-Symbolic Verdict · Deterministic Guardrail Match</span>
-                    <span style={{ fontFamily: F.mono, fontWeight: 700, color: C.vermilion }}>
+                    <span
+                      style={{
+                        fontFamily: F.mono,
+                        fontWeight: 700,
+                        color: C.vermilion,
+                        backgroundColor: C.vermilionSoft,
+                        padding: '6px 14px',
+                        borderRadius: 8,
+                        border: '1px solid rgba(184, 50, 39, 0.3)',
+                        transform: `scale(${lerp(1.1, 1.0, splitVerdictLockU).toFixed(4)})`,
+                      }}
+                    >
                       Remove Fabricated
                     </span>
                   </div>
@@ -591,8 +622,8 @@ export const Movement3Forensic: React.FC<MovementProps> = ({ tSec }) => {
                   position: 'relative',
                 }}
               >
-                {/* Shared Reference Switcher Track for Beats 3.2 & 3.3 */}
-                {(reasoningAlpha > 0.01 || diffAlpha > 0.01) && (
+                {/* Shared Reference Switcher Track anchored solid across Beats 3.2 & 3.3 */}
+                {morph33to34U < 0.48 && switcherAlpha > 0.01 && (
                   <div
                     style={{
                       position: 'absolute',
@@ -608,7 +639,7 @@ export const Movement3Forensic: React.FC<MovementProps> = ({ tSec }) => {
                       gridTemplateColumns: '1fr 1fr 1fr',
                       gap: 8,
                       boxSizing: 'border-box',
-                      opacity: clamp01(reasoningAlpha + diffAlpha),
+                      opacity: switcherAlpha,
                     }}
                   >
                     {/* Tab 1: [1] Vaswani */}
