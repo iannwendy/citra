@@ -1,7 +1,7 @@
 {
   "name": "citra-promo",
   "private": true,
-  "version": "2.0.0",
+  "version": "3.0.0",
   "type": "module",
   "scripts": {
     "studio": "remotion studio",
@@ -9,10 +9,15 @@
     "typecheck": "tsc --noEmit",
     "music": "../../.venv/bin/python audio/make_music.py",
     "capture": "node capture/capture.mjs",
+    "render:poster": "remotion still CitraPoster out/poster.png --scale=1.3333333333333333 --props='{\"grain\":false}'",
+    "render:teaser": "remotion render CitraTeaser out/teaser_1080p30.mp4 --codec=h264 --crf=18 --image-format=jpeg --jpeg-quality=92 --props='{\"grain\":false}'",
+    "render:draft30": "remotion render CitraPromo out/draft_1080p30.mp4 --every-nth-frame=4 --codec=h264 --crf=18 --image-format=jpeg --jpeg-quality=90 --audio-codec=aac --audio-bitrate=192k --props='{\"grain\":false}'",
     "render:web-master": "remotion render CitraPromo out/web_master_1440p120.mp4 --scale=1.3333333333333333 --props='{\"grain\":false}' --codec=h264 --crf=10 --x264-preset=medium --image-format=jpeg --jpeg-quality=98 --audio-codec=aac --audio-bitrate=320k",
     "render:1080p120": "remotion render CitraPromo out/CITRA_Promo_1080p120.mp4 --props='{\"grain\":false}' --codec=h264 --crf=16 --x264-preset=medium --image-format=jpeg --jpeg-quality=98 --audio-codec=aac --audio-bitrate=320k",
     "render:1440p120": "remotion render CitraPromo out/CITRA_Promo_90s_120fps.mp4 --scale=1.3333333333333333 --props='{\"grain\":false}' --codec=h264 --crf=14 --x264-preset=medium --image-format=jpeg --jpeg-quality=100 --audio-codec=aac --audio-bitrate=320k",
     "render:4k120": "remotion render CitraPromo out/CITRA_Promo_4K120.mp4 --scale=2 --props='{\"grain\":false}' --codec=h264 --crf=15 --x264-preset=medium --image-format=jpeg --jpeg-quality=100 --audio-codec=aac --audio-bitrate=320k",
+    "audit": "../../.venv/bin/python scripts/audit_film.py --video out/draft_1080p30.mp4 --poster out/poster.png --teaser out/teaser_1080p30.mp4 --out out/qa",
+    "audit:master": "../../.venv/bin/python scripts/audit_film.py --video out/web_master_1440p120.mp4 --poster out/poster.png --teaser out/teaser_1080p30.mp4 --out out/qa-master",
     "encode:web": "bash scripts/encode_web.sh"
   },
   "dependencies": {

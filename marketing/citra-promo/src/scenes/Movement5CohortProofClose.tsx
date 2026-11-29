@@ -232,8 +232,8 @@ export const Movement5CohortProofClose: React.FC<MovementProps> = ({ tSec }) => 
   const pullbackEnterU = progress(t, pullbackStart, 1.15, 'land');
   const pullbackScale = lerp(1.06, 1.0, pullbackEnterU);
 
-  // Continuous gentle optical push across Beat 5.5 seal (`83.5 -> 85.75s`), yielding cleanly by `85.98s`
-  const sealExitU = progress(t, BEAT_5_6.start - 0.36, 0.34, 'leave');
+  // Continuous gentle optical push across Beat 5.5 seal (`83.5 -> 85.75s`), overlapping Beat 5.6 (`85.82 -> 86.14s`)
+  const sealExitU = progress(t, BEAT_5_6.start - 0.18, 0.32, 'whip');
   const sealDriftU = clamp01((t - (BEAT_5_5.start + 2.30)) / (BEAT_5_6.start - 0.25 - (BEAT_5_5.start + 2.30)));
   const sealBreathScale = lerp(0.985, 1.015, sealDriftU) * lerp(1.0, 0.78, sealExitU);
   const sealDriftY = lerp(5, -5, sealDriftU);
@@ -242,29 +242,31 @@ export const Movement5CohortProofClose: React.FC<MovementProps> = ({ tSec }) => 
   // --- Shared Sunlit Botanical World across Beat 5.5 Pullback & Beat 5.6 Endcard (`83.00s – 90.0s`) ---
   // Every dynamic curve is STRICTLY clamped at `RESOLVE_AT_SEC` (`88.75s`) so `88.75–90.0s`
   // measures as an exact `1.25s` pixel-settled hold (Gate G3 PASS).
+  const endcardEnterStart = BEAT_5_6.start - 0.06; // 85.94s -> 86.34s unified arrival overlapping Beat 5.5 exit
+  const endcardEnterDur = 0.40;
   const showBotanicalEndWorld = t >= pullbackStart;
   const botanicalDriftProgress = clamp01((t - pullbackStart) / (RESOLVE_AT_SEC - pullbackStart));
-  const veilLiftU = clamp01((t - BEAT_5_6.start) / (RESOLVE_AT_SEC - BEAT_5_6.start));
+  const veilLiftU = clamp01((t - endcardEnterStart) / (RESOLVE_AT_SEC - endcardEnterStart));
   const botanicalVeilOpacity = lerp(0.28, 0.14, veilLiftU);
 
-  // --- Beat 5.6: Unified CITRA Mark + Domain Arrival (`86.0s – 88.75s`) + Hold (`88.75s – 90.0s`) ---
-  const showEndcardLockup = t >= BEAT_5_6.start - 0.02;
-  const plaqueEnterU = progress(t, BEAT_5_6.start - 0.02, 0.28, 'land');
+  // --- Beat 5.6: Unified CITRA Mark + Domain Arrival (`85.94s – 88.75s`) + Hold (`88.75s – 90.0s`) ---
+  const showEndcardLockup = t >= endcardEnterStart;
+  const plaqueEnterU = progress(t, endcardEnterStart, endcardEnterDur, 'land');
   const plaqueScale = lerp(0.96, 1.0, plaqueEnterU);
 
-  // Unified `[CITRA Icon] CITRA` lockup arrives together (`86.00 -> 87.45s`, zero lopsided icon-only card)
-  const logoDecelU = progress(t, BEAT_5_6.start, 1.45, 'land');
+  // Unified `[CITRA Icon] CITRA` lockup arrives right with the card (`85.94 -> 86.34s`, zero empty frosted shell)
+  const logoDecelU = progress(t, endcardEnterStart, 1.45, 'land');
   const lockupScale = lerp(1.32, 1.0, logoDecelU);
-  const lockupOpacity = clamp01((t - BEAT_5_6.start) / 0.20);
+  const lockupOpacity = plaqueEnterU;
 
-  const wordmarkU = progress(t, BEAT_5_6.start, 1.35, 'land');
+  const wordmarkU = progress(t, endcardEnterStart, 1.35, 'land');
   const wordmarkTracking = lerp(0.015, -0.025, wordmarkU);
 
-  // Visual Group 2 (`citra.io.vn`) emerges right with the card and settles smoothly up to `RESOLVE_AT_SEC` (`88.75s`)
-  const domainSpan = Math.max(0.1, RESOLVE_AT_SEC - BEAT_5_6.start); // 86.00 -> 88.75s
-  const domainLinearU = clamp01((t - BEAT_5_6.start) / domainSpan);
+  // Visual Group 2 (`citra.io.vn`) emerges right with the card (`85.94 -> 86.34s`) and settles smoothly up to `RESOLVE_AT_SEC` (`88.75s`)
+  const domainSpan = Math.max(0.1, RESOLVE_AT_SEC - endcardEnterStart); // 85.94 -> 88.75s
+  const domainLinearU = clamp01((t - endcardEnterStart) / domainSpan);
   const domainEase = 1 - Math.pow(1 - domainLinearU, 1.45);
-  const domainOpacity = clamp01((t - BEAT_5_6.start) / 0.28);
+  const domainOpacity = plaqueEnterU;
   const domainTranslateY = lerp(8, 0, domainEase);
   const domainTracking = lerp(0.045, 0.015, domainEase);
   const group1CenterOffsetY = lerp(8, 0, domainEase);

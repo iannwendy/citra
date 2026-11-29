@@ -1,13 +1,26 @@
 #!/usr/bin/env bash
-# Encode the grain-free 1440p120 master into hybrid 120fps + 60fps web delivery variants for citra.io.vn:
+# Encode the grain-free 1440p120 master, 1080p30 periodic CitraTeaser loop, and 1440p CitraPoster
+# into the 16-asset hybrid 120fps + 60fps web delivery ladder for citra.io.vn:
 #   - High-Refresh ProMotion / 120Hz Tier: 1440p120 AV1 · 1080p120 AV1 · 1080p120 H.264 (Level 5.1)
 #   - Universal Hardware-Safe 60Hz Tier:   1440p60 AV1  · 1080p60 AV1/HEVC/H.264 · 720p60 AV1/H.264
-#   - 4.0s Muted 30fps Teaser Loop (66.0s–70.0s 3D Spatial Bento reveal) + AVIF/WebP/JPG Posters (13.2s)
+#   - 4.0s Periodic Muted 30fps Teaser Loop (CitraTeaser) + AVIF/WebP/JPG Posters (CitraPoster)
+# Preserves existing bilingual WebVTT tracks (subtitles-vi.vtt, subtitles-en.vtt) in $OUT.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 SRC=${SRC:-out/web_master_1440p120.mp4}
+TEASER_SRC=${TEASER_SRC:-out/teaser_1080p30.mp4}
+POSTER_SRC=${POSTER_SRC:-out/poster.png}
 OUT=${1:-../../web/public/media/citra-film-v2}
+
+for required in "$SRC" "$TEASER_SRC" "$POSTER_SRC"; do
+  if [ ! -f "$required" ]; then
+    echo "ERROR: Required input asset not found: $required" >&2
+    echo "Hint: run 'npm run render:poster && npm run render:teaser && npm run render:web-master' first." >&2
+    exit 1
+  fi
+done
+
 FF="ffmpeg -hide_banner -loglevel error -y"
 mkdir -p "$OUT"
 
@@ -42,25 +55,73 @@ enc film-1080p.hevc.mp4 -i "$SRC" $S1080 $HEVC60 -crf 28 $COMMON60 $AUDIO
 enc film-1080p.h264.mp4 -i "$SRC" $S1080 $H264   -level 4.2 -crf 25 -maxrate 5M -bufsize 10M $COMMON60 $AUDIO
 enc film-720p.h264.mp4  -i "$SRC" $S720  $H264   -level 3.2 -crf 26 -maxrate 2500k -bufsize 5M $COMMON60 $AUDIO
 
-# ---- Teaser: 66.0s–70.0s 3D Spatial Bento Matrix, muted 30fps loop --------------
+# ---- Teaser: Mathematically Periodic 4.0s CitraTeaser Loop, muted 30fps --------
 TEASER="-pix_fmt yuv420p -r 30 -g 60 -movflags +faststart -map_metadata -1 -an"
-enc teaser-1080p.av1.mp4  -ss 66.0 -t 4.0 -i "$SRC" $S1080 $AV1  -crf 45 $TEASER
-enc teaser-1080p.h264.mp4 -ss 66.0 -t 4.0 -i "$SRC" $S1080 $H264 -level 4.0 -crf 27 $TEASER
+enc teaser-1080p.av1.mp4  -i "$TEASER_SRC" $S1080 $AV1  -crf 45 $TEASER
+enc teaser-1080p.h264.mp4 -i "$TEASER_SRC" $S1080 $H264 -level 4.0 -crf 27 $TEASER
 
-# ---- Responsive Posters: Brand Reveal Monument Frame (13.2s) --------------------
-$FF -ss 13.2 -i "$SRC" -frames:v 1 out/poster.png
+# ---- Responsive Posters: Dedicated CitraPoster Still (1440p source) -----------
 PY_BIN="../../.venv/bin/python"
 if [ ! -x "$PY_BIN" ]; then PY_BIN="python3"; fi
-"$PY_BIN" - "$OUT" <<'PY'
+"$PY_BIN" - "$OUT" "$POSTER_SRC" <<'PY'
 import sys
+from pathlib import Path
 from PIL import Image
-out = sys.argv[1]
-im = Image.open('out/poster.png').convert('RGB')
+
+out = Path(sys.argv[1])
+poster_src = Path(sys.argv[2])
+im = Image.open(poster_src).convert('RGB')
 for w in (2560, 1280):
-    r = im.resize((w, w * 9 // 16), Image.LANCZOS)
-    r.save(f'{out}/poster-{w}.avif', quality=58)
-    r.save(f'{out}/poster-{w}.webp', quality=80, method=6)
+    r = im.resize((w, w * 9 // 16), Image.Resampling.LANCZOS)
+    r.save(out / f'poster-{w}.avif', quality=58)
+    r.save(out / f'poster-{w}.webp', quality=80, method=6)
     if w == 1280:
-        r.save(f'{out}/poster-{w}.jpg', quality=84, optimize=True, progressive=True)
+        r.save(out / f'poster-{w}.jpg', quality=84, optimize=True, progressive=True)
+
+expected = [
+    'film-1440p-120.av1.mp4',
+    'film-1080p-120.av1.mp4',
+    'film-1080p-120.h264.mp4',
+    'film-1440p.av1.mp4',
+    'film-1080p.av1.mp4',
+    'film-720p.av1.mp4',
+    'film-1080p.hevc.mp4',
+    'film-1080p.h264.mp4',
+    'film-720p.h264.mp4',
+    'teaser-1080p.av1.mp4',
+    'teaser-1080p.h264.mp4',
+    'poster-2560.avif',
+    'poster-2560.webp',
+    'poster-1280.avif',
+    'poster-1280.webp',
+    'poster-1280.jpg',
+]
+
+min_bytes = 10_000
+max_bytes = 94_371_840  # 90 MiB GitHub push safety cap
+failures = []
+print('\n--- 16-Asset Web Delivery Ladder Verification ---')
+for name in expected:
+    p = out / name
+    if not p.is_file():
+        failures.append(f'missing: {p}')
+        continue
+    sz = p.stat().st_size
+    mb = sz / (1024 * 1024)
+    kb = sz / 1024
+    human = f'{mb:.2f} MiB' if mb >= 1.0 else f'{kb:.1f} KiB'
+    print(f'  {name:<26} {sz:>11,} bytes ({human})')
+    if sz <= min_bytes:
+        failures.append(f'too small (<= {min_bytes} bytes): {name} ({sz} bytes)')
+    if sz >= max_bytes:
+        failures.append(f'exceeds 90 MiB safety cap (>= {max_bytes} bytes): {name} ({sz} bytes)')
+
+if failures:
+    print('\nERROR: Web delivery ladder verification failed:', file=sys.stderr)
+    for msg in failures:
+        print(f'  - {msg}', file=sys.stderr)
+    sys.exit(1)
+print('All 16 web delivery assets verified (> 10,000 bytes and < 90 MiB).')
 PY
+
 ls -lh "$OUT"
