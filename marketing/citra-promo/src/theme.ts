@@ -3,48 +3,54 @@ import { loadFont as loadJakarta } from '@remotion/google-fonts/PlusJakartaSans'
 import { loadFont as loadMono } from '@remotion/google-fonts/JetBrainsMono';
 import { loadFont as loadSerif } from '@remotion/google-fonts/SourceSerif4';
 import timeline from './timeline.json';
-import { sec as secBase } from './components/motion';
+import { sec as secBase } from './components/motionKit';
 
 export const FPS = timeline.fps;
 export const sec = (s: number) => secBase(s, FPS);
 
+/**
+ * Solva Warm Editorial v3.2 Palette — 80%+ archival paper, strict semantic ink rule,
+ * one matte book-print charcoal contrast plate, zero neon/obsidian/purple accents.
+ */
 export const C = {
-  // Light Editorial Ivory Palette
+  // Primary Archival Paper World & Desk Key Light
   ivory: '#FAF8F3',
   paper: '#FFFDF9',
+  paperShade: '#F4EFE4',
   sand: '#F1EDE3',
   sandDeep: '#E5DFD1',
-  line: 'rgba(32, 31, 27, 0.10)',
-  lineStrong: 'rgba(32, 31, 27, 0.18)',
+
+  // Charcoal & Slate Editorial Ink
   ink: '#1C1B18',
   inkSoft: '#35342F',
-  muted: '#64625A',
+  muted: '#636058',
   faint: '#949186',
 
-  // Dark Obsidian Cinema Palette
-  obsidian: '#0B0E0D',
-  obsidianElevated: '#121715',
-  obsidianCard: 'rgba(20, 26, 24, 0.84)',
-  obsidianLine: 'rgba(235, 245, 240, 0.11)',
-  obsidianInk: '#F5F7F5',
-  obsidianMuted: '#9BA8A1',
+  // Matte Book-Print Charcoal Contrast Plate (Beat 4.1)
+  charcoal: '#181715',
+  charcoalInk: '#FAF8F3',
 
-  // Semantic & Brand Accents
+  // Hairlines & Warm Charcoal Contact Shadows
+  line: 'rgba(28, 27, 24, 0.09)',
+  lineStrong: 'rgba(28, 27, 24, 0.18)',
+  shadowSubtle: 'rgba(28, 27, 24, 0.05)',
+  shadowSoft: 'rgba(28, 27, 24, 0.10)',
+  shadowDeep: 'rgba(28, 27, 24, 0.14)',
+
+  // Strict Semantic Ink Rule (K1)
   forest: '#2E624A',
-  forestBright: '#36B37E',
-  emeraldGlow: '#3CE09B',
-  mint: '#E4F3EA',
-  red: '#C6372D',
-  redBright: '#F25549',
-  redSoft: '#FDECEB',
-  amber: '#C07A1A',
-  amberBright: '#F6AD3C',
-  amberSoft: '#FEF5E6',
-  violet: '#6842D6',
-  violetBright: '#9B7BFF',
-  violetSoft: '#F1ECFD',
-  cyanBright: '#38BDF8',
-};
+  mint: '#E6F0EA',
+  vermilion: '#B83227',
+  vermilionSoft: '#FBECEB',
+  ochre: '#B36B14',
+  ochreSoft: '#FDF3E4',
+
+  // Semantic Aliases
+  red: '#B83227',
+  redSoft: '#FBECEB',
+  amber: '#B36B14',
+  amberSoft: '#FDF3E4',
+} as const;
 
 const jakarta = loadJakarta('normal', {
   weights: ['400', '500', '600', '700'],
@@ -67,21 +73,25 @@ loadSerif('italic', {
 });
 
 export const F = {
-  /** English display headlines & numeric figures ONLY (Sentient is Latin-only). */
+  /** English display headlines ONLY (Sentient is Latin-only, guarded by isSentientSafe). */
   display: 'Sentient, "Source Serif 4", Georgia, serif',
-  /** Full Vietnamese + English UI, HUD subtitles & architectural labels. */
+  /** Clean UI controls, scholarly index labels & Vietnamese cohort metadata. */
   sans: jakarta.fontFamily,
-  /** Full Vietnamese + English technical badges, rule IDs & telemetry. */
+  /** Minimal rule IDs, DOIs & numeric audit counters. */
   mono: mono.fontFamily,
-  /** Full Vietnamese + English editorial serif & academic citations. */
+  /** Thesis bibliography prose & side-by-side abstract evidence quotes. */
   serif: serif.fontFamily,
-};
+} as const;
 
 if (typeof window !== 'undefined' && typeof FontFace !== 'undefined') {
   const handle = delayRender('Loading Sentient display font');
   const faces = [
-    new FontFace('Sentient', `url(${staticFile('fonts/Sentient-Light.woff2')}) format("woff2")`, { weight: '300' }),
-    new FontFace('Sentient', `url(${staticFile('fonts/Sentient-Regular.woff2')}) format("woff2")`, { weight: '400' }),
+    new FontFace('Sentient', `url(${staticFile('fonts/Sentient-Light.woff2')}) format("woff2")`, {
+      weight: '300',
+    }),
+    new FontFace('Sentient', `url(${staticFile('fonts/Sentient-Regular.woff2')}) format("woff2")`, {
+      weight: '400',
+    }),
   ];
   Promise.all(faces.map((f) => f.load()))
     .then((loaded) => {

@@ -3,149 +3,179 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  sec,
-  monotoneHermite,
-  camSplineAt,
+  CURVES,
+  cubicBezier,
+  easeRole,
+  dur,
+  reactSec,
+  progress,
+  quadBezier2D,
+  cursorPressScale,
+  morphRect,
   isSentientSafe,
   assertSentientSafe,
-  type CamKey,
-} from '../components/motion.ts';
+  sec,
+  clamp,
+  clamp01,
+  lerp,
+  type CurveRole,
+} from '../components/motionKit.ts';
 
 const timelinePath = path.resolve(import.meta.dirname, '..', 'timeline.json');
 const timeline = JSON.parse(fs.readFileSync(timelinePath, 'utf8'));
 
-test('timeline.json enforces 90s at 120fps and 13 bar-locked scenes', () => {
+test('timeline.json enforces 90s at 120fps, all 22 Spec §4 beats contiguous 0..90 with <= 5.5s ceiling, variance >= 2.5, and <= 1.4s final hold', () => {
   assert.equal(timeline.fps, 120);
-  assert.equal(timeline.bpm, 120);
   assert.equal(timeline.durationSec, 90);
-  assert.equal(timeline.scenes.length, 13);
+  assert.ok(Array.isArray(timeline.beats), 'timeline.beats must be an array');
+  // Spec §4 enumerates 22 contiguous beats across Movements I–V (3 + 4 + 5 + 4 + 6 = 22)
+  assert.equal(timeline.beats.length, 22);
 
   const expectedIds = [
-    'hook',
-    'reveal',
-    'ingest',
-    'architecture',
-    'hallucination',
-    'retraction',
-    'trace',
-    'autofix',
-    'educator',
-    'ecosystem',
-    'ablation',
-    'scale',
-    'endcard',
+    '1.1', '1.2', '1.3',
+    '2.1', '2.2', '2.3', '2.4',
+    '3.1', '3.2', '3.3', '3.4', '3.5',
+    '4.1', '4.2', '4.3', '4.4',
+    '5.1', '5.2', '5.3', '5.4', '5.5', '5.6',
   ];
   assert.deepEqual(
-    timeline.scenes.map((s: { id: string }) => s.id),
+    timeline.beats.map((b: { id: string }) => b.id),
     expectedIds,
   );
 
   let cursor = 0;
-  for (const scene of timeline.scenes) {
-    assert.equal(scene.start, cursor, `scene ${scene.id} must start at ${cursor}`);
-    assert.ok(scene.end > scene.start, `scene ${scene.id} must have positive duration`);
-    assert.equal(scene.start % 2, 0, `scene ${scene.id} start must land on 2s bar downbeat`);
-    assert.equal(scene.end % 2, 0, `scene ${scene.id} end must land on 2s bar downbeat`);
-    cursor = scene.end;
+  let minDur = Infinity;
+  let maxDur = 0;
+  for (const beat of timeline.beats) {
+    assert.ok(Math.abs(beat.start - cursor) < 1e-9, `beat ${beat.id} expected start ${cursor}, got ${beat.start}`);
+    const d = beat.end - beat.start;
+    assert.ok(d > 0 && d <= 5.5, `beat ${beat.id} duration ${d}s violates (0, 5.5]s anti-fatigue ceiling`);
+    assert.ok(typeof beat.movement === 'number' && beat.movement >= 1 && beat.movement <= 5);
+    assert.ok(typeof beat.world === 'string' && beat.world.length > 0);
+    minDur = Math.min(minDur, d);
+    maxDur = Math.max(maxDur, d);
+    cursor = beat.end;
   }
-  assert.equal(cursor, 90);
+
+  assert.ok(Math.abs(cursor - 90) < 1e-9, `timeline must end at 90.0s, got ${cursor}`);
+  assert.ok(maxDur / minDur >= 2.5, `shot-length variance ${maxDur / minDur} must be >= 2.5`);
+
+  const finalBeat = timeline.beats[timeline.beats.length - 1];
+  assert.equal(finalBeat.id, '5.6');
+  assert.equal(finalBeat.end, 90);
+  const hold = finalBeat.end - finalBeat.resolveAt;
+  assert.ok(Math.abs(hold - 1.25) < 1e-6 && hold <= 1.4, `final beat hold must be 1.25s <= 1.4s, got ${hold}`);
+
+  assert.deepEqual(timeline.foley, {
+    redlineBreath: [3.2, 3.65],
+    penStroke: 3.6,
+    paperTurns: [6.8, 13.0, 25.6, 48.0, 63.5, 81.2],
+    clicks: [11.2, 25.3, 34.8, 52.2],
+    hallucinationBreath: [24.5, 25.0],
+    hallucinationHit: 25.0,
+    autoHealResolve: 60.2,
+  });
 });
 
-test('sec() converts seconds to 120fps frame counts accurately', () => {
+test('motionKit primitives sec, clamp, clamp01, and lerp behave deterministically at 120fps', () => {
   assert.equal(sec(0), 0);
   assert.equal(sec(1), 120);
   assert.equal(sec(0.45), 54);
   assert.equal(sec(90), 10800);
+  assert.equal(clamp(5, 0, 3), 3);
+  assert.equal(clamp(-2, 0, 3), 0);
+  assert.equal(clamp01(1.4), 1);
+  assert.equal(clamp01(-0.2), 0);
+  assert.equal(lerp(10, 20, 0.25), 12.5);
 });
 
-test('monotoneHermite preserves exact waypoints, zero overshoot, and non-zero C1 velocity at interior monotonic knots', () => {
-  const xs = [0, 2, 5];
-  const ys = [0.2, 0.5, 0.9];
+test('CURVES, cubicBezier, easeRole, and progress enforce exact endpoint clamping and monotonic easing', () => {
+  const roles = Object.keys(CURVES) as CurveRole[];
+  assert.deepEqual(roles.sort(), ['heavy', 'land', 'leave', 'snap', 'whip']);
 
-  assert.ok(Math.abs(monotoneHermite(xs, ys, 0) - 0.2) < 1e-9);
-  assert.ok(Math.abs(monotoneHermite(xs, ys, 2) - 0.5) < 1e-9);
-  assert.ok(Math.abs(monotoneHermite(xs, ys, 5) - 0.9) < 1e-9);
+  assert.ok(Math.abs(cubicBezier(0.25, 0.25, 0.75, 0.75, 0.5) - 0.5) < 1e-6);
 
-  // Clamping outside domain
-  assert.equal(monotoneHermite(xs, ys, -3), 0.2);
-  assert.equal(monotoneHermite(xs, ys, 9), 0.9);
+  for (const role of roles) {
+    assert.equal(easeRole(role, 0), 0, `${role}(0) must equal 0`);
+    assert.equal(easeRole(role, 1), 1, `${role}(1) must equal 1`);
+    assert.equal(easeRole(role, -0.5), 0, `${role}(-0.5) must clamp to 0`);
+    assert.equal(easeRole(role, 1.5), 1, `${role}(1.5) must clamp to 1`);
 
-  // Non-zero velocity right through interior waypoint x=2 (no stop-and-go hitch!)
-  const dt = 1 / 120;
-  const vAtMid = (monotoneHermite(xs, ys, 2 + dt) - monotoneHermite(xs, ys, 2 - dt)) / (2 * dt);
-  assert.ok(vAtMid > 0.05, `expected smooth positive velocity at interior knot, got ${vAtMid}`);
+    let prev = 0;
+    for (let i = 1; i <= 100; i++) {
+      const val = easeRole(role, i / 100);
+      assert.ok(val >= prev - 1e-9 && val <= 1 + 1e-9, `${role} non-monotonic at ${i / 100}: ${val}`);
+      prev = val;
+    }
+  }
 
-  // Monotonicity & no overshoot across dense samples
-  let prev = ys[0];
-  for (let i = 1; i <= 600; i++) {
-    const v = monotoneHermite(xs, ys, (i / 600) * 5);
-    assert.ok(v >= prev - 1e-9 && v <= 0.9 + 1e-9, `overshoot or reversal at step ${i}: ${v}`);
-    prev = v;
+  assert.equal(progress(2.0, 2.5, 0.8, 'land'), 0);
+  assert.equal(progress(3.5, 2.5, 0.8, 'land'), 1);
+  const mid = progress(2.9, 2.5, 0.8, 'land');
+  assert.ok(mid > 0.5 && mid < 1, `land midpoint should decelerate past 0.5, got ${mid}`);
+});
+
+test('dur() scales with distance and visual weight, and reactSec() produces accelerating uneven gaps', () => {
+  assert.ok(dur(400, 1.35) > dur(120, 0.7));
+  assert.ok(dur(400, 1.0) > dur(120, 1.0));
+
+  const expectedFrames = [0, 4, 9, 15, 22, 30];
+  const values = expectedFrames.map((_, i) => reactSec(i));
+  for (let i = 0; i < expectedFrames.length; i++) {
+    assert.ok(
+      Math.abs(values[i] - expectedFrames[i] / 30) < 1e-9,
+      `reactSec(${i}) expected ${expectedFrames[i] / 30}, got ${values[i]}`,
+    );
+  }
+  for (let i = 1; i < expectedFrames.length - 1; i++) {
+    const prevGap = values[i] - values[i - 1];
+    const nextGap = values[i + 1] - values[i];
+    assert.ok(nextGap > prevGap, `reactSec gap must accelerate: ${prevGap} -> ${nextGap}`);
   }
 });
 
-test('camSplineAt interpolates log-zoom strictly positive and 3D gimbal angles smoothly', () => {
-  const keys: CamKey[] = [
-    { t: 0, cx: 0.5, cy: 0.5, w: 1.0, rotX: 6, rotY: -10, rotZ: -1 },
-    { t: 3, cx: 0.72, cy: 0.58, w: 0.52, rotX: 2, rotY: -4, rotZ: 0 },
-    { t: 7, cx: 0.75, cy: 0.78, w: 0.44, rotX: 0, rotY: 0, rotZ: 0 },
-  ];
+test('quadBezier2D, morphRect, and cursorPressScale satisfy physical cursor and squash choreography', () => {
+  const p0 = { x: 100, y: 200 };
+  const p1 = { x: 400, y: 80 };
+  const p2 = { x: 800, y: 240 };
+  const startPt = quadBezier2D(p0, p1, p2, 0);
+  const midPt = quadBezier2D(p0, p1, p2, 0.5);
+  const endPt = quadBezier2D(p0, p1, p2, 1);
 
-  const start = camSplineAt(0, keys);
-  assert.ok(Math.abs(start.w - 1.0) < 1e-9);
-  assert.equal(start.rotY, -10);
+  assert.equal(startPt.x, 100);
+  assert.equal(startPt.y, 200);
+  assert.equal(endPt.x, 800);
+  assert.equal(endPt.y, 240);
+  assert.ok(midPt.x > 400 && midPt.y < 200);
+  assert.ok(Math.abs(midPt.angleDeg) <= 5 && midPt.angleDeg > 0);
 
-  const mid = camSplineAt(3, keys);
-  assert.ok(Math.abs(mid.w - 0.52) < 1e-9);
+  const rect = morphRect({ x: 100, y: 200, w: 300, h: 120 }, { x: 500, y: 100, w: 700, h: 400 }, 0.5);
+  assert.deepEqual(rect, { x: 300, y: 150, w: 500, h: 260 });
 
-  for (let step = 0; step <= 840; step++) {
-    const pose = camSplineAt(step / 120, keys);
-    assert.ok(pose.w >= 0.439 && pose.w <= 1.001, `invalid zoom width ${pose.w}`);
-    assert.ok(Number.isFinite(pose.cx) && Number.isFinite(pose.cy));
-  }
+  const click = 11.2;
+  const idleBefore = cursorPressScale(click - 0.1, [click]);
+  assert.equal(idleBefore.cursorScale, 1);
+  assert.equal(idleBefore.targetScale, 1);
+  assert.equal(idleBefore.pressedIdx, -1);
+
+  const atClickPlus30ms = cursorPressScale(click + 0.03, [click]);
+  assert.ok(atClickPlus30ms.cursorScale <= 0.86, `expected cursorScale <= 0.86, got ${atClickPlus30ms.cursorScale}`);
+  assert.equal(atClickPlus30ms.targetScale, 1, 'targetScale must lag cursor press by 1 frame (30fps equiv)');
+  assert.equal(atClickPlus30ms.pressedIdx, 0);
+
+  const oneFrameLater = cursorPressScale(click + 0.03 + 0.033, [click]);
+  assert.ok(oneFrameLater.targetScale <= 0.97, `expected targetScale <= 0.97 1f later, got ${oneFrameLater.targetScale}`);
+
+  const idleAfter = cursorPressScale(click + 0.4, [click]);
+  assert.equal(idleAfter.cursorScale, 1);
+  assert.equal(idleAfter.targetScale, 1);
+  assert.equal(idleAfter.pressedIdx, -1);
 });
 
-test('Sentient font safety rejects unsupported Vietnamese diacritics while allowing English & punctuation', () => {
-  assert.equal(isSentientSafe('Verify every citation. *Trace *every *source.'), true);
-  assert.equal(isSentientSafe('Proven on 120,000 papers — R01–R30 · 98.58%'), true);
-  assert.equal(isSentientSafe('Kiểm chứng mọi trích dẫn'), false);
-  assert.equal(isSentientSafe('Hệ thống Neuro-Symbolic'), false);
-  assert.equal(isSentientSafe('Tư duy & Phương pháp'), false);
-  assert.throws(() => assertSentientSafe('Đồ án tốt nghiệp hệ thống'));
-});
-
-import {
-  computeViewportLayout,
-  computeLoupeCrop,
-  computeConnectorEndpoints,
-  computePortalTransform,
-} from '../components/motion.ts';
-
-test('computeViewportLayout and computeLoupeCrop produce exact bounded crops and connector endpoints', () => {
-  const L = computeViewportLayout({ cx: 0.75, cy: 0.5, w: 0.5 }, 0.625, 1200, 750);
-  assert.equal(L.DW, 2400);
-  assert.equal(L.DH, 1500);
-  assert.ok(L.left <= 0 && L.left >= -1200);
-
-  const crop = computeLoupeCrop([0.55, 0.44, 0.4, 0.1], 0.625, 480);
-  assert.ok(crop.cardHeight >= 76 && crop.cardHeight <= 360);
-  assert.equal(crop.imgWidth, 1200);
-
-  const pts = computeConnectorEndpoints(
-    { x: 200, y: 180, w: 160, h: 60 },
-    { x: 520, y: 120, w: 420, h: 180 },
-  );
-  assert.equal(pts.x1, 360);
-  assert.equal(pts.x2, 520);
-});
-
-test('computePortalTransform returns identity in steady-state middle of scene and smooth fades on enter/exit', () => {
-  const mid = computePortalTransform(3.0, 6.0, 0.45, 'bloom', false);
-  assert.equal(mid.opacity, 1);
-  assert.equal(mid.scale, 1);
-  assert.equal(mid.bloomOpacity, 0);
-
-  const entering = computePortalTransform(0.0, 6.0, 0.45, 'bloom', false);
-  assert.ok(entering.opacity < 0.05);
-  assert.ok(entering.bloomOpacity > 0);
+test('isSentientSafe and assertSentientSafe reject Vietnamese diacritics and allow English editorial punctuation', () => {
+  assert.equal(isSentientSafe("Looks real. Doesn't exist."), true);
+  assert.equal(isSentientSafe('120,000 papers audited — 99.67% accuracy · Zero false accusations.'), true);
+  assert.equal(isSentientSafe('Đồ án Tốt nghiệp CNTT 2026'), false);
+  assert.equal(isSentientSafe('Kiểm chứng trích dẫn'), false);
+  assert.throws(() => assertSentientSafe('Đồ án Tốt nghiệp CNTT 2026'));
 });

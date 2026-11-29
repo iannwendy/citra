@@ -1,150 +1,45 @@
 {
   "fps": 120,
-  "bpm": 120,
   "durationSec": 90,
-  "scenes": [
+  "beats": [
+    { "id": "1.1", "movement": 1, "start": 0.0, "end": 3.2, "world": "paper" },
+    { "id": "1.2", "movement": 1, "start": 3.2, "end": 6.8, "world": "paper" },
+    { "id": "1.3", "movement": 1, "start": 6.8, "end": 8.6, "world": "botanical" },
+    { "id": "2.1", "movement": 2, "start": 8.6, "end": 13.0, "world": "paper" },
+    { "id": "2.2", "movement": 2, "start": 13.0, "end": 17.5, "world": "paper" },
+    { "id": "2.3", "movement": 2, "start": 17.5, "end": 21.8, "world": "paper" },
+    { "id": "2.4", "movement": 2, "start": 21.8, "end": 25.6, "world": "paper" },
+    { "id": "3.1", "movement": 3, "start": 25.6, "end": 30.2, "world": "paper" },
+    { "id": "3.2", "movement": 3, "start": 30.2, "end": 35.4, "world": "paper" },
+    { "id": "3.3", "movement": 3, "start": 35.4, "end": 40.6, "world": "paper" },
+    { "id": "3.4", "movement": 3, "start": 40.6, "end": 45.5, "world": "paper" },
+    { "id": "3.5", "movement": 3, "start": 45.5, "end": 48.0, "world": "paper" },
+    { "id": "4.1", "movement": 4, "start": 48.0, "end": 50.0, "world": "charcoal" },
+    { "id": "4.2", "movement": 4, "start": 50.0, "end": 54.4, "world": "paper" },
+    { "id": "4.3", "movement": 4, "start": 54.4, "end": 59.6, "world": "paper" },
+    { "id": "4.4", "movement": 4, "start": 59.6, "end": 63.5, "world": "paper" },
+    { "id": "5.1", "movement": 5, "start": 63.5, "end": 68.0, "world": "paper" },
+    { "id": "5.2", "movement": 5, "start": 68.0, "end": 73.0, "world": "paper" },
+    { "id": "5.3", "movement": 5, "start": 73.0, "end": 77.5, "world": "paper" },
+    { "id": "5.4", "movement": 5, "start": 77.5, "end": 81.2, "world": "paper" },
+    { "id": "5.5", "movement": 5, "start": 81.2, "end": 86.0, "world": "paper" },
     {
-      "id": "hook",
-      "act": 1,
-      "theme": "dark",
-      "transition": "bloom",
-      "start": 0,
-      "end": 10
-    },
-    {
-      "id": "reveal",
-      "act": 1,
-      "theme": "light",
-      "transition": "depth",
-      "start": 10,
-      "end": 16
-    },
-    {
-      "id": "ingest",
-      "act": 2,
-      "theme": "light",
-      "transition": "bloom",
-      "start": 16,
-      "end": 22
-    },
-    {
-      "id": "architecture",
-      "act": 2,
-      "theme": "dark",
-      "transition": "bloom",
-      "start": 22,
-      "end": 30
-    },
-    {
-      "id": "hallucination",
-      "act": 3,
-      "theme": "light",
-      "transition": "glide",
-      "start": 30,
-      "end": 38
-    },
-    {
-      "id": "retraction",
-      "act": 3,
-      "theme": "light",
-      "transition": "depth",
-      "start": 38,
-      "end": 44
-    },
-    {
-      "id": "trace",
-      "act": 3,
-      "theme": "light",
-      "transition": "depth",
-      "start": 44,
-      "end": 50
-    },
-    {
-      "id": "autofix",
-      "act": 3,
-      "theme": "light",
-      "transition": "glide",
-      "start": 50,
-      "end": 58
-    },
-    {
-      "id": "educator",
-      "act": 4,
-      "theme": "light",
-      "transition": "depth",
-      "start": 58,
-      "end": 66
-    },
-    {
-      "id": "ecosystem",
-      "act": 4,
-      "theme": "light",
-      "transition": "bloom",
-      "start": 66,
-      "end": 72
-    },
-    {
-      "id": "ablation",
-      "act": 5,
-      "theme": "dark",
-      "transition": "bloom",
-      "start": 72,
-      "end": 80
-    },
-    {
-      "id": "scale",
-      "act": 5,
-      "theme": "light",
-      "transition": "dissolve",
-      "start": 80,
-      "end": 86
-    },
-    {
-      "id": "endcard",
-      "act": 5,
-      "theme": "light",
-      "transition": "none",
-      "start": 86,
-      "end": 90
+      "id": "5.6",
+      "movement": 5,
+      "start": 86.0,
+      "end": 90.0,
+      "world": "botanical",
+      "resolveAt": 88.75,
+      "holdSec": 1.25
     }
   ],
-  "sfx": {
-    "laserScan": [0.35, 1.95, 3.65],
-    "typeA": {
-      "start": 0.45,
-      "chars": 53,
-      "cps": 44
-    },
-    "typeB": {
-      "start": 2.05,
-      "chars": 58,
-      "cps": 46
-    },
-    "typeC": {
-      "start": 3.7,
-      "chars": 64,
-      "cps": 48
-    },
-    "glitch": 5.15,
-    "impact": [10.0, 22.0, 72.0, 86.0],
-    "whoosh": [
-      9.76,
-      15.76,
-      21.76,
-      29.76,
-      37.76,
-      43.76,
-      49.76,
-      57.76,
-      65.76,
-      71.76,
-      79.76,
-      85.76
-    ],
-    "chimes": [1.75, 11.15, 18.2, 32.8, 35.4, 40.1, 46.2, 52.6, 55.4, 61.2, 76.6, 81.0],
-    "apiPings": [23.1, 23.45, 23.8, 24.15, 24.5, 24.85, 25.2, 25.55, 25.9, 26.25, 26.6, 26.95, 27.3, 27.65, 28.0],
-    "bentoTicks": [66.5, 67.0, 67.5, 68.0, 68.5, 69.0, 69.5, 70.0],
-    "ablationRiser": 72.4,
-    "endHit": 86.0
+  "foley": {
+    "redlineBreath": [3.2, 3.65],
+    "penStroke": 3.6,
+    "paperTurns": [6.8, 13.0, 25.6, 48.0, 63.5, 81.2],
+    "clicks": [11.2, 25.3, 34.8, 52.2],
+    "hallucinationBreath": [24.5, 25.0],
+    "hallucinationHit": 25.0,
+    "autoHealResolve": 60.2
   }
 }

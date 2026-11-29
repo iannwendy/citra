@@ -2,97 +2,97 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { isSentientSafe } from '../components/motion.ts';
+import { isSentientSafe } from '../components/motionKit.ts';
 import {
-  ACT1_SCENES,
-  ACT2_SCENES,
-  ACT3_SCENES,
-  ACT4_SCENES,
-  ACT5_SCENES,
-  ACT3_LOUPES,
-  PIPELINE_STAGES,
-  SCHOLARLY_APIS,
-  BENTO_TILES,
-  ABLATION_BENCHMARK,
-  ENGINEERING_SCALE,
+  THESIS_DOC,
+  CITATIONS,
+  FEDERATED_LIBRARIES,
+  AUTO_HEAL_DIFFS,
+  COHORT_DATA,
+  OOD_GUARDRAIL_CASES,
+  CANONICAL_METRICS,
+  HEADLINES_EN,
 } from '../scenes/sceneData.ts';
 
-const timeline = JSON.parse(
-  fs.readFileSync(path.resolve(import.meta.dirname, '..', 'timeline.json'), 'utf8'),
-);
+const BANNED_CLICHE_RE = /not just|don't just|unlock|flagged in seconds|the future of/i;
 
-test('Act I & Act II English display headlines pass Sentient font safety and Vietnamese captions are non-empty', () => {
-  for (const scene of [...Object.values(ACT1_SCENES), ...Object.values(ACT2_SCENES)]) {
-    for (const headline of scene.headlinesEn) {
-      assert.equal(
-        isSentientSafe(headline),
-        true,
-        `Headline "${headline}" in scene ${scene.id} violates Sentient Latin-only glyph safety`,
-      );
-    }
-    assert.ok(scene.captionVi.length > 16, `Scene ${scene.id} must have a descriptive Vietnamese HUD caption`);
+test('HEADLINES_EN passes Sentient glyph safety and contains zero banned SaaS clichés', () => {
+  const entries = Object.entries(HEADLINES_EN);
+  assert.ok(entries.length >= 6);
+  for (const [key, headline] of entries) {
+    assert.equal(
+      isSentientSafe(headline),
+      true,
+      `HEADLINES_EN.${key} ("${headline}") violates Sentient Latin-only safety`,
+    );
+    assert.equal(
+      BANNED_CLICHE_RE.test(headline),
+      false,
+      `HEADLINES_EN.${key} ("${headline}") contains banned SaaS cliché`,
+    );
   }
 });
 
-test('Act II defines all 8 real-time SSE pipeline stages and 16 federated scholarly/local index nodes (15+ external + 128K+ local FTS5)', () => {
-  assert.equal(PIPELINE_STAGES.length, 8);
-  assert.ok(PIPELINE_STAGES.some((s) => s.code.includes('R01–R30')));
-  assert.ok(PIPELINE_STAGES.some((s) => s.code.includes('16D HybridML')));
-  assert.equal(SCHOLARLY_APIS.length, 16);
-  assert.ok(SCHOLARLY_APIS.some((a) => a.name.includes('128K+')));
-  assert.ok(SCHOLARLY_APIS.some((a) => a.name.includes('Crossref')));
-  assert.ok(SCHOLARLY_APIS.some((a) => a.name.includes('Retraction Watch')));
+test('Unified thesis story tracks [1] Vaswani, [2] Devlin repair (2018 -> 2019), and [3] Kowalski removal into Cohort Radar', () => {
+  assert.equal(THESIS_DOC.filename, 'thesis_2026.pdf');
+  assert.equal(THESIS_DOC.totalReferences, 24);
+
+  const vaswani = CITATIONS.find((c) => c.id === '1');
+  const devlin = CITATIONS.find((c) => c.id === '2');
+  const kowalski = CITATIONS.find((c) => c.id === '3');
+
+  assert.ok(vaswani && vaswani.shortLabel.includes('Vaswani'));
+  assert.equal(vaswani.status, 'VERIFIED');
+
+  assert.ok(devlin && devlin.shortLabel.includes('Devlin'));
+  assert.equal(devlin.action, 'repair');
+  assert.equal(devlin.year, 2018);
+  assert.equal(devlin.repairedYear, 2019);
+  assert.ok(devlin.yearDiff.includes('2018') && devlin.yearDiff.includes('2019'));
+
+  assert.ok(kowalski && kowalski.shortLabel.includes('Kowalski'));
+  assert.equal(kowalski.action, 'remove');
+  assert.equal(kowalski.doi, '10.9999/fake.2024');
+  assert.equal(COHORT_DATA.sharedHallucination.citationId, kowalski.id);
+  assert.ok(COHORT_DATA.sharedHallucination.shortLabel.includes('Kowalski'));
+  assert.equal(COHORT_DATA.sharedHallucination.doi, kowalski.doi);
+
+  assert.equal(COHORT_DATA.enrolledStudents, 42);
+  assert.equal(COHORT_DATA.courseName, 'Đồ án Tốt nghiệp CNTT 2026');
+  assert.deepEqual(COHORT_DATA.sharedHallucination.students, ['Minh N.', 'Linh T.', 'Huy P.']);
+
+  assert.ok(FEDERATED_LIBRARIES.length >= 6);
+  assert.ok(AUTO_HEAL_DIFFS.some((d) => d.citationId === '2' && d.action === 'repair'));
+  assert.ok(AUTO_HEAL_DIFFS.some((d) => d.citationId === '3' && d.action === 'remove'));
 });
 
-test('Act III scenes pass Sentient headline safety and every GlassLoupe crop rectangle stays strictly inside [0..1]', () => {
-  const act3List = Object.values(ACT3_SCENES);
-  assert.equal(act3List.length, 4);
-  for (const scene of act3List) {
-    for (const h of scene.headlinesEn) {
-      assert.equal(isSentientSafe(h), true, `Act III headline "${h}" failed Sentient safety`);
-    }
-    assert.ok(scene.captionVi.length > 16);
-  }
+test('CANONICAL_METRICS and OOD_GUARDRAIL_CASES match v3.91.3 neuro_symbolic_benchmark_report.json', () => {
+  assert.equal(CANONICAL_METRICS.totalPapers, 120000);
+  assert.equal(CANONICAL_METRICS.neuroSymbolicAcc, 99.67);
+  assert.equal(CANONICAL_METRICS.oodAcc, 99.96);
+  assert.equal(CANONICAL_METRICS.pureMlOodAcc, 57.33);
+  assert.equal(CANONICAL_METRICS.falseAccusations, 0);
+  assert.equal(CANONICAL_METRICS.verifiedSupport, 6480);
+  assert.equal(CANONICAL_METRICS.symbolicRules, 68);
+  assert.equal(CANONICAL_METRICS.plattEce, 0.0405);
 
-  assert.ok(ACT3_LOUPES.length >= 3);
-  for (const loupe of ACT3_LOUPES) {
-    const [rx, ry, rw, rh] = loupe.rect;
-    assert.ok(rx >= 0 && ry >= 0 && rw > 0.04 && rh > 0.02, `Invalid loupe rect: ${loupe.badge}`);
-    assert.ok(rx + rw <= 1.001 && ry + rh <= 1.001, `Loupe rect overflows image: ${loupe.badge}`);
+  const categories = OOD_GUARDRAIL_CASES.map((c) => c.category);
+  assert.ok(categories.includes('Retracted Papers'));
+  assert.ok(categories.includes('Fake / Placeholder URLs'));
+
+  for (const item of OOD_GUARDRAIL_CASES) {
+    assert.equal(item.pureMlAcc, 0);
+    assert.equal(item.citraAcc, 100);
   }
 });
 
-test('All 13 timeline scenes have Sentient-safe English headlines and canonical v3.75.2 benchmark + scale figures', () => {
-  const allCopy: Record<string, { id: string; headlinesEn: readonly string[]; captionVi: string }> = {
-    ...ACT1_SCENES,
-    ...ACT2_SCENES,
-    ...ACT3_SCENES,
-    ...ACT4_SCENES,
-    ...ACT5_SCENES,
-  };
-
-  for (const s of timeline.scenes) {
-    const def = allCopy[s.id];
-    assert.ok(def, `Missing scene copy definition for timeline scene "${s.id}"`);
-    for (const h of def.headlinesEn) {
-      assert.equal(isSentientSafe(h), true, `Headline "${h}" in ${s.id} is not Sentient-safe`);
-    }
-    assert.ok(def.captionVi.length > 12, `Scene ${s.id} missing Vietnamese caption`);
+test('theme.ts defines Solva Warm Editorial v3.2 palette with zero neon or purple tokens', () => {
+  const themeSrc = fs.readFileSync(path.resolve(import.meta.dirname, '..', 'theme.ts'), 'utf8');
+  for (const hex of ['#FAF8F3', '#FFFDF9', '#F4EFE4', '#1C1B18', '#181715', '#2E624A', '#B83227', '#B36B14', '#636058']) {
+    assert.ok(themeSrc.includes(hex), `theme.ts missing required Solva palette color ${hex}`);
   }
-
-  assert.equal(BENTO_TILES.length, 8);
-  assert.equal(ABLATION_BENCHMARK.totalPapers, 120000);
-  assert.equal(ABLATION_BENCHMARK.heldOutTest, 18000);
-  assert.equal(ABLATION_BENCHMARK.neuroSymbolicAcc, 98.58);
-  assert.equal(ABLATION_BENCHMARK.hybridMlAcc, 99.86);
-  assert.equal(ABLATION_BENCHMARK.pureSbertAcc, 64.85);
-  assert.equal(ABLATION_BENCHMARK.hallucinationF1, 100.0);
-  assert.equal(ABLATION_BENCHMARK.falseAccusations, 0);
-  assert.equal(ABLATION_BENCHMARK.plattEce, 0.0433);
-
-  assert.equal(ENGINEERING_SCALE.auditedPdfs, 1064);
-  assert.equal(ENGINEERING_SCALE.locThousands, 228);
-  assert.equal(ENGINEERING_SCALE.automatedTests, 2205);
-  assert.equal(ENGINEERING_SCALE.ruleRange, 'R01–R30');
-  assert.equal(ENGINEERING_SCALE.citationStyles, 12);
+  for (const forbiddenHex of ['#0B0E0D', '#6842D6', '#9B7BFF', '#3CE09B', '#38BDF8', '#F25549']) {
+    assert.equal(themeSrc.includes(forbiddenHex), false, `theme.ts must not contain neon/purple hex ${forbiddenHex}`);
+  }
+  assert.equal(/\b(obsidian|violet|cyanBright|emeraldGlow)\s*:/.test(themeSrc), false, 'theme.ts must not export neon/obsidian/violet keys');
 });
