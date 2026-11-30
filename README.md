@@ -7,14 +7,14 @@
 [![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110+-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![React](https://img.shields.io/badge/React-18.3-61DAFB?style=for-the-badge&logo=react&logoColor=0B0B0A)](https://react.dev)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://typescriptlang.org)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://typescriptlang.org)
 [![GROBID](https://img.shields.io/badge/GROBID-0.9.1_TEI--XML-E34F26?style=for-the-badge)](https://github.com/grobidOrg/grobid)
 [![Sentence-BERT](https://img.shields.io/badge/SBERT-MiniLM--L6--v2_%2B_ONNX_INT8-FF6F00?style=for-the-badge)](https://sbert.net)
-[![SQLite FTS5](https://img.shields.io/badge/ACL_Anthology-128K+_Papers_FTS5-003B57?style=for-the-badge&logo=sqlite&logoColor=white)](https://aclanthology.org)
-[![Benchmark](https://img.shields.io/badge/Benchmark-120%2C000_Samples_%C2%B7_99.67%25_Neuro--Symbolic_%C2%B7_99.96%25_OOD_%C2%B7_0.0405_ECE-6B21A8?style=for-the-badge)](./data/models/neuro_symbolic_benchmark_report.json)
+[![SQLite FTS5](https://img.shields.io/badge/ACL_Anthology-129K_Records_FTS5-003B57?style=for-the-badge&logo=sqlite&logoColor=white)](https://aclanthology.org)
+[![Benchmark](https://img.shields.io/badge/Benchmark-120%2C000_Samples_%C2%B7_99.67%25_Neuro--Symbolic_%C2%B7_99.95%25_OOD_%C2%B7_0.0405_ECE-6B21A8?style=for-the-badge)](./data/models/neuro_symbolic_benchmark_report.json)
 [![PDF Corpus](https://img.shields.io/badge/PDF_Stress_Corpus-310_PDFs_%C2%B7_12_Styles_%C2%B7_100%25_Hard_Cases-0F766E?style=for-the-badge)](#3-310-pdf-multi-style--vietnamese-legal-corpus-evaluation-real-world--hard-case-stress-tests)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://docker.com)
-[![Pytest](https://img.shields.io/badge/Tests-2%2C418_Backend_%C2%B7_488_Frontend_%C2%B7_20_E2E_Suites-0A0A0A?style=for-the-badge&logo=pytest&logoColor=00E676)](./tests)
+[![Pytest](https://img.shields.io/badge/Tests-2%2C521_Backend_%C2%B7_638_Frontend_%C2%B7_185_E2E-0A0A0A?style=for-the-badge&logo=pytest&logoColor=00E676)](./tests)
 
 *An editorial-grade academic citation debugger and thesis integrity verification workspace engineered for researchers, instructors, and university committees — combining structural PDF parsing, smart domain-aware retrieval across 15+ scholarly & technical databases (including DataCite, DOAJ, OpenAIRE/HAL, NCBI/bioRxiv, Hugging Face, IETF RFC, Wayback Machine, and Retraction Watch), and transparent 5-stage Neuro-Symbolic decision traces.*
 
@@ -60,7 +60,7 @@
 Large Language Models (LLMs) frequently hallucinate plausible-sounding references, conflate author lists, or fabricate publication years (`METADATA_ERROR` / `SUSPECTED_HALLUCINATION`). Meanwhile, traditional similarity checkers (e.g., Turnitin) measure text overlap rather than verifying whether cited references actually exist in canonical scholarly registries or whether in-text citations map cleanly to the bibliography.
 
 ### Design Philosophy — *Solva Warm Editorial & SourceLogic Scholarly*
-- **Warm Editorial Precision**: Engineered around the **Solva Warm Editorial** design system (`#FAF8F3` warm ivory canvas, `#252523` charcoal ink, `#35624D` botanical forest accents, *Sentient* editorial serif display, *Plus Jakarta Sans* UI, and *JetBrains Mono* telemetry) with painterly botanical frames and live count-up metrics.
+- **Warm Editorial Precision**: Engineered around the **Solva Warm Editorial** design system (`#FBFAF6` warm ivory canvas, `#1C1A15` charcoal ink, `#141310` dark obsidian surface, self-hosted *Sentient* editorial serif display, *Source Serif 4*, *Onest* / *Inter* UI, and *JetBrains Mono* telemetry) with painterly botanical frames and live count-up metrics.
 - **Two-Layer Separation of Concerns**: Strictly decouples **Layer 1: In-Text Citation Mapping** (`MATCHED`, `MISSING_REFERENCE`, `UNCITED_REFERENCE`, `IN_TEXT_MISMATCH`, `DUPLICATE_REFERENCE`, `AMBIGUOUS_MAPPING`, `STYLE_INCONSISTENT`, `UNRESOLVED`) from **Layer 2: Reference Entry Validation** (`VERIFIED`, `METADATA_ERROR`, `RESOURCE`, `SUSPECTED_HALLUCINATION`, `UNRESOLVED`), eliminating double-counting when a reference is cited multiple times.
 - **No Black-Box Verdicts**: Every reference entry exposes a **5-Stage Neuro-Symbolic Logic Trace & Evidence DAG** (`Stage 1: Structural Parse` → `Stage 2: Multi-Source Retrieval` → `Stage 3: 16D Feature Vector` → `Stage 4: 68 Symbolic Rules (16 Groups) & ML Scorer` → `Stage 5: Platt-Calibrated Verdict`), side-by-side canonical vs. cited diffs, **1-Click Bibliography Auto-Remediation** (`APA`, `IEEE`, `TDTU`, `.bib`, `.ris`), and **Auto-Healed `.DOCX` manuscript export**.
 - **Three Role-Based Portals + Live Sandbox**:
@@ -76,7 +76,7 @@ Large Language Models (LLMs) frequently hallucinate plausible-sounding reference
 > All 18 screenshots below are captured directly from the live production platform at [**`https://citra.io.vn`**](https://citra.io.vn) (`1440×900 @ 2x Retina`) inspecting real undergraduate theses and research manuscripts.
 
 ### 1. Solva Warm Editorial Landing Page — Botanical Hero & 3-Pillar Architecture Bento (`/`)
-Editorial academic typography (*Sentient* serif display, *Plus Jakarta Sans* UI, and *JetBrains Mono* telemetry) paired with botanical painterly frames, live animated verification mockups, and interactive count-up telemetry.
+Editorial academic typography (*Sentient* serif display, *Source Serif 4*, *Onest* / *Inter* UI, and *JetBrains Mono* telemetry) paired with botanical painterly frames, live animated verification mockups, and interactive count-up telemetry.
 
 | Editorial Hero & Live Verification Mockup (`/`) | 3-Pillar Floral Architecture Bento (`/#architecture`) |
 | :---: | :---: |
@@ -195,14 +195,15 @@ Manuscript (PDF / DOCX)
    │
    ├─► 2. Layer 1 — In-Text Citation ↔ Bibliography Linker (CitationLinker)
    │      ├── Maps every in-text marker [k] or (Author, Year) to ReferenceEntry
-   │      ├── Assigns CitationMappingStatus: MATCHED | AMBIGUOUS | MISSING_IN_BIBLIOGRAPHY
+   │      ├── Assigns CitationMappingStatus: MATCHED | MISSING_REFERENCE | UNCITED_REFERENCE | IN_TEXT_MISMATCH | DUPLICATE_REFERENCE | AMBIGUOUS_MAPPING | STYLE_INCONSISTENT | UNRESOLVED
    │      └── Computes Multi-Occurrence Context Map & Uncited Reference Set (uncited_references[])
    │
    ├─► 3. Layer 2 — Smart Multi-Source Candidate Retrieval (RetrievalOrchestrator)
-   │      ├── Pre-Screening: Web/URL Resource ([Online], GitHub, Docs) & VN Legal Classifier
-   │      ├── Tier 0: Exact Identifier & Local FTS5 Lookup (128K+ Papers & Canonical Abstracts)
-   │      ├── Tier 1: Domain-Prioritized Primary Search (Crossref + OpenAlex + DataCite + DOAJ + OpenAIRE/HAL + NCBI/bioRxiv + DBLP + OpenLibrary + Europe PMC + Hugging Face + IETF RFC/PyPI)
-   │      └── Tier 2: Global DOI RA Content Negotiation (JaLC/CNKI/mEDRA) + Deep Search (arXiv + SerpApi Google Scholar) + Active HTTP & Wayback Machine LinkValidator
+   │      ├── Pre-Screening & Cache: citation_cache (singleflight), Web/URL Resource & VN Legal Classifier
+   │      ├── Tier 0: Offline 101-Work Seminal Registry + SQLite FTS5 Lookup (129,137 Records & 82,887 Abstracts)
+   │      ├── Tier 1: Core Parallel APIs (Crossref + OpenAlex) + Domain Promotion (DataCite, arXiv, DBLP, Europe PMC, DOAJ/OpenAIRE, TechStandard RFC/PyPI/NPM/GitHub, Hugging Face)
+   │      ├── Tier 2: Specialist Fallback (DBLP, Europe PMC, DOAJ, OpenAIRE/HAL, OpenLibrary/Google Books, NCBI/bioRxiv) → Global DOI RA → Stage 2.5 arXiv → Wikidata/OpenCitations + Parallel SSRF-Safe HTTP/Wayback & Top-3 Abstract Enrichment
+   │      └── Tier 3: Optional Opt-In Commercial Web Fallback (Serper / SerpApi, disabled by default)
    │
    ├─► 4. Deep Neural Semantic & Symbolic Candidate Matching (SemanticMatcher + NeuroSymbolicChecker)
    │      ├── Deep Neural Layer (Sentence-BERT):
@@ -261,11 +262,11 @@ A common architectural question during thesis evaluation is: ***"Why does CITRA 
 #### Layer 2: Bibliography Reference Validation (`ValidationLabel`)
 | Verdict Label | Decision Criteria | Semantic Meaning |
 | :--- | :--- | :--- |
-| `VERIFIED` | Strong title/author/year/venue agreement across scholarly registries (`title_sim ≥ 0.85`, `author_sim ≥ 0.50`, `year_diff ≤ 1`) or verified preprint/edition match. | Confirmed scholarly publication with accurate bibliographic metadata. |
+| `VERIFIED` | Strong title/author/year/venue agreement across scholarly registries (`title_sim_max ≥ 0.90`, `author_jaccard ≥ 0.50`, `year_diff ≤ 1`) or verified preprint/edition match. | Confirmed scholarly publication with accurate bibliographic metadata. |
 | `METADATA_ERROR` | Real paper found, but the citation contains wrong publication year, missing/swapped authors, retracted status, or mismatched venue/DOI/context. | Source exists, but bibliographic fields require correction (side-by-side diff provided). |
 | `RESOURCE` | Non-article web resource (`[Online]`, GitHub, RFC/PyPI/TCVN standards, documentation) or Vietnamese Legal Statute (`Luật`, `Nghị định`, `Thông tư`). | Valid external/legal resource; evaluated via dedicated statute & link checks. |
 | `SUSPECTED_HALLUCINATION` | Non-existent/fabricated DOI or fake domain, zero scholarly record across 15+ databases, or chimeric cross-work splicing. | Decision-support signal indicating a suspected hallucinated reference for faculty verification. |
-| `UNRESOLVED` | Partial/ambiguous similarity in the `[0.40, 0.60)` abstention band or registered regional DOI lacking CSL metadata. | Insufficient evidence to verify or refute; abstains cleanly for human review. |
+| `UNRESOLVED` | Partial/ambiguous similarity in the closed `[0.40, 0.60]` abstention band or registered regional DOI lacking CSL metadata. | Insufficient evidence to verify or refute; abstains cleanly for human review. |
 
 ### 5-Component Citation Integrity Score (`CIS`) Formula
 
@@ -350,11 +351,8 @@ To evaluate the **complete raw-string pipeline** (`ReferenceListParser` + `parse
 1. **Adversarial Field-Case Ground Truth ([`data/essays/adversarial_ground_truth.json`](./data/essays/adversarial_ground_truth.json), $N = 15$ across `essay_06..08`)**:
    - **5-Class End-to-End Accuracy:** **`100.00%` (`15 / 15`)**, Macro-F1 **`1.0000` (`100.00%`)** | **4-Class Scholarly (`N = 14`):** **`100.00%` (`14 / 14`)**, `ECE = 0.0827`, `Brier = 0.0134` (`~4.2s`).
 2. **Multi-Domain End-to-End Raw-Reference Gold Benchmark ([`data/essays/end_to_end_gold_benchmark.json`](./data/essays/end_to_end_gold_benchmark.json), $N = 120$)**:
-   - **5-Class End-to-End (`N = 120`):** **Accuracy = `100.00%` (`120 / 120`)** · Macro-P = **`100.00%`** · Macro-R = **`100.00%`** · **Macro-F1 = `100.00%`** (`ECE = 0.0831`, `Brier = 0.0202`, `~8.6s` cold CLI runtime).
-   - **4-Class Scholarly (`N = 103`, excluding `17` `resource` items):** **Accuracy = `100.00%` (`103 / 103`)** · Macro-P = **`100.00%`** · Macro-R = **`100.00%`** · **Macro-F1 = `100.00%`**.
-   - **Per-Label (`N = 120`):** `verified` (`N=31`): `100.00%` P/R/F1 · `metadata_error` (`N=30`): `100.00%` P/R/F1 · `suspected_hallucination` (`N=28`): `100.00%` P/R/F1 · `unresolved` (`N=14`): `100.00%` P/R/F1 · `resource` (`N=17`): `100.00%` P/R/F1.
-   - **Per-Style Accuracy (`7` Styles):** `APA 7th` **`100.00%`** (`24/24`) · `TDTU Vietnamese` **`100.00%`** (`21/21`) · `IEEE` **`100.00%`** (`18/18`) · `Vancouver` **`100.00%`** (`15/15`) · `Chicago` **`100.00%`** (`15/15`) · `Harvard` **`100.00%`** (`14/14`) · `MLA 9th` **`100.00%`** (`13/13`).
-   - **Per-Domain Accuracy (`6` Domains, `20` each):** `CS & AI/NLP` **`100.00%`** (`20/20`) · `Biomedical & Clinical` **`100.00%`** (`20/20`) · `Economics, Finance & Social Sciences` **`100.00%`** (`20/20`) · `Engineering & Physics` **`100.00%`** (`20/20`) · `Vietnamese Legal Statutes` **`100.00%`** (`20/20`) · `Technical Standards & Software` **`100.00%`** (`20/20`).
+   - **Offline Deterministic Registry Mode (`N = 120`):** **Accuracy = `100.00%` (`120 / 120`)** · Macro-P = **`100.00%`** · Macro-R = **`100.00%`** · **Macro-F1 = `100.00%`** (`ECE = 0.0831`, `Brier = 0.0202`, `~8.6s` cold CLI runtime; `100.00%` across all 7 styles and 6 domains).
+   - **Live 15+ API WAN Mode (`N = 120`, zero local-catalog shortcuts, `187.1s`):** **Overall 5-Class Accuracy = `89.17%` (`107 / 120`)** · Macro-F1 = **`86.90%`** · **`verified` F1 = `98.36%`** (`100.00%` precision, `0/31` false hallucinations on genuine articles) · **Non-Abstained Selective Accuracy = `92.45%` (`98 / 106` at `88.33%` coverage)** · `ECE = 0.0690`, `Brier = 0.0885`. Per-domain (`n=20` each): `95%` CS/AI, Biomedicine, Technical Standards; `90%` VN Legal; `80%` Economics/Finance & Engineering/Physics. Disabling safe abstention live drops 5-class Macro-F1 to `72.43%` and nearly triples false hallucination accusations (`6 → 17`).
 
 #### Threats to Validity & Methodological Transparency
 
@@ -394,33 +392,18 @@ Beyond synthetic benchmarks and individual root PDFs, CITRA's structural extract
 
 1. **30 Real Vietnamese Legal Manuscripts (`vn_legal_reports/`)**: Peer-reviewed articles, student theses, and legal reports from *Tạp chí Tòa án nhân dân*, *Tạp chí Công Thương*, *Tạp chí Khoa học Pháp lý Việt Nam (HCMULAW)*, and *Kinh tế & Dự báo* covering Civil, Criminal, Land, Labor, Intellectual Property, and Enterprise Law.
 2. **220 Real Multi-Style Academic PDFs (`style_corpora/<STYLE>/real/`)**: `20` authentic open-access PDFs for **each of the 11 citation styles** (`APA`, `IEEE`, `Vancouver`, `Chicago`, `Harvard`, `MLA`, `ACM`, `Nature`, `CSE`, `ACS`, `AMA`).
-3. **60 Adversarial / Hard-Case Diagnostic PDFs (`12 Styles × 5 PDFs`)**: Generated with [`scripts/generate_style_hard_cases.py`](./scripts/generate_style_hard_cases.py) paired with exact ground-truth JSON specifications (`397` references) to test all 5 validation verdicts (`VERIFIED`, `METADATA_ERROR`, `HALLUCINATION`, `UNVERIFIED_EXTERNAL`, `UNRESOLVED`) and all 3 Layer-1 mapping states (`MATCHED`, `AMBIGUOUS`, `MISSING_IN_BIBLIOGRAPHY`).
+3. **60 Adversarial / Hard-Case Diagnostic PDFs (`12 Styles × 5 PDFs`)**: Generated with [`scripts/generate_style_hard_cases.py`](./scripts/generate_style_hard_cases.py) paired with exact ground-truth JSON specifications (`397` references) to test all 5 canonical verdicts (`VERIFIED`, `METADATA_ERROR`, `SUSPECTED_HALLUCINATION`, `UNRESOLVED`, `RESOURCE`) and structural Layer-1 mapping states (`MATCHED`, `AMBIGUOUS_MAPPING`, `MISSING_REFERENCE`, `UNCITED_REFERENCE`, `IN_TEXT_MISMATCH`, `DUPLICATE_REFERENCE`, `STYLE_INCONSISTENT`, `UNRESOLVED`).
 
-#### Overall Corpus Summary & Self-Improvement Progression
+#### Overall Corpus Summary (`v3.91.3`, PyMuPDF-Only Bulk Lower Bound)
 
 | Evaluation Corpus | PDFs | Bib Section Detected | Total Extracted Refs | Matched Refs (`Layer 1`) | Matched In-Text Citations (`Layer 1`) |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **VN Legal Real Corpus *(Baseline Before Self-Improvement)*** | `30` | `27 / 30` (`90.0%`) | `164` *(15 Legal)* | `73 / 164` (`44.5%`) | `109 / 235` (`46.4%`) |
-| **VN Legal Real Corpus *(After Self-Improvement — MVP)*** | **`30`** | **`30 / 30` (`100.0%`)** | **`258` *(91 Legal — 6.1× ↑)*** | **`197 / 258` (`76.4%`)** | **`403 / 416` (`96.9%`)** |
+| **VN Legal Real Corpus *(Baseline Pre-v3.80)*** | `30` | `27 / 30` (`90.0%`) | `164` *(15 Legal)* | `73 / 164` (`44.5%`) | `109 / 235` (`46.4%`) |
+| **VN Legal Real Corpus *(v3.91.3)*** | **`30`** | **`30 / 30` (`100.0%`)** | **`259` *(88 Legal)*** | **`241 / 259` (`93.1%`)** | **`589 / 591` (`99.7%`)** |
 | **Adversarial Hard-Case Diagnostic Suite (`12 Styles × 5 PDFs`)** | **`60`** | **`60 / 60` (`100.0%`)** | **`397 / 397` (`100.0%` exact)** | **`60 / 60` PDFs (`100.0%`)** | **`60 / 60` PDFs (`100.0%` scenarios)** |
-| **Multi-Style Real Academic Corpus (`11 Styles × 20 PDFs`)** | **`220`** | **`215 / 220` (`97.7%`)** | **`8,126` refs** | **`6,768 / 8,126` (`83.3%`)** | **`8,954 / 12,770` (`70.1%`)** |
+| **Multi-Style Real Academic Corpus (`11 Styles × 20 PDFs`)** | **`220`** | **`219 / 220` (`99.5%`)** | **`11,596` refs** | **`10,546 / 11,596` (`90.9%`)** | **`13,375 / 15,129` (`88.4%`)** |
 
-#### Per-Style Breakdown Across 220 Real Academic PDFs & 60 Hard-Case PDFs
-
-| Citation Style | Real PDFs | Real Bib Section | Real Extracted Refs | Real Matched Refs (`%`) | Real Matched Body (`%`) | Hard-Case Exact Refs & Linking (`5 PDFs/Style`) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`VN_LEGAL`** *(Vietnamese Legal & TDTU)* | `30` | **`30 / 30` (`100%`)** | `258` *(91 Legal)* | `197` (**`76.4%`**) | `403 / 416` (**`96.9%`**) | **`5 / 5` (`100%` Exact Refs & Linking)** |
-| **`Vancouver`** *(Biomedical Numbered)* | `20` | **`20 / 20` (`100%`)** | `967` | `955` (**`98.8%`**) | `989 / 1,035` (**`95.6%`**) | **`5 / 5` (`100%` Exact Refs & Linking)** |
-| **`ACS`** *(Chemistry Superscript / Numbered)* | `20` | **`20 / 20` (`100%`)** | `1,276` | `1,241` (**`97.3%`**) | `1,206 / 2,328` (`51.8%`) | **`5 / 5` (`100%` Exact Refs & Linking)** |
-| **`AMA`** *(Medical Superscript Numbered)* | `20` | **`20 / 20` (`100%`)** | `781` | `673` (**`86.2%`**) | `690 / 705` (**`97.9%`**) | **`5 / 5` (`100%` Exact Refs & Linking)** |
-| **`APA`** *(7th Ed. Author–Date)* | `20` | **`20 / 20` (`100%`)** | `758` | `631` (**`83.2%`**) | `936 / 1,280` (**`73.1%`**) | **`5 / 5` (`100%` Exact Refs & Linking)** |
-| **`CSE`** *(Council of Science Editors)* | `20` | **`20 / 20` (`100%`)** | `377` | `309` (**`82.0%`**) | `690 / 1,790` (`38.5%`) | **`5 / 5` (`100%` Exact Refs & Linking)** |
-| **`ACM`** *(Computing `[N]` Bracketed)* | `20` | `19 / 20` (`95%`) | `591` | `480` (**`81.2%`**) | `598 / 732` (**`81.7%`**) | **`5 / 5` (`100%` Exact Refs & Linking)** |
-| **`IEEE`** *(Engineering `[N]` Bracketed)* | `20` | **`20 / 20` (`100%`)** | `592` | `474` (**`80.1%`**) | `889 / 970` (**`91.6%`**) | **`5 / 5` (`100%` Exact Refs & Linking)** |
-| **`Harvard`** *(Author–Date Parenthetical)* | `20` | **`20 / 20` (`100%`)** | `812` | `642` (**`79.1%`**) | `929 / 1,149` (**`80.9%`**) | **`5 / 5` (`100%` Exact Refs & Linking)** |
-| **`MLA`** *(9th Ed. Author–Page)* | `20` | **`20 / 20` (`100%`)** | `609` | `474` (**`77.8%`**) | `876 / 1,275` (**`68.7%`**) | **`5 / 5` (`100%` Exact Refs & Linking)** |
-| **`Nature`** *(Superscript Numbered)* | `20` | `19 / 20` (`95%`) | `933` | `700` (**`75.0%`**) | `690 / 698` (**`98.9%`**) | **`5 / 5` (`100%` Exact Refs & Linking)** |
-| **`Chicago`** *(Author–Date & Notes)* | `20` | `17 / 20` (`85%`) | `430` | `189` (`44.0%`) | `461 / 808` (`57.1%`) | **`5 / 5` (`100%` Exact Refs & Linking)** |
+*Per-style real body citation linking across the 220 open-access PDFs (`n = 20` each, PyMuPDF-only): **ACS `97.7%`**, **Vancouver `97.5%`**, **ACM `97.3%`**, **Chicago `95.2%`**, **AMA `91.5%`**, **IEEE `90.1%`**, **APA `85.8%`**, **MLA `83.4%`**, **CSE `81.4%`**, **Nature `78.2%`**, and **Harvard `74.4%`**. Combined 310-PDF bibliography recall: **`309 / 310` (`99.7%`)**.*
 
 > **Key Structural & Algorithmic Innovations Driven by the 310-PDF Stress Test**:
 > - **2-Column PDF Reading-Order Reconstruction (`mupdf_parser.py`)**: Automatically detects multi-column layouts where PDF producers emit the right column before the left column (common in Vietnamese legal journals) and restores strict `Top-Full-Width → Left-Column → Right-Column → Bottom-Full-Width` reading order.
@@ -434,12 +417,12 @@ Beyond synthetic benchmarks and individual root PDFs, CITRA's structural extract
 
 | Layer | Technologies |
 | :--- | :--- |
-| **Frontend (`web/`)** | React 18.3, TypeScript 5.8, Vite 5, Tailwind CSS 3.4, Radix UI Primitives, Lucide Icons, Solva Warm Editorial (`Sentient` 134-glyph VI Serif + `Onest` Sans + `JetBrains Mono`), `<251 kB` Acyclic Code-Split Bundle |
+| **Frontend (`web/`)** | React 18.3, TypeScript 5.9, Vite 5, Tailwind CSS 3.4, Radix UI Primitives, Lucide Icons, Solva Warm Editorial (`Sentient` self-hosted + `Source Serif 4` / `Onest` / `Inter` / `JetBrains Mono`), Code-Split SPA (`72.38 kB` gzip entry bundle) |
 | **Backend API (`src/integrity_checker/api/`)** | Python 3.11+, FastAPI, Uvicorn, Pydantic v2, SQLAlchemy 2.0 (SQLite WAL + PostgreSQL ready), JWT Auth (`PyJWT`, `bcrypt`), Google OAuth2, Server-Sent Events (SSE) |
 | **Document Parsing & NLP** | GROBID 0.9.1 (TEI-XML REST Service), PyMuPDF (`fitz`) + TCVN3/VNI decoder + selective OCR, `pdfplumber`, `python-docx`, BibTeX/RIS parsers, `RapidFuzz`, `defusedxml` |
 | **Neuro-Symbolic & ML Engine** | `sentence-transformers` (`all-MiniLM-L6-v2` + `paraphrase-multilingual-MiniLM-L12-v2` ONNX INT8), `scikit-learn` & `scipy` (`HybridMLScorer` Multinomial Logistic Regression + `PlattCalibrator`), 16D Feature Engineering, `68` Deterministic Symbolic Rules (16 Groups) |
 | **Scholarly Knowledge & APIs** | SQLite FTS5 (`129,137` records / `128,115` unique papers with `82,887` full abstracts), Crossref, OpenAlex, DataCite, Global DOI RA, DOAJ, OpenAIRE/HAL, NCBI/bioRxiv, DBLP, arXiv, OpenLibrary, Europe PMC, Hugging Face, IETF RFC/PyPI, Wikidata/OpenCitations, Serper/SerpApi Scholar, SSRF-safe HTML & Wayback `LinkValidator` |
-| **Testing & DevOps** | Pytest (`2,418` passed / `2,428` backend unit & integration tests), Vitest (`488` passed across `63` files), Playwright E2E (`20` spec suites), Ruff, Mypy, Docker Compose & GitHub Actions CI/CD |
+| **Testing & DevOps** | **3,344 default passing checks (3,353 total):** Pytest (`2,521` default / `2,530` total incl. +66 backend OWASP Top 10:2025 checks), Vitest (`638` across `68` suites incl. +25 frontend OWASP checks), Playwright E2E (`185` across `21` suites), 18 ORM tables / migrations `0001`–`0014`, Ruff, Mypy, Docker Compose & CI/CD |
 
 ---
 
@@ -459,7 +442,7 @@ essay-integrity-checker/
 │       ├── billing/                    # Plan quotas (Basic/Pro/Ultra), Stripe & VNPay v2.1.0 HMAC-SHA512 verification
 │       ├── database/                   # Local ACL Anthology & scholarly SQLite FTS5 store (`local_papers.db`)
 │       ├── db/                         # SQLAlchemy 2.0 ORM models, Alembic/SQLite migrations, WAL tuning & Repository
-│       ├── evaluation/                 # Metrics, Baselines (B0–B5), EvaluationReport & Chapter-5 Performance/Load Benchmarks
+│       ├── evaluation/                 # Metrics, Baselines (B0–B7), Core-Pillar Ablations, EvaluationReport & Chapter-5 Performance/Load Benchmarks
 │       ├── export/                     # Multi-format exporters (JSON, CSV, PDF, DOCX, Auto-Healed DOCX, Class CSV/ZIP)
 │       ├── extraction/                 # GROBID TEI-XML parser, PyMuPDF, PdfPlumber, DOCX, BibTeX/RIS & 12 style patterns
 │       ├── linking/                    # Bidirectional in-text <-> bibliography CitationLinker (8 link statuses)
@@ -482,8 +465,8 @@ essay-integrity-checker/
 │   └── package.json
 ├── scripts/                            # DB builders (`build_local_db.py`, `import_openalex.py`), 120K training (`train_neuro_symbolic_model.py`), NFR benchmarks
 ├── tests/
-│   ├── unit/                           # 2,050+ fast isolated backend unit & regression tests
-│   └── integration/                    # 52 end-to-end API, Auth, GROBID & PDF pipeline integration tests
+│   ├── unit/                           # Fast isolated backend unit & regression tests (part of 2,521 default pytest checks)
+│   └── integration/                    # End-to-end API, Auth, GROBID & PDF pipeline integration tests
 ├── docs/                               # Organized documentation hub (see docs/README.md)
 │   ├── architecture/                   # System concepts, RBAC, SaaS, performance & format guides
 │   ├── reference/                      # TDTU & 12 international citation style specifications
@@ -503,7 +486,7 @@ The platform is deployed and running on Google Cloud Platform (GCP Compute Engin
 - 📚 **REST & SSE API Reference**: [Key REST & SSE Endpoints](#api-reference--automated-testing) *(interactive Swagger UI `/docs` is enabled in local/dev at `http://localhost:8000/docs` and disabled in `APP_ENV=production`)*
 - 🩺 **Production API Health**: [https://citra.io.vn/api/health](https://citra.io.vn/api/health)
 
-On **`https://citra.io.vn`**, evaluators can immediately try the unauthenticated **Live Citation Sandbox**, **Sign in with Google**, or **Register** a new account. *(Note: the [Default Demo Credentials](#default-demo-credentials) below are seeded exclusively in local/development environments and disabled in production.)*
+On **`https://citra.io.vn`**, evaluators can immediately try the unauthenticated **Live Citation Sandbox**, **Sign in with Google**, **Register** a new account, or use the seeded capstone demo accounts below (`DEMO_USERS_ENABLED` defaults to `${DEMO_USERS_ENABLED:-true}` in `docker-compose.prod.yml` for thesis committee evaluation and should be overridden to `DEMO_USERS_ENABLED=false` in institutional production deployments).
 
 ---
 
@@ -586,11 +569,11 @@ python scripts/build_local_db.py --stats
 
 ## Default Demo Credentials
 
-In local/development environments (`APP_ENV=development`), the database automatically seeds three role-based accounts on startup (`src/integrity_checker/db/session.py` — disabled in `APP_ENV=production`) so you can immediately explore every portal locally:
+When `DEMO_USERS_ENABLED=true` (the default in both `docker-compose.yml` and `docker-compose.prod.yml` for capstone evaluation; set `DEMO_USERS_ENABLED=false` in institutional production), the database seeds three role-based accounts on startup (`src/integrity_checker/db/session.py`) so evaluators can explore every portal immediately:
 
 | Role | Email | Password | Portal Access |
 | :--- | :--- | :--- | :--- |
-| **Administrator** | `admin@example.com` | `admin123` | Full access to **Workspace**, **Teacher Classroom**, and **Admin Control** (`/admin/health`, `/admin/users`, `/admin/audit`, `/admin/promos`) |
+| **Administrator** | `admin@example.com` | `admin123` | Full access to **Workspace**, **Teacher Classroom**, and **Admin Control** (`/admin/system`, `/admin/users`, `/admin/audit`, `/admin/promos`) |
 | **Teacher / Advisor** | `teacher@example.com` | `teacher123` | **Workspace**, **Batch Upload**, **My Classes** (`/teacher/classes`), and **Pending Reviews** (`/teacher/reviews`) |
 | **Student / Researcher** | `user@example.com` | `user123` | Standard **Verification Workspace** (`/dashboard`), **Live Sandbox** (`/sandbox`), **Batch Upload** (*Pro/Ultra*), and **Report History** (`/history`) |
 
@@ -617,7 +600,7 @@ In local/development environments (`APP_ENV=development`), the database automati
 | `GET` | `/api/essays/{id}/events` | Real-time **Server-Sent Events (SSE)** 8-step verification progress stream |
 | `GET` | `/api/essays` | List verified manuscripts, statuses, and summary metrics for the current user |
 | `GET` | `/api/essays/{id}/report` | Retrieve full two-layer verification report or download `?format=pdf\|docx\|csv\|json` |
-| `POST` | `/api/essays/{id}/export-healed-docx` | Download auto-remediated `.DOCX` manuscript with standardized bibliography (`APA`, `IEEE`, `TDTU`) |
+| `GET` | `/api/essays/{id}/export-healed-docx` | Download auto-remediated `.DOCX` manuscript with standardized bibliography (`APA`, `IEEE`, `TDTU`) |
 | `POST` | `/api/essays/{id}/verdicts/{verdict_id}/override` | Instructor / Admin human-in-the-loop verdict override with CIS recalculation & audit log |
 | `GET / POST` | `/api/teacher/classes` | Manage thesis cohort classrooms (`PATCH / DELETE /api/teacher/classes/{id}`, `export.csv`, `export.zip`) |
 | `GET` | `/api/audit/log` | Query immutable verdict override & administrative audit trail |
@@ -625,20 +608,20 @@ In local/development environments (`APP_ENV=development`), the database automati
 
 ### Running the Automated Test Suite & 120,000-Sample Benchmark
 
-The repository includes **2,418 passing backend unit & integration tests** (across a `2,428`-test suite), **488 frontend Vitest tests across 63 suites**, and **20 Playwright end-to-end browser suites** covering extraction, style detection, federated retrieval, SSRF-safe link validation, 16D feature matching, 68 symbolic rules, Platt calibration, CIS calculation, RBAC/billing security, Tailwind v3.4 + `<500 kB` bundle hygiene, and responsive Light/Dark UI:
+The repository includes **3,344 default passing checks (3,353 total)**: **2,521 default backend unit & integration tests** (`2,530` total including live/optional suites and +66 backend OWASP Top 10:2025 checks), **638 frontend Vitest tests across 68 suites** (including +25 frontend OWASP checks = 91 total security tests), and **185 Playwright end-to-end tests across 21 suites** covering extraction, style detection, federated retrieval, SSRF-safe link validation, 16D feature matching, 68 symbolic rules, `B6`/`B7` core-pillar ablations, Platt calibration, CIS calculation, RBAC/OWASP security (`18` ORM tables, migrations `0001`–`0014`), and responsive Light/Dark UI:
 
 ```bash
 # Lint & static type check backend, tests, and scripts (0 errors)
 .venv/bin/python -m ruff check src/ tests/ scripts/
 .venv/bin/python -m mypy src/integrity_checker
 
-# Run the complete backend test suite (2,418 passed, 0 failed)
+# Run the complete default backend test suite (2,521 passed, 0 failed)
 .venv/bin/python -m pytest tests/ -q
 
 # Re-train & evaluate the 120,000-sample paper- & title-disjoint Neuro-Symbolic benchmark
 .venv/bin/python scripts/train_neuro_symbolic_model.py
 
-# Run frontend ESLint, TypeScript check, Vitest unit suite (488 passed / 63 files), & production build
+# Run frontend ESLint, TypeScript check, Vitest unit suite (638 passed / 68 files), & production build
 cd web && npm run lint && npx tsc --noEmit && npx tsc -p tsconfig.e2e.json --noEmit && npx vitest run && npm run build
 ```
 

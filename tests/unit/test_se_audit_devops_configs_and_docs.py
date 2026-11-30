@@ -606,7 +606,7 @@ class TestOps10ToOps14ConfigsDocsAndThesisParity:
         assert "[Trực tuyến]" in vn_bib
 
         en_phu_luc = (REPO_ROOT / "FinalReport_TDTU" / "PhuLuc.tex").read_text(encoding="utf-8")
-        assert r"thirteen SHA-256 checksummed schema migrations (\texttt{0001}--\texttt{0013})" in en_phu_luc
+        assert r"fourteen SHA-256 checksummed schema migrations (\texttt{0001}--\texttt{0014})" in en_phu_luc
 
     def test_conv05_configs_and_bilingual_theses_migration_status_test_count_and_semver_parity(
         self,
@@ -638,6 +638,7 @@ class TestOps10ToOps14ConfigsDocsAndThesisParity:
         )
         forbidden_substrings = (
             "0012",
+            "0013",
             "3.89.5",
             "Yes (7)",
             "Có (7)",
@@ -647,6 +648,8 @@ class TestOps10ToOps14ConfigsDocsAndThesisParity:
             "12 migrations",
             "12 bản di trú",
             "mười hai bản di trú",
+            "thirteen checksummed migrations",
+            "13 bản di trú",
             "2,197",
             "2.197",
             "2,203",
@@ -655,12 +658,16 @@ class TestOps10ToOps14ConfigsDocsAndThesisParity:
             "488 ",
             "62 suites",
             "62 bộ",
+            "67 suites",
+            "67 bộ",
             "2,410+",
             "2,689",
             "2.689",
             "2,920+",
             "2,437",
+            "2,455",
             "3,110",
+            "3,249",
             "231.50",
             "khóa phiên bản \\texttt{3.91.3}",
             "JAVA_OPTS=-Xmx2g",
@@ -693,16 +700,16 @@ class TestOps10ToOps14ConfigsDocsAndThesisParity:
                 "PhuLuc.tex",
             ):
                 mig_txt = (REPO_ROOT / thesis_dir / mig_file).read_text(encoding="utf-8")
-                assert r"\texttt{0001}--\texttt{0013}" in mig_txt, (
-                    f"{thesis_dir}/{mig_file} missing \\texttt{{0001}}--\\texttt{{0013}}"
+                assert r"\texttt{0001}--\texttt{0014}" in mig_txt, (
+                    f"{thesis_dir}/{mig_file} missing \\texttt{{0001}}--\\texttt{{0014}}"
                 )
 
             ch1 = (REPO_ROOT / thesis_dir / "chapter1_rewritten.tex").read_text(encoding="utf-8")
             ch5 = (REPO_ROOT / thesis_dir / "chapter5_rewritten.tex").read_text(encoding="utf-8")
             phu = (REPO_ROOT / thesis_dir / "PhuLuc.tex").read_text(encoding="utf-8")
-            assert "2,455" in ch1 and "609" in ch1 and "67" in ch1 and "185" in ch1 and "3,249" in ch1
-            assert "2,455" in ch5 and "609" in ch5 and "67" in ch5 and "185" in ch5 and "3,249" in ch5
-            assert "609" in phu and "67" in phu and "185" in phu
+            assert "2,521" in ch1 and "638" in ch1 and "68" in ch1 and "185" in ch1 and "3,344" in ch1
+            assert "2,521" in ch5 and "638" in ch5 and "68" in ch5 and "185" in ch5 and "3,344" in ch5
+            assert "638" in phu and "68" in phu and "185" in phu
             assert "grobid-entrypoint.sh" in phu and "-Xmx768m" in phu and "memory: 4G" in phu
             assert "tab:nfr-grobid-prod" in ch5 and "95.53" in ch5 and "17.44" in ch5
             assert "VNPay v2.1.0" in phu
