@@ -4,10 +4,14 @@
 \setmainlanguage{vietnamese}
 \setotherlanguage{english}
 
-\usepackage[left=3.5cm, right=2cm, top=3.5cm, bottom=3cm]{geometry}
+\usepackage[left=3.5cm, right=2cm, top=3.5cm, bottom=3cm, headheight=16pt]{geometry}
 
 \usepackage{graphicx,float}
 \usepackage[section]{placeins}
+% Relax float-page thresholds so mid-sized tables share pages cleanly with prose
+\renewcommand{\topfraction}{0.88}
+\renewcommand{\textfraction}{0.10}
+\renewcommand{\floatpagefraction}{0.78}
 \usepackage{longtable}
 \usepackage{rotating}
 \usepackage{pdflscape}
@@ -63,9 +67,9 @@
   morestring=[b]"
 }
 \lstset{
-  basicstyle=\ttfamily\scriptsize,
+  basicstyle=\ttfamily\footnotesize,
   columns=fullflexible,
-  xleftmargin=14pt,
+  xleftmargin=26pt,
   xrightmargin=2pt,
   numbers=left,
   stepnumber=1,
@@ -75,7 +79,7 @@
   postbreak=\mbox{\textcolor{gray}{$\hookrightarrow$}\space},
   tabsize=2,
   showstringspaces=false,
-  captionpos=b,
+  captionpos=t,
   language=tex,
   alsolanguage=docker,
   alsolanguage=bash,
@@ -122,7 +126,7 @@
 % Chapter heading format (16pt Bold ALL CAPS, TDTU Mau 6: CHUONG N. TITLE)
 \makeatletter
 \def\@makechapterhead#1{%
-  \vspace*{-5ex}%
+  \vspace*{-1.5ex}%
   {\parindent \z@ \raggedright \normalfont
     \interlinepenalty\@M
     \linespread{1.0}\fontsize{16pt}{22pt}\selectfont
@@ -135,7 +139,7 @@
 % Chapter* formatting (for unnumbered chapters like TOC, Acknowledgment, Declaration)
 \makeatletter
 \def\@makeschapterhead#1{%
-  \vspace*{-4ex}%
+  \vspace*{-1.5ex}%
   {\parindent \z@ \raggedright \normalfont
     \interlinepenalty\@M
     \linespread{1.0}\fontsize{16pt}{22pt}\selectfont
@@ -188,10 +192,16 @@
   \renewcommand{\headrulewidth}{0pt}%
   \renewcommand{\footrulewidth}{0pt}%
 }
-\setlength{\headheight}{16pt}
 
+% Allow clean line breaks inside long URLs (hyphens, slashes, dots, underscores)
+\PassOptionsToPackage{hyphens}{url}
 % Keep citations and other hyperlinks in plain black text.
 \usepackage[hidelinks]{hyperref}
+\makeatletter
+\g@addto@macro{\UrlBreaks}{\do\/\do\-\do\.\do\_}
+\def\UrlBreakPenalty{100}
+\def\UrlBigBreakPenalty{50}
+\makeatother
 
 % Line spacing and paragraph indent
 \linespread{1.5}
@@ -220,10 +230,10 @@
 \usepackage{array}
 \newif\iftdtudatatable
 \tdtudatatablefalse
-\AddToHook{env/longtable/begin}{\iftdtudatatable\changefontsizes{12pt}\setstretch{1.2}\fi}
-\AddToHook{env/table/begin}{\iftdtudatatable\changefontsizes{12pt}\setstretch{1.2}\fi}
+\AddToHook{env/longtable/begin}{\iftdtudatatable\changefontsizes{12pt}\setstretch{1.15}\renewcommand{\arraystretch}{1.15}\setlength{\tabcolsep}{3.2pt}\fi}
+\AddToHook{env/table/begin}{\iftdtudatatable\changefontsizes{12pt}\setstretch{1.15}\renewcommand{\arraystretch}{1.15}\setlength{\tabcolsep}{3.2pt}\fi}
 
-\renewcommand{\arraystretch}{1.25}
+\renewcommand{\arraystretch}{1.15}
 \setlength{\emergencystretch}{3em}
 \setlength{\LTleft}{0pt}
 \setlength{\LTright}{\fill}
@@ -260,7 +270,7 @@
 \renewcommand{\l@chapter}[2]{%
   \ifnum \c@tocdepth >\m@ne
     \addpenalty{-\@highpenalty}%
-    \vskip 3pt \@plus \p@
+    \vskip 1.8pt \@plus \p@
     \setlength\@tempdima{1.5em}%
     \begingroup
       \parindent \z@ \rightskip 2.8em
@@ -277,7 +287,7 @@
 \renewcommand{\l@section}[2]{%
   \ifnum \c@tocdepth >\m@ne
     \addpenalty{-\@highpenalty}%
-    \vskip 1pt \@plus \p@
+    \vskip 0.4pt \@plus \p@
     \setlength\@tempdima{2.2em}%
     \begingroup
       \parindent \z@ \rightskip 2.8em
@@ -293,7 +303,7 @@
 \renewcommand{\l@subsection}[2]{%
   \ifnum \c@tocdepth >1\relax
     \addpenalty{-\@highpenalty}%
-    \vskip 0.5pt \@plus \p@
+    \vskip 0.3pt \@plus \p@
     \setlength\@tempdima{3.2em}%
     \begingroup
       \parindent \z@ \rightskip 2.8em
@@ -331,7 +341,7 @@
 \renewcommand{\l@figure}[2]{%
   \ifnum \c@tocdepth >\m@ne
     \addpenalty{-\@highpenalty}%
-    \vskip 1.5pt \@plus \p@
+    \vskip 1pt \@plus \p@
     \setlength\@tempdima{5.2em}%
     \begingroup
       \parindent \z@ \rightskip 3.6em

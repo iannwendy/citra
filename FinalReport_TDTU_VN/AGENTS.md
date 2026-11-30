@@ -11,7 +11,7 @@ Mọi chỉnh sửa trong `FinalReport_TDTU_VN/` (Tiếng Việt) và `../FinalR
 | Hạng mục | Quy định chuẩn TDTU | Hiện thực trong LaTeX (`format.tex`) |
 | :--- | :--- | :--- |
 | **Khổ giấy & Chiều in** | Giấy trắng khổ **A4 (`210 x 297 mm`)**, in một mặt, chiều đứng (portrait) | `\documentclass[12pt,a4paper]{report}` |
-| **Căn lề trang** | Trên **3.5 cm** \| Dưới **3.0 cm** \| Trái **3.5 cm** \| Phải **2.0 cm** | `\usepackage[left=3.5cm, right=2cm, top=3.5cm, bottom=3cm]{geometry}` |
+| **Căn lề trang** | Trên **3.5 cm** \| Dưới **3.0 cm** \| Trái **3.5 cm** \| Phải **2.0 cm** | `\usepackage[left=3.5cm, right=2cm, top=3.5cm, bottom=3cm, headheight=16pt]{geometry}` |
 | **Font & Cỡ chữ thân bài** | **Times New Roman** (Unicode), cỡ **13 pt**, mật độ chữ bình thường (không nén hoặc kéo dãn khoảng cách chữ) | `\setmainfont{Times New Roman}` + `\changefontsizes{13pt}` |
 | **Dãn dòng** | **1.5 lines** (`\parskip = 0pt`) | `\linespread{1.5}` / `\setstretch{1.5}` |
 | **Thụt đầu dòng đoạn văn** | Dòng đầu tiên mỗi đoạn văn cách lề trái **1 tab (`1.27 cm` / `0.5 in`)** | `\usepackage{indentfirst}` + `\setlength{\parindent}{1.27cm}` |
@@ -31,7 +31,7 @@ Mọi chỉnh sửa trong `FinalReport_TDTU_VN/` (Tiếng Việt) và `../FinalR
 | **Tên hình (`Caption hình`)** | **12 pt** | **Chữ thường, nghiêng (`\mdseries\itshape`)** — cả nhãn `Hình X.Y:` lẫn nội dung tên hình đều cỡ `12 pt`, không in đậm, in nghiêng | **Giữa, dưới hình** (`position=below, justification=centering`) |
 | **Tên đoạn mã (`Listing`)** | **12 pt** | **Chữ thường, nghiêng** | **Giữa, trên đoạn mã** (`captionpos=t`) |
 
-> **Quy tắc phạm vi:** Cờ `\tdtudatatabletrue` (bật tại đầu `NoiDungChinh.tex`) tự động áp cỡ **12 pt** cho toàn bộ 33 bảng dữ liệu (`longtable` / `table`) từ Chương 1 đến Chương 6. Các bảng không viền dùng để căn lề chữ ký phần đầu (`LoiCamOn.tex`, `LoiCamDoan.tex`, `CamKet.tex`) và bảng 2 cột `P{0.22}P{0.78}` trong `DanhMucTuVietTat.tex` giữ nguyên cỡ **13 pt** của văn bản chính.
+> **Quy tắc phạm vi:** Cờ `\tdtudatatabletrue` (bật tại đầu `NoiDungChinh.tex`) tự động áp cỡ **12 pt** cho toàn bộ **37 bảng dữ liệu** (`35` bảng nội dung chính từ Chương 1 đến Chương 6 và `2` bảng tại Phụ lục E; `longtable` / `table`). Các bảng không viền dùng để căn lề chữ ký phần đầu (`LoiCamOn.tex`, `LoiCamDoan.tex`, `CamKet.tex`) và bảng 2 cột `P{0.22}P{0.78}` trong `DanhMucTuVietTat.tex` giữ nguyên cỡ **13 pt** của văn bản chính.
 
 ### 2.2 Quy tắc Đánh số, Đầu đề Tự thân & Tham chiếu Nội văn
 - **Đánh số gắn với số chương:** Đánh số theo chương và thứ tự xuất hiện: `Bảng 4.1`, `Hình 3.2`, `Phương trình (2.1)`.
@@ -91,9 +91,9 @@ Các tệp thành phần trong `thesis.tex` phải tuân thủ đúng thứ tự
 11. **Nội dung chính (`NoiDungChinh.tex` — Chương 1 đến Chương 6):** Đánh số trang Ả Rập bắt đầu từ `1` (`chapter1_rewritten.tex`..`chapter6_rewritten.tex`):
     - Chương 1: Giới thiệu (bối cảnh, bài toán, mục tiêu, phạm vi, đóng góp, bố cục)
     - Chương 2: Cơ sở lý thuyết và Các nghiên cứu liên quan (phân tích công trình trong/ngoài nước, khoảng trống nghiên cứu, cơ sở toán học)
-    - Chương 3: Phân tích và Thiết kế hệ thống (FR theo IEEE 29148, NFR theo ISO/IEC 25010, RBAC/UML, CSDL 15 bảng, API & bảo mật)
+    - Chương 3: Phân tích và Thiết kế hệ thống (FR theo IEEE 29148, NFR theo ISO/IEC 25010, RBAC/UML, lược đồ ORM 18 bảng qua 14 bản di trú `0001`–`0014`, API & bảo mật)
     - Chương 4: Kiến trúc hệ thống và Hiện thực hóa (8 tầng phần mềm, 68 luật ký hiệu, MLR 16 chiều + Platt, CIS, giao diện React)
-    - Chương 5: Kiểm định hệ thống và Kết quả thực nghiệm (RTM, kiểm thử tự động, 120K ID, 2.4K OOD, 310 PDF, độ trễ/chịu tải, đe dọa độ giá trị)
+    - Chương 5: Kiểm định hệ thống và Kết quả thực nghiệm (RTM, 3,344 kiểm thử tự động mặc định / 3,353 tổng số, 120K ID, 2.4K OOD, 310 PDF, độ trễ/chịu tải, đe dọa độ giá trị)
     - Chương 6: Kết luận và Hướng phát triển (trình bày ngắn gọn các kết quả đạt được theo Mục 1(5), hạn chế hiện tại và hướng nghiên cứu tiếp theo)
 12. **Tài liệu tham khảo (`TaiLieuThamKhao.tex`) — QUY ƯỚC GIỮ NGUYÊN CHUẨN IEEE:**
     - **Bắt buộc giữ nguyên chuẩn đánh số IEEE (`[1]`, `[2]`, ...)** sử dụng `\begin{thebibliography}{99}` và lệnh `\cite{...}` xuyên suốt Chương 1–6 (thay cho phần trình bày APA trong hướng dẫn chung, theo yêu cầu cố định của tác giả và thông lệ đồ án ngành CNTT).
