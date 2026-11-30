@@ -101,8 +101,8 @@ retrieval:
       max_seconds: 120.0
       multiplier: 1.5
   rate_limits:
-    crossref_per_sec: 25.0
-    openalex_per_sec: 8.0
+    crossref_per_sec: 2.5
+    openalex_per_sec: 4.0
     dblp_per_sec: 1.5
     arxiv_per_sec: 1.0
     openlibrary_per_sec: 3.0

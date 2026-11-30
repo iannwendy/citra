@@ -75,13 +75,17 @@ class CrossrefClient(BaseScholarClient):
         self.max_retries = max_retries or settings.retrieval.retry.max_attempts
         self._backoff = settings.retrieval.retry.backoff
         self._last_status_code: int | None = None
+        # Respect Crossref's advertised `x-concurrency-limit: 3` HTTP header so concurrent
+        # batch workers never trigger HTTP 429 burst lockouts.
+        self._concurrency_sem: asyncio.Semaphore | None = None
+        self._concurrency_loop: asyncio.AbstractEventLoop | None = None
 
         # Get API key from env
         self.api_key = api_key or os.environ.get("CROSSREF_API_KEY", "")
 
         # Build User-Agent header (required by Crossref for polite pool)
         self._headers = {
-            "User-Agent": f"MyResearchProject/1.0 (mailto:{self.contact_email})",
+            "User-Agent": f"CITRA-EssayIntegrityChecker/3.91 (mailto:{self.contact_email})",
         }
 
         # Add Authorization header if API key is available
@@ -302,6 +306,14 @@ class CrossrefClient(BaseScholarClient):
         best_cand.confidence = min(score / 100.0, 1.0)
         return best_cand
 
+    def _get_concurrency_sem(self) -> asyncio.Semaphore:
+        """Return a per-event-loop Semaphore(3) honoring Crossref `x-concurrency-limit: 3`."""
+        loop = asyncio.get_running_loop()
+        if self._concurrency_sem is None or self._concurrency_loop is not loop:
+            self._concurrency_sem = asyncio.Semaphore(3)
+            self._concurrency_loop = loop
+        return self._concurrency_sem
+
     async def _fetch_json_with_retry(
         self, path: str, params: dict[str, Any] | None = None
     ) -> dict | None:
@@ -328,12 +340,13 @@ class CrossrefClient(BaseScholarClient):
             async for attempt in retry:
                 with attempt:
                     client = get_shared_http_client(follow_redirects=True)
-                    resp = await client.get(
-                        url,
-                        headers=self._headers,
-                        params=params or {},
-                        timeout=self.timeout,
-                    )
+                    async with self._get_concurrency_sem():
+                        resp = await client.get(
+                            url,
+                            headers=self._headers,
+                            params=params or {},
+                            timeout=self.timeout,
+                        )
                     retry_after = self._record_http_response(resp)
                     if resp.status_code == 404:
                         # 404 = not found, không retry

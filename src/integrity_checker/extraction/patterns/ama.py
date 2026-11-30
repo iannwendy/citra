@@ -77,7 +77,7 @@ _AMA_REFERENCE_ARTICLE = CompiledPattern.create(
     pattern=(
         r"^"
         r"(?:(?P<index>\d+)\.\s*)?"  # Optional Number.
-        r"(?P<authors>[^;\"“]+?)\.\s+"  # Authors.
+        r"(?P<authors>[^;\"“]+?)(?<!\bEd)(?<!\bEds)(?<!\bJr)(?<!\bSr)(?<!\bDr)(?<!\bMr)(?<!\bMrs)(?<!\bMs)(?<!\bSt)(?<!\bProf)\.\s+"  # Authors.
         r"(?P<title>[^\"“]+?)\.\s+"  # Title.
         r"(?P<venue>[^;\"“]+?)\.\s*"  # Journal.
         r"(?P<year>(?:19|20)\d{2})"  # Year
@@ -97,7 +97,7 @@ _AMA_REFERENCE_ARTICLE_DOI = CompiledPattern.create(
     pattern=(
         r"^"
         r"(?:(?P<index>\d+)\.\s*)?"  # Optional Number.
-        r"(?P<authors>[^;\"“]+?)\.\s+"  # Authors.
+        r"(?P<authors>[^;\"“]+?)(?<!\bEd)(?<!\bEds)(?<!\bJr)(?<!\bSr)(?<!\bDr)(?<!\bMr)(?<!\bMrs)(?<!\bMs)(?<!\bSt)(?<!\bProf)\.\s+"  # Authors.
         r"(?P<title>[^\"“]+?)\.\s+"  # Title.
         r"(?P<venue>[^;\"“]+?)\.\s*"  # Journal.
         r"(?P<year>(?:19|20)\d{2})"  # Year

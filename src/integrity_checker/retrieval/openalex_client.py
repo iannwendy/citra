@@ -11,6 +11,7 @@ import copy
 import os
 import random
 import re
+import time
 from typing import Any
 from urllib.parse import quote
 
@@ -76,6 +77,9 @@ class OpenAlexClient(BaseScholarClient):
         self.max_retries = max_retries or settings.retrieval.retry.max_attempts
         self._backoff = settings.retrieval.retry.backoff
         self._last_status_code: int | None = None
+        # Track metered /works?search= daily-credit exhaustion separately so $0-cost
+        # singleton /works/doi:{doi} lookups keep working without tripping global backoff.
+        self._search_quota_reset_mono: float = 0.0
 
         # Get API key from env or settings
         self.api_key = api_key or os.environ.get("OPENALEX_API_KEY", "")
@@ -119,6 +123,7 @@ class OpenAlexClient(BaseScholarClient):
                     or (self._last_status_code is not None and self._last_status_code >= 500)
                     or self._last_transport_error
                     or not (citation.title and citation.title.strip())
+                    or time.monotonic() < self._search_quota_reset_mono
                 ):
                     return self._build_miss_or_error_candidate(
                         "OpenAlex",
@@ -284,6 +289,7 @@ class OpenAlexClient(BaseScholarClient):
             data = await self._fetch_json_with_retry(
                 "/works",
                 params={"filter": f"doi:{doi_filter}", "per_page": 200},
+                is_search=True,
             )
             if not data:
                 if (
@@ -394,6 +400,12 @@ class OpenAlexClient(BaseScholarClient):
                 found=False,
                 error="OpenAlex: no title for search",
             )
+        if time.monotonic() < self._search_quota_reset_mono:
+            return SourceCandidate(
+                source_name=self.name,
+                found=False,
+                error="OpenAlex: search quota exhausted (429)",
+            )
 
         # Truncate title để URL không quá dài
         title = citation.title[:200]
@@ -407,8 +419,14 @@ class OpenAlexClient(BaseScholarClient):
         if filters:
             params["filter"] = ",".join(filters)
 
-        data = await self._fetch_json_with_retry("/works", params=params)
+        data = await self._fetch_json_with_retry("/works", params=params, is_search=True)
         if not data:
+            if time.monotonic() < self._search_quota_reset_mono:
+                return SourceCandidate(
+                    source_name=self.name,
+                    found=False,
+                    error="OpenAlex: search quota exhausted (429)",
+                )
             return self._build_miss_or_error_candidate(
                 "OpenAlex",
                 title[:60],
@@ -429,6 +447,7 @@ class OpenAlexClient(BaseScholarClient):
         if (
             "filter" in params
             and self._last_status_code not in (429, 500, 502, 503, 504)
+            and time.monotonic() >= self._search_quota_reset_mono
             and (
                 best_cand is None
                 or best_sim < 0.90
@@ -438,6 +457,7 @@ class OpenAlexClient(BaseScholarClient):
             unfiltered_data = await self._fetch_json_with_retry(
                 "/works",
                 params={"search": title, "per_page": 5},
+                is_search=True,
             )
             if unfiltered_data:
                 unfiltered_results = unfiltered_data.get("results") or []
@@ -499,7 +519,11 @@ class OpenAlexClient(BaseScholarClient):
         return best_cand
 
     async def _fetch_json_with_retry(
-        self, path: str, params: dict[str, Any] | None = None
+        self,
+        path: str,
+        params: dict[str, Any] | None = None,
+        *,
+        is_search: bool = False,
     ) -> dict | None:
         """GET với shared Keep-Alive HTTP pool, Retry-After, và bounded retry."""
         url = f"{self.BASE_URL}{path}"
@@ -526,6 +550,23 @@ class OpenAlexClient(BaseScholarClient):
                         params=params or {},
                         timeout=self.timeout,
                     )
+                    if (
+                        resp.status_code == 429
+                        and is_search
+                        and str(resp.headers.get("x-ratelimit-remaining", "")).strip() == "0"
+                    ):
+                        ra_raw = str(resp.headers.get("retry-after", "")).strip()
+                        try:
+                            ra_val = float(ra_raw) if ra_raw else 3600.0
+                        except ValueError:
+                            ra_val = 3600.0
+                        self._search_quota_reset_mono = time.monotonic() + min(max(ra_val, 60.0), 3600.0)
+                        self._last_status_code = 429
+                        logger.warning(
+                            f"OpenAlex metered search daily quota exhausted (Retry-After={ra_val:.0f}s); "
+                            f"pausing /works?search= while preserving $0 singleton /works/doi: lookups."
+                        )
+                        return None
                     retry_after = self._record_http_response(resp)
                     if resp.status_code == 404:
                         return None

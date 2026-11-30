@@ -1090,6 +1090,39 @@ def _is_non_journal_or_unindexed_source(
     if not combined:
         return False, ""
 
+    # Explicit unpublished / grey-literature markers (working papers, technical reports,
+    # theses/dissertations, unpublished manuscripts) frequently include a series number like
+    # "Working Paper Series No. 2022-14" that would falsely trigger _PERIODICAL_JOURNAL_SIGNAL_RE.
+    # Exempt them before the periodical check unless an explicit journal/conference venue name
+    # or a fabricated marker is also present.
+    _periodical_text_pre = " | ".join(p for p in (raw, venue) if p)
+    _has_explicit_venue_name = bool(
+        re.search(
+            r"\b(?:journal\s+of|international\s+journal|proceedings\s+of|transactions\s+on|"
+            r"conference\s+on|symposium\s+on|workshop\s+on|annals\s+of|bulletin\s+of|"
+            r"ieee\s+(?:transactions|journal|access|letters)|acm\s+(?:transactions|computing\s+surveys))\b",
+            _periodical_text_pre,
+            re.IGNORECASE,
+        )
+    )
+    if (
+        not _has_explicit_venue_name
+        and re.search(
+            r"\b(?:working\s+paper(?:\s+series)?|technical\s+(?:report|monograph)|"
+            r"unpublished\s+(?:manuscript|report|thesis|dissertation|paper)|"
+            r"(?:master['’]?s|phd|doctoral|honours|honors|senior|bachelor['’]?s)\s+thesis|"
+            r"doctoral\s+dissertation|khóa\s+luận|khoá\s+luận|luận\s+văn|luận\s+án)\b",
+            combined,
+            re.IGNORECASE,
+        )
+        and not re.search(
+            r"\b(?:imaginaire|imaginary|fictional|fabricated|nonexistent|hal-0999|tel-0999)\b",
+            combined,
+            re.IGNORECASE,
+        )
+    ):
+        return True, "thesis_or_report"
+
     # If it explicitly looks like a journal/conference periodical article, it SHOULD be
     # indexed in scholarly databases — do not exempt it from hallucination rules.
     periodical_text = " | ".join(p for p in (raw, venue) if p)
@@ -1787,6 +1820,9 @@ class SymbolicRules:
             str(getattr(a, "raw", None) or getattr(a, "last_name", None) or str(a)).strip(" .,;")
             for a in citation_authors
         ]
+        if is_std_doi and doi_low.startswith("10.17487/rfc") and (title_sim is None or title_sim >= 0.92):
+            if any(re.search(r"\bEds?\b", tok) for tok in author_tokens):
+                return True
         if not all(
             re.fullmatch(
                 r"(?:ISO|IEC|IEEE|ISO/IEC(?:/IEEE)?|ITU(?:-T|-R)?|W3C|NIST|IETF|ANSI|ASTM|ETSI|CEN|DIN|BS|TCVN|QCVN)",
@@ -1896,6 +1932,27 @@ class SymbolicRules:
             r"\b(?:journal|transactions|proceedings|conference|symposium|letters|workshop)\b",
             re.I,
         )
+        _publisher_or_preprint_re = re.compile(
+            r"\b(?:elsevier|springer|wiley|taylor\s*&\s*francis|sage|oxford\s+university\s+press|"
+            r"cambridge\s+university\s+press|mit\s+press|ieee\s+press|acm\s+press|mdpi|frontiers\s+media|"
+            r"plos|routledge|mcgraw[- ]hill|pearson|academic\s+press|world\s+scientific|de\s+gruyter|"
+            r"karger|thieme|wolters\s+kluwer|lippincott|bentham|hindawi|emerald|palgrave|crc\s+press|"
+            r"addison[- ]wesley|morgan\s+kaufmann|o'reilly|publishers?|publishing|press|"
+            r"arxiv|biorxiv|medrxiv|ssrn|chemrxiv|psyarxiv|osf|zenodo|figshare|hal|research\s+square|"
+            r"preprints?|corr|working\s+paper|handbook|encyclopedia|lecture\s+notes|lncs|ceur)\b",
+            re.I,
+        )
+        _non_journal_periodical_re = re.compile(
+            r"\b(?:lancet|nature|science|cell|econometrica|annals|archives?|bulletin|review|reviews|"
+            r"quarterly|reports|communications|magazine|medicine|surgery|oncology|neuroscience|"
+            r"dermatology|cardiology|pediatrics|psychiatry|radiology|pharmacology|biochemistry|"
+            r"physics|chemistry|biology|mathematics|economics|finance|engineering|systems|networks|"
+            r"informatics|computing|intelligence|robotics|optics|photonics|materials|energy|"
+            r"environment|ecology|climate|food|genetics|genomics|immunology|microbiology|virology|"
+            r"biomolecules|sensors|electronics|algorithms|statistics|linguistics|psychology|"
+            r"sociology|geography|geology|astronomy|astrophysics)\b",
+            re.I,
+        )
         _generic_venue_words = {
             "journal", "transactions", "proceedings", "conference", "symposium",
             "letters", "workshop", "international", "annual", "meeting", "of",
@@ -1906,8 +1963,53 @@ class SymbolicRules:
         b_canon = vn._candidate_canonicals(bv_clean)
         c_is_explicit = bool(_explicit_venue_re.search(cv_clean) or c_canon)
         b_is_explicit = bool(_explicit_venue_re.search(bv_clean) or b_canon)
-        if not (c_is_explicit and b_is_explicit):
+        # Generalize beyond literal "journal/transactions/proceedings" for exact-DOI verified
+        # records: peer-reviewed journals such as "Knowledge-Based Systems", "Computer Networks",
+        # "The Lancet Oncology", "Nature Neuroscience", "Econometrica", "Mathematics" are distinct
+        # explicit venues as long as neither side is a publisher/preprint/book series and neither
+        # side is an abbreviation/initialism of the other.
+        both_non_pub_periodicals = bool(
+            doi_exact_match
+            and v_sim < 0.15
+            and len(cv_clean) >= 6
+            and len(bv_clean) >= 6
+            and not _publisher_or_preprint_re.search(cv_clean)
+            and not _publisher_or_preprint_re.search(bv_clean)
+            and (c_is_explicit or bool(_non_journal_periodical_re.search(cv_clean)))
+            and (
+                b_is_explicit
+                or bool(_non_journal_periodical_re.search(bv_clean))
+                or len(re.findall(r"[a-z]{3,}", bv_clean.lower())) >= 2
+            )
+        )
+        if not ((c_is_explicit and b_is_explicit) or both_non_pub_periodicals):
             return False
+
+        # Never flag abbreviated/initialism variants (e.g. "PNAS" vs "Proceedings of the National
+        # Academy of Sciences", "Appl. Therm. Eng." vs "Applied Thermal Engineering").
+        _abbr_stop = {"the", "of", "and", "in", "on", "for", "to", "a", "an", "de", "la", "et"}
+        w1 = [w for w in re.findall(r"[a-z]+", cv_clean.lower()) if w not in _abbr_stop]
+        w2 = [w for w in re.findall(r"[a-z]+", bv_clean.lower()) if w not in _abbr_stop]
+        if w1 and w2:
+            init1 = "".join(w[0] for w in w1)
+            init2 = "".join(w[0] for w in w2)
+            v1_alnum = re.sub(r"[^a-z]", "", cv_clean.lower())
+            v2_alnum = re.sub(r"[^a-z]", "", bv_clean.lower())
+            if (len(v1_alnum) <= 8 and v1_alnum in init2) or (len(v2_alnum) <= 8 and v2_alnum in init1):
+                return False
+            short_w, long_w = (w1, w2) if len(w1) <= len(w2) else (w2, w1)
+            pref_matches = sum(
+                1
+                for sw in short_w
+                if any(
+                    (len(sw) >= 2 and lw.startswith(sw)) or (len(lw) >= 2 and sw.startswith(lw))
+                    for lw in long_w
+                )
+            )
+            if pref_matches >= max(1, (len(short_w) + 1) // 2) and (
+                pref_matches >= 2 or (len(short_w) == 1 and pref_matches == 1)
+            ):
+                return False
 
         c_exp_str = " ".join(c_canon) if c_canon else cv_clean
         b_exp_str = " ".join(b_canon) if b_canon else bv_clean
@@ -2447,16 +2549,53 @@ class SymbolicRules:
                 or both_primary_graphs_errored
             )
 
+            _doi_ra_err_empty = str(failed_map.get("doi_ra") or "").lower()
+            _doi_ra_confirmed_nonexistent = bool(
+                citation_doi
+                and str(citation_doi).strip()
+                and ("does not exist" in _doi_ra_err_empty or "invalid doi" in _doi_ra_err_empty)
+                and not any(
+                    m in _doi_ra_err_empty
+                    for m in ("429", "rate limit", "rate-limit", "timeout", "timed out", "network error", "circuit_open")
+                )
+            )
+            _handle_overrides_single_primary_429 = bool(
+                _doi_ra_confirmed_nonexistent
+                and ("openalex" in clean_empty_set or "crossref" in clean_empty_set)
+                and not both_primary_graphs_errored
+            )
+            _rfc_text_probe = f"{citation_raw or source.citation_raw or ''} {citation_title or ''}"
+            _rfc_registry_overrides_primary_429 = bool(
+                re.search(r"\bRFC\s*[-#:]?\s*\d{4,5}\b", _rfc_text_probe, re.IGNORECASE)
+                and "tech_standard" in clean_empty_set
+                and "crossref" in clean_empty_set
+                and not both_primary_graphs_errored
+            )
+            _crossref_multi_registry_overrides_oa_429 = bool(
+                "crossref" in clean_empty_set
+                and "crossref" not in rate_limited_sources
+                and len(clean_empty_sources) >= 3
+                and not both_primary_graphs_errored
+            )
+
             # When >= 2 live scholarly registries responded cleanly (HTTP 200) and found
             # zero matching records for a substantive citation, flag as SUSPECTED_HALLUCINATION
-            # UNLESS a primary graph (Crossref/OpenAlex) is rate-limited/errored or the
-            # reference is a non-journal source (book, classical/Bible text, web URL,
-            # thesis, or legal/gov report — BUG-22). Seminal author names receive NO blanket
-            # immunity here because LLM hallucinations routinely attach famous authors to fake papers.
+            # UNLESS a primary graph (Crossref/OpenAlex) is rate-limited/errored (except when
+            # the authoritative Global Handle Registry doi.org/doiRA explicitly returned HTTP 200
+            # "DOI does not exist" alongside a clean primary graph, or the authoritative IETF RFC
+            # registry `tech_standard` + Crossref cleanly returned 404/empty for an explicit RFC,
+            # or healthy Crossref + >=2 other independent live registries all cleanly returned zero
+            # matches while only OpenAlex metered search quota is exhausted)
+            # or the reference is a non-journal source (book, classical/Bible text, web URL, thesis, or legal/gov report).
             if (
                 has_substantive_meta
                 and len(clean_empty_sources) >= 2
-                and not primary_graph_degraded
+                and (
+                    not primary_graph_degraded
+                    or _handle_overrides_single_primary_429
+                    or _rfc_registry_overrides_primary_429
+                    or _crossref_multi_registry_overrides_oa_429
+                )
             ):
                 if citation_doi and str(citation_doi).strip():
                     return RuleOutcome(
@@ -2469,6 +2608,19 @@ class SymbolicRules:
                         ),
                         triggered_rules=["R-NONEXISTENT-DOI", "R-NO-CANDIDATE"],
                         mismatched_fields=["doi", "title"],
+                        style_penalty=style_penalty,
+                    )
+                if _rfc_registry_overrides_primary_429:
+                    return RuleOutcome(
+                        label=ValidationLabel.SUSPECTED_HALLUCINATION,
+                        confidence=max(0.0, 0.85 - style_penalty),
+                        reasoning=(
+                            f"Cited IETF RFC could not be found in the authoritative RFC Editor / IETF "
+                            f"Datatracker registry or Crossref ({', '.join(clean_empty_sources)}). "
+                            f"Suspected fabricated or non-existent RFC standard."
+                        ),
+                        triggered_rules=["R-NO-CANDIDATE", "R-NO-SCHOLARLY-RECORD"],
+                        mismatched_fields=["title"],
                         style_penalty=style_penalty,
                     )
                 is_non_journal, non_journal_kind = _is_non_journal_or_unindexed_source(
@@ -2872,7 +3024,33 @@ class SymbolicRules:
                 and (not citation_authors or author_sim >= 0.50)
             ):
                 tech_dehyph_match = True
-        if best and best.source_name == "tech_standard" and (features.title_sim_fuzzy >= 0.80 or tech_dehyph_match):
+        tech_pkg_url_match = False
+        if best and best.source_name == "tech_standard":
+            ext_ids_pkg = best.external_ids or {}
+            pkg_slug = str(
+                ext_ids_pkg.get("pypi_package")
+                or ext_ids_pkg.get("npm_package")
+                or ext_ids_pkg.get("github_repo")
+                or ""
+            ).strip().lower()
+            cit_url_pkg = str(citation_url or "").lower()
+            raw_no_url_pkg = re.sub(r"https?://\S+", " ", citation_raw or source.citation_raw or "").lower()
+            pkg_short = pkg_slug.rsplit("/", 1)[-1] if "/" in pkg_slug else pkg_slug
+            if (
+                pkg_slug
+                and (
+                    f"pypi.org/project/{pkg_slug}" in cit_url_pkg
+                    or f"npmjs.com/package/{pkg_slug}" in cit_url_pkg
+                    or f"github.com/{pkg_slug}" in cit_url_pkg
+                )
+                and pkg_short
+                and re.search(rf"(?<![a-z0-9]){re.escape(pkg_short)}(?![a-z0-9])", raw_no_url_pkg)
+                and max(features.title_sim_fuzzy, features.title_sim_semantic) >= 0.45
+            ):
+                tech_pkg_url_match = True
+        if best and best.source_name == "tech_standard" and (
+            features.title_sim_fuzzy >= 0.80 or tech_dehyph_match or tech_pkg_url_match
+        ):
             ext_ids = best.external_ids or {}
             triggered_rules.append("R-RFC-VERIFIED")
             if "github_repo" in ext_ids:
@@ -2901,6 +3079,48 @@ class SymbolicRules:
                     reasoning=(
                         f"Technical standard / software package '{best.title}' found in {best.venue or 'IETF / PyPI / NPM / GitHub'}, "
                         f"but cited publication year differs from official release year ({best.year})."
+                    ),
+                    triggered_rules=triggered_rules,
+                    mismatched_fields=mismatched,
+                    style_penalty=style_penalty,
+                )
+
+        if best and best.source_name == "huggingface":
+            hf_ext_ids = best.external_ids or {}
+            hf_slug = str(hf_ext_ids.get("hf_id") or "").strip().lower()
+            if not hf_slug and best.url and "huggingface.co/" in best.url.lower():
+                hf_slug = best.url.lower().split("huggingface.co/", 1)[1].strip("/").split("?")[0]
+            cit_url_hf = str(citation_url or "").lower()
+            raw_no_url_hf = re.sub(r"https?://\S+", " ", citation_raw or source.citation_raw or "").lower()
+            hf_repo_short = hf_slug.rsplit("/", 1)[-1] if "/" in hf_slug else hf_slug
+            if (
+                hf_slug
+                and f"huggingface.co/{hf_slug}" in cit_url_hf
+                and hf_repo_short
+                and re.search(rf"(?<![a-z0-9]){re.escape(hf_repo_short)}(?![a-z0-9])", raw_no_url_hf)
+                and max(features.title_sim_fuzzy, features.title_sim_semantic) >= 0.45
+            ):
+                triggered_rules.append("R-HF-VERIFIED")
+                if year_dist <= self.year_tolerance or year_dist >= 900:
+                    return RuleOutcome(
+                        label=ValidationLabel.VERIFIED,
+                        confidence=max(0.0, 0.92 - style_penalty - provenance_penalty),
+                        reasoning=(
+                            f"Verified Hugging Face Hub model/dataset via canonical URL '{hf_slug}' "
+                            f"(title similarity={max(features.title_sim_fuzzy, features.title_sim_semantic):.2f}).{provenance_note}"
+                        ),
+                        triggered_rules=triggered_rules,
+                        mismatched_fields=[],
+                        style_penalty=style_penalty,
+                    )
+                mismatched.append("year")
+                triggered_rules.append("R-SINGLE-SOURCE-PARTIAL")
+                return RuleOutcome(
+                    label=ValidationLabel.METADATA_ERROR,
+                    confidence=max(0.0, 0.75 - style_penalty),
+                    reasoning=(
+                        f"Hugging Face Hub artifact '{hf_slug}' exists, but cited publication year "
+                        f"differs from official release year ({best.year})."
                     ),
                     triggered_rules=triggered_rules,
                     mismatched_fields=mismatched,
@@ -3227,15 +3447,25 @@ class SymbolicRules:
             for a in (citation_authors or [])
         )
 
+        _title_alnum_len = len(re.sub(r"[^A-Za-z0-9]", "", citation_title or ""))
+        _is_short_title_fragment = bool((citation_title or "").strip()) and _title_alnum_len < 4
         if (
             doi_match
             and _has_live_source(source, verified_sources)
             and not is_cross_lingual_title
             and not (not citation_authors and author_sim == 0.0 and title_sim >= 0.85)
             and not _titleless_exempt_from_chimeric
+            and (is_titleless_journal_ref or not _is_short_title_fragment)
             and (
                 (title_sim < 0.35 and author_sim < 0.20)
                 or (features.title_sim_fuzzy < 0.25 and features.title_sim_semantic < 0.45)
+                or (
+                    bool(citation_authors)
+                    and not _is_consortium_or_org_author
+                    and author_sim == 0.0
+                    and features.title_sim_fuzzy < 0.45
+                    and features.title_sim_semantic < 0.38
+                )
                 or (
                     bool(citation_authors)
                     and not _is_consortium_or_org_author
@@ -3376,12 +3606,26 @@ class SymbolicRules:
             )
 
         # --- Rule 3b: 1 live source with high title + author + year match → VERIFIED ---
+        _sibling_primary_rate_limited = any(
+            s in ("crossref", "openalex")
+            and any(m in (err or "").lower() for m in ("429", "rate", "backoff", "circuit_open", "quota"))
+            for s, err in (source.sources_failed or {}).items()
+        )
+        _single_source_author_ok = bool(
+            author_sim >= 0.80
+            or (
+                _sibling_primary_rate_limited
+                and features.title_sim_fuzzy >= 0.95
+                and author_sim >= self.author_jaccard_verified
+                and (features.venue_sim >= 0.65 or not citation_venue)
+            )
+        )
         if (
             consensus >= 1
             and _has_live_source(source, verified_sources)
             and features.title_sim_fuzzy >= 0.90
             and not has_lexical_title_corruption
-            and author_sim >= 0.80
+            and _single_source_author_ok
             and (year_dist <= self.year_tolerance or year_dist >= 900)
             and not has_doi_conflict
             and not has_severe_content_misalignment_veto

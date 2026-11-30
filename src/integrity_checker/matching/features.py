@@ -630,15 +630,65 @@ class FeatureCalculator:
         )
         has_et_al = self._citation_has_et_al(citation, cited_authors)
 
+        cit_url_low = (citation.url or "").lower().strip()
         prelim: list[tuple[SourceCandidate, float, float, float, int, str]] = []
         for cand in valid:
             doi_bonus = 2.0 if self._doi_matches(citation.doi, cand.doi) else 0.0
+            # Grant canonical identifier bonus when citation explicitly cites a software/model registry URL
+            # (PyPI, NPM, GitHub, Hugging Face) and the official registry verified that exact artifact.
+            ext_ids = cand.external_ids or {}
+            reg_url_bonus = 0.0
+            if cit_url_low and cand.source_name in {"tech_standard", "huggingface"}:
+                pkg_slug = str(
+                    ext_ids.get("pypi_package")
+                    or ext_ids.get("npm_package")
+                    or ext_ids.get("github_repo")
+                    or ""
+                ).strip().lower()
+                if (
+                    (pkg_slug and (
+                        f"pypi.org/project/{pkg_slug}" in cit_url_low
+                        or f"npmjs.com/package/{pkg_slug}" in cit_url_low
+                        or f"github.com/{pkg_slug}" in cit_url_low
+                    ))
+                    or (cand.source_name == "huggingface" and "huggingface.co/" in cit_url_low)
+                ):
+                    reg_url_bonus = 2.0
             cand_title = (cand.title or "").lower().strip()
             cand_primary, _ = self._strip_medium_tags_and_extract_alt_titles(cand.title or "")
             t_sim = self._compute_title_similarity(c_title, cand_title, is_raw_fallback=is_raw)
             a_sim = author_match_score(cited_authors, list(cand.authors or []), has_et_al=has_et_al)
             y_dist = self._year_distance(citation.year, cand.year)
-            prelim.append((cand, doi_bonus, t_sim, a_sim, y_dist, cand_primary))
+            prelim.append((cand, max(doi_bonus, reg_url_bonus), t_sim, a_sim, y_dist, cand_primary))
+
+        # Colliding DOI-typo disambiguation: when a verified title+author match exists under a different
+        # canonical DOI (from DOI-conflict title disambiguation), do not allow an unrelated paper resolved
+        # by a typo'd colliding DOI to outrank the actual cited work via its raw DOI bonus.
+        has_strong_title_author_alt = any(
+            item[1] == 0.0
+            and item[2] >= 0.85
+            and (not cited_authors or item[3] >= 0.50)
+            for item in prelim
+        )
+        if has_strong_title_author_alt:
+            prelim = [
+                (
+                    cand,
+                    0.0
+                    if (
+                        id_bonus > 0.0
+                        and self._doi_matches(citation.doi, cand.doi)
+                        and t_sim < 0.45
+                        and (bool(cited_authors) and a_sim < 0.25)
+                    )
+                    else id_bonus,
+                    t_sim,
+                    a_sim,
+                    y_dist,
+                    cand_primary,
+                )
+                for cand, id_bonus, t_sim, a_sim, y_dist, cand_primary in prelim
+            ]
 
         has_strong_monolingual = any(item[2] >= 0.70 for item in prelim)
         has_any_author_match = bool(cited_authors) and any(item[3] >= 0.50 for item in prelim)

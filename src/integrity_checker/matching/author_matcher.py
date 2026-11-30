@@ -298,12 +298,16 @@ def _extract_author_signature(
     ).strip()
     raw_toks_clean = [t for t in cleaned.split() if t and t not in _GENERATIONAL_SUFFIXES]
     # Preserve standalone/2-token surnames like "Du, Y.", "Du Yu", "Das Sayan", "Batu El"
+    # and Vietnamese middle name "Văn" (after a VN family name like "Nguyễn Văn Minh")
     # while still dropping leading nobiliary particles in 3+-token compound names ("J. van der Berg").
+    is_vn_family_led = bool(raw_toks_clean and raw_toks_clean[0] in _VN_FAMILY_NAMES_FOLDED)
     if len(raw_toks_clean) >= 3:
         tokens = [
             t
             for idx_t, t in enumerate(raw_toks_clean)
-            if t not in _PURE_PARTICLES or idx_t == len(raw_toks_clean) - 1
+            if t not in _PURE_PARTICLES
+            or idx_t == len(raw_toks_clean) - 1
+            or (is_vn_family_led and t == "van")
         ] or raw_toks_clean
     else:
         tokens = raw_toks_clean
@@ -443,6 +447,14 @@ def _is_swapped_author_match(
         other_tokens_2 = [t for t in full_2 if t != prim_1]
         if not other_tokens_2:
             return False
+        # When BOTH sides carry multi-word full names (e.g. "Trần Thị Thu Hà" vs "Hà Minh Trí"
+        # or "Thomas Hall" vs "Hall Taylor"), initial-only overlap causes false cross-position
+        # given↔surname collisions; require at least one shared non-primary full name token.
+        if len(full_1) >= 2:
+            other_tokens_1 = [t for t in full_1 if t != prim_1]
+            if not other_tokens_1:
+                return False
+            return bool(set(other_tokens_1) & set(other_tokens_2))
         given_inits_1 = init_1 - {prim_1[0]}
         if given_inits_1:
             other_inits_2 = {t[0] for t in other_tokens_2 if t}
@@ -525,6 +537,19 @@ def _has_vietnamese_conflict(a: Author | str, b: Author | str) -> bool:
             and prim_a not in {full_a[0], full_b[0]}
         ):
             return True
+
+    # 3. Distinct full Vietnamese names where one person's given name matches another's family name
+    #    (e.g. 'Trần Thị Thu Hà' vs 'Hà Minh Trí'): different family names AND different given names.
+    if (
+        len(full_a) >= 2
+        and len(full_b) >= 2
+        and set(full_a) != set(full_b)
+        and full_a[0] in _VN_FAMILY_NAMES_FOLDED
+        and full_b[0] in _VN_FAMILY_NAMES_FOLDED
+        and full_a[0] != full_b[0]
+        and full_a[-1] != full_b[-1]
+    ):
+        return True
 
     return False
 

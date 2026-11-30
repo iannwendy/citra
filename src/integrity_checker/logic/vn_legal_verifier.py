@@ -399,8 +399,33 @@ def verify_vn_legal_citation(
             )
 
     # 3. Match against curated statutory registry
-    any_name_matched = any(e["pattern"].search(text) for e in _STATUTE_REGISTRY)
-    for entry in _STATUTE_REGISTRY:
+    # Guard 3a: Subordinate/implementing instruments (Nghị định, Thông tư, Quyết định, Chỉ thị,
+    # Nghị quyết, or non-QH code suffix such as NĐ-CP / TT-BTC / QĐ-TTg) routinely reference their
+    # parent Law/Code in their title (e.g. "quy định chi tiết thi hành Luật An ninh mạng"). Never
+    # match them against parent Constitution / Code / Law entries in _STATUTE_REGISTRY.
+    is_subordinate_instrument = bool(
+        re.search(
+            r"\b(?:nghị\s+định|thông\s+tư|quyết\s+định|chỉ\s+thị|nghị\s+quyết)\b",
+            text_lower,
+        )
+        or (code_suffix and not code_suffix.startswith("QH"))
+    )
+    # Guard 3b: A non-subordinate citation that explicitly names "Bộ luật ..." must only match
+    # official "Bộ luật" entries (Vietnam has exactly 6 Codes) so a regular "Luật ..." substring
+    # (e.g. "Luật Thương mại") cannot hijack a fabricated Code ("Bộ luật Thương mại điện tử").
+    cites_bo_luat = bool(not is_subordinate_instrument and re.search(r"\bbộ\s+luật\b", text_lower))
+
+    eligible_registry = [
+        e
+        for e in _STATUTE_REGISTRY
+        if not (
+            is_subordinate_instrument
+            and e["canonical_name"].startswith(("Hiến pháp", "Bộ luật", "Luật "))
+        )
+        and not (cites_bo_luat and not e["canonical_name"].startswith("Bộ luật"))
+    ]
+    any_name_matched = any(e["pattern"].search(text) for e in eligible_registry)
+    for entry in eligible_registry:
         name_matched = bool(entry["pattern"].search(text))
         code_matched = bool(
             not any_name_matched
@@ -505,8 +530,9 @@ def verify_vn_legal_citation(
     is_fabricated_legal = False
 
     # 4a. Vietnam only has 6 official Codes (Bộ luật), all registered above. Any other domestic "Bộ luật" is fabricated
-    # (foreign comparative-law codes were already exempted above via _is_foreign_legal_citation).
-    if re.search(r"\bbộ\s+luật\b", text_lower):
+    # (foreign comparative-law codes were already exempted above via _is_foreign_legal_citation,
+    # and subordinate implementing decrees/circulars legitimately cite their parent Bộ luật in their title).
+    if not is_subordinate_instrument and re.search(r"\bbộ\s+luật\b", text_lower):
         is_fabricated_legal = True
         mismatches.append("title")
         reasons.append(

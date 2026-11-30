@@ -348,10 +348,11 @@ class SourceToggleConfig(BaseModel):
 
 
 class RateLimitsConfig(BaseModel):
-    # Crossref: Polite Pool allows 50 req/s; 25 req/s keeps safe 50% headroom under bursts
-    crossref_per_sec: float = 25.0
-    # OpenAlex: Official Polite Pool cap is 10 req/s; 8 req/s prevents HTTP 429
-    openalex_per_sec: float = 8.0
+    # Crossref: Polite Pool `/works?query.bibliographic` advertises x-rate-limit-limit=3/1s
+    # and x-concurrency-limit=3; 2.5 req/s + client Semaphore(3) avoids HTTP 429 lockouts
+    crossref_per_sec: float = 2.5
+    # OpenAlex: Official Polite Pool cap is 10 req/s; 4 req/s prevents 120s HTTP 429 burst lockouts
+    openalex_per_sec: float = 4.0
     # DBLP: CS/AI publication API (~1.5 req/s polite rate)
     dblp_per_sec: float = 1.5
     # arXiv: preprint Atom API (official ToS: max 1 req/s, single connection)

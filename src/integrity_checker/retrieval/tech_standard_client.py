@@ -1144,6 +1144,7 @@ class TechStandardClient(BaseScholarClient):
             and re.search(r"\b(?:19|20)\d{2}\b", str(citation.year))
         )
         data: dict[str, Any] | None = None
+        oversized_packument = False
         if not has_cited_year:
             data = await self._fetch_json(f"{self.NPM_BASE}/{encoded_pkg}/latest")
             if not isinstance(data, dict) or not (data.get("name") or data.get("_id")):
@@ -1157,6 +1158,15 @@ class TechStandardClient(BaseScholarClient):
                 f"{self.NPM_BASE}/{encoded_pkg}",
                 max_bytes=2_097_152,
             )
+            # Popular NPM packages (react, typescript, vite, zod, etc.) exceed 2 MB packuments.
+            # When the packument is truncated by max_bytes (HTTP 200, not 404/429/5xx), fall back
+            # cleanly to the compact `/latest` endpoint (~3 KB) plus deps.dev release-year metadata.
+            if (
+                not isinstance(data, dict)
+                or not (data.get("name") or data.get("_id"))
+            ) and self._last_status_code not in (404, 429, 500, 502, 503, 504):
+                oversized_packument = True
+                data = await self._fetch_json(f"{self.NPM_BASE}/{encoded_pkg}/latest")
 
         if not isinstance(data, dict) or not (data.get("name") or data.get("_id")):
             if self._last_status_code == 404:
@@ -1200,6 +1210,24 @@ class TechStandardClient(BaseScholarClient):
                 ts_str = str(ts_val or "")
                 if len(ts_str) >= 4 and ts_str[:4].isdigit():
                     release_years.add(ts_str[:4])
+
+        if not release_years and oversized_packument and has_cited_year:
+            deps_data = await self._fetch_json(
+                f"https://api.deps.dev/v3/systems/npm/packages/{encoded_pkg}",
+                max_bytes=2_097_152,
+            )
+            if isinstance(deps_data, dict):
+                for ver in deps_data.get("versions") or []:
+                    if isinstance(ver, dict):
+                        pub_at = str(ver.get("publishedAt") or "")
+                        if len(pub_at) >= 4 and pub_at[:4].isdigit():
+                            release_years.add(pub_at[:4])
+            # Conservative epoch guard: npm launched in 2010, so any cited year < 2010
+            # is impossible even if deps.dev is temporarily unreachable.
+            if not release_years and citation and citation.year:
+                ym = re.search(r"\b((?:19|20)\d{2})\b", str(citation.year))
+                if ym and int(ym.group(1)) < 2010:
+                    release_years.add("2010")
 
         year = self._resolve_verified_year(
             citation.year if citation else None,

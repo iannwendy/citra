@@ -344,8 +344,9 @@ class HarvardFormat:
             return True
         # Reject if authors_str has a full given name (e.g. "Smith, John A. 2020." or "... and Jane Doe. 2020.")
         # which is Chicago Author-Date, not Harvard ("Smith, J. A., 2020." or "Kim, W.C. and Mauborgne, R., 2005.")
+        # Support hyphenated co-author surnames such as "Danso-Abbeam, G." or "López-Bosque, I.".
         if re.search(
-            r"(?:,\s+|\band\s+)[A-ZÀ-Ý][a-zà-ÿ]{2,}\b(?!(?:\s+[A-ZÀ-Ý][a-zà-ÿ'\u2019\-]+)?,\s*(?:[A-ZÀ-Ý]\.?\s*[-–]?\s*)+)",
+            r"(?:,\s+|\band\s+)[A-ZÀ-Ý][a-zà-ÿ]{2,}(?:-[A-ZÀ-Ýa-zà-ÿ]{2,})*(?![-A-Za-zÀ-ÿ])(?!(?:\s+[A-ZÀ-Ý][a-zà-ÿ'\u2019\-]+)?,\s*(?:[A-ZÀ-Ý]\.?\s*[-–]?\s*)+)",
             auth_s,
         ):
             return True
@@ -406,13 +407,41 @@ class HarvardFormat:
             if len(year_str) > 4:
                 citation.year_suffix = year_str[4:]
 
-        # Extract title
-        title = match.group('title').strip().strip("'\"\u2018\u2019\u201c\u201d").rstrip('.')
+        # Extract title & venue; rejoin if lazy `[.,]\s+` split inside a comma-containing title
+        # before the real sentence-ending `. ` separating title from journal (e.g.
+        # "Title part A, part B, and part C. Journal Name, 14(2), pp. 112-128.").
+        raw_title = match.group('title').strip()
+        venue = match.group('venue').strip()
+        title_end_pos = match.end('title')
+        if (
+            title_end_pos < len(text)
+            and text[title_end_pos] == ','
+            and '. ' in venue
+            and not re.match(r"^(?:https?://|doi:|available\s+at\b|retrieved\b)", venue, re.IGNORECASE)
+        ):
+            before_dot, after_dot = venue.split('. ', 1)
+            if (
+                after_dot.strip()
+                and not re.search(
+                    r",\s*(?:\d+\s*(?:\([^)]+\))?|vol\.?\s*\d+|pp?\.?\s*\d+)",
+                    before_dot,
+                    re.IGNORECASE,
+                )
+                and not re.search(r"\bpp?$", before_dot.strip(), re.IGNORECASE)
+                and not re.match(
+                    r"^(?:doi:|https?://|available\s+at\b|accessed\b)",
+                    after_dot.strip(),
+                    re.IGNORECASE,
+                )
+            ):
+                raw_title = f"{raw_title}, {before_dot.strip()}"
+                venue = after_dot.strip()
+
+        title = raw_title.strip("'\"\u2018\u2019\u201c\u201d").rstrip('.')
         citation.title = title
         citation.title_normalized = self._normalize_title(title)
 
         # Extract venue
-        venue = match.group('venue').strip()
         self._parse_venue(citation, venue)
 
         # Extract DOI if present

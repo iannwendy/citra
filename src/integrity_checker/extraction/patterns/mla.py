@@ -96,7 +96,7 @@ _MLA_ARTICLE = CompiledPattern.create(
         r"^"
         r"(?P<authors>[A-ZÀ-Ý].+?)\.\s+"  # Authors.
         r'["\u201c](?P<title>.+?)["\u201d]\.?\s*'  # "Title." or "Title".
-        r"(?P<venue>[^(\n]*(?:vol\.|no\.|pp?\.)[^(\n]*)"  # Venue with vol./no./pp. (not Chicago (Year))
+        r"(?P<venue>(?:(?!\((?:18|19|20)\d{2}\))[^\n])*(?:vol\.|no\.|pp?\.)(?:(?!\((?:18|19|20)\d{2}\))[^\n])*)"  # Venue with vol./no./pp. (not Chicago (Year))
         r"$"
     ),
     pattern_type=PatternType.REFERENCE_ENTRY,

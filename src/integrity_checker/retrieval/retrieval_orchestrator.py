@@ -3606,11 +3606,72 @@ class RetrievalOrchestrator:
             tier2_results = await self._execute_client_batch(tier2_clients, citation)
             _collect_batch(tier2_clients, tier2_results)
 
+        # ===== 3.4. DOI-Conflict Title Disambiguation (Colliding DOI Typo vs. Chimeric DOI) =====
+        # When an exact DOI lookup resolves to a real paper whose title & authors completely mismatch
+        # the cited work, run a single DOI-stripped title search on OpenAlex/Crossref. If the actual
+        # cited work is found under a different canonical DOI, the citation is a real paper with a
+        # colliding DOI typo (METADATA_ERROR / R-DOI-CONFLICT) rather than a fabricated chimeric paper.
+        cit_doi_norm = normalize_doi(citation.doi) if citation.doi else None
+        if (
+            not self._six_core_only_explicit_mode
+            and cit_doi_norm
+            and not is_known_fabricated_doi_prefix
+            and citation.title
+            and len(re.findall(r"[A-Za-z0-9\u00C0-\u024F\u1E00-\u1EFF]+", citation.title)) >= 3
+        ):
+            exact_doi_cands = [
+                c for c in valid if c.found and c.doi and normalize_doi(c.doi) == cit_doi_norm
+            ]
+            has_any_title_consistent = any(
+                c.found
+                and c.title
+                and title_similarity(citation.title, c.title) >= 0.60
+                for c in valid
+            )
+            if (
+                exact_doi_cands
+                and not has_any_title_consistent
+                and all(
+                    (not c.title or title_similarity(citation.title, c.title) < 0.45)
+                    and (not citation.authors or author_match_score(citation.authors, c.authors or []) < 0.25)
+                    for c in exact_doi_cands
+                )
+            ):
+                src_cfg_disamb = get_settings().retrieval.sources
+                probe_clients: list[BaseScholarClient] = []
+                if getattr(src_cfg_disamb, "openalex", True) and self.openalex is not None:
+                    probe_clients.append(self.openalex)
+                if getattr(src_cfg_disamb, "crossref", True) and self.crossref is not None:
+                    probe_clients.append(self.crossref)
+                if probe_clients:
+                    cit_no_doi = copy.copy(citation)
+                    cit_no_doi.doi = None
+                    logger.debug(
+                        f"DOI '{cit_doi_norm}' resolved to mismatched work -> running title-only "
+                        f"disambiguation on {[c.name for c in probe_clients]}"
+                    )
+                    probe_results = await self._execute_client_batch(probe_clients, cit_no_doi)
+                    for p_client, p_cand in zip(probe_clients, probe_results, strict=False):
+                        if not isinstance(p_cand, SourceCandidate) or not p_cand.found or not p_cand.title:
+                            continue
+                        p_doi_norm = normalize_doi(p_cand.doi) if p_cand.doi else None
+                        if p_doi_norm and p_doi_norm == cit_doi_norm:
+                            continue
+                        p_title_sim = title_similarity(citation.title, p_cand.title)
+                        p_auth_sim = (
+                            author_match_score(citation.authors, p_cand.authors or [])
+                            if citation.authors
+                            else 1.0
+                        )
+                        if p_title_sim >= 0.85 and p_auth_sim >= 0.50:
+                            valid.append(p_cand)
+                            if p_client.name not in succeeded:
+                                succeeded.append(p_client.name)
+
         # ===== 3.5. Global DOI RA / CSL-JSON Fallback (trước arXiv & SerpApi) =====
         # Khi citation có DOI mà các kho học thuật trên chưa khớp được chính xác DOI đó
         # (hoặc chỉ trả về kết quả nhiễu từ title search), kiểm tra trực tiếp hệ thống
         # Handle/DOI toàn cầu (JaLC, mEDRA, CNKI, KISTI, DataCite...) qua doi.org/doiRA
-        cit_doi_norm = normalize_doi(citation.doi) if citation.doi else None
         has_exact_doi_cand = bool(
             cit_doi_norm
             and any(
@@ -4592,8 +4653,21 @@ class RetrievalOrchestrator:
                     filtered.append(cand)
                 continue
 
-            # Check 1: Title is not just a year
-            if cand.title and len(cand.title.strip()) <= 4:
+            _cand_ext_ids = cand.external_ids or {}
+            _is_verified_pkg_or_hub = bool(
+                cand.source_name in {"tech_standard", "huggingface"}
+                and any(
+                    k in _cand_ext_ids
+                    for k in ("pypi_package", "npm_package", "github_repo", "rfc_number", "hf_id")
+                )
+            )
+
+            # Check 1: Title is not just a year (preserve short-named software packages like 'zod', 'vite')
+            if (
+                cand.title
+                and len(cand.title.strip()) <= 4
+                and not (_is_verified_pkg_or_hub and not cand.title.strip().isdigit())
+            ):
                 # Title is likely just a year like "2020"
                 logger.debug(f"Filtering out candidate with title='{cand.title}' (likely just a year)")
                 continue
@@ -4604,8 +4678,8 @@ class RetrievalOrchestrator:
                 title_tokens,
             )
 
-            # Check 2: Title is not too short (unless citation itself has a matching short title like 'Galatians' or 'Proverbs')
-            if cand.title and len(cand.title.strip()) < min_title_length:
+            # Check 2: Title is not too short (preserve verified software packages and matching short titles)
+            if cand.title and len(cand.title.strip()) < min_title_length and not _is_verified_pkg_or_hub:
                 cit_title_clean = (citation.title or "").strip()
                 is_matching_short_title = (
                     bool(cit_title_clean)
@@ -4761,6 +4835,7 @@ class RetrievalOrchestrator:
             "no title for search",
             "no title or searchable",
             "matched different author",
+            "search quota exhausted",
         )
         if any(m in err_no_quotes for m in clean_miss_markers):
             return None
@@ -4895,12 +4970,18 @@ class RetrievalOrchestrator:
             )
             if limiter:
                 err_stripped = _strip_quoted_query(cand.error)
+                is_search_quota_only = bool(
+                    err_stripped and "search quota exhausted" in err_stripped
+                )
                 is_429 = bool(
-                    notified_429
-                    or http_status == 429
-                    or (
-                        err_stripped
-                        and (re.search(r"\b429\b", err_stripped) or "rate limit" in err_stripped)
+                    not is_search_quota_only
+                    and (
+                        notified_429
+                        or http_status == 429
+                        or (
+                            err_stripped
+                            and (re.search(r"\b429\b", err_stripped) or "rate limit" in err_stripped)
+                        )
                     )
                 )
                 if is_429:

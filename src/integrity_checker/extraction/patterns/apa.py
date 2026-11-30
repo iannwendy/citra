@@ -205,7 +205,10 @@ _VN_AGENCY_FIRST_LEGAL_RE = re.compile(
     r"|Ngân\s+hàng\s+Nhà\s+nước(?:\s+Việt\s+Nam)?|Bộ\s+[A-ZÀ-ÝĐ][^,().\n]{2,60}"
     r"|Ủy\s+ban\s+nhân\s+dân[^,(\n]{0,50}|Uỷ\s+ban\s+nhân\s+dân[^,(\n]{0,50}"
     r"|Chủ\s+tịch\s+nước|Chủ\s+tịch\s+Chính\s+phủ[^,(\n]{0,30}))[.,]*\s*"
-    r"(?:\(\s*(?P<agency_year>(?:19|20)\d{2}[a-z]?(?:\s*[,–\-/]\s*(?:19|20)\d{2}[a-z]?)*)\s*\))?\s*[.,:]+\s*"
+    r"(?:"
+    r"\(\s*(?P<agency_year>(?:19|20)\d{2}[a-z]?(?:\s*[,–\-/]\s*(?:19|20)\d{2}[a-z]?)*)\s*\)"
+    r"|(?P<agency_year_bare>(?:19|20)\d{2}[a-z]?)"
+    r")?\s*[.,:]+\s*"
     r"(?P<doc_rest>.+)$",
     re.IGNORECASE,
 )
@@ -301,7 +304,7 @@ def parse_vn_legal_reference(text: str) -> Citation | None:
     agency_m = _VN_AGENCY_FIRST_LEGAL_RE.match(cleaned)
     if agency_m:
         agency_name = re.sub(r"\s+", " ", agency_m.group("agency")).strip().rstrip(".,:")
-        agency_yr_raw = agency_m.group("agency_year") or ""
+        agency_yr_raw = agency_m.group("agency_year") or agency_m.group("agency_year_bare") or ""
         agency_yr_m = re.search(r"((?:19|20)\d{2})", agency_yr_raw)
         doc_rest = agency_m.group("doc_rest").strip()
         # Normalize "Số: 12/VBHN-VPQH ... Luật Thương mại" into "Văn bản hợp nhất số 12/VBHN-VPQH ..."
@@ -777,6 +780,7 @@ class APAFormat:
                     r"\b(?:Tp|TP|ThS|TS|PGS|GS|vs|Dr|Mr|Mrs|Ms|St|Jr|Sr|U\.S|U\.K|No|Vol|Ed|ed|Fig|al|Inc|Ltd|Co|Corp|[A-Z][a-z]{2,}\s+[A-Z])$",
                     title,
                 )
+                or (bool(re.search(r"\b[A-Z]$", title)) and bool(re.match(r"^[A-Z]\.", venue)))
                 or (re.search(r"\d$", title) and re.match(r"^\d", venue))
                 or title.count("(") > title.count(")")
                 or (title.startswith("\u201c") and "\u201d" not in title and "\u201d" in venue)
@@ -791,6 +795,7 @@ class APAFormat:
                 "."
                 if next_part.startswith((",", ")", ";", ":"))
                 or (re.search(r"\d$", title) and re.match(r"^\d", next_part))
+                or (bool(re.search(r"\b[A-Z]$", title)) and bool(re.fullmatch(r"[A-Z]", next_part.strip())))
                 else ". "
             )
             title = f"{title}{sep}{next_part.strip()}"
@@ -828,9 +833,27 @@ class APAFormat:
             citation.authors = [_make_corp_author(real_title)]
         else:
             venue_without_url = re.sub(r"\s*(?:https?://|www\.)\S+\s*", "", venue).strip().rstrip(".")
+            _title_is_quoted = title.lstrip().startswith(('"', "\u201c", "'", "\u2018"))
+            _authors_is_software_group = bool(
+                re.search(
+                    r"\b(?:developers|maintainers|contributors|team|project|group|community|foundation)\b",
+                    authors_str,
+                    re.I,
+                )
+            )
+            _is_pkg_or_hub_url = bool(
+                re.search(
+                    r"https?://(?:www\.)?(?:pypi\.org/project/|npmjs\.com/package/|github\.com/|huggingface\.co/)",
+                    text,
+                    re.I,
+                )
+            )
             if (
                 not venue_without_url
                 and authors_str
+                and not _title_is_quoted
+                and not _authors_is_software_group
+                and not _is_pkg_or_hub_url
                 and not re.search(r"[A-Z][a-z]+,\s*[A-Z]\.", authors_str)
                 and (
                     any(ch in authors_str for ch in (":", "?", "|"))
@@ -858,6 +881,18 @@ class APAFormat:
             title = quoted_comma_m.group("qt").strip()
             qv = quoted_comma_m.group("qv").strip()
             venue = f"{qv}. {venue}".strip() if venue else qv
+        else:
+            # Quoted title optionally followed by period + venue inside `title` group:
+            # e.g. 'React Maintainers (2024). "react: React is a JS library." npm Registry. https://...'
+            quoted_period_m = re.match(
+                r'^["\u201c](?P<qt>[^"\u201d]{4,})["\u201d]\.?\s*(?P<qv>.*)$',
+                title,
+            )
+            if quoted_period_m:
+                title = quoted_period_m.group("qt").strip().rstrip(".")
+                qv = quoted_period_m.group("qv").strip().lstrip("., ")
+                if qv:
+                    venue = f"{qv}. {venue}".strip() if venue else qv
 
         # TDTU Vietnamese thesis format uses a comma after (Luận án ...), e.g.:
         # "Title (Luận án Tiến sĩ kinh tế), Trường Đại học Kinh tế Tp. HCM, Việt Nam."
