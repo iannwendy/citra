@@ -52,8 +52,8 @@ def _load_train_module():
 def _mcnemar_exact_and_chi2(
     gold: list[str], pred_a: list[str], pred_b: list[str]
 ) -> dict[str, Any]:
-    b_cnt = sum(1 for g, a, b in zip(gold, pred_a, pred_b) if a == g and b != g)
-    c_cnt = sum(1 for g, a, b in zip(gold, pred_a, pred_b) if a != g and b == g)
+    b_cnt = sum(1 for g, a, b in zip(gold, pred_a, pred_b, strict=True) if a == g and b != g)
+    c_cnt = sum(1 for g, a, b in zip(gold, pred_a, pred_b, strict=True) if a != g and b == g)
     n_disc = b_cnt + c_cnt
     if n_disc == 0:
         chi2 = 0.0
@@ -81,7 +81,7 @@ def _summarize_preds(
         for gt_cls, row in m.confusion_matrix.items()
         if gt_cls != "suspected_hallucination"
     )
-    errors = sum(1 for g, p in zip(gold, preds) if g != p)
+    errors = sum(1 for g, p in zip(gold, preds, strict=True) if g != p)
     return {
         "n": len(gold),
         "errors": errors,
@@ -198,7 +198,7 @@ def _analyze_live_120() -> dict[str, Any]:
     metas = [pred_data["metadata"][i] for i in ids]
 
     # Risk-coverage sweep
-    pairs = sorted(zip(confs, preds, gts, ids), key=lambda x: x[0], reverse=True)
+    pairs = sorted(zip(confs, preds, gts, ids, strict=True), key=lambda x: x[0], reverse=True)
     rc_curve = []
     for cov in (0.50, 0.70, 0.80, 0.85, 0.8833, 0.90, 0.95, 1.00):
         k = max(1, int(round(cov * len(pairs))))
@@ -220,13 +220,13 @@ def _analyze_live_120() -> dict[str, Any]:
         )
 
     # Class-level non-abstained selective accuracy
-    non_abs = [(c, p, g, i) for c, p, g, i in zip(confs, preds, gts, ids) if p != "unresolved"]
+    non_abs = [(c, p, g, i) for c, p, g, i in zip(confs, preds, gts, ids, strict=True) if p != "unresolved"]
     non_abs_correct = sum(1 for _, p, g, _ in non_abs if p == g)
 
     # Abstention breakdown
     abstained = [
         (i, g, c, m.get("triggered_rules", []))
-        for i, p, g, c, m in zip(ids, preds, gts, confs, metas)
+        for i, p, g, c, m in zip(ids, preds, gts, confs, metas, strict=True)
         if p == "unresolved"
     ]
     abstain_by_gt = dict(Counter(g for _, g, _, _ in abstained))
@@ -234,14 +234,14 @@ def _analyze_live_120() -> dict[str, Any]:
 
     # No-abstain counterfactual (disable abstention -> force unresolved to suspected_hallucination)
     forced_preds = ["suspected_hallucination" if p == "unresolved" else p for p in preds]
-    forced_correct = sum(1 for p, g in zip(forced_preds, gts) if p == g)
-    orig_correct = sum(1 for p, g in zip(preds, gts) if p == g)
+    forced_correct = sum(1 for p, g in zip(forced_preds, gts, strict=True) if p == g)
+    orig_correct = sum(1 for p, g in zip(preds, gts, strict=True) if p == g)
     orig_hal_fp = sum(
-        1 for p, g in zip(preds, gts) if g != "suspected_hallucination" and p == "suspected_hallucination"
+        1 for p, g in zip(preds, gts, strict=True) if g != "suspected_hallucination" and p == "suspected_hallucination"
     )
     forced_hal_fp = sum(
         1
-        for p, g in zip(forced_preds, gts)
+        for p, g in zip(forced_preds, gts, strict=True)
         if g != "suspected_hallucination" and p == "suspected_hallucination"
     )
     orig_m = MetricsCalculator.compute(gts, preds)
@@ -250,9 +250,9 @@ def _analyze_live_120() -> dict[str, Any]:
     def _macro_f1(y_true: list[str], y_pred: list[str], labels: list[str]) -> float:
         f1s = []
         for c in labels:
-            tp = sum(1 for t, pr in zip(y_true, y_pred) if t == c and pr == c)
-            fp = sum(1 for t, pr in zip(y_true, y_pred) if t != c and pr == c)
-            fn = sum(1 for t, pr in zip(y_true, y_pred) if t == c and pr != c)
+            tp = sum(1 for t, pr in zip(y_true, y_pred, strict=True) if t == c and pr == c)
+            fp = sum(1 for t, pr in zip(y_true, y_pred, strict=True) if t != c and pr == c)
+            fn = sum(1 for t, pr in zip(y_true, y_pred, strict=True) if t == c and pr != c)
             prec = tp / (tp + fp) if (tp + fp) else 0.0
             rec = tp / (tp + fn) if (tp + fn) else 0.0
             f1s.append((2 * prec * rec / (prec + rec)) if (prec + rec) else 0.0)
@@ -321,7 +321,7 @@ def _analyze_live_120() -> dict[str, Any]:
                 (forced_hal_fp - orig_hal_fp) / max(orig_hal_fp, 1) * 100, 1
             ),
             "legitimate_vn_laws_branded_hallucination": sum(
-                1 for p, g in zip(forced_preds, gts) if g == "resource" and p == "suspected_hallucination"
+                1 for p, g in zip(forced_preds, gts, strict=True) if g == "resource" and p == "suspected_hallucination"
             ),
         },
         "error_clusters": dict(clusters),
@@ -460,7 +460,8 @@ def main() -> None:
             "doi_exact_match": True, "source_consensus": rng.choice([2, 3]), "has_candidate": True,
             "is_retracted": True, "url_status": "alive", "url_status_code": 200,
         })
-        cited_t.append(p["title"]); cand_t.append(p["title"])
+        cited_t.append(p["title"])
+        cand_t.append(p["title"])
 
     # Group 2: Chimeric DOIs
     for i in range(n_per_cat):
@@ -472,7 +473,8 @@ def main() -> None:
         for step in range(1, 80):
             cand_p = test_papers[(1400 + i + step * 17) % n_pool]
             if len(train_mod._content_word_set(cand_p["title"]) & cited_words) == 0:
-                p2 = cand_p; break
+                p2 = cand_p
+                break
         c_authors = train_mod._pick_non_overlapping_scholar_authors(test_papers, 400 + i, p2["authors"], count=2)
         doi_str = p2["doi"] or f"10.18653/v1/{p2['year']}.emnlp-main.{2000 + i}"
         yd = i % 3
@@ -486,7 +488,8 @@ def main() -> None:
             "source_consensus": 1, "has_candidate": True, "is_retracted": False,
             "url_status": "alive", "url_status_code": 200,
         })
-        cited_t.append(c_title); cand_t.append(p2["title"])
+        cited_t.append(c_title)
+        cand_t.append(p2["title"])
 
     # Group 3: Fake URLs
     fake_urls = (
@@ -510,7 +513,8 @@ def main() -> None:
             "doi_exact_match": False, "source_consensus": 1, "has_candidate": True, "is_retracted": False,
             "url_status": "fake_domain", "url_status_code": None,
         })
-        cited_t.append(c_title); cand_t.append(p["title"])
+        cited_t.append(c_title)
+        cand_t.append(p["title"])
 
     # Group 4: Regional DOIs no CSL
     regional_prefixes = ("10.11499/sicejl", "10.5391/jkiis", "10.13336/j.1003", "10.1400/medra")
@@ -527,7 +531,8 @@ def main() -> None:
             "doi_ra_status": "registered_no_csl", "api_exhausted": False, "is_retracted": False,
             "url_status": None, "url_status_code": None,
         })
-        cited_t.append(p["title"]); cand_t.append(p["title"])
+        cited_t.append(p["title"])
+        cand_t.append(p["title"])
 
     # Group 5: HTTP 429 API Exhaustion
     for i in range(n_per_cat):
@@ -542,7 +547,8 @@ def main() -> None:
             "doi_ra_status": "", "api_exhausted": True, "is_retracted": False,
             "url_status": None, "url_status_code": None,
         })
-        cited_t.append(p["title"]); cand_t.append(p["title"])
+        cited_t.append(p["title"])
+        cand_t.append(p["title"])
 
     # Compute real SBERT + lexical features on OOD (exact same pipeline as train_neuro_symbolic_model.py)
     import numpy as np

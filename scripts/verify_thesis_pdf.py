@@ -249,7 +249,7 @@ def verify_edition(folder_name: str, is_vn: bool) -> list[str]:
 
     # Monotonic caption order guard (prevents out-of-order float inversion such as Table 5.2 before Table 5.1)
     for label, seq in (("Figure", seen_fig_nums), ("Table", seen_tab_nums)):
-        for prev, curr in zip(seq, seq[1:]):
+        for prev, curr in zip(seq, seq[1:], strict=False):
             if (curr[0], curr[1]) <= (prev[0], prev[1]):
                 errors.append(
                     f"[{folder_name}] Out-of-order {label} caption: "
