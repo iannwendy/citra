@@ -484,13 +484,14 @@ async function capFixFormat(ctx) {
     await parkMouse(page);
     await vsleep(2200);
   }, { tailMs: 400, rate: RATE_OF("fixFormat") });
-  const box = (t) => ({ within: modal, text: t, closest: '[class*=rounded-2xl], [class*=rounded-xl]' });
   await writeSequence(page, 'fixFormat', raw, 0, raw.frames.at(-1).t, {
-    modal: { sel: modal },
-    fixDiff: { within: modal, text: 'SUGGESTED FIX & FORMAT', closest: '[class*=rounded-2xl]' },
-    ref7Before: { within: modal, text: 'MISMATCHED ENTRY IN DOCUMENT', closest: '[class*=rounded]' },
-    ref7After: { within: modal, text: 'SUGGESTED FIX & FORMAT (APA)', closest: '[class*=rounded]' },
-    flaggedRow: { within: modal, text: 'Source Not Found — Manual Verification Required', closest: '[class*=rounded-2xl]' },
+    // Stable test ids: the dialog box is the .t-modal child of the full-screen backdrop;
+    // each bibliography entry is its own remediation-entry-card-<n>.
+    modal: { sel: `${modal} .t-modal` },
+    fixDiff: { sel: "[data-testid=remediation-entry-card-7]" },
+    ref7Before: { within: "[data-testid=remediation-entry-card-7]", text: "MISMATCHED ENTRY IN DOCUMENT", closest: "[class*=rounded-lg]" },
+    ref7After: { within: "[data-testid=remediation-entry-card-7]", text: "SUGGESTED FIX & FORMAT (APA)", closest: "[class*=rounded-lg]" },
+    flaggedRow: { sel: "[data-testid=remediation-entry-card-23]" },
     filterChip: { within: modal, sel: 'button', text: 'Needs Source Verification' },
   }, { markersMs: Object.fromEntries(Object.entries(raw.markers).map(([k, v]) => [k, Math.round(v)])), note: 'focus rects = final state (filter "Needs Source Verification": [7] 2021→2019 fix + [23] flagged)' });
   fs.rmSync(raw.rawDir, { recursive: true, force: true });
