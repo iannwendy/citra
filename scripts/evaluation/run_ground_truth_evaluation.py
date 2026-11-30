@@ -1453,6 +1453,8 @@ async def predict_raw_references(
     *,
     mode: str = "offline",
     use_local_db: bool = True,
+    use_persistent_cache: bool = True,
+    allow_serpapi: bool | None = None,
     orchestrator: RetrievalOrchestrator | None = None,
     checker: NeuroSymbolicChecker | None = None,
     ref_parser: ReferenceListParser | None = None,
@@ -1473,7 +1475,10 @@ async def predict_raw_references(
     active_orchestrator = orchestrator or (
         build_offline_orchestrator(use_local_db=use_local_db)
         if mode == "offline"
-        else RetrievalOrchestrator()
+        else RetrievalOrchestrator(
+            use_local_db=use_local_db,
+            use_persistent_cache=use_persistent_cache,
+        )
     )
     active_checker = checker or NeuroSymbolicChecker()
 
@@ -1486,12 +1491,13 @@ async def predict_raw_references(
             parsed_citations.append(cit)
 
         sem = asyncio.Semaphore(16 if mode == "offline" else 6)
+        effective_serpapi = allow_serpapi if allow_serpapi is not None else (None if mode == "live" else False)
 
         async def _retrieve_one(cit: Citation) -> SourceResult:
             async with sem:
                 return await active_orchestrator.retrieve(
                     cit,
-                    allow_serpapi=(None if mode == "live" else False),
+                    allow_serpapi=effective_serpapi,
                 )
 
         sources = await asyncio.gather(*(_retrieve_one(c) for c in parsed_citations))
@@ -1537,6 +1543,8 @@ async def run_evaluation(
     *,
     mode: str = "offline",
     use_local_db: bool = True,
+    use_persistent_cache: bool = True,
+    allow_serpapi: bool | None = None,
 ) -> dict[str, Any]:
     """Run full end-to-end ground-truth evaluation across raw bibliography strings."""
     start_wall = time.perf_counter()
@@ -1566,6 +1574,8 @@ async def run_evaluation(
         blind_inputs,
         mode=mode,
         use_local_db=use_local_db,
+        use_persistent_cache=use_persistent_cache,
+        allow_serpapi=allow_serpapi,
     )
 
     predictions: dict[str, str] = {}
@@ -1732,7 +1742,17 @@ def main() -> None:
     parser.add_argument(
         "--no-local-db",
         action="store_true",
-        help="Disable local_papers.db in offline mode (simulates fresh CI runner)",
+        help="Disable local_papers.db (pure live WAN or fresh CI runner)",
+    )
+    parser.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="Disable persistent SQLite verification cache during live runs",
+    )
+    parser.add_argument(
+        "--no-serpapi",
+        action="store_true",
+        help="Disable paid SerpApi/Serper fallback (free open registries only)",
     )
     parser.add_argument(
         "--verbose",
@@ -1755,6 +1775,8 @@ def main() -> None:
             output_dir=args.output_dir,
             mode=args.mode,
             use_local_db=not args.no_local_db,
+            use_persistent_cache=not args.no_cache,
+            allow_serpapi=(False if args.no_serpapi else None),
         )
     )
 

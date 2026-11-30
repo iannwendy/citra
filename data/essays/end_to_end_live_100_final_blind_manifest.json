@@ -1,0 +1,54 @@
+{
+  "total": 100,
+  "by_label": {
+    "verified": 30,
+    "metadata_error": 26,
+    "suspected_hallucination": 22,
+    "unresolved": 10,
+    "resource": 12
+  },
+  "by_domain": {
+    "Computer Science & AI/NLP": 19,
+    "Biomedical & Clinical": 18,
+    "Economics, Finance & Social Sciences": 15,
+    "Engineering & Physics": 16,
+    "Technical Standards & Software": 18,
+    "Vietnamese Legal Statutes": 14
+  },
+  "by_style": {
+    "APA 7th": 15,
+    "IEEE": 13,
+    "Vancouver": 13,
+    "Chicago": 12,
+    "Harvard": 13,
+    "MLA 9th": 11,
+    "TDTU Vietnamese": 23
+  },
+  "by_subtype": {
+    "canonical_verified": 24,
+    "verified_no_doi_long_tail": 6,
+    "year_mismatch": 4,
+    "author_swap": 4,
+    "venue_swap": 4,
+    "doi_typo_conflict": 4,
+    "doi_typo_colliding": 2,
+    "nonexistent_doi": 4,
+    "chimeric_spliced_doi": 4,
+    "llm_fabricated_citation": 6,
+    "retracted_paper": 2,
+    "fake_placeholder_url": 2,
+    "rfc_year_mismatch": 1,
+    "package_year_mismatch": 1,
+    "vn_standard_year_mismatch": 1,
+    "vn_standard_subject_mismatch": 1,
+    "dead_repository_url": 2,
+    "domestic_unindexed_vn_journal": 6,
+    "unindexed_thesis_or_monograph": 4,
+    "valid_web_api_resource": 6,
+    "valid_vn_legal_statute": 6,
+    "vn_legal_year_mismatch": 1,
+    "vn_legal_authority_mismatch": 1,
+    "vn_legal_fabricated_code": 3,
+    "vn_legal_impossible_date": 1
+  }
+}

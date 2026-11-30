@@ -329,11 +329,144 @@ def _analyze_live_120() -> dict[str, Any]:
     }
 
 
+def _analyze_live_dataset_run(pred_path: Path, dataset_path: Path) -> dict[str, Any]:
+    """Compute full live selective-risk, Wilson CI, and counterfactual metrics for a prediction file."""
+    import math
+
+    pred_data = json.loads(pred_path.read_text(encoding="utf-8"))
+    ds_list = json.loads(dataset_path.read_text(encoding="utf-8"))
+    ds_map = {d["id"]: d for d in ds_list}
+    ids = sorted(ds_map.keys())
+    gts = [ds_map[i]["expected_label"] for i in ids]
+    preds = [pred_data["predictions"][i] for i in ids]
+    confs = [float(pred_data["confidences"][i]) for i in ids]
+    n = len(ids)
+
+    def _wilson(k: int, total: int, z: float = 1.959963984540054) -> list[float]:
+        p = k / total
+        den = 1.0 + z * z / total
+        center = (p + z * z / (2.0 * total)) / den
+        half = z * math.sqrt((p * (1.0 - p) + z * z / (4.0 * total)) / total) / den
+        return [round(center - half, 4), round(center + half, 4)]
+
+    def _macro_f1(y_true: list[str], y_pred: list[str], labels: list[str]) -> float:
+        f1s = []
+        for c in labels:
+            tp = sum(1 for t, pr in zip(y_true, y_pred, strict=True) if t == c and pr == c)
+            fp = sum(1 for t, pr in zip(y_true, y_pred, strict=True) if t != c and pr == c)
+            fn = sum(1 for t, pr in zip(y_true, y_pred, strict=True) if t == c and pr != c)
+            prec = tp / (tp + fp) if (tp + fp) else 0.0
+            rec = tp / (tp + fn) if (tp + fn) else 0.0
+            f1s.append((2 * prec * rec / (prec + rec)) if (prec + rec) else 0.0)
+        return sum(f1s) / len(labels)
+
+    labels_5 = ["metadata_error", "resource", "suspected_hallucination", "unresolved", "verified"]
+    labels_4 = ["metadata_error", "suspected_hallucination", "unresolved", "verified"]
+    sch_idx = [idx for idx, g in enumerate(gts) if g != "resource"]
+
+    orig_correct = sum(1 for p, g in zip(preds, gts, strict=True) if p == g)
+    f1_5 = _macro_f1(gts, preds, labels_5)
+    f1_4 = _macro_f1([gts[i] for i in sch_idx], [preds[i] for i in sch_idx], labels_4)
+    acc_4 = sum(1 for i in sch_idx if preds[i] == gts[i]) / len(sch_idx)
+
+    pairs = sorted(zip(confs, preds, gts, ids, strict=True), key=lambda x: x[0], reverse=True)
+    rc_curve = []
+    for cov in (0.50, 0.70, 0.80, 0.85, 0.90, 0.95, 1.00):
+        k = max(1, int(round(cov * n)))
+        top = pairs[:k]
+        acc = sum(1 for _, p, g, _ in top if p == g) / k
+        v2h = sum(1 for _, p, g, _ in top if g == "verified" and p == "suspected_hallucination")
+        rc_curve.append(
+            {
+                "target_coverage": cov,
+                "n": k,
+                "actual_coverage": round(k / n, 4),
+                "selective_accuracy": round(acc, 4),
+                "selective_risk": round(1.0 - acc, 4),
+                "min_confidence": round(top[-1][0], 4),
+                "ver_to_hal": v2h,
+            }
+        )
+
+    non_abs = [(c, p, g, i) for c, p, g, i in zip(confs, preds, gts, ids, strict=True) if p != "unresolved"]
+    non_abs_ok = sum(1 for _, p, g, _ in non_abs if p == g)
+    abstained_gt = dict(Counter(g for p, g in zip(preds, gts, strict=True) if p == "unresolved"))
+
+    forced = ["suspected_hallucination" if p == "unresolved" else p for p in preds]
+    forced_ok = sum(1 for p, g in zip(forced, gts, strict=True) if p == g)
+    forced_f1_5 = _macro_f1(gts, forced, labels_5)
+    forced_f1_4 = _macro_f1([gts[i] for i in sch_idx], [forced[i] for i in sch_idx], labels_4)
+    ver_hal = sum(1 for p, g in zip(preds, gts, strict=True) if g == "verified" and p == "suspected_hallucination")
+    forced_ver_hal = sum(1 for p, g in zip(forced, gts, strict=True) if g == "verified" and p == "suspected_hallucination")
+    fhal = sum(1 for p, g in zip(preds, gts, strict=True) if g != "suspected_hallucination" and p == "suspected_hallucination")
+    forced_fhal = sum(1 for p, g in zip(forced, gts, strict=True) if g != "suspected_hallucination" and p == "suspected_hallucination")
+
+    return {
+        "n": n,
+        "correct": orig_correct,
+        "full_accuracy": round(orig_correct / n, 4),
+        "accuracy_wilson_95ci": _wilson(orig_correct, n),
+        "full_macro_f1_5class": round(f1_5, 4),
+        "scholarly_4class_accuracy": round(acc_4, 4),
+        "full_macro_f1_4class": round(f1_4, 4),
+        "non_abstained_n": len(non_abs),
+        "non_abstained_coverage": round(len(non_abs) / n, 4),
+        "non_abstained_correct": non_abs_ok,
+        "non_abstained_selective_accuracy": round(non_abs_ok / max(len(non_abs), 1), 4),
+        "abstained_n": n - len(non_abs),
+        "abstained_by_ground_truth": abstained_gt,
+        "ver_to_hal": ver_hal,
+        "false_hallucination_accusations": fhal,
+        "risk_coverage_curve": rc_curve,
+        "no_abstain_counterfactual": {
+            "accuracy": round(forced_ok / n, 4),
+            "correct": forced_ok,
+            "accuracy_drop_pp": round((forced_ok - orig_correct) / n * 100, 2),
+            "macro_f1_5class": round(forced_f1_5, 4),
+            "macro_f1_5class_drop_pp": round((forced_f1_5 - f1_5) * 100, 2),
+            "macro_f1_4class": round(forced_f1_4, 4),
+            "macro_f1_4class_drop_pp": round((forced_f1_4 - f1_4) * 100, 2),
+            "ver_to_hal_before": ver_hal,
+            "ver_to_hal_after": forced_ver_hal,
+            "false_hallucination_accusations_before": fhal,
+            "false_hallucination_accusations_after": forced_fhal,
+            "false_hallucination_increase": forced_fhal - fhal,
+        },
+    }
+
+
+def _analyze_live_500_suite() -> dict[str, Any] | None:
+    ds_500 = REPO_ROOT / "data/essays/end_to_end_live_500_benchmark.json"
+    ds_100 = REPO_ROOT / "data/essays/end_to_end_live_100_final_blind.json"
+    p_base = REPO_ROOT / "data/cache/evaluation/baseline_500/pipeline_predictions.json"
+    p_r1 = REPO_ROOT / "data/cache/evaluation/optimized_r1_500/pipeline_predictions.json"
+    p_r2 = REPO_ROOT / "data/cache/evaluation/optimized_r2_500/pipeline_predictions.json"
+    p_b100 = REPO_ROOT / "data/cache/evaluation/final_blind_100/pipeline_predictions.json"
+    if not (ds_500.exists() and p_base.exists() and p_r1.exists() and p_r2.exists()):
+        return None
+    out: dict[str, Any] = {
+        "baseline_500": _analyze_live_dataset_run(p_base, ds_500),
+        "round1_blind_500": _analyze_live_dataset_run(p_r1, ds_500),
+        "round2_final_500": _analyze_live_dataset_run(p_r2, ds_500),
+    }
+    if ds_100.exists() and p_b100.exists():
+        out["final_blind_100"] = _analyze_live_dataset_run(p_b100, ds_100)
+    for tag, fname in (
+        ("before_vs_r1_stats", "data/cache/evaluation/before_vs_after_r1_500.json"),
+        ("before_vs_r2_stats", "data/cache/evaluation/before_vs_after_r2_500.json"),
+    ):
+        fp = REPO_ROOT / fname
+        if fp.exists():
+            out[tag] = json.loads(fp.read_text(encoding="utf-8"))
+    return out
+
+
 def main() -> None:
     live_only = "--live-only" in sys.argv
     t0 = time.time()
-    print("[1/4] Analyzing Live 15-API (N=120) predictions...")
+    print("[1/4] Analyzing Live 15-API (N=120 & N=500 + Final-Blind-100) predictions...")
     live_report = _analyze_live_120()
+    live_500_report = _analyze_live_500_suite()
     print(
         f"  Live 120: full={live_report['full_accuracy']*100:.2f}% "
         f"(5-class F1={live_report['full_macro_f1_5class']*100:.2f}%, 4-class F1={live_report['full_macro_f1_4class']*100:.2f}%), "
@@ -343,10 +476,30 @@ def main() -> None:
         f"false hal: {live_report['no_abstain_counterfactual']['false_hallucination_accusations_before']}"
         f"->{live_report['no_abstain_counterfactual']['false_hallucination_accusations_after']})"
     )
+    if live_500_report:
+        r2 = live_500_report["round2_final_500"]
+        b0 = live_500_report["baseline_500"]
+        r1 = live_500_report["round1_blind_500"]
+        print(
+            f"  Live 500: Baseline={b0['full_accuracy']*100:.2f}% -> R1-Blind={r1['full_accuracy']*100:.2f}% "
+            f"-> R2-Final={r2['full_accuracy']*100:.2f}% (5-class F1={r2['full_macro_f1_5class']*100:.2f}%, "
+            f"SelAcc={r2['non_abstained_selective_accuracy']*100:.2f}%@{r2['non_abstained_coverage']*100:.1f}%, "
+            f"ver->hal={r2['ver_to_hal']}, no-abstain false hal: {r2['no_abstain_counterfactual']['false_hallucination_accusations_before']}"
+            f"->{r2['no_abstain_counterfactual']['false_hallucination_accusations_after']})"
+        )
+        if "final_blind_100" in live_500_report:
+            fb = live_500_report["final_blind_100"]
+            print(
+                f"  Final-Blind-100: full={fb['full_accuracy']*100:.2f}% (F1={fb['full_macro_f1_5class']*100:.2f}%, "
+                f"SelAcc={fb['non_abstained_selective_accuracy']*100:.2f}%@{fb['non_abstained_coverage']*100:.1f}%, "
+                f"ver->hal={fb['ver_to_hal']}, false_hal={fb['false_hallucination_accusations']})"
+            )
     out_path = REPO_ROOT / "data" / "models" / "core_pillar_ablation_report.json"
     if live_only and out_path.exists():
         existing = json.loads(out_path.read_text(encoding="utf-8"))
         existing["live_120_analysis"] = live_report
+        if live_500_report:
+            existing["live_500_analysis"] = live_500_report
         existing["live_updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         out_path.write_text(json.dumps(existing, indent=2, ensure_ascii=False), encoding="utf-8")
         print(f"Updated live_120_analysis in {out_path} in {time.time() - t0:.2f}s.")
@@ -633,6 +786,7 @@ def main() -> None:
         "id_18k_ablations": id_results,
         "ood_2000_iid_ablations": ood_results,
         "live_120_analysis": live_report,
+        "live_500_analysis": live_500_report,
     }
     out_path = REPO_ROOT / "data" / "models" / "core_pillar_ablation_report.json"
     out_path.write_text(json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8")

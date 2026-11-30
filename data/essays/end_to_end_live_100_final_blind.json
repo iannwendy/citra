@@ -1,0 +1,1002 @@
+[
+  {
+    "id": "BLIND100-001",
+    "split": "final_blind_100",
+    "raw_reference": "Liu, B., & Nie, L. (2021). Gradient based invasive weed optimization algorithm for the training of deep neural network. Multimedia Tools and Applications, 14(2), 112-128. https://doi.org/10.1007/s11042-020-10495-3",
+    "style": "APA 7th",
+    "domain": "Computer Science & AI/NLP",
+    "error_subtype": "canonical_verified",
+    "expected_label": "verified",
+    "notes": "Fresh post-R2 blind OpenAlex paper (doi=10.1007/s11042-020-10495-3, cited_by=4)."
+  },
+  {
+    "id": "BLIND100-002",
+    "split": "final_blind_100",
+    "raw_reference": "[2] W. Wang, \"Data Marketing Optimization Method Combining Deep Neural Network and Evolutionary Algorithm,\" Wireless Communications and Mobile Computing, vol. 14, no. 2, pp. 112-128, 2022, doi: 10.1155/2022/1646268.",
+    "style": "IEEE",
+    "domain": "Computer Science & AI/NLP",
+    "error_subtype": "canonical_verified",
+    "expected_label": "verified",
+    "notes": "Fresh post-R2 blind OpenAlex paper (doi=10.1155/2022/1646268, cited_by=3)."
+  },
+  {
+    "id": "BLIND100-003",
+    "split": "final_blind_100",
+    "raw_reference": "3. Neuroscience CIA. Retracted: Optimization of Machine Online Translation System Based on Deep Convolution Neural Network Algorithm. Computational Intelligence and Neuroscience. 2023;14(2):112-128. doi:10.1155/2023/9813125",
+    "style": "Vancouver",
+    "domain": "Computer Science & AI/NLP",
+    "error_subtype": "canonical_verified",
+    "expected_label": "verified",
+    "notes": "Fresh post-R2 blind OpenAlex paper (doi=10.1155/2023/9813125, cited_by=0)."
+  },
+  {
+    "id": "BLIND100-004",
+    "split": "final_blind_100",
+    "raw_reference": "Anjali, R., and G. Venkatesan. 2022. \"Optimization of mechanical properties and composition of M-sand and pet particle added concrete using hybrid deep neural network-horse herd optimization algorithm.\" Construction and Building Materials 14 (2): 112-128. https://doi.org/10.1016/j.conbuildmat.2022.128334.",
+    "style": "Chicago",
+    "domain": "Computer Science & AI/NLP",
+    "error_subtype": "canonical_verified",
+    "expected_label": "verified",
+    "notes": "Fresh post-R2 blind OpenAlex paper (doi=10.1016/j.conbuildmat.2022.128334, cited_by=11)."
+  },
+  {
+    "id": "BLIND100-005",
+    "split": "final_blind_100",
+    "raw_reference": "Parvez, S., 2022. Deep Learning Model for Image Classification Using Convolutional Neural Network. International Journal of Science and Research (IJSR), 14(2), pp.112-128.",
+    "style": "Harvard",
+    "domain": "Computer Science & AI/NLP",
+    "error_subtype": "verified_no_doi_long_tail",
+    "expected_label": "verified",
+    "notes": "Fresh post-R2 blind OpenAlex paper (doi=10.21275/sr22731164616, cited_by=0)."
+  },
+  {
+    "id": "BLIND100-006",
+    "split": "final_blind_100",
+    "raw_reference": "Yang, Jing. \"Optimization of Logistics Distribution Network based on Ant Colony Optimization Neural Network Algorithm.\" Scalable Computing: Practice and Experience, vol. 14, no. 2, 2024, pp. 112-128.",
+    "style": "MLA 9th",
+    "domain": "Computer Science & AI/NLP",
+    "error_subtype": "verified_no_doi_long_tail",
+    "expected_label": "verified",
+    "notes": "Fresh post-R2 blind OpenAlex paper (doi=10.12694/scpe.v25i5.3203, cited_by=3)."
+  },
+  {
+    "id": "BLIND100-007",
+    "split": "final_blind_100",
+    "raw_reference": "[11] Dhanabal Subramanian, Sangeetha Subramaniam, Krishnamoorthy Natarajan, Kumaravel Thangavel (2020). Flamingo Jelly Fish search optimization-based routing with deep-learning enabled energy prediction in WSN data communication. Network: Computation in Neural Systems, tập 14(2), tr. 112-128. https://doi.org/10.1080/0954898x.2023.2279971",
+    "style": "TDTU Vietnamese",
+    "domain": "Computer Science & AI/NLP",
+    "error_subtype": "year_mismatch",
+    "expected_label": "metadata_error",
+    "notes": "Year shifted (2020 vs 2024) on 10.1080/0954898x.2023.2279971."
+  },
+  {
+    "id": "BLIND100-008",
+    "split": "final_blind_100",
+    "raw_reference": "Feng, X., Zhao, J., & Kita, E. (2022). Multilayer Photonic Spiking Neural Networks: Generalized Supervised Learning Algorithm and Network Optimization. Photonics, 14(2), 112-128. https://doi.org/10.3390/photonics9040217",
+    "style": "APA 7th",
+    "domain": "Computer Science & AI/NLP",
+    "error_subtype": "author_swap",
+    "expected_label": "metadata_error",
+    "notes": "Author swap on 10.3390/photonics9040217."
+  },
+  {
+    "id": "BLIND100-009",
+    "split": "final_blind_100",
+    "raw_reference": "[13] K. Zvarevashe and O. O. Olugbara, \"Recognition of speech emotion using custom 2D-convolution neural network deep learning algorithm,\" The New England Journal of Medicine, vol. 14, no. 2, pp. 112-128, 2020, doi: 10.3233/ida-194747.",
+    "style": "IEEE",
+    "domain": "Computer Science & AI/NLP",
+    "error_subtype": "venue_swap",
+    "expected_label": "metadata_error",
+    "notes": "Cross-domain venue swap ('The New England Journal of Medicine' vs 'Intelligent Data Analysis') on 10.3233/ida-194747."
+  },
+  {
+    "id": "BLIND100-010",
+    "split": "final_blind_100",
+    "raw_reference": "14. Li W, Gong S. Free Final-Time Fuel-Optimal Powered Landing Guidance Algorithm Combing Lossless Convex Optimization with Deep Neural Network Predictor. Applied Sciences. 2022;14(2):112-128. doi:10.3390/app1207338399",
+    "style": "Vancouver",
+    "domain": "Computer Science & AI/NLP",
+    "error_subtype": "doi_typo_conflict",
+    "expected_label": "metadata_error",
+    "notes": "Non-existent mutated DOI (10.3390/app1207338399 vs 10.3390/app12073383)."
+  },
+  {
+    "id": "BLIND100-011",
+    "split": "final_blind_100",
+    "raw_reference": "Papanicolaou, Andrew, Hao Fu, Prashanth Krishnamurthy, and Farshad Khorrami. 2023. \"A Deep Neural Network Algorithm for Linear-Quadratic Portfolio Optimization With MGARCH and Small Transaction Costs.\" IEEE Access 14 (2): 112-128. https://doi.org/10.1109/tnnls.2021.3105384.",
+    "style": "Chicago",
+    "domain": "Computer Science & AI/NLP",
+    "error_subtype": "doi_typo_colliding",
+    "expected_label": "metadata_error",
+    "notes": "Real paper 10.1109/access.2023.3245570 cited with colliding real DOI 10.1109/tnnls.2021.3105384."
+  },
+  {
+    "id": "BLIND100-012",
+    "split": "final_blind_100",
+    "raw_reference": "Lindholm, V. K. and Chawla, R. O., 2024. Hyperbolic sparse routing for deterministic retrieval-augmented verification. IEEE Transactions on Knowledge and Data Engineering, 14(2), pp.112-128. doi:10.1109/tkde.2024.9987123.",
+    "style": "Harvard",
+    "domain": "Computer Science & AI/NLP",
+    "error_subtype": "nonexistent_doi",
+    "expected_label": "suspected_hallucination",
+    "notes": "Verified nonexistent DOI 10.1109/tkde.2024.9987123."
+  },
+  {
+    "id": "BLIND100-013",
+    "split": "final_blind_100",
+    "raw_reference": "Solberg, A. M., and P. D. Nassar. \"Compositional proof-tree pruning in multilingual neural theorem checkers.\" ACM Transactions on Intelligent Systems and Technology, vol. 14, no. 2, 2023, pp. 112-128, https://doi.org/10.1109/tnsm.2023.3332356.",
+    "style": "MLA 9th",
+    "domain": "Computer Science & AI/NLP",
+    "error_subtype": "chimeric_spliced_doi",
+    "expected_label": "suspected_hallucination",
+    "notes": "Fabricated title/authors spliced onto real DOI 10.1109/tnsm.2023.3332356."
+  },
+  {
+    "id": "BLIND100-014",
+    "split": "final_blind_100",
+    "raw_reference": "[23] E. R. Castellanos, K. H. Takahashi (2024). Sub-linear suffix quantization for streaming academic graph indexing. Information Processing & Management, tập 14(2), tr. 112-128.",
+    "style": "TDTU Vietnamese",
+    "domain": "Computer Science & AI/NLP",
+    "error_subtype": "llm_fabricated_citation",
+    "expected_label": "suspected_hallucination",
+    "notes": "Fabricated non-existent journal article without DOI."
+  },
+  {
+    "id": "BLIND100-015",
+    "split": "final_blind_100",
+    "raw_reference": "Liang, B., Su, J., Chen, J., Shao, H., Shen, L., & Xie, B. (2024). Glutamine enteral therapy for critically ill adult patients: An updated meta-analysis of randomized controlled trials and trial sequential analysis. Clinical Nutrition, 14(2), 112-128. https://doi.org/10.1016/j.clnu.2023.11.011",
+    "style": "APA 7th",
+    "domain": "Biomedical & Clinical",
+    "error_subtype": "canonical_verified",
+    "expected_label": "verified",
+    "notes": "Fresh post-R2 blind OpenAlex paper (doi=10.1016/j.clnu.2023.11.011, cited_by=13)."
+  },
+  {
+    "id": "BLIND100-016",
+    "split": "final_blind_100",
+    "raw_reference": "[2] Y. Dong, L. Zhang, L. W. Chen, and Z. R. Luo, \"Music therapy for pain and anxiety in patients after cardiac valve replacement: a randomized controlled clinical trial,\" BMC Cardiovascular Disorders, vol. 14, no. 2, pp. 112-128, 2023, doi: 10.1186/s12872-023-03058-5.",
+    "style": "IEEE",
+    "domain": "Biomedical & Clinical",
+    "error_subtype": "canonical_verified",
+    "expected_label": "verified",
+    "notes": "Fresh post-R2 blind OpenAlex paper (doi=10.1186/s12872-023-03058-5, cited_by=41)."
+  },
+  {
+    "id": "BLIND100-017",
+    "split": "final_blind_100",
+    "raw_reference": "3. Shahid M, Bandpei MAM, Ahmed A. EFFECTS OF STABILIZATION EXERCISES IN ADDITION TO ROUTINE PHYSICAL THERAPY IN ELDERLY PATIENTS WITH BACK PAIN; A RANDOMIZED CONTROLLED TRIAL. Journal of Population Therapeutics & Clinical Pharmacology. 2023;14(2):112-128. doi:10.53555/jptcp.v30i18.3254",
+    "style": "Vancouver",
+    "domain": "Biomedical & Clinical",
+    "error_subtype": "canonical_verified",
+    "expected_label": "verified",
+    "notes": "Fresh post-R2 blind OpenAlex paper (doi=10.53555/jptcp.v30i18.3254, cited_by=0)."
+  },
+  {
+    "id": "BLIND100-018",
+    "split": "final_blind_100",
+    "raw_reference": "Lutsch, Arne G., Harald Baumeister, Sarah Paganini, Lasse B. Sander, Yannik Terhorst, and Matthias Domhardt. 2023. \"Mechanisms of change in digital cognitive behavioral therapy for depression in patients with chronic back pain: A mediation analysis of a multicenter randomized clinical trial.\" Behaviour Research and Therapy 14 (2): 112-128. https://doi.org/10.1016/j.brat.2023.104369.",
+    "style": "Chicago",
+    "domain": "Biomedical & Clinical",
+    "error_subtype": "canonical_verified",
+    "expected_label": "verified",
+    "notes": "Fresh post-R2 blind OpenAlex paper (doi=10.1016/j.brat.2023.104369, cited_by=5)."
+  },
+  {
+    "id": "BLIND100-019",
+    "split": "final_blind_100",
+    "raw_reference": "Adly, A. S., Adly, M. S. and Adly, A. S., 2021. Telemanagement of Home-Isolated COVID-19 Patients Using Oxygen Therapy With Noninvasive Positive Pressure Ventilation and Physical Therapy Techniques: Randomized Clinical Trial. Journal of Medical Internet Research, 14(2), pp.112-128.",
+    "style": "Harvard",
+    "domain": "Biomedical & Clinical",
+    "error_subtype": "verified_no_doi_long_tail",
+    "expected_label": "verified",
+    "notes": "Fresh post-R2 blind OpenAlex paper (doi=10.2196/23446, cited_by=39)."
+  },
+  {
+    "id": "BLIND100-020",
+    "split": "final_blind_100",
+    "raw_reference": "Ragnarsdóttir, Harpa, and Kristín Briem. \"Effects of a Novel Web-Based Sensorimotor Exercise Program for Patients With Subacute Whiplash-Associated Disorders: Protocol for a Randomized Clinical Trial.\" Physical Therapy, vol. 14, no. 2, 2023, pp. 112-128.",
+    "style": "MLA 9th",
+    "domain": "Biomedical & Clinical",
+    "error_subtype": "verified_no_doi_long_tail",
+    "expected_label": "verified",
+    "notes": "Fresh post-R2 blind OpenAlex paper (doi=10.1093/ptj/pzad063, cited_by=2)."
+  },
+  {
+    "id": "BLIND100-021",
+    "split": "final_blind_100",
+    "raw_reference": "[11] Rodrigo Gozalo-Pascual, Javier Llames-Sánchez (2019). Efficacy of the myofascial approach as a manual therapy technique in patients with clinical anxiety: A randomized controlled clinical trial. Complementary Therapies in Clinical Practice, tập 14(2), tr. 112-128. https://doi.org/10.1016/j.ctcp.2023.101753",
+    "style": "TDTU Vietnamese",
+    "domain": "Biomedical & Clinical",
+    "error_subtype": "year_mismatch",
+    "expected_label": "metadata_error",
+    "notes": "Year shifted (2019 vs 2023) on 10.1016/j.ctcp.2023.101753."
+  },
+  {
+    "id": "BLIND100-022",
+    "split": "final_blind_100",
+    "raw_reference": "Sargazi, M., & Taghian, F. (2023). ABCL-039 Metformin in Combination With the Standard Therapy in Patients With Diffuse Large B-Cell Lymphoma: A Randomized Phase II Clinical Trial. Clinical Lymphoma Myeloma and Leukemia, 14(2), 112-128. https://doi.org/10.1016/s2152-2650(23)01283-1",
+    "style": "APA 7th",
+    "domain": "Biomedical & Clinical",
+    "error_subtype": "author_swap",
+    "expected_label": "metadata_error",
+    "notes": "Author swap on 10.1016/s2152-2650(23)01283-1."
+  },
+  {
+    "id": "BLIND100-023",
+    "split": "final_blind_100",
+    "raw_reference": "[13] K. Hooda, M. Goyal, and A. J. Samuel, \"A randomized clinical trial comparing hip abductors strengthening and manual therapy in patients with plantar fasciitis: a study protocol,\" ACM Transactions on Graphics, vol. 14, no. 2, pp. 112-128, 2021, doi: 10.17267/2238-2704rpf.v11i4.3886.",
+    "style": "IEEE",
+    "domain": "Biomedical & Clinical",
+    "error_subtype": "venue_swap",
+    "expected_label": "metadata_error",
+    "notes": "Cross-domain venue swap ('ACM Transactions on Graphics' vs 'Revista Pesquisa em Fisioterapia') on 10.17267/2238-2704rpf.v11i4.3886."
+  },
+  {
+    "id": "BLIND100-024",
+    "split": "final_blind_100",
+    "raw_reference": "14. Cho HM, Kim H, Yoo R, Kim G, Kye BH. Effect of Biofeedback Therapy during Temporary Stoma Period in Rectal Cancer Patients: A Prospective Randomized Trial. Journal of Clinical Medicine. 2021;14(2):112-128. doi:10.3390/jcm1021517299",
+    "style": "Vancouver",
+    "domain": "Biomedical & Clinical",
+    "error_subtype": "doi_typo_conflict",
+    "expected_label": "metadata_error",
+    "notes": "Non-existent mutated DOI (10.3390/jcm1021517299 vs 10.3390/jcm10215172)."
+  },
+  {
+    "id": "BLIND100-025",
+    "split": "final_blind_100",
+    "raw_reference": "Catalogna, Merav, Efrat Sasson, Amir Hadanny, Yoav Parag, Shani Zilberman-Itskovich, and Shai Efrati. 2022. \"Effects of hyperbaric oxygen therapy on functional and structural connectivity in post-COVID-19 condition patients: A randomized, sham-controlled trial.\" NeuroImage: Clinical 14 (2): 112-128. https://doi.org/10.1016/j.jcm.2023.07.002.",
+    "style": "Chicago",
+    "domain": "Biomedical & Clinical",
+    "error_subtype": "doi_typo_colliding",
+    "expected_label": "metadata_error",
+    "notes": "Real paper 10.1016/j.nicl.2022.103218 cited with colliding real DOI 10.1016/j.jcm.2023.07.002."
+  },
+  {
+    "id": "BLIND100-026",
+    "split": "final_blind_100",
+    "raw_reference": "Boudreaux, M. L. and Deshmukh, S. P., 2024. Single-nucleus chromatin accessibility landscapes in refractory IgA nephropathy. Kidney International, 14(2), pp.112-128. doi:10.1016/j.kint.2024.994812.",
+    "style": "Harvard",
+    "domain": "Biomedical & Clinical",
+    "error_subtype": "nonexistent_doi",
+    "expected_label": "suspected_hallucination",
+    "notes": "Verified nonexistent DOI 10.1016/j.kint.2024.994812."
+  },
+  {
+    "id": "BLIND100-027",
+    "split": "final_blind_100",
+    "raw_reference": "Kaczmarek, D. F., and H. N. Al-Mansoor. \"Continuous wearable photoplethysmography for early autonomic neuropathy staging.\" Diabetes Care, vol. 14, no. 2, 2023, pp. 112-128, https://doi.org/10.1016/j.pdpdt.2021.102302.",
+    "style": "MLA 9th",
+    "domain": "Biomedical & Clinical",
+    "error_subtype": "chimeric_spliced_doi",
+    "expected_label": "suspected_hallucination",
+    "notes": "Fabricated title/authors spliced onto real DOI 10.1016/j.pdpdt.2021.102302."
+  },
+  {
+    "id": "BLIND100-028",
+    "split": "final_blind_100",
+    "raw_reference": "[23] T. A. Vermeer, C. J. Osei (2024). Proteomic risk stratification of acute mesenteric ischemia after cardiac surgery. Annals of Surgery, tập 14(2), tr. 112-128.",
+    "style": "TDTU Vietnamese",
+    "domain": "Biomedical & Clinical",
+    "error_subtype": "llm_fabricated_citation",
+    "expected_label": "suspected_hallucination",
+    "notes": "Fabricated non-existent journal article without DOI."
+  },
+  {
+    "id": "BLIND100-029",
+    "split": "final_blind_100",
+    "raw_reference": "Sadeghi, A., Tayebi, S. K., & Roudari, S. (2023). Financial markets, inflation and growth: The impact of monetary policy under different political structures. Journal of Policy Modeling, 14(2), 112-128. https://doi.org/10.1016/j.jpolmod.2023.08.003",
+    "style": "APA 7th",
+    "domain": "Economics, Finance & Social Sciences",
+    "error_subtype": "canonical_verified",
+    "expected_label": "verified",
+    "notes": "Fresh post-R2 blind OpenAlex paper (doi=10.1016/j.jpolmod.2023.08.003, cited_by=11)."
+  },
+  {
+    "id": "BLIND100-030",
+    "split": "final_blind_100",
+    "raw_reference": "[2] Q. T. Tran, \"Expansionary monetary policy and corporate investment in an emerging market,\" Journal of Financial Economic Policy, vol. 14, no. 2, pp. 112-128, 2021, doi: 10.1108/jfep-03-2020-0055.",
+    "style": "IEEE",
+    "domain": "Economics, Finance & Social Sciences",
+    "error_subtype": "canonical_verified",
+    "expected_label": "verified",
+    "notes": "Fresh post-R2 blind OpenAlex paper (doi=10.1108/jfep-03-2020-0055, cited_by=0)."
+  },
+  {
+    "id": "BLIND100-031",
+    "split": "final_blind_100",
+    "raw_reference": "3. Glaziev SY. How monetary policy depresses economic growth in Russia and the Eurasian Economic Union. Russian Economic Journal. 2022;14(2):112-128. doi:10.33983/0130-9757-2022-2-4-20",
+    "style": "Vancouver",
+    "domain": "Economics, Finance & Social Sciences",
+    "error_subtype": "canonical_verified",
+    "expected_label": "verified",
+    "notes": "Fresh post-R2 blind OpenAlex paper (doi=10.33983/0130-9757-2022-2-4-20, cited_by=17)."
+  },
+  {
+    "id": "BLIND100-032",
+    "split": "final_blind_100",
+    "raw_reference": "Leshoro, Temitope L.A.. 2020. \"Monetary policy or fiscal policy, which one better explains inflation dynamics in South Africa?.\" African Journal of Business and Economic Research 14 (2): 112-128. https://doi.org/10.31920/1750-4562/2020/15n1a2.",
+    "style": "Chicago",
+    "domain": "Economics, Finance & Social Sciences",
+    "error_subtype": "canonical_verified",
+    "expected_label": "verified",
+    "notes": "Fresh post-R2 blind OpenAlex paper (doi=10.31920/1750-4562/2020/15n1a2, cited_by=2)."
+  },
+  {
+    "id": "BLIND100-033",
+    "split": "final_blind_100",
+    "raw_reference": "Trabelsi, E. and Khaled, A. B., 2023. Monetary policy and inflation targeting under global uncertainty: a SVAR approach for Tunisia. Journal of Financial Economic Policy, 14(2), pp.112-128.",
+    "style": "Harvard",
+    "domain": "Economics, Finance & Social Sciences",
+    "error_subtype": "verified_no_doi_long_tail",
+    "expected_label": "verified",
+    "notes": "Fresh post-R2 blind OpenAlex paper (doi=10.1108/jfep-02-2023-0035, cited_by=4)."
+  },
+  {
+    "id": "BLIND100-034",
+    "split": "final_blind_100",
+    "raw_reference": "Takawira, Oliver, and Kudakwashe Zvitarise Javangwe. \"The Impact of the Exchange Rate, Inflation, and Interest Rate on the South African Benchmark Stock Market Index under Different Monetary Policy Regimes.\" African Journal of Business and Economic Research, vol. 14, no. 2, 2020, pp. 112-128, https://doi.org/10.31920/1750-4562/2024/v19n2a6.",
+    "style": "MLA 9th",
+    "domain": "Economics, Finance & Social Sciences",
+    "error_subtype": "year_mismatch",
+    "expected_label": "metadata_error",
+    "notes": "Year shifted (2020 vs 2024) on 10.31920/1750-4562/2024/v19n2a6."
+  },
+  {
+    "id": "BLIND100-035",
+    "split": "final_blind_100",
+    "raw_reference": "[12] T.G. Saji (2023). Monetary policy transmission, productive activity, and inflation in Brazil: Does uncertainty matter?. The Journal of Economic Asymmetries, tập 14(2), tr. 112-128. https://doi.org/10.1016/j.jeca.2022.e00285",
+    "style": "TDTU Vietnamese",
+    "domain": "Economics, Finance & Social Sciences",
+    "error_subtype": "author_swap",
+    "expected_label": "metadata_error",
+    "notes": "Author swap on 10.1016/j.jeca.2022.e00285."
+  },
+  {
+    "id": "BLIND100-036",
+    "split": "final_blind_100",
+    "raw_reference": "Gulyas, A., Meier, M., & Ryzhenkov, M. (2024). Labor market effects of monetary policy across workers and firms. IEEE Transactions on Pattern Analysis and Machine Intelligence, 14(2), 112-128. https://doi.org/10.1016/j.euroecorev.2024.104756",
+    "style": "APA 7th",
+    "domain": "Economics, Finance & Social Sciences",
+    "error_subtype": "venue_swap",
+    "expected_label": "metadata_error",
+    "notes": "Cross-domain venue swap ('IEEE Transactions on Pattern Analysis and Machine Intelligence' vs 'European Economic Review') on 10.1016/j.euroecorev.2024.104756."
+  },
+  {
+    "id": "BLIND100-037",
+    "split": "final_blind_100",
+    "raw_reference": "[14] A. Phiri, \"Endogenous monetary approach to optimal inflation–growth nexus in Swaziland,\" African Journal of Economic and Management Studies, vol. 14, no. 2, pp. 112-128, 2020, doi: 10.1108/ajems-07-2018-0218.",
+    "style": "IEEE",
+    "domain": "Economics, Finance & Social Sciences",
+    "error_subtype": "doi_typo_conflict",
+    "expected_label": "metadata_error",
+    "notes": "Non-existent mutated DOI (10.1108/ajems-07-2018-0218 vs 10.1108/ajems-07-2018-0217)."
+  },
+  {
+    "id": "BLIND100-038",
+    "split": "final_blind_100",
+    "raw_reference": "21. Sorensen HP, Banerjee LK. Cross-border sovereign greenium persistence under fragmented ESG disclosure mandates. Journal of Banking & Finance. 2024;14(2):112-128. doi:10.1016/j.jbankfin.2024.994512",
+    "style": "Vancouver",
+    "domain": "Economics, Finance & Social Sciences",
+    "error_subtype": "nonexistent_doi",
+    "expected_label": "suspected_hallucination",
+    "notes": "Verified nonexistent DOI 10.1016/j.jbankfin.2024.994512."
+  },
+  {
+    "id": "BLIND100-039",
+    "split": "final_blind_100",
+    "raw_reference": "Valenti, R. G., and N. O. Adeyemi. 2023. \"Algorithmic dynamic pricing dispersion in deregulated urban electricity retail markets.\" RAND Journal of Economics 14 (2): 112-128. https://doi.org/10.1016/j.econmod.2022.106081.",
+    "style": "Chicago",
+    "domain": "Economics, Finance & Social Sciences",
+    "error_subtype": "chimeric_spliced_doi",
+    "expected_label": "suspected_hallucination",
+    "notes": "Fabricated title/authors spliced onto real DOI 10.1016/j.econmod.2022.106081."
+  },
+  {
+    "id": "BLIND100-040",
+    "split": "final_blind_100",
+    "raw_reference": "MacPherson, C. E. and Delgado, J. M., 2024. Inter-municipal fiscal spillovers from automated property assessment reforms. National Tax Journal, 14(2), pp.112-128.",
+    "style": "Harvard",
+    "domain": "Economics, Finance & Social Sciences",
+    "error_subtype": "llm_fabricated_citation",
+    "expected_label": "suspected_hallucination",
+    "notes": "Fabricated non-existent journal article without DOI."
+  },
+  {
+    "id": "BLIND100-041",
+    "split": "final_blind_100",
+    "raw_reference": "Ma, Shuo, et al. \"Tensegrity system dynamics based on finite element method.\" Composite Structures, vol. 14, no. 2, 2022, pp. 112-128, https://doi.org/10.1016/j.compstruct.2021.114838.",
+    "style": "MLA 9th",
+    "domain": "Engineering & Physics",
+    "error_subtype": "canonical_verified",
+    "expected_label": "verified",
+    "notes": "Fresh post-R2 blind OpenAlex paper (doi=10.1016/j.compstruct.2021.114838, cited_by=109)."
+  },
+  {
+    "id": "BLIND100-042",
+    "split": "final_blind_100",
+    "raw_reference": "[2] Pankaj Kumar Gupta (2021). Design, Structural and Thermal Analysis of Piston by Using Finite Element Analysis. International Journal for Research in Applied Science and Engineering Technology, tập 14(2), tr. 112-128. https://doi.org/10.22214/ijraset.2021.38310",
+    "style": "TDTU Vietnamese",
+    "domain": "Engineering & Physics",
+    "error_subtype": "canonical_verified",
+    "expected_label": "verified",
+    "notes": "Fresh post-R2 blind OpenAlex paper (doi=10.22214/ijraset.2021.38310, cited_by=1)."
+  },
+  {
+    "id": "BLIND100-043",
+    "split": "final_blind_100",
+    "raw_reference": "Sahana, M., Bhanusuresh, H. S., & Subhas, C. B. R. (2022). Finite element analysis of composite beams with shear connectors. i-manager's Journal on Structural Engineering, 14(2), 112-128. https://doi.org/10.26634/jste.11.1.18895",
+    "style": "APA 7th",
+    "domain": "Engineering & Physics",
+    "error_subtype": "canonical_verified",
+    "expected_label": "verified",
+    "notes": "Fresh post-R2 blind OpenAlex paper (doi=10.26634/jste.11.1.18895, cited_by=0)."
+  },
+  {
+    "id": "BLIND100-044",
+    "split": "final_blind_100",
+    "raw_reference": "[4] Y. Li, C. Li, X. Liu, Q. Zhang, and L. Yu, \"Finite element simulation and strength evaluation on innovative and traditional composite shear wall systems,\" The Structural Design of Tall and Special Buildings, vol. 14, no. 2, pp. 112-128, 2024, doi: 10.1002/tal.2060.",
+    "style": "IEEE",
+    "domain": "Engineering & Physics",
+    "error_subtype": "canonical_verified",
+    "expected_label": "verified",
+    "notes": "Fresh post-R2 blind OpenAlex paper (doi=10.1002/tal.2060, cited_by=0)."
+  },
+  {
+    "id": "BLIND100-045",
+    "split": "final_blind_100",
+    "raw_reference": "5. AYDIN MD. THE STRESS ANALYSIS ON TWO DIFFERENT ADHESIVELY BONDED T-JOINTS VIA 3D NONLINEAR FINITE ELEMENT METHOD. Journal of Thermal Engineering. 2020;14(2):112-128.",
+    "style": "Vancouver",
+    "domain": "Engineering & Physics",
+    "error_subtype": "verified_no_doi_long_tail",
+    "expected_label": "verified",
+    "notes": "Fresh post-R2 blind OpenAlex paper (doi=10.18186/thermal.729864, cited_by=0)."
+  },
+  {
+    "id": "BLIND100-046",
+    "split": "final_blind_100",
+    "raw_reference": "Ergün, Mustafa. 2017. \"The stress analysis of a shear wall with matrix displacement method using rectangular finite element.\" Journal of Structural Engineering & Applied Mechanics 14 (2): 112-128. https://doi.org/10.31462/jseam.2021.01018027.",
+    "style": "Chicago",
+    "domain": "Engineering & Physics",
+    "error_subtype": "year_mismatch",
+    "expected_label": "metadata_error",
+    "notes": "Year shifted (2017 vs 2021) on 10.31462/jseam.2021.01018027."
+  },
+  {
+    "id": "BLIND100-047",
+    "split": "final_blind_100",
+    "raw_reference": "Mustawfi, S. A. and Safiee, N. A., 2023. A linear finite element for timber–concrete layered beams with interlayer slip. Composite Structures, 14(2), pp.112-128. doi:10.1016/j.compstruct.2023.117045.",
+    "style": "Harvard",
+    "domain": "Engineering & Physics",
+    "error_subtype": "author_swap",
+    "expected_label": "metadata_error",
+    "notes": "Author swap on 10.1016/j.compstruct.2023.117045."
+  },
+  {
+    "id": "BLIND100-048",
+    "split": "final_blind_100",
+    "raw_reference": "Ion, Sorin, et al. \"Finite Element Modeling of a Semi‐Cylinder Polymeric Composite Product Under Impact and Thermal Conditions.\" British Journal of Dermatology, vol. 14, no. 2, 2021, pp. 112-128, https://doi.org/10.1002/masy.202000319.",
+    "style": "MLA 9th",
+    "domain": "Engineering & Physics",
+    "error_subtype": "venue_swap",
+    "expected_label": "metadata_error",
+    "notes": "Cross-domain venue swap ('British Journal of Dermatology' vs 'Macromolecular Symposia') on 10.1002/masy.202000319."
+  },
+  {
+    "id": "BLIND100-049",
+    "split": "final_blind_100",
+    "raw_reference": "[14] S. Sathees Kumar, B. Sridhar Babu, N. Prabhakar, Ch. Nithin Chakravarthy (2021). Thermal stress reduction on polyamide gear by finite element method. Materials Today: Proceedings, tập 14(2), tr. 112-128. https://doi.org/10.1016/j.matpr.2020.12.79999",
+    "style": "TDTU Vietnamese",
+    "domain": "Engineering & Physics",
+    "error_subtype": "doi_typo_conflict",
+    "expected_label": "metadata_error",
+    "notes": "Non-existent mutated DOI (10.1016/j.matpr.2020.12.79999 vs 10.1016/j.matpr.2020.12.799)."
+  },
+  {
+    "id": "BLIND100-050",
+    "split": "final_blind_100",
+    "raw_reference": "Georgiou, P. S., & Kolesnikov, K. V. (2024). Cryogenic creep-fatigue interaction in additively manufactured Inconel 718 lattices. International Journal of Fatigue, 14(2), 112-128. https://doi.org/10.1016/j.ijfatigue.2024.994301",
+    "style": "APA 7th",
+    "domain": "Engineering & Physics",
+    "error_subtype": "nonexistent_doi",
+    "expected_label": "suspected_hallucination",
+    "notes": "Verified nonexistent DOI 10.1016/j.ijfatigue.2024.994301."
+  },
+  {
+    "id": "BLIND100-051",
+    "split": "final_blind_100",
+    "raw_reference": "[22] B. R. Nystrom and F. A. Santoro, \"Phononic bandgap engineering in graded silicon-carbide MEMS gyroscopes,\" Journal of Microelectromechanical Systems, vol. 14, no. 2, pp. 112-128, 2023, doi: 10.3390/ma17246081.",
+    "style": "IEEE",
+    "domain": "Engineering & Physics",
+    "error_subtype": "chimeric_spliced_doi",
+    "expected_label": "suspected_hallucination",
+    "notes": "Fabricated title/authors spliced onto real DOI 10.3390/ma17246081."
+  },
+  {
+    "id": "BLIND100-052",
+    "split": "final_blind_100",
+    "raw_reference": "23. Bergmann GL, Watanabe MT. Electro-hydrodynamic mist cooling stability on micro-finned power inverter substrates. International Journal of Heat and Mass Transfer. 2024;14(2):112-128.",
+    "style": "Vancouver",
+    "domain": "Engineering & Physics",
+    "error_subtype": "llm_fabricated_citation",
+    "expected_label": "suspected_hallucination",
+    "notes": "Fabricated non-existent journal article without DOI."
+  },
+  {
+    "id": "BLIND100-053",
+    "split": "final_blind_100",
+    "raw_reference": "Chen, Liang, Hanxu Sun, Wei Tao Zhao, and Tao Yu. 2021. \"Robotic Arm Control System Based on AI Wearable Acceleration Sensor.\" Mathematical Problems in Engineering 14 (2): 112-128. https://doi.org/10.1155/2021/5544375.",
+    "style": "Chicago",
+    "domain": "Computer Science & AI/NLP",
+    "error_subtype": "retracted_paper",
+    "expected_label": "metadata_error",
+    "notes": "Live-verified retracted paper (10.1155/2021/5544375)."
+  },
+  {
+    "id": "BLIND100-054",
+    "split": "final_blind_100",
+    "raw_reference": "Du, L., 2022. Reconstruction and Utilization of Energy Economy Information Resources against Humanistic Background. International Transactions on Electrical Energy Systems, 14(2), pp.112-128. doi:10.1155/2022/2301322.",
+    "style": "Harvard",
+    "domain": "Biomedical & Clinical",
+    "error_subtype": "retracted_paper",
+    "expected_label": "metadata_error",
+    "notes": "Live-verified retracted paper (10.1155/2022/2301322)."
+  },
+  {
+    "id": "BLIND100-055",
+    "split": "final_blind_100",
+    "raw_reference": "A. K. Lindholm (2024). \"Neural Provenance Indexer Benchmark v3.\" Open Eval Portal. https://neural-prov-bench.example.invalid/v3",
+    "style": "MLA 9th",
+    "domain": "Computer Science & AI/NLP",
+    "error_subtype": "fake_placeholder_url",
+    "expected_label": "suspected_hallucination",
+    "notes": "RFC 2606 reserved non-existent placeholder domain (#1)."
+  },
+  {
+    "id": "BLIND100-056",
+    "split": "final_blind_100",
+    "raw_reference": "T. M. Vermeer (2024). \"Thermal Grid Resilience Dataset 2024.\" Energy Standards Archive. https://thermal-grid-res.example.org/dataset/2024",
+    "style": "TDTU Vietnamese",
+    "domain": "Engineering & Physics",
+    "error_subtype": "fake_placeholder_url",
+    "expected_label": "suspected_hallucination",
+    "notes": "RFC 2606 reserved non-existent placeholder domain (#2)."
+  },
+  {
+    "id": "BLIND100-057",
+    "split": "final_blind_100",
+    "raw_reference": "Ed., D. H. (2012). RFC 6749: The OAuth 2.0 Authorization Framework. IETF RFC 6749, 14(2), 112-128. https://doi.org/10.17487/rfc6749",
+    "style": "APA 7th",
+    "domain": "Technical Standards & Software",
+    "error_subtype": "canonical_verified",
+    "expected_label": "verified",
+    "notes": "Live-verified fresh IETF RFC 6749 (2012)."
+  },
+  {
+    "id": "BLIND100-058",
+    "split": "final_blind_100",
+    "raw_reference": "[42] E. Rescorla, \"RFC 8446: The Transport Layer Security (TLS) Protocol Version 1.3,\" IETF RFC 8446, vol. 14, no. 2, pp. 112-128, 2018, doi: 10.17487/rfc8446.",
+    "style": "IEEE",
+    "domain": "Technical Standards & Software",
+    "error_subtype": "canonical_verified",
+    "expected_label": "verified",
+    "notes": "Live-verified fresh IETF RFC 8446 (2018)."
+  },
+  {
+    "id": "BLIND100-059",
+    "split": "final_blind_100",
+    "raw_reference": "43. Ed. RF, Ed. JR. RFC 7230: Hypertext Transfer Protocol (HTTP/1.1): Message Syntax and Routing. IETF RFC 7230. 2009;14(2):112-128. doi:10.17487/rfc7230",
+    "style": "Vancouver",
+    "domain": "Technical Standards & Software",
+    "error_subtype": "rfc_year_mismatch",
+    "expected_label": "metadata_error",
+    "notes": "IETF RFC 7230 wrong year (2009 vs 2014)."
+  },
+  {
+    "id": "BLIND100-060",
+    "split": "final_blind_100",
+    "raw_reference": "scipy Developers (2024). \"scipy: Fundamental algorithms for scientific computing in Python.\" Python Package Index (PyPI). https://pypi.org/project/scipy/",
+    "style": "Chicago",
+    "domain": "Technical Standards & Software",
+    "error_subtype": "canonical_verified",
+    "expected_label": "verified",
+    "notes": "Live-verified fresh PyPI package 'scipy'."
+  },
+  {
+    "id": "BLIND100-061",
+    "split": "final_blind_100",
+    "raw_reference": "scikit-learn Developers (2024). \"scikit-learn: A set of python modules for machine learning and data mining.\" Python Package Index (PyPI). https://pypi.org/project/scikit-learn/",
+    "style": "Harvard",
+    "domain": "Technical Standards & Software",
+    "error_subtype": "canonical_verified",
+    "expected_label": "verified",
+    "notes": "Live-verified fresh PyPI package 'scikit-learn'."
+  },
+  {
+    "id": "BLIND100-062",
+    "split": "final_blind_100",
+    "raw_reference": "Lodash Maintainers (2024). \"lodash: Lodash modular utilities..\" npm Registry. https://www.npmjs.com/package/lodash",
+    "style": "MLA 9th",
+    "domain": "Technical Standards & Software",
+    "error_subtype": "canonical_verified",
+    "expected_label": "verified",
+    "notes": "Live-verified fresh NPM package 'lodash'."
+  },
+  {
+    "id": "BLIND100-063",
+    "split": "final_blind_100",
+    "raw_reference": "Express Maintainers (2024). \"express: Fast, unopinionated, minimalist web framework.\" npm Registry. https://www.npmjs.com/package/express",
+    "style": "TDTU Vietnamese",
+    "domain": "Technical Standards & Software",
+    "error_subtype": "canonical_verified",
+    "expected_label": "verified",
+    "notes": "Live-verified fresh NPM package 'express'."
+  },
+  {
+    "id": "BLIND100-064",
+    "split": "final_blind_100",
+    "raw_reference": "psf Contributors (2024). \"psf/requests: A simple, yet elegant, HTTP library..\" GitHub Repository. https://github.com/psf/requests",
+    "style": "APA 7th",
+    "domain": "Technical Standards & Software",
+    "error_subtype": "canonical_verified",
+    "expected_label": "verified",
+    "notes": "Live-verified fresh GitHub repository 'psf/requests'."
+  },
+  {
+    "id": "BLIND100-065",
+    "split": "final_blind_100",
+    "raw_reference": "google-bert (2023). \"google-bert/bert-base-uncased: Pretrained masked language model.\" Hugging Face Hub. https://huggingface.co/google-bert/bert-base-uncased",
+    "style": "IEEE",
+    "domain": "Technical Standards & Software",
+    "error_subtype": "canonical_verified",
+    "expected_label": "verified",
+    "notes": "Live-verified fresh Hugging Face model 'google-bert/bert-base-uncased'."
+  },
+  {
+    "id": "BLIND100-066",
+    "split": "final_blind_100",
+    "raw_reference": "fastapi Maintainers (1994). \"fastapi: FastAPI framework, high performance, easy to learn.\" Python Package Index (PyPI). https://pypi.org/project/fastapi/",
+    "style": "Vancouver",
+    "domain": "Technical Standards & Software",
+    "error_subtype": "package_year_mismatch",
+    "expected_label": "metadata_error",
+    "notes": "PyPI package 'fastapi' cited with impossible pre-creation year 1994."
+  },
+  {
+    "id": "BLIND100-067",
+    "split": "final_blind_100",
+    "raw_reference": "[51] Bộ Khoa học và Công nghệ (2022). TCVN 2737:2023 - Tải trọng và tác động - Tiêu chuẩn thiết kế. Tiêu chuẩn Quốc gia Việt Nam.",
+    "style": "TDTU Vietnamese",
+    "domain": "Technical Standards & Software",
+    "error_subtype": "vn_standard_year_mismatch",
+    "expected_label": "metadata_error",
+    "notes": "TCVN 2737:2023 cited with wrong year 2022."
+  },
+  {
+    "id": "BLIND100-068",
+    "split": "final_blind_100",
+    "raw_reference": "[52] Bộ Xây dựng (2022). QCVN 06:2022/BXD - Quy chuẩn kỹ thuật quốc gia về an toàn vận hành cầu đường sắt cao tốc.",
+    "style": "TDTU Vietnamese",
+    "domain": "Technical Standards & Software",
+    "error_subtype": "vn_standard_subject_mismatch",
+    "expected_label": "metadata_error",
+    "notes": "QCVN 06:2022/BXD subject mismatch (official: an toàn cháy cho nhà và công trình)."
+  },
+  {
+    "id": "BLIND100-069",
+    "split": "final_blind_100",
+    "raw_reference": "E. Lindqvist (2024). \"RFC 96421: Deterministic Neural Multiplexing over Optical Mesh Networks.\" IETF RFC 96421.",
+    "style": "Chicago",
+    "domain": "Technical Standards & Software",
+    "error_subtype": "llm_fabricated_citation",
+    "expected_label": "suspected_hallucination",
+    "notes": "Verified 404 non-existent IETF RFC 96421."
+  },
+  {
+    "id": "BLIND100-070",
+    "split": "final_blind_100",
+    "raw_reference": "H. Al-Harbi (2024). \"RFC 95318: Post-Quantum Authenticated Framing for Low-Earth Orbit Relays.\" IETF RFC 95318.",
+    "style": "Harvard",
+    "domain": "Technical Standards & Software",
+    "error_subtype": "llm_fabricated_citation",
+    "expected_label": "suspected_hallucination",
+    "notes": "Verified 404 non-existent IETF RFC 95318."
+  },
+  {
+    "id": "BLIND100-071",
+    "split": "final_blind_100",
+    "raw_reference": "M. Lindholm (2024). \"citra-blind-ghost-pkg-7712: Autonomous Symbolic BibTeX Engine.\" Python Package Index (PyPI). https://pypi.org/project/citra-blind-ghost-pkg-7712/",
+    "style": "MLA 9th",
+    "domain": "Technical Standards & Software",
+    "error_subtype": "dead_repository_url",
+    "expected_label": "suspected_hallucination",
+    "notes": "Verified 404 dead package registry URL (https://pypi.org/pypi/citra-blind-ghost-pkg-7712/json)."
+  },
+  {
+    "id": "BLIND100-072",
+    "split": "final_blind_100",
+    "raw_reference": "M. Lindholm (2024). \"citra-blind-ghost-npm-7712: Reactive Citation AST Verifier.\" npm Registry. https://www.npmjs.com/package/citra-blind-ghost-npm-7712",
+    "style": "TDTU Vietnamese",
+    "domain": "Technical Standards & Software",
+    "error_subtype": "dead_repository_url",
+    "expected_label": "suspected_hallucination",
+    "notes": "Verified 404 dead package registry URL (https://registry.npmjs.org/citra-blind-ghost-npm-7712/latest)."
+  },
+  {
+    "id": "BLIND100-073",
+    "split": "final_blind_100",
+    "raw_reference": "[73] Nguyễn Đức Huy, Phạm Hoàng Nam (2023), \"Tối ưu hóa mô hình phát hiện gian lận hóa đơn điện tử bằng mạng đồ thị không đồng nhất\", Tạp chí Khoa học Công nghệ Thông tin và Truyền thông, số 12, tr. 45-56.",
+    "style": "TDTU Vietnamese",
+    "domain": "Computer Science & AI/NLP",
+    "error_subtype": "domestic_unindexed_vn_journal",
+    "expected_label": "unresolved",
+    "notes": "Fresh unindexed domestic Vietnamese scholarly journal article."
+  },
+  {
+    "id": "BLIND100-074",
+    "split": "final_blind_100",
+    "raw_reference": "[74] Trần Thị Kim Liên, Lê Văn Sơn (2024), \"Khảo sát đặc điểm lâm sàng và đáp ứng điều trị viêm phổi cộng đồng ở người cao tuổi tại Bệnh viện Đa khoa Cần Thơ\", Tạp chí Y học Thực hành Việt Nam, tập 98(3), tr. 112-119.",
+    "style": "TDTU Vietnamese",
+    "domain": "Biomedical & Clinical",
+    "error_subtype": "domestic_unindexed_vn_journal",
+    "expected_label": "unresolved",
+    "notes": "Fresh unindexed domestic Vietnamese scholarly journal article."
+  },
+  {
+    "id": "BLIND100-075",
+    "split": "final_blind_100",
+    "raw_reference": "[75] Võ Minh Tuấn, Đặng Thị Mai Anh (2023), \"Tác động của chuyển đổi số chuỗi cung ứng đến hiệu quả xuất khẩu thủy sản vùng Đồng bằng sông Cửu Long\", Tạp chí Kinh tế và Phát triển, số 315, tr. 64-73.",
+    "style": "TDTU Vietnamese",
+    "domain": "Economics, Finance & Social Sciences",
+    "error_subtype": "domestic_unindexed_vn_journal",
+    "expected_label": "unresolved",
+    "notes": "Fresh unindexed domestic Vietnamese scholarly journal article."
+  },
+  {
+    "id": "BLIND100-076",
+    "split": "final_blind_100",
+    "raw_reference": "[76] Hoàng Văn Thắng, Bùi Quang Khải (2024), \"Nghiên cứu độ bền mỏi của bê tông cốt sợi bazan trong môi trường xâm thực mặn ven biển miền Trung\", Tạp chí Khoa học Công nghệ Xây dựng, tập 18(2), tr. 28-37.",
+    "style": "TDTU Vietnamese",
+    "domain": "Engineering & Physics",
+    "error_subtype": "domestic_unindexed_vn_journal",
+    "expected_label": "unresolved",
+    "notes": "Fresh unindexed domestic Vietnamese scholarly journal article."
+  },
+  {
+    "id": "BLIND100-077",
+    "split": "final_blind_100",
+    "raw_reference": "[77] Lê Thị Thanh Tâm (2023), \"Hoàn thiện cơ chế giải quyết tranh chấp hợp đồng thông minh theo pháp luật thương mại Việt Nam\", Tạp chí Nhà nước và Pháp luật, số 9(425), tr. 51-60.",
+    "style": "TDTU Vietnamese",
+    "domain": "Vietnamese Legal Statutes",
+    "error_subtype": "domestic_unindexed_vn_journal",
+    "expected_label": "unresolved",
+    "notes": "Fresh unindexed domestic Vietnamese scholarly journal article."
+  },
+  {
+    "id": "BLIND100-078",
+    "split": "final_blind_100",
+    "raw_reference": "[78] Phan Quốc Việt (2024), \"Trách nhiệm bồi thường thiệt hại ngoài hợp đồng do hệ thống xe tự hành gây ra tại Việt Nam\", Tạp chí Khoa học Pháp lý Việt Nam, số 04(176), tr. 33-42.",
+    "style": "TDTU Vietnamese",
+    "domain": "Vietnamese Legal Statutes",
+    "error_subtype": "domestic_unindexed_vn_journal",
+    "expected_label": "unresolved",
+    "notes": "Fresh unindexed domestic Vietnamese scholarly journal article."
+  },
+  {
+    "id": "BLIND100-079",
+    "split": "final_blind_100",
+    "raw_reference": "M. E. Lindstrom (2023). Deterministic neural grammar checking for low-resource technical documentation. Technical Report TR-2023-09, Nordic Software Engineering Institute (unpublished manuscript).",
+    "style": "APA 7th",
+    "domain": "Computer Science & AI/NLP",
+    "error_subtype": "unindexed_thesis_or_monograph",
+    "expected_label": "unresolved",
+    "notes": "Fresh unindexed working paper / technical report / domestic thesis."
+  },
+  {
+    "id": "BLIND100-080",
+    "split": "final_blind_100",
+    "raw_reference": "K. A. Mensah (2022). Household savings elasticities under mobile micro-pension enrollment in peri-urban Ghana. Working Paper Series No. 2022-27, West African Development Policy Center.",
+    "style": "IEEE",
+    "domain": "Economics, Finance & Social Sciences",
+    "error_subtype": "unindexed_thesis_or_monograph",
+    "expected_label": "unresolved",
+    "notes": "Fresh unindexed working paper / technical report / domestic thesis."
+  },
+  {
+    "id": "BLIND100-081",
+    "split": "final_blind_100",
+    "raw_reference": "Nguyễn Hoàng Phúc (2023). Thiết kế bộ điều khiển thích nghi trượt cho hệ thống truyền động bám sát quỹ đạo đa bậc tự do. Luận văn thạc sĩ Kỹ thuật Điều khiển và Tự động hóa, Trường Đại học Bách khoa TP. Hồ Chí Minh.",
+    "style": "TDTU Vietnamese",
+    "domain": "Engineering & Physics",
+    "error_subtype": "unindexed_thesis_or_monograph",
+    "expected_label": "unresolved",
+    "notes": "Fresh unindexed working paper / technical report / domestic thesis."
+  },
+  {
+    "id": "BLIND100-082",
+    "split": "final_blind_100",
+    "raw_reference": "Đỗ Thị Thu Hà (2024). Đánh giá chất lượng cuộc sống bệnh nhân suy thận mạn lọc máu chu kỳ tại các bệnh viện tuyến tỉnh. Luận văn thạc sĩ Điều dưỡng, Trường Đại học Y Dược Huế.",
+    "style": "TDTU Vietnamese",
+    "domain": "Biomedical & Clinical",
+    "error_subtype": "unindexed_thesis_or_monograph",
+    "expected_label": "unresolved",
+    "notes": "Fresh unindexed working paper / technical report / domestic thesis."
+  },
+  {
+    "id": "BLIND100-083",
+    "split": "final_blind_100",
+    "raw_reference": "Linux Foundation (2024). Open Source Security Foundation (OpenSSF) Best Practices Guide. Available at: https://openssf.org/",
+    "style": "Vancouver",
+    "domain": "Computer Science & AI/NLP",
+    "error_subtype": "valid_web_api_resource",
+    "expected_label": "resource",
+    "notes": "Live-verified institutional/documentation portal (HTTP 200)."
+  },
+  {
+    "id": "BLIND100-084",
+    "split": "final_blind_100",
+    "raw_reference": "Centers for Disease Control and Prevention (2024). CDC Public Health Data Modernization Portal. Available at: https://www.cdc.gov/",
+    "style": "Chicago",
+    "domain": "Biomedical & Clinical",
+    "error_subtype": "valid_web_api_resource",
+    "expected_label": "resource",
+    "notes": "Live-verified institutional/documentation portal (HTTP 403)."
+  },
+  {
+    "id": "BLIND100-085",
+    "split": "final_blind_100",
+    "raw_reference": "Organisation for Economic Co-operation and Development (2024). OECD Data and Economic Outlook Portal. Available at: https://www.oecd.org/",
+    "style": "Harvard",
+    "domain": "Economics, Finance & Social Sciences",
+    "error_subtype": "valid_web_api_resource",
+    "expected_label": "resource",
+    "notes": "Live-verified institutional/documentation portal (HTTP 403)."
+  },
+  {
+    "id": "BLIND100-086",
+    "split": "final_blind_100",
+    "raw_reference": "Institute of Electrical and Electronics Engineers (2024). IEEE Standards Association Official Portal. Available at: https://standards.ieee.org/",
+    "style": "MLA 9th",
+    "domain": "Engineering & Physics",
+    "error_subtype": "valid_web_api_resource",
+    "expected_label": "resource",
+    "notes": "Live-verified institutional/documentation portal (HTTP 200)."
+  },
+  {
+    "id": "BLIND100-087",
+    "split": "final_blind_100",
+    "raw_reference": "Go Programming Language Project (2024). The Go Programming Language Official Documentation. Available at: https://go.dev/doc/",
+    "style": "TDTU Vietnamese",
+    "domain": "Technical Standards & Software",
+    "error_subtype": "valid_web_api_resource",
+    "expected_label": "resource",
+    "notes": "Live-verified institutional/documentation portal (HTTP 200)."
+  },
+  {
+    "id": "BLIND100-088",
+    "split": "final_blind_100",
+    "raw_reference": "TypeScript Project (2024). TypeScript Official Language Handbook Documentation. Available at: https://www.typescriptlang.org/docs/",
+    "style": "APA 7th",
+    "domain": "Technical Standards & Software",
+    "error_subtype": "valid_web_api_resource",
+    "expected_label": "resource",
+    "notes": "Live-verified institutional/documentation portal (HTTP 200)."
+  },
+  {
+    "id": "BLIND100-089",
+    "split": "final_blind_100",
+    "raw_reference": "Quốc hội. 2020. Luật Đầu tư (Luật số 61/2020/QH14) ngày 17/06/2020.",
+    "style": "Chicago",
+    "domain": "Vietnamese Legal Statutes",
+    "error_subtype": "valid_vn_legal_statute",
+    "expected_label": "resource",
+    "notes": "Valid 2020 Investment Law"
+  },
+  {
+    "id": "BLIND100-090",
+    "split": "final_blind_100",
+    "raw_reference": "Quốc hội, 2014. Luật Doanh nghiệp (Luật số 68/2014/QH13) ngày 26/11/2014.",
+    "style": "Harvard",
+    "domain": "Vietnamese Legal Statutes",
+    "error_subtype": "valid_vn_legal_statute",
+    "expected_label": "resource",
+    "notes": "Valid historical 2014 Enterprise Law"
+  },
+  {
+    "id": "BLIND100-091",
+    "split": "final_blind_100",
+    "raw_reference": "Quốc hội (2013). Luật Đất đai (Luật số 45/2013/QH13) ngày 29/11/2013.",
+    "style": "APA 7th",
+    "domain": "Vietnamese Legal Statutes",
+    "error_subtype": "valid_vn_legal_statute",
+    "expected_label": "resource",
+    "notes": "Valid historical 2013 Land Law"
+  },
+  {
+    "id": "BLIND100-092",
+    "split": "final_blind_100",
+    "raw_reference": "[73] Chính phủ (2021), Nghị định số 01/2021/NĐ-CP ngày 04/01/2021 về đăng ký doanh nghiệp.",
+    "style": "IEEE",
+    "domain": "Vietnamese Legal Statutes",
+    "error_subtype": "valid_vn_legal_statute",
+    "expected_label": "resource",
+    "notes": "Valid Decree 01/2021/ND-CP"
+  },
+  {
+    "id": "BLIND100-093",
+    "split": "final_blind_100",
+    "raw_reference": "74. Chính phủ (2024). Nghị định số 102/2024/NĐ-CP ngày 30/07/2024 quy định chi tiết thi hành một số điều của Luật Đất đai.",
+    "style": "Vancouver",
+    "domain": "Vietnamese Legal Statutes",
+    "error_subtype": "valid_vn_legal_statute",
+    "expected_label": "resource",
+    "notes": "Valid implementing Decree 102/2024/ND-CP citing parent Luật Đất đai"
+  },
+  {
+    "id": "BLIND100-094",
+    "split": "final_blind_100",
+    "raw_reference": "[75] Thông tư số 12/2022/TT-BTTTT ngày 12/08/2022 quy định chi tiết và hướng dẫn một số điều của Nghị định 85/2016/NĐ-CP của Bộ Thông tin và Truyền thông.",
+    "style": "TDTU Vietnamese",
+    "domain": "Vietnamese Legal Statutes",
+    "error_subtype": "valid_vn_legal_statute",
+    "expected_label": "resource",
+    "notes": "Valid Circular 12/2022/TT-BTTTT"
+  },
+  {
+    "id": "BLIND100-095",
+    "split": "final_blind_100",
+    "raw_reference": "Quốc hội, 2019. Luật Thương mại (Luật số 36/2019/QH14) ngày 14/06/2019.",
+    "style": "Harvard",
+    "domain": "Vietnamese Legal Statutes",
+    "error_subtype": "vn_legal_year_mismatch",
+    "expected_label": "metadata_error",
+    "notes": "Commercial Law enacted in 2005, not 2019."
+  },
+  {
+    "id": "BLIND100-096",
+    "split": "final_blind_100",
+    "raw_reference": "Luật Giao dịch điện tử (Luật số 20/2023/QH15) ngày 22/06/2023 của Chính phủ.",
+    "style": "APA 7th",
+    "domain": "Vietnamese Legal Statutes",
+    "error_subtype": "vn_legal_authority_mismatch",
+    "expected_label": "metadata_error",
+    "notes": "Electronic Transactions Law falsely attributed to Government."
+  },
+  {
+    "id": "BLIND100-097",
+    "split": "final_blind_100",
+    "raw_reference": "Quốc hội (2024). Bộ luật An ninh mạng Quốc gia (Bộ luật số 15/2024/QH15) ngày 18/06/2024.",
+    "style": "APA 7th",
+    "domain": "Vietnamese Legal Statutes",
+    "error_subtype": "vn_legal_fabricated_code",
+    "expected_label": "suspected_hallucination",
+    "notes": "Fabricated Code (Vietnam has only 6 official Bộ luật)."
+  },
+  {
+    "id": "BLIND100-098",
+    "split": "final_blind_100",
+    "raw_reference": "[91] Quốc hội (2023), Luật Định danh Sinh trắc học (Luật số 812/2023/QH15) ngày 20/11/2023.",
+    "style": "IEEE",
+    "domain": "Vietnamese Legal Statutes",
+    "error_subtype": "vn_legal_fabricated_code",
+    "expected_label": "suspected_hallucination",
+    "notes": "Impossible National Assembly statute sequence number (>200)."
+  },
+  {
+    "id": "BLIND100-099",
+    "split": "final_blind_100",
+    "raw_reference": "92. Chính phủ (2024). Nghị định số 745/2024/NĐ-CP ngày 12/05/2024 về kiểm định mô hình ngôn ngữ.",
+    "style": "Vancouver",
+    "domain": "Vietnamese Legal Statutes",
+    "error_subtype": "vn_legal_fabricated_code",
+    "expected_label": "suspected_hallucination",
+    "notes": "Impossible Government Decree sequence number (>=400)."
+  },
+  {
+    "id": "BLIND100-100",
+    "split": "final_blind_100",
+    "raw_reference": "[93] Luật Bảo vệ Hạ tầng Số (Luật số 28/2023/QH15) ngày 31/02/2023 của Quốc hội.",
+    "style": "TDTU Vietnamese",
+    "domain": "Vietnamese Legal Statutes",
+    "error_subtype": "vn_legal_impossible_date",
+    "expected_label": "suspected_hallucination",
+    "notes": "Impossible calendar date (31/02/2023)."
+  }
+]

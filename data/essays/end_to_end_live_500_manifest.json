@@ -1,0 +1,86 @@
+{
+  "total_samples": 500,
+  "splits": {
+    "diagnostic_v1": 120,
+    "blind_heldout_v2": 380
+  },
+  "by_label_all": {
+    "verified": 151,
+    "metadata_error": 134,
+    "suspected_hallucination": 110,
+    "unresolved": 48,
+    "resource": 57
+  },
+  "by_label_blind_380": {
+    "verified": 120,
+    "metadata_error": 104,
+    "suspected_hallucination": 82,
+    "unresolved": 34,
+    "resource": 40
+  },
+  "by_domain_all": {
+    "Computer Science & AI/NLP": 84,
+    "Biomedical & Clinical": 84,
+    "Economics, Finance & Social Sciences": 84,
+    "Engineering & Physics": 84,
+    "Vietnamese Legal Statutes": 82,
+    "Technical Standards & Software": 82
+  },
+  "by_domain_blind_380": {
+    "Computer Science & AI/NLP": 64,
+    "Biomedical & Clinical": 64,
+    "Economics, Finance & Social Sciences": 64,
+    "Engineering & Physics": 64,
+    "Technical Standards & Software": 62,
+    "Vietnamese Legal Statutes": 62
+  },
+  "by_style_all": {
+    "APA 7th": 77,
+    "IEEE": 70,
+    "Chicago": 67,
+    "Harvard": 66,
+    "MLA 9th": 65,
+    "Vancouver": 67,
+    "TDTU Vietnamese": 88
+  },
+  "by_style_blind_380": {
+    "APA 7th": 53,
+    "IEEE": 52,
+    "Vancouver": 52,
+    "Chicago": 52,
+    "Harvard": 52,
+    "MLA 9th": 52,
+    "TDTU Vietnamese": 67
+  },
+  "by_subtype_all": {
+    "canonical_verified": 107,
+    "abbreviated_et_al": 12,
+    "year_mismatch": 21,
+    "author_swap": 20,
+    "venue_swap": 20,
+    "doi_typo_conflict": 16,
+    "cross_lingual_translated_title": 1,
+    "chimeric_spliced_doi": 16,
+    "same_author_chimeric_doi": 5,
+    "llm_fabricated_citation": 43,
+    "fake_placeholder_url": 21,
+    "regional_doi_no_csl": 12,
+    "domestic_unindexed_vn_journal": 16,
+    "unindexed_thesis_or_monograph": 20,
+    "valid_web_api_resource": 26,
+    "retracted_paper": 6,
+    "valid_vn_legal_statute": 31,
+    "vn_legal_authority_mismatch": 9,
+    "vn_legal_year_mismatch": 9,
+    "vn_legal_code_mismatch": 8,
+    "vn_legal_fabricated_code": 12,
+    "vn_legal_impossible_date": 5,
+    "rfc_year_mismatch": 5,
+    "vn_standard_year_mismatch": 3,
+    "vn_standard_subject_mismatch": 4,
+    "dead_repository_url": 8,
+    "verified_no_doi_long_tail": 32,
+    "doi_typo_colliding": 8,
+    "package_year_mismatch": 4
+  }
+}
