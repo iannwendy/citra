@@ -5,13 +5,13 @@
 \setcounter{appsec}{0}
 \renewcommand{\thelstlisting}{\theappsec.\arabic{lstlisting}}
 
-\appsection{Runtime Configuration}{app:config}
+\appsection{Core Runtime Configuration}{app:config}
 \setcounter{lstlisting}{0}
 
-Listing~\ref{app:env} presents the sanitized environment configuration template read at startup alongside \texttt{configs/config.yaml}. Secret keys and third-party credentials are injected only at deployment time and are never committed to version control.
+Listing~\ref{app:env} excerpts the essential sanitized environment variables read from \texttt{.env.example} alongside \texttt{configs/config.yaml} at startup. Secret keys and third-party credentials are injected solely at deployment time and never committed to version control. In the containerized production topology (\texttt{docker-compose.prod.yml}), the runtime enforces \texttt{APP\_ENV=production}, \texttt{APP\_DEBUG=false}, Nginx TLS termination, and strict CSP while hard-disabling development email inspection endpoints; \texttt{DEMO\_USERS\_ENABLED} defaults to \texttt{\$\{DEMO\_USERS\_ENABLED:-true\}} for capstone evaluation and is overridden to \texttt{false} in institutional deployments.
 
-\begin{lstlisting}[language=dotenv, captionpos=t, caption={Sanitized runtime environment template (\texttt{.env.example}).}, label={app:env}]
-# --- App & Security ---
+\begin{lstlisting}[language=dotenv, captionpos=t, caption={Sanitized core runtime environment excerpt (\texttt{.env.example}).}, label={app:env}]
+# --- App, OWASP Security & CORS ---
 APP_ENV=development
 APP_DEBUG=true
 APP_LOG_LEVEL=INFO
@@ -19,209 +19,162 @@ JWT_SECRET=change-me-in-production-use-env-var
 DEMO_USERS_ENABLED=true
 CORS_ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 
-# --- Database & SQLite Tuning ---
+# --- Database & SQLite WAL ---
 DATABASE_URL=sqlite:///./data/app.db
 SQLITE_JOURNAL_MODE=WAL
 
-# --- Document Parsing & Worker Topology ---
+# --- GROBID, Worker Topology & Retrieval Concurrency ---
 GROBID_URL=http://localhost:8070
 CITRA_WORKER_MODE=inline
-CITRA_WORKER_POLL_INTERVAL=2.0
 MAX_CONCURRENT_PIPELINES=3
 MAX_CONCURRENT_GROBID=2
 MAX_GLOBAL_RETRIEVALS=12
 
-# --- Polite Pool & Scholarly API Keys ---
+# --- Matching Overrides (optional; defaults in config.yaml) ---
+# MATCHING_ENABLE_MULTILINGUAL_ENCODER=true
+# MATCHING_ONNX_QUANTIZED=true
 CONTACT_EMAIL=noreply@citra.edu.vn
 OPENALEX_API_KEY=
 CROSSREF_API_KEY=
 NCBI_API_KEY=
 GITHUB_TOKEN=
 SERPER_API_KEY=
-SERPAPI_API_KEY=
 
-# --- Paths ---
-DATA_DIR=./data
-ESSAYS_DIR=./data/essays
-CACHE_DIR=./data/cache
-GROBID_OUTPUT_DIR=./data/cache/grobid
-AVATARS_DIR=./data/avatars
-CONFIG_FILE=./configs/config.yaml
-
-# --- Email / SMTP & OAuth2 ---
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=465
-SMTP_USER=your-email@gmail.com
-SMTP_PASSWORD=your-google-app-password
-SMTP_FROM_EMAIL=your-email@gmail.com
-SMTP_FROM_NAME="CITRA - Academic Source Verification"
+# --- OAuth2 & Optional Quota Gateways (Stripe / VNPay v2.1.0) ---
 FRONTEND_URL=http://localhost:5173
 GOOGLE_CLIENT_ID=
-GOOGLE_CLIENT_SECRET=
-
-# --- Stripe & VNPay v2.1.0 Billing Gateways ---
 STRIPE_SECRET_KEY=
-VNPAY_TMN_CODE=CITRAVNP
 VNPAY_HASH_SECRET=change-me-in-production-vnpay-hmac-sha512-secret
-VNPAY_PAYMENT_URL=https://sandbox.vnpayment.vn/paymentv2/vpcpay.html
-VNPAY_API_URL=https://sandbox.vnpayment.vn/merchant_webapi/api/transaction
-VNPAY_RETURN_URL=http://localhost:5173/billing/vnpay-return
-VNPAY_USD_TO_VND_RATE=25000
-VNPAY_EXTERNAL_REDIRECT=false
 \end{lstlisting}
 
-\clearpage
 \appsection{Development Container Topology}{app:docker}
 \setcounter{lstlisting}{0}
 
-Listing~\ref{app:compose-listing} presents the complete three-service development Docker Compose specification (\texttt{docker-compose.yml}, with secrets injected via \texttt{.env}) coordinating the CPU-tuned \texttt{grobid/grobid:0.9.1-crf} parser, the FastAPI backend (\texttt{integrity-api}), and the Vite frontend container (\texttt{integrity-web}) over the internal bridge network.
+Listing~\ref{app:compose-listing} excerpts the hardened three-service development Docker Compose topology (\texttt{docker-compose.yml}, \texttt{v3.91.3}): all published host ports bind strictly to loopback \texttt{127.0.0.1}, runtime secrets are injected exclusively via \texttt{env\_file} without mounting \texttt{.env} into the container filesystem, and \texttt{grobid/grobid:0.9.1-crf} enforces a \texttt{4G} container limit with \texttt{-Xmx768m} via \texttt{grobid-entrypoint.sh}.
 
-\begin{lstlisting}[language=yaml, captionpos=t, caption={Complete development multi-container topology (\texttt{docker-compose.yml}).}, label={app:compose-listing}]
+\begin{lstlisting}[language=yaml, captionpos=t, caption={Hardened three-service development container excerpt (\texttt{docker-compose.yml}).}, label={app:compose-listing}]
 services:
   grobid:
     image: grobid/grobid:0.9.1-crf
     container_name: essay-check-grobid
-    ulimits:
-      core: 0
-    ports:
-      - "8070:8070"
-    entrypoint:
-      - /bin/sh
-      - /opt/grobid/citra-grobid-entrypoint.sh
+    ports: ["127.0.0.1:8070:8070"]
+    entrypoint: ["/bin/sh", "/opt/grobid/citra-grobid-entrypoint.sh"]
     environment:
-      - JAVA_OPTS=-Xms256m -Xmx768m -XX:+UseG1GC -XX:MaxGCPauseMillis=200 -XX:G1PeriodicGCInterval=60000 -XX:G1PeriodicGCSystemLoadThreshold=0.5 -XX:MaxHeapFreeRatio=30 -XX:MinHeapFreeRatio=15 -XX:+ExitOnOutOfMemoryError
+      - JAVA_OPTS=-Xms256m -Xmx768m -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError
       - GROBID_CONCURRENCY=2
-      - GROBID_POOL_MAX_WAIT=30
       - GROBID_PDFALTO_MEMORY_MB=1024
       - GROBID_MODEL_PRELOAD=true
-    restart: unless-stopped
-    deploy:
-      resources:
-        limits:
-          memory: 4G
-        reservations:
-          memory: 2G
-    networks:
-      - essay-check-net
     volumes:
       - grobid-cache:/opt/grobid/grobid-home/cache
       - ./scripts/grobid-entrypoint.sh:/opt/grobid/citra-grobid-entrypoint.sh:ro
-    healthcheck:
-      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8070 && printf \"GET /api/isalive HTTP/1.0\\r\\n\\r\\n\" >&3 && head -1 <&3 | grep -q 200'"]
-      interval: 15s
-      timeout: 10s
-      retries: 5
-      start_period: 120s
+    deploy:
+      resources:
+        limits: { memory: 4G }
+        reservations: { memory: 2G }
+    networks: [essay-check-net]
 
   api:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    build: { context: ., dockerfile: Dockerfile }
     container_name: integrity-api
-    ports:
-      - "8000:8000"
+    ports: ["127.0.0.1:8000:8000"]
     volumes:
       - ./data:/app/data
       - ./configs/config.docker.yaml:/app/configs/config.yaml:ro
-      - ./tests:/app/tests:ro
       - ./src:/app/src:ro
-      - ./pyproject.toml:/app/pyproject.toml:ro
-      - ./.env:/app/.env:ro
-    env_file:
-      - .env
-    restart: unless-stopped
+    env_file: [.env]
     depends_on:
-      grobid:
-        condition: service_started
+      grobid: { condition: service_started }
     environment:
       - APP_ENV=${APP_ENV:-development}
       - APP_DEBUG=${APP_DEBUG:-true}
-      - APP_LOG_LEVEL=${APP_LOG_LEVEL:-INFO}
       - GROBID_URL=http://grobid:8070
       - DATABASE_URL=sqlite:///./data/app.db
-      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
-      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
     command: uvicorn integrity_checker.api.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir /app/src
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://localhost:8000/api/health',timeout=5).status==200 else 1)"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 60s
-    networks:
-      - essay-check-net
     deploy:
       resources:
-        limits:
-          memory: 4G
-        reservations:
-          memory: 2G
+        limits: { memory: 4G }
+    networks: [essay-check-net]
 
   web:
     image: node:20-alpine
     container_name: integrity-web
     working_dir: /app/web
-    ports:
-      - "5173:5173"
-    volumes:
-      - ./web:/app/web
+    ports: ["127.0.0.1:5173:5173"]
+    volumes: ["./web:/app/web"]
     environment:
       - VITE_API_BASE_URL=/api
       - VITE_API_PROXY_TARGET=http://api:8000
-      - VITE_GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    command: sh -c "npm install --legacy-peer-deps && npm run dev -- --host 0.0.0.0"
-    depends_on:
-      - api
-    restart: unless-stopped
-    networks:
-      - essay-check-net
+    depends_on: [api]
+    networks: [essay-check-net]
 
 networks:
-  essay-check-net:
-    driver: bridge
+  essay-check-net: { driver: bridge }
 volumes:
-  grobid-cache:
-    driver: local
+  grobid-cache: { driver: local }
 \end{lstlisting}
 
 \appsection{Verdict Taxonomy Specification}{app:taxonomy}
 
 \textbf{CITRA} assigns verification labels at the individual reference-entry level rather than classifying an entire student manuscript as AI-generated or human-written. The five mutually exclusive classes are defined as follows:
 
-\begin{description}
-    \item[\texttt{verified}] The cited publication exists in at least one authoritative scholarly database (Local FTS5 Corpus, Crossref, OpenAlex, DataCite, Global DOI RA, DOAJ, OpenAIRE/HAL, NCBI/bioRxiv, DBLP, arXiv, OpenLibrary, Europe PMC, or ACL Anthology); the normalized title matches closely; author surnames agree without fabricated co-authors; the publication year differs by at most one year (or matches a documented arXiv-to-proceedings transition); the work is not retracted; and any cited DOI resolves to the same publication.
-    \item[\texttt{metadata\_error}] The underlying scholarly work is genuine, but one or more bibliographic or contextual attributes are inaccurate: publication year off by two or more years, truncated or altered title, missing or grafted co-authors, mismatched venue, retracted status (\texttt{R-RETRACTED-PAPER}), contradicted body claim (\texttt{R-CONTENT-MISMATCH}), statutory issuing-authority mismatch (\texttt{R-VN-LEGAL-MISMATCH}), or broken URL on an otherwise verified record (\texttt{R-DOMAIN-EXCEPTION}).
-    \item[\texttt{suspected\_hallucination}] No matching record is found across queried registries while live APIs returned clean HTTP 200 responses, or the citation contains an unregistered DOI prefix, a cross-work chimeric DOI splice (\texttt{R-CHIMERIC-DOI-MISMATCH}), an RFC 2606 placeholder/non-existent domain, or an impossible future publication year.
-    \item[\texttt{unresolved}] Available evidence is insufficient to verify or refute the source, such as when external APIs hit HTTP 429 rate-limit exhaustion (\texttt{R-RATE-LIMITED-\allowbreak ABSTAIN} / \texttt{R-API\_EXHAUSTED}), a regional DOI agency registers the handle without public CSL metadata (\texttt{R-DOI-RA-NO-CSL}), or title similarity falls inside the $[0.40, 0.60)$ abstention zone (\texttt{R-ABSTENTION-BORDER}).
-    \item[\texttt{resource}] The entry refers to a non-article web page, open-source repository, Hugging Face model or dataset card, IETF RFC or PyPI package specification, official technical manual, or Vietnamese statutory document (\textit{Luật}, \textit{Nghị định}, \textit{Thông tư}, \textit{Quyết định}).
+\begin{description}\setlength{\itemsep}{1pt}\setlength{\parsep}{0pt}\setlength{\topsep}{2pt}
+    \item[\texttt{verified}] The cited publication exists in at least one authoritative scholarly database (Local FTS5 Corpus, Crossref, OpenAlex, DataCite, DOAJ, OpenAIRE/HAL, NCBI/bioRxiv, DBLP, arXiv, OpenLibrary, Europe PMC, or ACL Anthology). The normalized title matches closely, author surnames agree without fabricated co-authors, the publication year differs by at most one year (or matches an arXiv-to-proceedings transition), the work is not retracted, and any cited DOI resolves to the same publication. If a dead external URL appears on an otherwise verified record, CITRA attaches the advisory \texttt{R-DOMAIN-EXCEPTION} flag (\texttt{domain\_exception = true}) \emph{without altering} the \texttt{verified} verdict.
+    \item[\texttt{metadata\_error}] The underlying scholarly work is genuine, but one or more bibliographic or contextual attributes are inaccurate: publication year off by two or more years, truncated or altered title, missing or grafted co-authors, mismatched venue, retracted status (\texttt{R-RETRACTED-PAPER}), contradicted body claim (\texttt{R-CONTENT-MISMATCH}), statutory issuing-authority mismatch (\texttt{R-VN-LEGAL-MISMATCH}), or \texttt{R-DOMAIN-EXCEPTION} \emph{only when accompanied by a title mismatch}.
+    \item[\texttt{suspected\_hallucination}] No matching record is found across queried registries while live APIs returned clean HTTP~200 responses, or the citation contains an unregistered DOI prefix, a cross-work chimeric DOI splice (\texttt{R-CHIMERIC-\allowbreak DOI-\allowbreak MISMATCH}), an RFC~2606 placeholder or non-existent domain, or an impossible future publication year.
+    \item[\texttt{unresolved}] Available evidence is insufficient to verify or refute the source, such as when external APIs hit HTTP~429 rate-limit exhaustion (\texttt{R-RATE-\allowbreak LIMITED-\allowbreak ABSTAIN} or \texttt{R-API\_EXHAUSTED}), a regional DOI agency registers the handle without public CSL metadata (\texttt{R-DOI-RA-NO-CSL}), or title similarity falls inside the closed $[0.40, 0.60]$ abstention band (\texttt{R-ABSTENTION-\allowbreak BORDER}).
+    \item[\texttt{resource}] The entry refers to a non-article web page, open-source repository, Hugging Face model or dataset card, IETF RFC or PyPI package specification, official technical manual, or Vietnamese statutory document (\begin{vietnamese}\textit{Luật}, \textit{Nghị định}, \textit{Thông tư}, \textit{Quyết định}\end{vietnamese}).
 \end{description}
 
-\appsection{Codebase Package Map}{app:packages}
+\appsection{Reproducibility and Codebase Inventory}{app:packages}
 
-The repository (\texttt{v3.91.3}) organizes thirteen backend domain packages under \texttt{src/\allowbreak integrity\_checker/} alongside the React single-page client under \texttt{web/src/}:
+Release \textbf{CITRA} \texttt{v3.91.3} organizes the verification platform into 13 backend Python packages (\texttt{src/integrity\_checker/}) and a React 18.3 / TypeScript 5.9 web client (\texttt{web/src/}):
+\begin{itemize}\setlength{\itemsep}{0pt}\setlength{\parsep}{0pt}\setlength{\topsep}{1pt}
+    \item \textbf{8-Layer Pipeline:} \texttt{extraction/} (GROBID \texttt{0.9.1-crf}, PyMuPDF, \texttt{pdfplumber}, Tesseract, DOCX, 12 styles), \texttt{linking/} (7 methods, 8 statuses), \texttt{database/} (SQLite FTS5, 129,137 records), \texttt{retrieval/} (4-tier 15+ APIs, Retraction Watch, cache, pinned-IP SSRF), \texttt{matching/} (RapidFuzz, SBERT, ONNX INT8), \texttt{logic/} (68 rules, 16D MLR, Platt, CIS, VN legal), \texttt{pipeline/}, \texttt{models/}, \texttt{evaluation/}, and \texttt{export/}.
+    \item \textbf{Persistence, Security \& Web:} \texttt{db/}, \texttt{billing/}, and \texttt{api/} implement \textbf{18 ORM models}, \textbf{fourteen SHA-256 checksummed schema migrations (\texttt{0001}--\texttt{0014})}, OWASP Top~10:2025 hardening (SHA-256 sessions, audit log, revocable shares, Law 91/2025~\cite{law91-2025} erasure/locking), and optional quota hooks (Stripe, VNPay v2.1.0); \texttt{web/} delivers the 4-tab React SPA.
+    \item \textbf{Automated Verification Suites (3,344 default / 3,353 total):} \textbf{2,521} default \texttt{pytest} checks (2,530 total), \textbf{638} \texttt{Vitest} checks across \textbf{68} suites, and \textbf{185} \texttt{Playwright} E2E cases across \textbf{21} suites (181 mock + 4 live smoke).
+    \item \textbf{Reproducibility Commands (inside the project virtual environment):}
+    \begin{enumerate}\setlength{\itemsep}{0pt}\setlength{\parsep}{0pt}
+        \item Controlled benchmark, OOD suite, Platt calibration, and CIS: \texttt{python scripts/train\_neuro\_symbolic\_model.py}
+        \item Core-pillar ablations (\texttt{B6}/\texttt{B7}) \& live 15-API: \texttt{python scripts/run\_core\_pillar\_ablations.py}
+        \item Full test suites: \texttt{pytest -q}, \texttt{cd web \&\& npm test -- --run}, and \texttt{npx playwright test}.
+    \end{enumerate}
+\end{itemize}
 
-\begin{description}
-    \item[\texttt{extraction/}] Multi-format parsers for PDF (GROBID \texttt{0.9.1-crf} TEI-XML, two-column PyMuPDF, \texttt{pdfplumber}, and selective Tesseract Vietnamese/English OCR), DOCX (\texttt{python-docx}), BibTeX, and RIS, alongside table-of-contents filtering and twelve citation-format extractors.
-    \item[\texttt{linking/}] Bidirectional \texttt{CitationLinker} implementing seven automated resolution methods (including live \texttt{arxiv\_exact}), composite sub-reference splitting (\texttt{[14a, 14b]}), duplicate detection, and eight \texttt{MappingStatus} states.
-    \item[\texttt{database/}] Offline SQLite FTS5 scholarly index (\texttt{local\_papers.db}, 129,137 raw records in the evaluation snapshot yielding 128,115 benchmark-eligible unique papers and 82,887 full abstracts) using WAL mode and Okapi BM25 ranking.
-    \item[\texttt{retrieval/}] Four-tier \texttt{RetrievalOrchestrator}, 101-paper seminal whitelist, asynchronous clients for 15+ registries, Retraction Watch screening, per-provider circuit breakers, singleflight coalescing, persistent SQLite cache, and pinned-IP SSRF-safe \texttt{LinkValidator} + \texttt{SafeHtmlMetaVerifier}.
-    \item[\texttt{matching/}] Symmetric RapidFuzz lexical matching, \texttt{author\_matcher} supporting Vietnamese surnames, \texttt{VenueNormalizer}, Sentence-BERT (\texttt{all-MiniLM-\allowbreak{}L6-v2}) sentence-pooled evidence alignment, stance gating, and ONNX INT8 \texttt{VI}$\leftrightarrow$\texttt{EN} semantic bridging.
-    \item[\texttt{logic/}] \texttt{NeuroSymbolicChecker}, Order~0 pre-screening plus 16 priority-ordered rule groups (68 distinct runtime \texttt{R-*} identifiers: 65 static plus 3 dynamic provenance modifiers), \texttt{VNLegalVerifier}, 16-feature \texttt{HybridMLScorer} ($C = 0.25$), logit-space \texttt{PlattCalibrator} ($a_{\text{cal}} = 1.891263, b_{\text{cal}} = 1.138599$), \texttt{CISCalculator}, and bilingual explanation templates.
-    \item[\texttt{pipeline/} \& \texttt{models/}] Singleton \texttt{IntegrityPipeline} coordinating all eight layers and Pydantic domain schemas shared across extraction, retrieval, verification, and API serialization.
-    \item[\texttt{evaluation/}] Paper-disjoint 120,000-sample controlled benchmark runner, baseline ladder (\texttt{B0}--\texttt{B5}), 2,400-sample OOD guardrail suite, offline/live 120-reference gold evaluator, and paired McNemar, Holm--Bonferroni, Clopper--Pearson, Wilcoxon, and bootstrap protocols.
-    \item[\texttt{export/}] Sanitized plain-language report exporters (PDF, DOCX, CSV, JSON, BibTeX, RIS), \texttt{bibliography\_formatter.py}, and automated \texttt{.docx} bibliography repair (\texttt{docx\_exporter.py}).
-    \item[\texttt{db/}, \texttt{billing/} \& \texttt{api/}] Fifteen SQLAlchemy ORM models, thirteen SHA-256 checksummed schema migrations (\texttt{0001}--\texttt{0013}), adaptive SQLite WAL tuning, \texttt{PipelineAdmissionController}, stale-job recovery, Stripe REST and VNPay v2.1.0 HMAC-SHA512 billing handlers, Law 91/2025/QH15 privacy erasure, and FastAPI routes under \texttt{/api/*}.
-    \item[\texttt{web/}] React 18.3 and TypeScript 5.9 single-page application (\textbf{CITRA}) featuring the consolidated 4-tab report workspace, unified plain-language taxonomy (\texttt{academic\allowbreak{}Taxonomy.ts}), and Tier-3 verification drawer (\texttt{Verification\allowbreak{}Trace\allowbreak{}Panels.tsx}), verified by 609 Vitest unit/component tests (67 suites) and 21 Playwright E2E specification suites (185 scenarios).
-\end{description}
-
+\clearpage
 \appsection{Project Execution Log and Author Contributions}{app:log}
+\renewcommand{\thetable}{\theappsec.\arabic{table}}
+\setcounter{table}{0}
 
-The graduation project progressed over an eighteen-week engineering cycle from July to November 2026: July--August covered requirements engineering, offline corpus indexing (\texttt{local\_papers.db}), and GROBID/PyMuPDF extraction; September delivered the seven-method \texttt{CitationLinker}, four-tier \texttt{RetrievalOrchestrator}, and pinned-IP SSRF defense; October completed the Sentence-BERT/ONNX matching layer, 68-rule engine, \texttt{HybridMLScorer}, Platt calibrator, 15-table FastAPI RBAC/SSE/billing backend, and React 18.3 workspace; and November executed the 120,000-sample benchmark, OOD stress suite, live 15-API and 21-PDF audits, zero-swap GCE GROBID optimization, plain-language 4-tab UX consolidation (\texttt{v3.91.3}), and final bilingual report compilation. Both authors contributed equally ($50\% / 50\%$) under the supervision of M.Sc.\ Vo Thi Kim Anh:
+This graduation project spanned eighteen weeks (late July to November 29, 2026) under M.Sc.\ Vo Thi Kim Anh with equal ($50\% / 50\%$) co-author contributions (Tables~\ref{tab:project-log}--\ref{tab:author-contrib}).
 
-{\setlength{\itemsep}{2pt}
-\begin{itemize}
-    \item \textbf{Nguyen Bao Minh (523H0054):} Document extraction (\texttt{extraction/}), bidirectional linking (\texttt{linking/}), federated retrieval and pinned-IP SSRF validation (\texttt{retrieval/}, \texttt{database/}), pipeline orchestration and domain models (\texttt{pipeline/}, \texttt{models/}), report/DOCX export (\texttt{export/}), Docker Compose and GCE GROBID tuning, and Chapters 1, 3, and 4 (Sections 4.1--4.4).
-    \item \textbf{Tran Gia Thanh (523H0096):} Semantic and cross-lingual matching (\texttt{matching/}), neuro-symbolic rules, MLR, Platt calibration, and CIS scoring (\texttt{logic/}), relational migrations, billing, and FastAPI RBAC/classroom/health routes (\texttt{db/}, \texttt{billing/}, \texttt{api/}), React \textbf{CITRA} frontend (\texttt{web/}), empirical evaluation (\texttt{evaluation/}), and Chapters 2, 4 (Sections 4.5--4.9), 5, and 6.
-\end{itemize}}
+\begin{table}[!htbp]
+\centering
+\caption[Eighteen-week graduation project execution schedule and verification gates]{Eighteen-week graduation project execution schedule and verification gates (July--November 2026).}\label{tab:project-log}
+\begin{tabular}{|C{0.14}|L{0.25}|L{0.61}|}
+\hline
+\textbf{Weeks} & \textbf{Project Phase} & \textbf{Key Deliverables \& Verification Gate} \\
+\hline
+\textbf{W1--W5} & Requirements \& Extraction & IEEE 29148 / ISO/IEC 25010 SRS, SQLite FTS5 index, and 12-format GROBID/PyMuPDF extraction. \\
+\hline
+\textbf{W6--W9} & Linking \& Retrieval & 7-method linker, 4-tier federated retrieval (15+ APIs), and pinned-IP SSRF guard. \\
+\hline
+\textbf{W10--W14} & Neuro-Symbolic \& Web & Bilingual SBERT/ONNX, 68 rules, 16D MLR \& Platt, FastAPI role/SSE API, and 4-tab React SPA. \\
+\hline
+\textbf{W15--W18} & Evaluation \& Hardening & Controlled, OOD, 15-API, and PDF audits; zero-swap GCE GROBID; OWASP hardening (18 tables, \texttt{0001}--\texttt{0014}, 3,344 checks); \texttt{B6}/\texttt{B7} (\texttt{v3.91.3}); bilingual thesis. \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{table}[!htbp]
+\centering
+\caption[Author contribution matrix across subsystems and chapters (50\% / 50\%)]{Author contribution matrix across software subsystems and report chapters ($50\% / 50\%$ split).}\label{tab:author-contrib}
+\begin{tabular}{|L{0.28}|L{0.42}|L{0.30}|}
+\hline
+\textbf{Author (ID)} & \textbf{Primary Engineering Ownership} & \textbf{Primary Chapters} \\
+\hline
+\textbf{Nguyen Bao Minh} (\texttt{523H0054}) & Extraction, linking, federated retrieval \& SSRF guard, pipeline/models, DOCX repair, Docker Compose, and GCE GROBID tuning. & Chs.\ 1, 3, 4 (4.1--4.4); Apps.\ A, B, E; joint review. \\
+\hline
+\textbf{Tran Gia Thanh} (\texttt{523H0096}) & Bilingual matching, 68 rules, MLR, Platt \& CIS, migrations \texttt{0001}--\texttt{0014} \& OWASP hardening, React SPA, and \texttt{B6}/\texttt{B7} evals. & Chs.\ 2, 4 (4.5--4.9), 5, 6; Apps.\ C, D; joint review. \\
+\hline
+\end{tabular}
+\end{table}

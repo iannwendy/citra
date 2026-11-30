@@ -11,7 +11,7 @@ Keep `FinalReport_TDTU/` (English) and `../FinalReport_TDTU_VN/` (Vietnamese) in
 | Element | Specification | LaTeX Implementation (`format.tex`) |
 | :--- | :--- | :--- |
 | **Paper & Orientation** | White A4 (`210 x 297 mm`), single-sided portrait | `\documentclass[12pt,a4paper]{report}` |
-| **Margins** | Top **3.5 cm**, Bottom **3.0 cm**, Left **3.5 cm**, Right **2.0 cm** | `\usepackage[left=3.5cm, right=2cm, top=3.5cm, bottom=3cm]{geometry}` |
+| **Margins** | Top **3.5 cm**, Bottom **3.0 cm**, Left **3.5 cm**, Right **2.0 cm** | `\usepackage[left=3.5cm, right=2cm, top=3.5cm, bottom=3cm, headheight=16pt]{geometry}` |
 | **Body Font & Size** | **Times New Roman** (Unicode), **13 pt**, normal character spacing (never condense or expand tracking) | `\setmainfont{Times New Roman}` + `\changefontsizes{13pt}` |
 | **Line Spacing** | **1.5 lines** (`\parskip = 0pt`) | `\linespread{1.5}` / `\setstretch{1.5}` |
 | **Paragraph Indentation** | First line of every body paragraph indented **1 Word tab (`1.27 cm` / `0.5 in`)** | `\usepackage{indentfirst}` + `\setlength{\parindent}{1.27cm}` |
@@ -31,7 +31,7 @@ Keep `FinalReport_TDTU/` (English) and `../FinalReport_TDTU_VN/` (Vietnamese) in
 | **Figure Caption (`Tên hình`)** | **12 pt** | **Regular weight, sentence case, italic (`Chữ thường, nghiêng`)** — both `Figure X.Y:` label and title are `12 pt` non-bold italic | **Centered, below the figure (`Giữa, dưới hình`)** (`position=below, justification=centering`) |
 | **Code Listing Caption** | **12 pt** | **Regular weight, sentence case, italic** | **Centered, above the listing** (`captionpos=t`) |
 
-> **Scope rule:** `\tdtudatatabletrue` (enabled in `NoiDungChinh.tex`) applies `12 pt` automatically to all `longtable` and `table` environments across Chapters 1–6. Borderless frontmatter layout tables (signature blocks in `LoiCamOn.tex`, `LoiCamDoan.tex`, `CamKet.tex` and the 2-column `P{0.22}P{0.78}` glossary in `DanhMucTuVietTat.tex`) stay at **13 pt** top-aligned body size.
+> **Scope rule:** `\tdtudatatabletrue` (enabled in `NoiDungChinh.tex`) applies `12 pt` automatically to all **37 data tables** (`35` body tables across Chapters 1–6 plus `2` Appendix E tables; `longtable` / `table` environments). Borderless frontmatter layout tables (signature blocks in `LoiCamOn.tex`, `LoiCamDoan.tex`, `CamKet.tex` and the 2-column `P{0.22}P{0.78}` glossary in `DanhMucTuVietTat.tex`) stay at **13 pt** top-aligned body size.
 
 ### 2.2 Numbering, Self-Containment & Placement Rules
 - **Chapter-prefixed numbering:** Number tables, figures, and equations sequentially within each chapter: `Table 3.1`, `Figure 4.2`, `Equation (2.1)`.
@@ -91,9 +91,9 @@ Assemble `thesis.tex` in this exact sequence:
 11. **Main Body Chapters (`NoiDungChinh.tex` — Chapters 1–6):** Arabic page numbers starting at `1` (`chapter1_rewritten.tex`..`chapter6_rewritten.tex`):
     - Ch. 1 Introduction (motivation, problem, objectives, scope, contributions, outline)
     - Ch. 2 Background & Related Work (literature gap analysis, registries, theoretical foundations)
-    - Ch. 3 System Analysis & Design (IEEE 29148 FRs, ISO/IEC 25010 NFRs, RBAC/UML, data model, API/security)
+    - Ch. 3 System Analysis & Design (IEEE 29148 FRs, ISO/IEC 25010 NFRs, RBAC/UML, 18-table ORM data model across migrations `0001`–`0014`, API/security)
     - Ch. 4 System Architecture & Implementation (8-layer implementation, 68 symbolic rules, 16D ML + Platt, CIS, React UI)
-    - Ch. 5 System Verification & Experimental Results (RTM, test suites, 120K ID, 2.4K OOD, 310 PDFs, latency/load, threats to validity)
+    - Ch. 5 System Verification & Experimental Results (RTM, 3,344 default / 3,353 total automated tests, 120K ID, 2.4K OOD, 310 PDFs, latency/load, threats to validity)
     - Ch. 6 Conclusion & Future Work (concise synthesis of achieved results without redundant commentary per Section 1(5), limitations, future directions)
 12. **References (`TaiLieuThamKhao.tex`) — EXPLICIT IEEE STYLE OVERRIDE:**
     - **Keep IEEE numbered style (`[1]`, `[2]`, ...)** via `\begin{thebibliography}{99}` and inline `\cite{...}` markers across all chapters (explicitly overriding the generic APA section of the university-wide guideline).
