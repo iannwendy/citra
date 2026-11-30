@@ -9,7 +9,7 @@ Engineering reference and architectural guide for AI coding assistants and contr
 **CITRA (`SourceLogic`)** is an explainable **Neuro-Symbolic Citation & Source Integrity Verification Platform** for academic manuscripts, theses, and research papers.
 
 - **Version:** v3.91.3 (15+ Scholarly & Technical APIs, Multilingual ONNX INT8, 120K Zero-Shortcut Benchmark, 2.4K OOD Guardrail Proof, Core-Pillar Ablations B6/B7, 18 ORM Tables / Migrations `0001`–`0014`, OWASP Top 10:2025 Hardening — 2026-11-29)
-- **Unit, Integration & E2E Tests:** `3,344 default passing (3,353 total): 2,521 backend pytest (2,530 total, incl. +66 backend OWASP) · 638 frontend Vitest (68 files, incl. +25 frontend OWASP) · 185 Playwright E2E (21 suites), 0 failed`
+- **Unit, Integration & E2E Tests:** `3,371 default passing (3,380 total): 2,548 backend pytest (2,557 total, incl. +66 backend OWASP & +27 live-accuracy regressions) · 638 frontend Vitest (68 files, incl. +25 frontend OWASP) · 185 Playwright E2E (21 suites), 0 failed`
 - **Role-Based Web Workspace:** Student / Researcher (`Workspace`), Teacher (`Classroom`), Administrator (`Control`)
 - **Decision-Support Principle:** All outputs are strictly decision-support signals for academic reviewers; the system never automatically concludes academic misconduct.
 
@@ -40,7 +40,7 @@ essay-integrity-checker/
 ├── FinalReport_TDTU/         # English TDTU graduation thesis (thesis.tex / thesis.pdf / thesis.docx — follow FinalReport_TDTU/AGENTS.md)
 ├── FinalReport_TDTU_VN/      # Vietnamese TDTU graduation thesis (thesis.tex / thesis.pdf / thesis.docx — follow FinalReport_TDTU_VN/AGENTS.md)
 ├── docs/                     # Categorized docs (architecture/, reference/, reports/, plans/, superpowers/, screenshots/) — see docs/README.md
-└── tests/                    # 2,521 default passing unit & integration tests (2,530-test suite incl. +66 backend OWASP checks; +25 frontend OWASP = 91 total)
+└── tests/                    # 2,548 default passing unit & integration tests (2,557-test suite incl. +66 backend OWASP & +27 live-accuracy checks; +25 frontend OWASP = 91 total)
 ```
 
 ## Two-Layer Orthogonal Output Model
@@ -93,7 +93,7 @@ essay-integrity-checker/
 .venv/bin/python -m ruff check src/ tests/ scripts/
 .venv/bin/python -m mypy src/integrity_checker
 
-# Run full backend unit & integration test suite (2,521 default passed / 2,530 total)
+# Run full backend unit & integration test suite (2,548 default passed / 2,557 total)
 .venv/bin/python -m pytest tests/ -q
 
 # Run frontend ESLint, TypeScript check, Vitest suite (638 tests / 68 files), and production build

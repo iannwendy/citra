@@ -215,7 +215,24 @@ $$\mathbf{w}_0 = (\text{verified\_ratio}=0.35,\ \text{metadata\_accuracy}=0.25,\
 | **`Vancouver`** | **`100.00%`** (`15 / 15`) | **Engineering & Physics** | **`100.00%`** (`20 / 20`) |
 | **`Chicago`** | **`100.00%`** (`15 / 15`) | **Vietnamese Legal Statutes** | **`100.00%`** (`20 / 20`) |
 | **`Harvard`** | **`100.00%`** (`14 / 14`) | **Technical Standards & Software** | **`100.00%`** (`20 / 20`) |
-| **`MLA 9th`** | **`100.00%`** (`13 / 13`) | **Tổng cộng (`N = 120`)** | **`100.00%`** (`120 / 120`) |
+| **`MLA 9th`** | **`100.00%`** (`13 / 13`) | **Tổng cộng (`N = 120`, Ngoại tuyến)** | **`100.00%`** (`120 / 120`) |
+
+### 8.3. Mở Rộng Đánh Giá Trực Tuyến Thuần Túy 15+ API (`Pure-Live N = 500` & Kiểm Toán Mù Hậu Đóng Băng `Final-Blind-100`)
+
+Để khắc phục hạn chế cỡ mẫu nhỏ (`N = 120`, mốc lịch sử v1 đạt `89.17%` / `107/120`) và thiên lệch bài nổi tiếng, chúng tôi mở rộng bộ đánh giá trực tuyến $4.17\times$ lên **`N = 500` trích dẫn duy nhất** ([`data/essays/end_to_end_live_500_benchmark.json`](../../data/essays/end_to_end_live_500_benchmark.json): giữ nguyên `120` mẫu `Diagnostic v1` + `380` mẫu đuôi dài `Blind-380` xác minh trực tiếp qua API công khai, `0%` chồng lấp `local_papers.db`) và bổ sung bộ kiểm toán hậu đóng băng **`Final-Blind-100`** ([`data/essays/end_to_end_live_100_final_blind.json`](../../data/essays/end_to_end_live_100_final_blind.json)). Toàn bộ chạy ở chế độ **Pure-Live** (`--no-local-db --no-cache --no-serpapi`) theo quy trình 3 giai đoạn chống rò rỉ dữ liệu:
+
+| Giai đoạn Đánh giá (`Pure-Live 15+ API`) | $N$ | Accuracy | 5-Class Macro-F1 | 95% Wilson CI | Non-Abstained Sel. Acc. | `ver→hal` / False Hal. | Kiểm định McNemar vs. Baseline |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **Baseline (`v3.91.3-pre`, All-500)** | `500` | `87.00%` (`435/500`) | `86.02%` | `[83.77%, 89.67%]` | `87.56%` (`@ 90.0%`) | `3 / 13` | — |
+| ↳ `Blind-380` (Baseline, niêm phong) | `380` | `85.00%` (`323/380`) | `84.00%` | `[81.06%, 88.24%]` | — | `3 / 8` | — |
+| **Round 1 — Strict Zero-Peaking Blind (`All-500`)** | `500` | **`91.20%`** (`456/500`) | **`90.67%`** | `[88.39%, 93.38%]` | `91.59%` (`@ 90.4%`) | `2 / 7` | $\chi^2 = 14.81,\ p = 4.92 \times 10^{-5}$ |
+| ↳ `Blind-380` (`0%` rò rỉ dữ liệu) | `380` | **`89.74%`** (`341/380`) | **`89.61%`** | `[86.28%, 92.40%]` | — | `2 / 3` | $\chi^2 = 13.14,\ p = 1.21 \times 10^{-4}$ (`+4.74 pp`) |
+| **Round 2 Final (`All-500`, Code Frozen)** | **`500`** | **`98.00%`** (`490/500`) | **`97.30%`** | **`[96.36%, 98.91%]`** | **`98.89%`** (`446/451 @ 90.2%`) | **`0 / 4`** (`0/380` trên Blind) | $\chi^2 = 44.86,\ p = 4.87 \times 10^{-13}$ (`+11.00 pp`) |
+| **Post-Freeze `Final-Blind-100` (Chạy 1 lần)** | **`100`** | **`94.00%`** (`94/100`) | **`93.54%`** | **`[87.52%, 97.22%]`** | **`94.51%`** (`86/91 @ 91.0%`) | **`0 / 0`** (`100%` Hal. Prec.) | Kiểm toán mù độc lập hậu đóng băng mã nguồn |
+
+- **Bảo toàn 0% Hồi quy:** Sau cả 2 vòng tối ưu, benchmark có kiểm soát `18,000 ID` (`99.67%`, `59` lỗi, `0` `ver→hal`) và `2,000 OOD i.i.d.` (`99.95%`, `1` lỗi) giữ nguyên tuyệt đối từng chữ số.
+- **Tác động của Từ chối An toàn trực tuyến (`No-Abstain Counterfactual`):** Tắt lớp `unresolved` trên `N = 500` (Vòng 2) làm Accuracy giảm `98.00% → 89.20%` (`-8.80 pp`), Macro-F1 giảm `97.30% → 75.63%` (`-21.67 pp`) và đẩy cáo buộc ảo giác sai tăng vọt **`13.25×` (`4 → 53`, gồm 5 bài thật)**. Trên `Final-Blind-100`, tắt từ chối đẩy cáo buộc sai từ `0 → 8`.
+- **Phân bố theo 6 Lĩnh vực & 7 Chuẩn (`N = 500`, Round 2):** Engineering/Physics `100.00%` (`84/84`), Technical Standards `100.00%` (`82/82`), Vietnamese Legal `100.00%` (`82/82`), Biomedicine `97.62%` (`82/84`), CS/AI `95.24%` (`80/84`), Economics/Finance `95.24%` (`80/84`). Cả 7 chuẩn đạt `96.97%–98.86%` (`ECE = 0.0589`, `Brier = 0.0318` — giảm `3.91×` so với Baseline `0.1244`).
 
 ---
 
@@ -244,10 +261,13 @@ $$\mathbf{w}_0 = (\text{verified\_ratio}=0.35,\ \text{metadata\_accuracy}=0.25,\
 # 1. Huấn luyện lại từ đầu, hiệu chỉnh Platt, chạy OOD Stress Suite (N=2,400), McNemar/Bootstrap & CIS Sensitivity
 .venv/bin/python scripts/train_neuro_symbolic_model.py
 
-# 2. Chạy đánh giá đầu-cuối (End-to-End Raw-Reference) trên N=120 đa miền & N=15 đối kháng
+# 2. Chạy đánh giá đầu-cuối (End-to-End Raw-Reference) trên N=120 ngoại tuyến, N=500 Pure-Live & Final-Blind-100
 .venv/bin/python scripts/evaluation/run_ground_truth_evaluation.py --mode offline
 .venv/bin/python scripts/evaluation/run_ground_truth_evaluation.py --dataset data/essays/adversarial_ground_truth.json --mode offline
+.venv/bin/python scripts/evaluation/run_ground_truth_evaluation.py --dataset data/essays/end_to_end_live_500_benchmark.json --mode live --no-local-db --no-cache --no-serpapi --output-dir data/cache/evaluation/optimized_r2_500
+.venv/bin/python scripts/evaluation/run_ground_truth_evaluation.py --dataset data/essays/end_to_end_live_100_final_blind.json --mode live --no-local-db --no-cache --no-serpapi --output-dir data/cache/evaluation/final_blind_100
+.venv/bin/python scripts/evaluation/analyze_live_500_before_after.py --baseline data/cache/evaluation/baseline_500/live_predictions.json --after data/cache/evaluation/optimized_r2_500/live_predictions.json --output data/cache/evaluation/before_vs_after_r2_500.json
 
-# 3. Kiểm thử hồi quy xác nhận Zero-Leakage, Zero-Clamping, 4-Class Alignment, E2E Blindness & Verbatim Parity
-.venv/bin/python -m pytest tests/unit/test_calibration.py tests/unit/test_baselines.py tests/unit/test_wave3_eval_scripts_and_configs.py tests/unit/test_ground_truth_e2e_evaluation.py tests/unit/test_four_pillar_bottleneck_optimization.py -q
+# 3. Kiểm thử hồi quy xác nhận Zero-Leakage, Zero-Clamping, 4-Class Alignment, E2E Blindness, Verbatim Parity & +27 Live-Accuracy Fixes
+.venv/bin/python -m pytest tests/unit/test_calibration.py tests/unit/test_baselines.py tests/unit/test_wave3_eval_scripts_and_configs.py tests/unit/test_ground_truth_e2e_evaluation.py tests/unit/test_four_pillar_bottleneck_optimization.py tests/unit/test_live_accuracy_five_fixes.py tests/unit/test_live_accuracy_round2_fixes.py -q
 ```

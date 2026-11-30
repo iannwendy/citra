@@ -707,8 +707,8 @@ class TestOps10ToOps14ConfigsDocsAndThesisParity:
             ch1 = (REPO_ROOT / thesis_dir / "chapter1_rewritten.tex").read_text(encoding="utf-8")
             ch5 = (REPO_ROOT / thesis_dir / "chapter5_rewritten.tex").read_text(encoding="utf-8")
             phu = (REPO_ROOT / thesis_dir / "PhuLuc.tex").read_text(encoding="utf-8")
-            assert "2,521" in ch1 and "638" in ch1 and "68" in ch1 and "185" in ch1 and "3,344" in ch1
-            assert "2,521" in ch5 and "638" in ch5 and "68" in ch5 and "185" in ch5 and "3,344" in ch5
+            assert "2,548" in ch1 and "638" in ch1 and "68" in ch1 and "185" in ch1 and "3,371" in ch1
+            assert "2,548" in ch5 and "638" in ch5 and "68" in ch5 and "185" in ch5 and "3,371" in ch5
             assert "638" in phu and "68" in phu and "185" in phu
             assert "grobid-entrypoint.sh" in phu and "-Xmx768m" in phu and "memory: 4G" in phu
             assert "tab:nfr-grobid-prod" in ch5 and "95.53" in ch5 and "17.44" in ch5

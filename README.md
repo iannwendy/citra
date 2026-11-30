@@ -14,7 +14,7 @@
 [![Benchmark](https://img.shields.io/badge/Benchmark-120%2C000_Samples_%C2%B7_99.67%25_Neuro--Symbolic_%C2%B7_99.95%25_OOD_%C2%B7_0.0405_ECE-6B21A8?style=for-the-badge)](./data/models/neuro_symbolic_benchmark_report.json)
 [![PDF Corpus](https://img.shields.io/badge/PDF_Stress_Corpus-310_PDFs_%C2%B7_12_Styles_%C2%B7_100%25_Hard_Cases-0F766E?style=for-the-badge)](#3-310-pdf-multi-style--vietnamese-legal-corpus-evaluation-real-world--hard-case-stress-tests)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://docker.com)
-[![Pytest](https://img.shields.io/badge/Tests-2%2C521_Backend_%C2%B7_638_Frontend_%C2%B7_185_E2E-0A0A0A?style=for-the-badge&logo=pytest&logoColor=00E676)](./tests)
+[![Pytest](https://img.shields.io/badge/Tests-2%2C548_Backend_%C2%B7_638_Frontend_%C2%B7_185_E2E-0A0A0A?style=for-the-badge&logo=pytest&logoColor=00E676)](./tests)
 
 *An editorial-grade academic citation debugger and thesis integrity verification workspace engineered for researchers, instructors, and university committees — combining structural PDF parsing, smart domain-aware retrieval across 15+ scholarly & technical databases (including DataCite, DOAJ, OpenAIRE/HAL, NCBI/bioRxiv, Hugging Face, IETF RFC, Wayback Machine, and Retraction Watch), and transparent 5-stage Neuro-Symbolic decision traces.*
 
@@ -344,20 +344,25 @@ Even though Pure ML `B5` achieves `97.70%` on the 16D continuous in-distribution
 
 ---
 
-### 1B. Multi-Domain End-to-End Raw-Reference Gold Benchmark ($N = 120$ Refs, `7` Styles, `6` Domains) & Adversarial Suite ($N = 15$)
+### 1B. Expanded Multi-Domain End-to-End Raw-Reference Live Benchmark ($N = 500 + 100$ Post-Freeze Blind, `7` Styles, `6` Domains) & Adversarial Suite ($N = 15$)
 
-To evaluate the **complete raw-string pipeline** (`ReferenceListParser` + `parse_vn_legal_reference` $\rightarrow$ `RetrievalOrchestrator` $\rightarrow$ `NeuroSymbolicChecker`, preserving all **5 canonical labels** including `RESOURCE` with zero label-oracle access, verified in [`tests/unit/test_ground_truth_e2e_evaluation.py`](./tests/unit/test_ground_truth_e2e_evaluation.py)), we benchmarked [`scripts/evaluation/run_ground_truth_evaluation.py`](./scripts/evaluation/run_ground_truth_evaluation.py) on two curated raw-bibliography suites:
+To evaluate the **complete raw-string pipeline** (`ReferenceListParser` + `parse_vn_legal_reference` $\rightarrow$ `RetrievalOrchestrator` $\rightarrow$ `NeuroSymbolicChecker`, preserving all **5 canonical labels** including `RESOURCE` with zero label-oracle access, verified in [`tests/unit/test_ground_truth_e2e_evaluation.py`](./tests/unit/test_ground_truth_e2e_evaluation.py)), we benchmarked [`scripts/evaluation/run_ground_truth_evaluation.py`](./scripts/evaluation/run_ground_truth_evaluation.py) across four curated raw-bibliography suites:
 
 1. **Adversarial Field-Case Ground Truth ([`data/essays/adversarial_ground_truth.json`](./data/essays/adversarial_ground_truth.json), $N = 15$ across `essay_06..08`)**:
    - **5-Class End-to-End Accuracy:** **`100.00%` (`15 / 15`)**, Macro-F1 **`1.0000` (`100.00%`)** | **4-Class Scholarly (`N = 14`):** **`100.00%` (`14 / 14`)**, `ECE = 0.0827`, `Brier = 0.0134` (`~4.2s`).
-2. **Multi-Domain End-to-End Raw-Reference Gold Benchmark ([`data/essays/end_to_end_gold_benchmark.json`](./data/essays/end_to_end_gold_benchmark.json), $N = 120$)**:
-   - **Offline Deterministic Registry Mode (`N = 120`):** **Accuracy = `100.00%` (`120 / 120`)** · Macro-P = **`100.00%`** · Macro-R = **`100.00%`** · **Macro-F1 = `100.00%`** (`ECE = 0.0831`, `Brier = 0.0202`, `~8.6s` cold CLI runtime; `100.00%` across all 7 styles and 6 domains).
-   - **Live 15+ API WAN Mode (`N = 120`, zero local-catalog shortcuts, `187.1s`):** **Overall 5-Class Accuracy = `89.17%` (`107 / 120`)** · Macro-F1 = **`86.90%`** · **`verified` F1 = `98.36%`** (`100.00%` precision, `0/31` false hallucinations on genuine articles) · **Non-Abstained Selective Accuracy = `92.45%` (`98 / 106` at `88.33%` coverage)** · `ECE = 0.0690`, `Brier = 0.0885`. Per-domain (`n=20` each): `95%` CS/AI, Biomedicine, Technical Standards; `90%` VN Legal; `80%` Economics/Finance & Engineering/Physics. Disabling safe abstention live drops 5-class Macro-F1 to `72.43%` and nearly triples false hallucination accusations (`6 → 17`).
+2. **Offline Deterministic Registry Floor ([`data/essays/end_to_end_gold_benchmark.json`](./data/essays/end_to_end_gold_benchmark.json), $N = 120$)**:
+   - **Accuracy = `100.00%` (`120 / 120`)** · Macro-P/R/F1 = **`100.00%`** (`ECE = 0.0831`, `Brier = 0.0202`, `~8.6s` cold CLI runtime; `100.00%` across all 7 styles and 6 domains).
+3. **Expanded Pure-Live 15+ API WAN Benchmark ([`data/essays/end_to_end_live_500_benchmark.json`](./data/essays/end_to_end_live_500_benchmark.json), $N = 500$ = `120` Diagnostic v1 + `380` disjoint live-verified long-tail `Blind-380`, strictly `--no-local-db --no-cache --no-serpapi`)**:
+   - **Pre-Optimization Baseline (`v3.91.3-pre`):** **`87.00%`** (`435/500`, 95% CI `[83.77%, 89.67%]`), Macro-F1 **`86.02%`**, `Blind-380 = 85.00%` (`323/380`, `3` `ver→hal`, `13` false hallucinations), `ECE = 0.1003`, `Brier = 0.1244`. *(Historical v1 120-ref live snapshot was `89.17%` / `107/120`.)*
+   - **Round 1 (Strict Zero-Peaking Blind — 5 fixes derived solely from `Dev-120`):** **`91.20%`** (`456/500`, `+4.20 pp`, McNemar $p = 4.92 \times 10^{-5}$), Macro-F1 **`90.67%`**, and **`89.74%`** (`341/380`, **`+4.74 pp`**, McNemar $p = 1.21 \times 10^{-4}$) on unseen `Blind-380`.
+   - **Round 2 Final (Post-Audit Systemic Parser/Rule + Crossref `Semaphore(3)` / OpenAlex Search-Quota Isolation, Zero Regression on 18K ID `99.67%` & 2K OOD `99.95%`):** **`98.00%`** (`490/500`, 95% CI `[96.36%, 98.91%]`, **`+11.00 pp`**, McNemar $\chi^2 = 44.86, p = 4.87 \times 10^{-13}$) · **5-Class Macro-F1 = `97.30%`** (`4-Class Scholarly F1 = 96.63%`) · **`verified` F1 = `98.32%`** (`100.00%` precision, **`0/151` `ver→hal`**, **`0/110` `hal→ver`**) · **`resource` F1 = `100.00%`** (`57/57`) · **Non-Abstained Selective Accuracy = `98.89%` (`446/451` at `90.20%` coverage)** · `ECE = 0.0589`, **`Brier = 0.0318`** (`3.91×` reduction). Per-domain: `100.00%` Engineering/Physics (`84/84`), Technical Standards (`82/82`), VN Legal (`82/82`); `97.62%` Biomedicine (`82/84`); `95.24%` CS/AI (`80/84`) & Economics/Finance (`80/84`). Disabling safe abstention live drops 5-class Macro-F1 to `75.63%` (`-21.67 pp`) and inflates false hallucination accusations **`13.25×` (`4 → 53`)**.
+4. **Post-Freeze Independent Blind Audit ([`data/essays/end_to_end_live_100_final_blind.json`](./data/essays/end_to_end_live_100_final_blind.json), $N = 100$, built & run ONCE after code freeze in Pure-Live mode)**:
+   - **5-Class Accuracy = `94.00%`** (`94/100`, 95% CI `[87.52%, 97.22%]`) · **Macro-F1 = `93.54%`** (`4-Class Scholarly F1 = 91.93%`) · **Non-Abstained Selective Accuracy = `94.51%`** (`86/91` at `91.0%` coverage) · **`0/30` `ver→hal`**, **`0/22` `hal→ver`**, **`0/100` false hallucinations** (`100.00%` hallucination precision & `100.00%` resource F1).
 
 #### Threats to Validity & Methodological Transparency
 
-- **Internal Validity (Controlled Semi-Synthetic vs. Organic Student Errors):** The `120,000`-sample benchmark applies controlled perturbations to real papers because no manually labeled $10^5$-scale citation error dataset exists publicly. To prevent shortcut learning, we enforce zero `np.clip`, zero stemmer pre-screening, `0/0/0` title/ID overlap, 4-class multi-sentence `Sentence-BERT` context alignment ($P(\text{VERIFIED} \mid \text{score} > 0) = 54.06\%$), 12 diverse natural academic citation templates (plus verb-free assertions), and same-domain spliced hallucinations with real scholar names, complemented by the `120`-ref raw-string E2E benchmark and `310` real/adversarial PDFs.
-- **External Validity (`98.42%` CS/NLP Concentration in `local_papers.db`):** The offline SQLite FTS5 store (`129,137` records) is `98.42%` ACL Anthology (`127,102` CS/NLP papers). Cross-disciplinary generalization (Biomedical, Economics, Engineering, Vietnamese Law, Humanities) relies on CITRA's **15+ live federated APIs** (`Crossref`, `OpenAlex`, `Europe PMC`, `NCBI/bioRxiv`, `DOAJ`, `DataCite`, `OpenAIRE/HAL`, `OpenLibrary`, `Global DOI RA`, `VNLegalVerifier`), validated on the 6-domain `120`-ref E2E suite (`100.00%`) and `310`-PDF multi-style corpus.
+- **Internal Validity (Controlled Semi-Synthetic vs. Live Anti-Leakage Protocol):** The `120,000`-sample benchmark applies controlled perturbations to real papers because no manually labeled $10^5$-scale citation error dataset exists publicly. To prevent shortcut learning, we enforce zero `np.clip`, zero stemmer pre-screening, `0/0/0` title/ID overlap, 4-class multi-sentence `Sentence-BERT` context alignment ($P(\text{VERIFIED} \mid \text{score} > 0) = 54.06\%$), 12 diverse natural academic citation templates (plus verb-free assertions), and same-domain spliced hallucinations with real scholar names, complemented by the strict 3-stage `500`-ref Pure-Live protocol, post-freeze `Final-Blind-100` audit, and `310` real/adversarial PDFs.
+- **External Validity (`98.42%` CS/NLP Concentration in `local_papers.db`):** The offline SQLite FTS5 store (`129,137` records) is `98.42%` ACL Anthology (`127,102` CS/NLP papers). Cross-disciplinary generalization (Biomedical, Economics, Engineering, Vietnamese Law, Humanities) relies on CITRA's **15+ live federated APIs** (`Crossref`, `OpenAlex`, `Europe PMC`, `NCBI/bioRxiv`, `DOAJ`, `DataCite`, `OpenAIRE/HAL`, `OpenLibrary`, `Global DOI RA`, `VNLegalVerifier`), validated on the 6-domain `500`-ref Pure-Live suite (`95.24%–100.00%` per domain), post-freeze `Final-Blind-100` (`94.00%`), and `310`-PDF multi-style corpus.
 - **Construct & Ecological Validity (Paywalled Abstracts & Live API Drift):** Commercial publisher paywalls can omit public abstracts, and third-party APIs experience index drift or `HTTP 429` bursts during thesis deadlines. CITRA mitigates these via 9-source `_enrich_missing_abstract` enrichment, non-penalizing missing-abstract guards, persistent singleflight caching, and `R-RATE-LIMITED-ABSTAIN` (`100.00%` safe abstention under HTTP 429 exhaustion).
 
 ---
@@ -422,7 +427,7 @@ Beyond synthetic benchmarks and individual root PDFs, CITRA's structural extract
 | **Document Parsing & NLP** | GROBID 0.9.1 (TEI-XML REST Service), PyMuPDF (`fitz`) + TCVN3/VNI decoder + selective OCR, `pdfplumber`, `python-docx`, BibTeX/RIS parsers, `RapidFuzz`, `defusedxml` |
 | **Neuro-Symbolic & ML Engine** | `sentence-transformers` (`all-MiniLM-L6-v2` + `paraphrase-multilingual-MiniLM-L12-v2` ONNX INT8), `scikit-learn` & `scipy` (`HybridMLScorer` Multinomial Logistic Regression + `PlattCalibrator`), 16D Feature Engineering, `68` Deterministic Symbolic Rules (16 Groups) |
 | **Scholarly Knowledge & APIs** | SQLite FTS5 (`129,137` records / `128,115` unique papers with `82,887` full abstracts), Crossref, OpenAlex, DataCite, Global DOI RA, DOAJ, OpenAIRE/HAL, NCBI/bioRxiv, DBLP, arXiv, OpenLibrary, Europe PMC, Hugging Face, IETF RFC/PyPI, Wikidata/OpenCitations, Serper/SerpApi Scholar, SSRF-safe HTML & Wayback `LinkValidator` |
-| **Testing & DevOps** | **3,344 default passing checks (3,353 total):** Pytest (`2,521` default / `2,530` total incl. +66 backend OWASP Top 10:2025 checks), Vitest (`638` across `68` suites incl. +25 frontend OWASP checks), Playwright E2E (`185` across `21` suites), 18 ORM tables / migrations `0001`–`0014`, Ruff, Mypy, Docker Compose & CI/CD |
+| **Testing & DevOps** | **3,371 default passing checks (3,380 total):** Pytest (`2,548` default / `2,557` total incl. +66 backend OWASP Top 10:2025 & +27 live-accuracy/API-resilience checks), Vitest (`638` across `68` suites incl. +25 frontend OWASP checks), Playwright E2E (`185` across `21` suites), 18 ORM tables / migrations `0001`–`0014`, Ruff, Mypy, Docker Compose & CI/CD |
 
 ---
 
@@ -465,7 +470,7 @@ essay-integrity-checker/
 │   └── package.json
 ├── scripts/                            # DB builders (`build_local_db.py`, `import_openalex.py`), 120K training (`train_neuro_symbolic_model.py`), NFR benchmarks
 ├── tests/
-│   ├── unit/                           # Fast isolated backend unit & regression tests (part of 2,521 default pytest checks)
+│   ├── unit/                           # Fast isolated backend unit & regression tests (part of 2,548 default pytest checks)
 │   └── integration/                    # End-to-end API, Auth, GROBID & PDF pipeline integration tests
 ├── docs/                               # Organized documentation hub (see docs/README.md)
 │   ├── architecture/                   # System concepts, RBAC, SaaS, performance & format guides
@@ -608,14 +613,14 @@ When `DEMO_USERS_ENABLED=true` (the default in both `docker-compose.yml` and `do
 
 ### Running the Automated Test Suite & 120,000-Sample Benchmark
 
-The repository includes **3,344 default passing checks (3,353 total)**: **2,521 default backend unit & integration tests** (`2,530` total including live/optional suites and +66 backend OWASP Top 10:2025 checks), **638 frontend Vitest tests across 68 suites** (including +25 frontend OWASP checks = 91 total security tests), and **185 Playwright end-to-end tests across 21 suites** covering extraction, style detection, federated retrieval, SSRF-safe link validation, 16D feature matching, 68 symbolic rules, `B6`/`B7` core-pillar ablations, Platt calibration, CIS calculation, RBAC/OWASP security (`18` ORM tables, migrations `0001`–`0014`), and responsive Light/Dark UI:
+The repository includes **3,371 default passing checks (3,380 total)**: **2,548 default backend unit & integration tests** (`2,557` total including live/optional suites, +66 backend OWASP Top 10:2025 checks, and +27 live-accuracy/API-resilience regressions), **638 frontend Vitest tests across 68 suites** (including +25 frontend OWASP checks = 91 total security tests), and **185 Playwright end-to-end tests across 21 suites** covering extraction, style detection, federated retrieval, SSRF-safe link validation, 16D feature matching, 68 symbolic rules, `B6`/`B7` core-pillar ablations, Platt calibration, CIS calculation, RBAC/OWASP security (`18` ORM tables, migrations `0001`–`0014`), and responsive Light/Dark UI:
 
 ```bash
 # Lint & static type check backend, tests, and scripts (0 errors)
 .venv/bin/python -m ruff check src/ tests/ scripts/
 .venv/bin/python -m mypy src/integrity_checker
 
-# Run the complete default backend test suite (2,521 passed, 0 failed)
+# Run the complete default backend test suite (2,548 passed, 0 failed)
 .venv/bin/python -m pytest tests/ -q
 
 # Re-train & evaluate the 120,000-sample paper- & title-disjoint Neuro-Symbolic benchmark
