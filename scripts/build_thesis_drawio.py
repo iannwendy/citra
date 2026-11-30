@@ -380,7 +380,7 @@ class DiagramBuilder:
             parts.append(f"entryX={nx}")
         if ny is not None:
             parts.append(f"entryY={ny}")
-        if label:
+        if label and "labelBackgroundColor=" not in extra:
             parts.append("labelBackgroundColor=#FFFFFF")
         if extra:
             parts.append(extra.rstrip(";"))
@@ -486,7 +486,7 @@ def build_fig2_1(vn: bool) -> DiagramBuilder:
         212,
         88,
         t("Token Stylometry", "Đặc trưng văn phong"),
-        t("Perplexity &amp; burstiness<br/>Ignores factual ground truth", "Perplexity &amp; độ đột biến<br/>Bỏ qua thực chứng nguồn"),
+        t("Perplexity &amp; burstiness<br/>Ignores factual ground truth", "Độ bất định &amp; độ đột biến<br/>Bỏ qua thực chứng nguồn"),
         icon_key="eye_off",
         fill="#FFFFFF",
         stroke="#E11D48",
@@ -646,8 +646,8 @@ def build_fig2_1(vn: bool) -> DiagramBuilder:
 
 
 def build_fig3_1(vn: bool) -> DiagramBuilder:
-    """True UML 2.5 Use Case Diagram strictly aligned 1:1 with Tables 3.3–3.7 (UC-01..UC-05), «include» + «extend», v3.91.3."""
-    d = DiagramBuilder("p31", "fig3_1_roles", 820, 770)
+    """True UML 2.5 Use Case Diagram aligned with streamlined Chapter 3 (v3.91.3, zero wire crossings)."""
+    d = DiagramBuilder("p31", "fig3_1_roles", 836, 770)
     def t(en: str, vi: str) -> str:
         return vi if vn else en
 
@@ -664,14 +664,14 @@ def build_fig3_1(vn: bool) -> DiagramBuilder:
         bold=True,
     )
 
-    # Symmetrical actor anchor box (center x = ax+63) wide enough that right-side edges clear actor text!
+    # Symmetrical actor anchor box (center x = ax+63) tall enough (86 px) that ny=1 clears 2-line VN text!
     def actor(ax: float, ay: float, label: str, ikey: str = "actor_navy") -> str:
-        aid = d.box(ax + 12, ay, 102, 78, "", fill="none", stroke="none", sw=0)
+        aid = d.box(ax + 12, ay, 102, 86, "", fill="none", stroke="none", sw=0)
         d.icon(ikey, ax + 45, ay + 1, 36, 46)
         d.text(ax, ay + 48, 126, 30, label, font_size=13, bold=True, font_color="#0F172A")
         return aid
 
-    act_auth = actor(18, 86, t("Authenticated\nUser", "Người dùng\nđã xác thực"), "actor_navy")
+    act_auth = actor(18, 82, t("Authenticated\nUser", "Người dùng\nđã xác thực"), "actor_navy")
     act_stu = actor(18, 286, t("Student", "Sinh viên"), "actor_teal")
     act_tea = actor(18, 414, t("Teacher", "Giảng viên"), "actor_amber")
     act_adm = actor(18, 544, t("Admin", "Quản trị viên"), "actor_navy")
@@ -687,7 +687,7 @@ def build_fig3_1(vn: bool) -> DiagramBuilder:
         ey=0.30,
         nx=0,
         ny=0.30,
-        pts=[(14, 437), (14, 109)],
+        pts=[(14, 440), (14, 108)],
         end_arrow="block",
         end_fill=0,
         stroke="#1E3A8A",
@@ -695,15 +695,15 @@ def build_fig3_1(vn: bool) -> DiagramBuilder:
     )
     d.edge(act_adm, act_tea, "", ex=0.5, ey=0, nx=0.5, ny=1, orth=False, end_arrow="block", end_fill=0, stroke="#1E3A8A", sw=1.6)
 
-    # Exact 1:1 Use Cases matching Tables 3.3-3.7 (UC-01..UC-05) + unnumbered supporting capabilities
+    # Exact 1:1 Use Cases aligned with streamlined Chapter 3 (core verification first, auxiliary portal concise)
     uc1 = d.ellipse(178, 54, 194, 54, t("UC-01: Upload &amp;\nStream SSE", "UC-01: Tải lên &amp;\nLuồng SSE"), fill="#EFF6FF", stroke="#1D4ED8", bold=True)
-    uc_core = d.ellipse(454, 54, 158, 54, t("Parse, Retrieve &amp;\nVerify (8 Layers)", "Trích xuất, Truy hồi\n&amp; Kiểm chứng"), fill="#E0F2FE", stroke="#0369A1")
+    uc_core = d.ellipse(446, 54, 172, 54, t("Parse, Retrieve &amp;\nVerify (8 Layers)", "Trích xuất, Truy hồi\n&amp; Kiểm chứng (8 tầng)"), fill="#E0F2FE", stroke="#0369A1")
 
     uc2 = d.ellipse(178, 120, 194, 54, t("UC-02: Repair Bib.\n&amp; Export Reports", "UC-02: Chuẩn hóa\nTLTK &amp; Xuất báo cáo"), fill="#EFF6FF", stroke="#1D4ED8", bold=True)
-    uc_docx = d.ellipse(454, 120, 158, 54, t("Export Repaired\nDOCX (Pro/Ultra)", "Xuất DOCX đã sửa\n(Gói nâng cao)"), fill="#E0F2FE", stroke="#0369A1")
+    uc_docx = d.ellipse(454, 120, 158, 54, t("Export Repaired\nDOCX &amp; BibTeX", "Xuất DOCX đã sửa\n&amp; tệp BibTeX"), fill="#E0F2FE", stroke="#0369A1")
 
-    uc_shr = d.ellipse(178, 186, 224, 48, t("Share Report Link &amp;\nRevision Diff History", "Chia sẻ liên kết &amp;\nSo sánh phiên bản"), fill="#EFF6FF", stroke="#1D4ED8")
-    uc_bil = d.ellipse(178, 244, 224, 48, t("Billing, Plans &amp; Law 91\nPrivacy Erasure", "Thanh toán gói &amp; Xóa\ndữ liệu (Luật 91/2025)"), fill="#F5F3FF", stroke="#6D28D9")
+    uc_shr = d.ellipse(178, 186, 224, 48, t("Revocable Share Link\n&amp; Revision Diff", "Chia sẻ thu hồi được\n&amp; So sánh phiên bản"), fill="#EFF6FF", stroke="#1D4ED8")
+    uc_bil = d.ellipse(178, 244, 224, 48, t("Account, Privacy Erasure\n&amp; Quota/Plan Support", "Tài khoản, Xóa dữ liệu\n&amp; Hỗ trợ hạn mức/gói"), fill="#F8FAFC", stroke="#64748B")
 
     uc_join = d.ellipse(178, 304, 224, 48, t("Batch Upload &amp; Join\nClassroom via Code", "Tải hàng loạt &amp; Tham\ngia lớp qua mã lớp"), fill="#ECFDF5", stroke="#047857")
 
@@ -717,8 +717,8 @@ def build_fig3_1(vn: bool) -> DiagramBuilder:
     uc_sbx = d.ellipse(178, 632, 224, 48, t("Public Sandbox\nCitation Check", "Kiểm thử trích dẫn\nSandbox công khai"), fill="#F1F5F9", stroke="#475569")
     uc_pub = d.ellipse(178, 692, 224, 48, t("View Shared Receipt\n&amp; QR Verification", "Xem biên nhận chia sẻ\n&amp; Mã QR công khai"), fill="#F1F5F9", stroke="#475569")
 
-    # UML Note attached cleanly above UC-03
-    nt = d.note(446, 280, 168, 66, t("<b>RBAC Guard:</b><br/>{can_override_<br/>verdicts = true}", "<b>Ràng buộc RBAC:</b><br/>{can_override_<br/>verdicts = true}"))
+    # UML Note attached cleanly above UC-03 (wide enough that can_override_verdicts never breaks mid-word!)
+    nt = d.note(436, 282, 182, 66, t("<b>RBAC Guard:</b><br/>{can_override_verdicts<br/>= true}", "<b>Ràng buộc RBAC:</b><br/>{can_override_verdicts<br/>= true}"))
     d.edge(nt, uc3, "", ex=0.35, ey=1, nx=0.85, ny=0, orth=False, dashed=1, end_arrow="none", stroke="#CA8A04")
 
     # Valid UML 2.5 «include» AND «extend» relationships!
@@ -740,85 +740,84 @@ def build_fig3_1(vn: bool) -> DiagramBuilder:
     ]:
         d.edge(src, dst, "", ex=1, ey=0.32, nx=0, ny=0.5, orth=False, end_arrow="none", stroke="#475569", sw=1.3)
 
-    # Right Secondary Actors («actor» system cards + Public Verifier — stacked to prevent crossings!)
+    # Right Secondary Actors ordered top-to-bottom for ZERO wire crossings!
     s_grobid = d.card(654, 46, 152, 72, "«actor» GROBID", "0.9.1-crf (TEI)", icon_key="tei", fill="#FFFFFF", stroke="#047857", title_color="#065F46")
-    s_pay = d.card(654, 232, 152, 72, t("«actor» Gateways", "«actor» Cổng TT"), "Stripe / VNPay", icon_key="payment", fill="#FFFFFF", stroke="#6D28D9", title_color="#5B21B6")
-    s_apis = d.card(654, 434, 152, 86, t("«actor» 15+ APIs", "«actor» 15+ API"), "Crossref, OpenAlex,\narXiv, Wayback", icon_key="crossref", fill="#FFFFFF", stroke="#1D4ED8", title_color="#1E3A8A")
+    s_apis = d.card(654, 156, 152, 88, t("«actor» 15+ APIs", "«actor» 15+ API"), "Crossref, OpenAlex,\narXiv, Wayback", icon_key="crossref", fill="#FFFFFF", stroke="#1D4ED8", title_color="#1E3A8A")
+    s_aux = d.card(654, 280, 152, 92, t("«actor» Aux. Auth", "«actor» Phụ trợ"), t("OAuth2 / Quota\n(Stripe, VNPay)", "OAuth2 / Hạn mức\n(Stripe, VNPay)"), icon_key="payment", fill="#F8FAFC", stroke="#64748B", title_color="#334155")
     act_pub = actor(668, 672, t("Public\nVerifier", "Người kiểm chứng\ncông khai"), "actor_slate")
 
-    d.edge(uc_core, s_grobid, "", ex=1, ey=0.45, nx=0, ny=0.5, orth=False, end_arrow="none", stroke="#047857", sw=1.3)
-    d.edge(uc_core, s_apis, "", ex=1, ey=0.85, nx=0, ny=0.25, pts=[(638, 100), (638, 455)], end_arrow="none", stroke="#1D4ED8", sw=1.3)
-    d.edge(uc_bil, s_pay, "", ex=1, ey=0.5, nx=0, ny=0.5, orth=False, end_arrow="none", stroke="#6D28D9", sw=1.3)
-    d.edge(uc5, s_apis, "", ex=1, ey=0.5, nx=0.5, ny=1, pts=[(730, 562)], end_arrow="none", stroke="#3730A3", sw=1.3)
+    d.edge(uc_core, s_grobid, "", ex=1, ey=0.5, nx=0, ny=0.5, orth=False, end_arrow="none", stroke="#047857", sw=1.3)
+    d.edge(uc_core, s_apis, "", ex=1, ey=0.82, nx=0, ny=0.30, pts=[(634, 98), (634, 182)], end_arrow="none", stroke="#1D4ED8", sw=1.3)
+    d.edge(uc_bil, s_aux, "", ex=1, ey=0.5, nx=0, ny=0.5, pts=[(634, 268), (634, 326)], end_arrow="none", stroke="#64748B", sw=1.2)
+    d.edge(uc5, s_apis, "", ex=1, ey=0.5, nx=1, ny=0.5, pts=[(822, 562), (822, 200)], end_arrow="none", stroke="#3730A3", sw=1.3)
     d.edge(uc_pub, act_pub, "", ex=1, ey=0.5, nx=0, ny=0.5, orth=False, end_arrow="none", stroke="#475569", sw=1.3)
     return d
 
 
 def build_fig3_2(vn: bool) -> DiagramBuilder:
-    """True UML 2.5 Sequence Diagram with Activation Bars, exact live HTTP 200 /events & POST override, UC-03, and 3-operand alt."""
-    d = DiagramBuilder("p32", "fig3_2_workflow", 812, 836)
+    """True UML 2.5 Sequence Diagram with Activation Bars, generous fragment padding, zero badge/bar collisions."""
+    d = DiagramBuilder("p32", "fig3_2_workflow", 860, 968)
     def t(en: str, vi: str) -> str:
         return vi if vn else en
 
-    xs = [68, 200, 336, 472, 608, 740]
+    xs = [72, 214, 358, 502, 646, 788]
     hdr_y = 12
     hdr_h = 54
-    bot_y = 820
+    bot_y = 954
 
     # 1. Background UML Combined Fragment frames
-    d.box(10, 78, 792, 548, "", fill="#F8FAFC", stroke="#1E3A8A", sw=1.5, rounded=1, arc=3)
-    d.box(22, 198, 768, 248, "", fill="#EFF6FF", stroke="#2563EB", sw=1.3, rounded=0)
-    d.box(276, 260, 502, 178, "", fill="#FFFFFF", stroke="#059669", sw=1.2, dashed=1, rounded=0)
-    d.box(22, 456, 768, 162, "", fill="#FEF2F2", stroke="#DC2626", sw=1.3, rounded=0)
-    d.box(10, 636, 792, 180, "", fill="#FFFBEB", stroke="#B45309", sw=1.5, rounded=1, arc=3)
+    d.box(10, 78, 840, 646, "", fill="#F8FAFC", stroke="#1E3A8A", sw=1.5, rounded=1, arc=3)
+    d.box(22, 216, 816, 294, "", fill="#EFF6FF", stroke="#2563EB", sw=1.3, rounded=0)
+    d.box(296, 306, 530, 196, "", fill="#FFFFFF", stroke="#059669", sw=1.2, dashed=1, rounded=0)
+    d.box(22, 522, 816, 192, "", fill="#FEF2F2", stroke="#DC2626", sw=1.3, rounded=0)
+    d.box(10, 736, 840, 214, "", fill="#FFFBEB", stroke="#B45309", sw=1.5, rounded=1, arc=3)
 
     # 2. Vertical dashed lifelines
     for lx in xs:
         d.edge(None, None, "", src_pt=(lx, hdr_y + hdr_h), dst_pt=(lx, bot_y), orth=False, dashed=1, end_arrow="none", stroke="#64748B", sw=1.2)
 
-    # 2b. True UML 2.5 Execution Specification (Activation) Bars on all 6 lifelines!
+    # 2b. True UML 2.5 Execution Specification (Activation) Bars — drawn UNDER opaque fragment pills!
     def act_bar(idx: int, y1: float, y2: float, fill: str, stroke: str) -> None:
         d.box(xs[idx] - 5, y1, 10, y2 - y1, "", fill=fill, stroke=stroke, sw=1.2, rounded=0)
 
-    act_bar(0, 134, 192, "#DBEAFE", "#1E3A8A")
-    act_bar(1, 134, 424, "#CFFAFE", "#0E7490")
-    act_bar(2, 134, 428, "#D1FAE5", "#047857")
-    act_bar(3, 310, 434, "#DCFCE7", "#15803D")
-    act_bar(4, 336, 366, "#FEF3C7", "#B45309")
-    act_bar(5, 160, 178, "#EDE9FE", "#6D28D9")
-    act_bar(5, 424, 440, "#EDE9FE", "#6D28D9")
-    # Activation bars in alt crash + Panel (b) override (each bar starts cleanly AT incoming call y!)
-    act_bar(3, 586, 610, "#FEE2E2", "#DC2626")
-    act_bar(5, 586, 602, "#EDE9FE", "#6D28D9")
-    act_bar(0, 688, 804, "#FEF3C7", "#B45309")
-    act_bar(1, 688, 802, "#CFFAFE", "#0E7490")
-    act_bar(2, 720, 798, "#D1FAE5", "#047857")
-    act_bar(5, 746, 774, "#EDE9FE", "#6D28D9")
+    act_bar(0, 140, 208, "#DBEAFE", "#1E3A8A")
+    act_bar(1, 140, 492, "#CFFAFE", "#0E7490")
+    act_bar(2, 140, 496, "#D1FAE5", "#047857")
+    act_bar(3, 358, 498, "#DCFCE7", "#15803D")
+    act_bar(4, 396, 434, "#FEF3C7", "#B45309")
+    act_bar(5, 168, 186, "#EDE9FE", "#6D28D9")
+    act_bar(5, 486, 502, "#EDE9FE", "#6D28D9")
+    act_bar(3, 676, 704, "#FEE2E2", "#DC2626")
+    act_bar(5, 676, 694, "#EDE9FE", "#6D28D9")
+    act_bar(0, 808, 932, "#FEF3C7", "#B45309")
+    act_bar(1, 808, 932, "#CFFAFE", "#0E7490")
+    act_bar(2, 846, 932, "#D1FAE5", "#047857")
+    act_bar(5, 876, 904, "#EDE9FE", "#6D28D9")
 
-    # 3. Opaque Lifeline Header Boxes + Fragment Pills
+    # 3. Opaque Lifeline Header Boxes + Fragment Pills (higher z-order than activation bars!)
     headers = [
         (t("User /\nBrowser", "Người dùng /\nTrình duyệt"), "#EFF6FF", "#1E3A8A"),
         ("CITRA SPA\n(React 18)", "#ECFEFF", "#0E7490"),
-        ("FastAPI +\nQueue", "#ECFDF5", "#047857"),
-        ("Integrity\nPipeline", "#F0FDF4", "#15803D"),
-        ("GROBID +\n15 APIs", "#FEF3C7", "#B45309"),
+        (t("FastAPI +\nQueue", "FastAPI +\nHàng đợi"), "#ECFDF5", "#047857"),
+        (t("Integrity\nPipeline", "Đường ống\nkiểm chứng"), "#F0FDF4", "#15803D"),
+        (t("GROBID +\n15+ APIs", "GROBID +\n15+ API"), "#FEF3C7", "#B45309"),
         ("SQLite WAL\n(app.db)", "#F5F3FF", "#6D28D9"),
     ]
     for lx, (hlbl, hfill, hstr) in zip(xs, headers, strict=True):
-        d.box(lx - 58, hdr_y, 116, hdr_h, hlbl, fill=hfill, stroke=hstr, sw=1.5, font_size=13, bold=True)
+        d.box(lx - 60, hdr_y, 120, hdr_h, hlbl, fill=hfill, stroke=hstr, sw=1.5, font_size=13, bold=True)
 
-    d.box(14, 82, 424, 24, t("<b>(a) Async Upload, Background Queue &amp; SSE (UC-01)</b>", "<b>(a) Tải lên bất đồng bộ, Hàng đợi &amp; SSE (UC-01)</b>"), fill="#DBEAFE", stroke="#1E3A8A", sw=1.1, font_size=13, align="left", arc=4)
-    d.box(26, 202, 248, 22, t("<b>par</b> [Stream SSE || Run Pipeline]", "<b>par</b> [Luồng SSE || Chạy Pipeline]"), fill="#DBEAFE", stroke="#2563EB", sw=1.0, font_size=13, align="left", arc=3)
-    d.box(280, 264, 244, 22, t("<b>loop</b> [Stages 0..7 + Progress]", "<b>loop</b> [Chặng 0..7 + Tiến độ]"), fill="#DCFCE7", stroke="#059669", sw=1.0, font_size=13, align="left", arc=3)
-    d.box(26, 460, 290, 22, t("<b>alt</b> [Upload / Upstream / Crash Faults]", "<b>alt</b> [Lỗi tải lên / Nguồn ngoài / Sập tiến trình]"), fill="#FEE2E2", stroke="#DC2626", sw=1.0, font_size=13, align="left", arc=3)
-    d.box(14, 640, 446, 24, t("<b>(b) critical</b> [Atomic Instructor Override &amp; CIS Recalc (UC-03)]", "<b>(b) critical</b> [Ghi đè nguyên tử &amp; Tính lại CIS (UC-03)]"), fill="#FEF3C7", stroke="#B45309", sw=1.1, font_size=13, align="left", arc=4)
+    d.box(14, 82, 444, 24, t("<b>(a) Async Upload, Background Queue &amp; SSE (UC-01)</b>", "<b>(a) Tải lên bất đồng bộ, Hàng đợi &amp; SSE (UC-01)</b>"), fill="#DBEAFE", stroke="#1E3A8A", sw=1.1, font_size=13, align="left", arc=4)
+    d.box(26, 220, 266, 22, t("<b>par</b> [Stream SSE  |  Run Pipeline]", "<b>par</b> [Luồng SSE  |  Chạy đường ống]"), fill="#DBEAFE", stroke="#2563EB", sw=1.0, font_size=13, align="left", arc=3)
+    d.box(300, 310, 252, 22, t("<b>loop</b> [Stages 0..7 + Progress]", "<b>loop</b> [Chặng 0..7 + Tiến độ]"), fill="#DCFCE7", stroke="#059669", sw=1.0, font_size=13, align="left", arc=3)
+    d.box(26, 526, 336, 22, t("<b>alt</b> [Upload / Upstream / Crash Faults]", "<b>alt</b> [Lỗi tải lên / Nguồn ngoài / Sập tiến trình]"), fill="#FEE2E2", stroke="#DC2626", sw=1.0, font_size=13, align="left", arc=3)
+    d.box(14, 740, 488, 24, t("<b>(b) critical</b> [Atomic Instructor Override &amp; CIS Recalc (UC-03)]", "<b>(b) critical</b> [Ghi đè nguyên tử &amp; Tính lại CIS (UC-03)]"), fill="#FEF3C7", stroke="#B45309", sw=1.1, font_size=13, align="left", arc=4)
 
     # Dashed operand dividers in par and 3-branch alt
-    d.edge(None, None, "", src_pt=(22, 252), dst_pt=(790, 252), orth=False, dashed=1, end_arrow="none", stroke="#2563EB", sw=1.1)
-    d.edge(None, None, "", src_pt=(22, 514), dst_pt=(790, 514), orth=False, dashed=1, end_arrow="none", stroke="#DC2626", sw=1.0)
-    d.edge(None, None, "", src_pt=(22, 558), dst_pt=(790, 558), orth=False, dashed=1, end_arrow="none", stroke="#DC2626", sw=1.0)
+    d.edge(None, None, "", src_pt=(22, 298), dst_pt=(838, 298), orth=False, dashed=1, end_arrow="none", stroke="#2563EB", sw=1.1)
+    d.edge(None, None, "", src_pt=(22, 598), dst_pt=(838, 598), orth=False, dashed=1, end_arrow="none", stroke="#DC2626", sw=1.0)
+    d.edge(None, None, "", src_pt=(22, 650), dst_pt=(838, 650), orth=False, dashed=1, end_arrow="none", stroke="#DC2626", sw=1.0)
 
-    def msg(i_from: int, i_to: int, y: float, text: str, *, dashed: int = 0, stroke: str = "#0F172A", open_arrow: bool = False, ox: float = 0.0) -> None:
+    def msg(i_from: int, i_to: int, y: float, text: str, *, dashed: int = 0, stroke: str = "#0F172A", open_arrow: bool = False, ox: float = 0.0, oy: float = -14.0, bg: str = "#FFFFFF") -> None:
         sx = xs[i_from] + (5 if i_to > i_from else -5)
         dx = xs[i_to] + (-5 if i_to > i_from else 5)
         d.edge(
@@ -834,142 +833,160 @@ def build_fig3_2(vn: bool) -> DiagramBuilder:
             stroke=stroke,
             sw=1.5,
             ox=ox,
-            oy=-13,
+            oy=oy,
             font_size=13,
             bold=not dashed,
+            extra=f"labelBackgroundColor={bg};labelBorderColor=none;spacingLeft=3;spacingRight=3;",
         )
 
-    msg(0, 1, 134, t("1a. Upload", "1a. Tải PDF"), stroke="#1E3A8A")
-    msg(1, 2, 134, "1b. POST /api/essays", stroke="#1E3A8A")
-    msg(2, 5, 160, t("2. Atomic CAS quota + INSERT essay", "2. Giữ hạn mức CAS + lưu bài viết"), stroke="#6D28D9")
-    msg(2, 1, 186, t("3. HTTP 200 (essay_id) + schedule BackgroundTasks", "3. HTTP 200 (essay_id) + lập lịch nền"), dashed=1, stroke="#047857", open_arrow=True)
+    msg(0, 1, 140, t("1a. Upload draft", "1a. Tải bản thảo"), stroke="#1E3A8A", bg="#F8FAFC")
+    msg(1, 2, 140, "1b. POST<br/>/api/essays", stroke="#1E3A8A", oy=-18, bg="#F8FAFC")
+    msg(2, 5, 168, t("2. Atomic CAS quota + INSERT essay", "2. Giữ hạn mức CAS + lưu bài viết"), stroke="#6D28D9", bg="#F8FAFC")
+    msg(2, 1, 204, t("3. HTTP 200 (id)<br/>+ queue task", "3. HTTP 200 (id)<br/>+ lập lịch nền"), dashed=1, stroke="#047857", open_arrow=True, oy=-18, bg="#F8FAFC")
 
-    msg(1, 2, 244, "4. GET /api/essays/{id}/events (fetch ReadableStream SSE)", stroke="#2563EB")
+    msg(1, 2, 288, "4. GET .../events<br/>(Bearer SSE)", stroke="#2563EB", oy=-18, bg="#EFF6FF")
 
-    msg(2, 3, 310, t("5. Acquire slot (≤3 dev / ≤2 prod)", "5. Cấp khe (≤3 dev / ≤2 prod)"), stroke="#047857")
-    msg(3, 4, 336, t("6. TEI parse + 15 APIs (SSRF guard)", "6. GROBID + 15 API (chặn SSRF)"), stroke="#B45309")
-    msg(4, 3, 362, t("7. Candidates + HTML/Wayback meta", "7. Ứng viên + siêu dữ liệu web"), dashed=1, stroke="#B45309", open_arrow=True)
-    msg(3, 2, 386, t("8a. ProgressTracker", "8a. Ghi tiến độ"), dashed=1, stroke="#2563EB", open_arrow=True)
-    msg(2, 1, 398, t("8b. SSE stage frame", "8b. Khung SSE"), dashed=1, stroke="#2563EB", open_arrow=True)
-    msg(3, 5, 424, t("9. Persist citations, verdicts, CIS &amp; done", "9. Lưu trích dẫn, phán quyết, CIS &amp; hoàn tất"), stroke="#6D28D9")
+    msg(2, 3, 358, t("5. Slot (≤3/≤2)", "5. Cấp khe (≤3/≤2)"), stroke="#047857", bg="#FFFFFF")
+    msg(3, 4, 396, t("6. TEI + 15+ APIs<br/>(SSRF guard)", "6. TEI + 15+ API<br/>(chặn SSRF)"), stroke="#B45309", oy=-18, bg="#FFFFFF")
+    msg(4, 3, 438, t("7. Candidates +<br/>HTML metadata", "7. Ứng viên +<br/>siêu dữ liệu web"), dashed=1, stroke="#B45309", open_arrow=True, oy=-18, bg="#FFFFFF")
+    msg(3, 2, 460, t("8a. Progress", "8a. Ghi tiến độ"), dashed=1, stroke="#2563EB", open_arrow=True, bg="#FFFFFF")
+    msg(2, 1, 470, t("8b. SSE frame", "8b. Khung SSE"), dashed=1, stroke="#2563EB", open_arrow=True, bg="#EFF6FF")
+    msg(3, 5, 496, t("9. Persist citations, verdicts, CIS", "9. Lưu trích dẫn, phán quyết, CIS"), stroke="#6D28D9", bg="#FFFFFF")
 
-    # 3 Explicit alt operands (100% codebase faithful, clear of alt badge!)
-    msg(2, 0, 506, t("[corrupt/invalid] HTTP 400 (pre-CAS; quota untouched)", "[tệp hỏng/sai] HTTP 400 (trước CAS; không trừ hạn mức)"), dashed=1, stroke="#DC2626", open_arrow=True)
-    msg(4, 3, 546, t("[HTTP 429 / GROBID timeout] PyMuPDF fallback or R-RATE-LIMITED-ABSTAIN", "[HTTP 429 / GROBID lỗi] Chuyển PyMuPDF hoặc R-RATE-LIMITED-ABSTAIN"), dashed=1, stroke="#B45309", open_arrow=True)
-    msg(3, 5, 586, t("[crash] CAS refund (quota_charged: 1→0)", "[sập tiến trình] Hoàn CAS (quota_charged: 1→0)"), stroke="#DC2626")
-    msg(2, 1, 608, t("SSE error frame", "Khung lỗi SSE"), dashed=1, stroke="#DC2626", open_arrow=True)
+    # 3 Explicit alt operands cleanly wrapped so neither EN nor VN overflows lifelines!
+    msg(2, 0, 588, t("[corrupt/invalid] HTTP 400<br/>(pre-CAS; quota safe)", "[tệp hỏng/sai] HTTP 400<br/>(trước CAS; giữ hạn mức)"), dashed=1, stroke="#DC2626", open_arrow=True, oy=-18, bg="#FEF2F2")
+    msg(4, 3, 640, t("[429/err] Fallback<br/>or Rate Abstain", "[429/lỗi] Dự phòng<br/>hoặc từ chối 429"), dashed=1, stroke="#B45309", open_arrow=True, oy=-18, bg="#FEF2F2")
+    msg(3, 5, 678, t("[crash] CAS refund (quota_charged: 1→0)", "[sập tiến trình] Hoàn CAS (quota: 1→0)"), stroke="#DC2626", bg="#FEF2F2")
+    msg(2, 1, 702, t("SSE error frame", "Khung lỗi SSE"), dashed=1, stroke="#DC2626", open_arrow=True, bg="#FEF2F2")
 
-    # Panel (b) UC-03 Atomic Instructor Override through CITRA SPA -> FastAPI -> SQLite WAL
-    msg(0, 1, 688, t("10a. Submit override", "10a. Gửi ghi đè"), stroke="#B45309")
-    msg(1, 2, 720, "10b. POST /api/essays/{id}/verdicts/{vid}/override", stroke="#B45309", ox=102)
-    msg(2, 5, 746, t("11. Update verdict (manual_review) + recalc CIS + audit_logs", "11. Cập nhật phán quyết + tính lại CIS + audit_logs"), stroke="#6D28D9")
-    msg(5, 2, 770, t("12. COMMIT atomic SQLite WAL tx", "12. Xác nhận giao dịch WAL nguyên tử"), dashed=1, stroke="#6D28D9", open_arrow=True)
-    msg(2, 0, 798, t("13. HTTP 200 (updated verdict + recalculated CIS)", "13. HTTP 200 (nhãn mới + CIS đã tính lại)"), dashed=1, stroke="#047857", open_arrow=True)
+    # Panel (b) UC-03 Atomic Instructor Override (+28px clear below (b) critical pill; 13. centered inside lane 0-1!)
+    msg(0, 1, 808, t("10a. Submit<br/>override", "10a. Gửi yêu<br/>cầu ghi đè"), stroke="#B45309", oy=-18, bg="#FFFBEB")
+    msg(1, 2, 846, "10b. POST .../verdicts/<br/>{vid}/override", stroke="#B45309", oy=-18, bg="#FFFBEB")
+    msg(2, 5, 876, t("11. Update verdict + recalc CIS + audit_logs", "11. Cập nhật phán quyết + tính lại CIS + audit_logs"), stroke="#6D28D9", bg="#FFFBEB")
+    msg(5, 2, 902, t("12. COMMIT atomic SQLite WAL tx", "12. Xác nhận giao dịch WAL nguyên tử"), dashed=1, stroke="#6D28D9", open_arrow=True, bg="#FFFBEB")
+    msg(2, 0, 932, t("13. HTTP 200<br/>(new verdict + CIS)", "13. HTTP 200<br/>(nhãn mới + CIS)"), dashed=1, stroke="#047857", open_arrow=True, ox=-72, oy=-18, bg="#FFFBEB")
     return d
 
 
 def build_fig3_3(vn: bool) -> DiagramBuilder:
-    """Complete 15-Table Crow's Foot ERD matching src/integrity_checker/db/models.py 1:1 (ZERO hallucinated tables!)."""
-    d = DiagramBuilder("p33", "fig3_3_data_model", 820, 910)
+    """Complete 18-Table Crow's Foot ERD matching HEAD models.py (0001–0014): zero kinks, zero border crossings, SEC-HIGH-02 synced."""
+    d = DiagramBuilder("p33", "fig3_3_data_model", 832, 938)
     def t(en: str, vi: str) -> str:
         return vi if vn else en
 
-    # Band 1: Identity, Auth & API Keys (4 real ORM tables)
-    d.box(24, 8, 784, 152, "", fill="#F8FAFC", stroke="#1E3A8A", sw=1.4, dashed=1)
-    d.text(32, 12, 768, 22, t("app.db (SQLite WAL, Migrations 0001–0013) — Band 1: Identity, Auth &amp; Security (4 Tables)", "app.db (SQLite WAL, 0001–0013) — Khối 1: Định danh, Xác thực &amp; Bảo mật (4 bảng)"), font_size=13, font_color="#1E3A8A", bold=True, align="left")
+    # Band 1: Core Verification Pipeline, Audit Trail & Cache (5 primary tables — 28 px inner padding clears Crow's Foot!)
+    d.box(28, 8, 792, 286, "", fill="#F0FDF4", stroke="#047857", sw=1.6)
+    d.text(44, 12, 766, 22, t("app.db (SQLite WAL, Migrations 0001–0014) — Band 1: Core Verification, Audit &amp; Cache (5 Tables)", "app.db (SQLite WAL, 0001–0014) — Khối 1: Lõi kiểm chứng, Kiểm toán &amp; Bộ đệm (5 bảng)"), font_size=13, font_color="#065F46", bold=True, align="left")
 
-    t_users = d.erd_table(36, 40, 210, "1. users", ["<b>PK</b> id · username/email (UQ)", "role · plan_tier · can_override", "monthly_uploads_used · reset", "privacy_consented_at"], hdr_fill="#1E3A8A", stroke="#1E3A8A")
-    t_sess = d.erd_table(292, 42, 156, "2. sessions", ["<b>PK</b> id · <b>FK</b> user_id", "token (UQ, JWT)", "expires_at"], hdr_fill="#1D4ED8", stroke="#1D4ED8")
-    t_auth = d.erd_table(464, 42, 162, "3. auth_tokens", ["<b>PK</b> id · <b>FK</b> user_id", "token_hash (UQ)", "token_type · used_at"], hdr_fill="#1D4ED8", stroke="#1D4ED8")
-    t_keys = d.erd_table(642, 42, 154, "4. api_keys", ["<b>PK</b> id · <b>FK</b> user_id", "key_prefix", "key_hash (UQ) · active"], hdr_fill="#1D4ED8", stroke="#1D4ED8")
-
-    d.edge(t_users, t_sess, "1:N", ex=1, ey=0.45, nx=0, ny=0.45, start_arrow="ERmandOne", end_arrow="ERzeroToMany", stroke="#1D4ED8", oy=-12)
-    d.edge(t_users, t_auth, "", ex=0.88, ey=1, nx=0.5, ny=1, pts=[(221, 150), (545, 150)], start_arrow="ERmandOne", end_arrow="ERzeroToMany", stroke="#1D4ED8")
-    d.edge(t_users, t_keys, "", ex=0.72, ey=1, nx=0.5, ny=1, pts=[(187, 156), (719, 156)], start_arrow="ERmandOne", end_arrow="ERzeroToMany", stroke="#1D4ED8")
-
-    # Band 2: Core Verification, Audit & Cache (5 real ORM tables)
-    d.box(24, 174, 784, 286, "", fill="#F0FDF4", stroke="#047857", sw=1.4, dashed=1)
-    d.text(32, 178, 768, 22, t("app.db — Band 2: Verification Pipeline, Audit Trail &amp; Cache (5 Tables)", "app.db — Khối 2: Đường ống kiểm chứng, Nhật ký kiểm toán &amp; Bộ đệm (5 bảng)"), font_size=13, font_color="#065F46", bold=True, align="left")
-
-    t_essays = d.erd_table(36, 208, 210, "5. essays", ["<b>PK</b> id · <b>FK</b> user_id, class_id", "filename · job_status", "cis_json · style_profile_json", "quota_charged · job_error"], hdr_fill="#047857", stroke="#047857")
-    t_cit = d.erd_table(298, 208, 222, "6. citations", ["<b>PK</b> id · <b>FK</b> essay_id", "raw_text · citation_type", "mapping_status · confidence", "citation_link_json"], hdr_fill="#059669", stroke="#059669")
-    t_verd = d.erd_table(572, 208, 224, "7. verdicts", ["<b>PK</b> id · <b>FK</b> essay_id", "label · confidence · features", "triggered_rules · is_overridden", "overridden_by"], hdr_fill="#059669", stroke="#059669")
+    t_essays = d.erd_table(56, 42, 206, "1. essays", ["<b>PK</b> id · <b>FK</b> user_id, class_id", "filename · job_status", "cis_json · style_profile_json", "quota_charged · job_error"], hdr_fill="#047857", stroke="#047857")
+    t_cit = d.erd_table(312, 42, 220, "2. citations", ["<b>PK</b> id · <b>FK</b> essay_id", "raw_text · citation_type", "mapping_status · confidence", "citation_link_json"], hdr_fill="#059669", stroke="#059669")
+    t_verd = d.erd_table(582, 42, 224, "3. verdicts", ["<b>PK</b> id · <b>FK</b> essay_id", "label · confidence · features", "triggered_rules · is_overridden", "overridden_by"], hdr_fill="#059669", stroke="#059669")
 
     t_audit = d.erd_table(
         396,
-        352,
-        214,
-        t("8. audit_logs (API Append*)", "8. audit_logs (Chỉ nối thêm*)"),
-        ["<b>PK</b> id · <b>FK</b> verdict_id", "original_label → new_label", t("user (str) · *CASCADE xóa", "user (str) · *CASCADE xóa") if vn else "user (str) · *CASCADE on erase"],
+        186,
+        224,
+        t("4. audit_logs (Append-Only*)", "4. audit_logs (Chỉ nối thêm*)"),
+        ["<b>PK</b> id · <b>FK</b> verdict_id", "original_label → new_label", t("actor · *preserved on reviewed", "người sửa · *bảo toàn nếu đã duyệt")],
         hdr_fill="#B45309",
         stroke="#B45309",
     )
-    d.erd_table(628, 352, 168, "9. citation_cache", ["<b>PK</b> id · cache_key (UQ)", "source · raw_response", "hit_count · last_hit_at"], hdr_fill="#0369A1", stroke="#0369A1")
+    d.erd_table(638, 186, 168, "5. citation_cache", ["<b>PK</b> id · cache_key (UQ)", "source · raw_response", "hit_count · last_hit_at"], hdr_fill="#0369A1", stroke="#0369A1")
 
-    # Clean internal Band-2 FK edges (zero border overlaps!)
     d.edge(t_essays, t_cit, "1:N", ex=1, ey=0.45, nx=0, ny=0.45, start_arrow="ERmandOne", end_arrow="ERzeroToMany", stroke="#059669", oy=-12)
-    d.edge(t_essays, t_verd, "1:N", ex=0.5, ey=1, nx=0.18, ny=1, pts=[(141, 332), (612, 332)], start_arrow="ERmandOne", end_arrow="ERzeroToMany", stroke="#059669", oy=-12)
-    d.edge(t_verd, t_audit, "1:N", ex=0.5, ey=1, nx=0.82, ny=0, pts=[(684, 338), (571, 338)], start_arrow="ERmandOne", end_arrow="ERzeroToMany", stroke="#B45309", ox=20, oy=-10)
+    d.edge(t_essays, t_verd, "1:N", ex=0.5, ey=1, nx=0.18, ny=1, pts=[(155, 166), (622, 166)], start_arrow="ERmandOne", end_arrow="ERzeroToMany", stroke="#059669", oy=-12)
+    d.edge(t_verd, t_audit, "1:N", ex=0.5, ey=1, nx=0.82, ny=0, pts=[(694, 172), (580, 172)], start_arrow="ERmandOne", end_arrow="ERzeroToMany", stroke="#B45309", ox=20, oy=-10)
 
-    # Clean left-corridor users (1:N) -> essays routed cleanly outside dashed Band 1/2 borders (x=10)!
-    d.edge(t_users, t_essays, "", ex=0, ey=0.5, nx=0, ny=0.42, pts=[(10, 96), (10, 255)], start_arrow="ERmandOne", end_arrow="ERzeroToMany", stroke="#047857")
-    d.box(6, 150, 34, 20, "<b>1:N</b>", fill="#F0FDF4", stroke="#047857", sw=0.8, font_size=13, font_color="#065F46", arc=4)
-
-    # Band 3: Classrooms, Billing & Migrations (6 real ORM tables → 15 TOTAL!)
-    d.box(24, 474, 784, 294, "", fill="#FAF5FF", stroke="#6D28D9", sw=1.4, dashed=1)
-    d.text(102, 478, 698, 22, t("app.db — Band 3: Classrooms, Billing, Promos &amp; Migrations (6 Tables → 15 ORM Tables Total)", "app.db — Khối 3: Lớp học, Thanh toán, Ưu đãi &amp; Di trú (6 bảng → Tổng 15 bảng ORM)"), font_size=13, font_color="#5B21B6", bold=True, align="left")
-
-    t_cls = d.erd_table(36, 510, 178, "10. classes", ["<b>PK</b> id · <b>FK</b> teacher_id", "name · join_code (UQ)", "created_at"], hdr_fill="#0F766E", stroke="#0F766E")
-    t_mem = d.erd_table(262, 510, 180, "11. class_memberships", ["<b>PK</b> id · <b>FK</b> class_id", "<b>FK</b> student_id", "joined_at"], hdr_fill="#0F766E", stroke="#0F766E")
-    t_bill = d.erd_table(490, 510, 306, "12. billing_transactions", ["<b>PK</b> id · <b>FK</b> user_id · stripe_session_id (UQ)", "payment_mode · payment_method · status", "amount_usd/vnd · promo_code (str)"], hdr_fill="#6D28D9", stroke="#6D28D9")
-
-    t_promo = d.erd_table(36, 646, 210, "13. promo_codes", ["<b>PK</b> id · code (UQ)", "discount_type/value · is_active", "used_count · <b>FK</b> created_by"], hdr_fill="#6D28D9", stroke="#6D28D9")
-    t_red = d.erd_table(298, 646, 232, "14. promo_redemptions", ["<b>PK</b> id · <b>FK</b> promo_code_id", "<b>FK</b> user_id · <b>FK</b> transaction_id", "code · discount_usd · redeemed_at"], hdr_fill="#7C3AED", stroke="#7C3AED")
-    d.erd_table(562, 646, 234, "15. schema_migrations", ["<b>PK</b> version (0001..0013)", "name · checksum (SHA-256)", "execution_ms · applied_at"], hdr_fill="#475569", stroke="#475569")
-
-    d.edge(t_cls, t_mem, "1:N", ex=1, ey=0.5, nx=0, ny=0.5, start_arrow="ERmandOne", end_arrow="ERzeroToMany", stroke="#0F766E", oy=-12)
-    # Route classes (0..1:N) -> essays cleanly up the open left corridor x=62 (100% clear of yellow note at x=98..384!)
-    d.edge(t_cls, t_essays, "", ex=0.14, ey=0, nx=0.12, ny=1, pts=[(61, 468), (61, 336)], start_arrow="ERzeroToOne", end_arrow="ERzeroToMany", stroke="#0F766E")
-    d.box(34, 461, 56, 20, "<b>0..1:N</b>", fill="#F0FDF4", stroke="#0F766E", sw=0.8, font_size=13, font_color="#0F766E", arc=4)
-    d.edge(t_promo, t_red, "1:N", ex=1, ey=0.5, nx=0, ny=0.5, start_arrow="ERmandOne", end_arrow="ERzeroToMany", stroke="#7C3AED", oy=-12)
-    d.edge(t_bill, t_red, "1:N", ex=0.15, ey=1, nx=0.72, ny=0, pts=[(536, 628), (465, 628)], start_arrow="ERmandOne", end_arrow="ERzeroToMany", stroke="#6D28D9", ox=24)
-
-    # Concise FK summary note cleanly right of classes->essays wire (x=98..384, spacious 104px height -> ZERO clipping!)
     d.note(
-        98,
-        346,
-        286,
-        106,
+        52,
+        182,
+        322,
+        102,
         t(
-            "<b>Other 1:N FKs from 1. users:</b><br/>classes (teacher_id), class_memberships,<br/>billing_transactions, promo_codes,<br/>promo_redemptions · DELETE /users/me",
-            "<b>Khóa ngoại 1:N khác từ 1. users:</b><br/>classes (teacher_id), class_memberships,<br/>billing_transactions, promo_codes,<br/>promo_redemptions · DELETE /users/me",
+            "<b>OWASP &amp; Law 91 Erasure (0014):</b><br/>SHA-256 session hashes; revocable share<br/>links; security_audit_events; erasure<br/>anonymizes reviewed/class essays",
+            "<b>Bảo mật OWASP &amp; Luật 91 (0014):</b><br/>Băm SHA-256 phiên; liên kết chia sẻ thu hồi;<br/>security_audit_events; xóa tài khoản ẩn<br/>danh bài lớp học &amp; bài đã thẩm định",
         ),
     )
 
-    # Band 4: Offline Tier-0 Retrieval Stores (aligned with Ch. 4 & Ch. 5: 87.6 ms mean < 100 ms!)
-    d.box(24, 782, 784, 118, "", fill="#EFF6FF", stroke="#1D4ED8", sw=1.4)
-    d.text(32, 786, 768, 22, t("Offline Tier-0 Retrieval Stores (Separate Read-Only Artifacts — Outside app.db)", "Kho truy hồi ngoại tuyến Tầng 0 (Tách biệt chỉ đọc — Ngoài app.db)"), font_size=13, font_color="#1E3A8A", bold=True, align="left")
+    # Band 2: Identity, Auth & OWASP Security Hardening (6 ORM tables; 28 px left margin + labeled 1:N corridor!)
+    d.box(28, 308, 792, 266, "", fill="#F8FAFC", stroke="#1E3A8A", sw=1.4, dashed=1)
+    d.text(44, 312, 766, 22, t("app.db — Band 2: Identity, Auth &amp; OWASP Security Ledger (6 Tables)", "app.db — Khối 2: Định danh, Xác thực &amp; Sổ kiểm toán OWASP (6 bảng)"), font_size=13, font_color="#1E3A8A", bold=True, align="left")
+
+    t_users = d.erd_table(56, 342, 222, "6. users", ["<b>PK</b> id · username/email (UQ)", "role · can_override_verdicts", "plan_tier · quota_reset_at", "privacy_consented_at"], hdr_fill="#1E3A8A", stroke="#1E3A8A")
+    t_sess = d.erd_table(324, 342, 146, "7. sessions", ["<b>PK</b> id · <b>FK</b> user_id", "token (SHA-256)", "expires_at"], hdr_fill="#1D4ED8", stroke="#1D4ED8")
+    t_auth = d.erd_table(486, 342, 154, "8. auth_tokens", ["<b>PK</b> id · <b>FK</b> user_id", "token_hash (UQ)", "token_type · used_at"], hdr_fill="#1D4ED8", stroke="#1D4ED8")
+    d.erd_table(656, 342, 150, "9. api_keys", ["<b>PK</b> id · <b>FK</b> user_id", "key_hash (UQ)", "is_active · expires_at"], hdr_fill="#1D4ED8", stroke="#1D4ED8")
+
+    d.erd_table(324, 480, 232, "10. security_audit_events", [t("<b>PK</b> id · actor_id (no FK)", "<b>PK</b> id · actor_id (không FK)"), "action · ip_address · created_at"], hdr_fill="#0F172A", stroke="#0F172A")
+    d.erd_table(574, 480, 232, "11. essay_share_tokens", ["<b>PK</b> id · <b>FK</b> essay_id · created_by", "token_hash (UQ) · revoked_at"], hdr_fill="#0F172A", stroke="#0F172A")
+
+    # Straight 0.0-px horizontal edge between t_users (h=106 -> 342+40=382) and t_sess (h=88 -> 342+40=382)!
+    d.edge(t_users, t_sess, "1:N", ex=1, ey=0.38, nx=0, ny=0.455, orth=False, start_arrow="ERmandOne", end_arrow="ERzeroToMany", stroke="#1D4ED8", oy=-12)
+    # Clean open corridor at y=464 (16px below t_users bottom=448, 16px above t_sec top=480) — labeled 1:N!
+    d.edge(t_users, t_auth, "1:N", ex=0.88, ey=1, nx=0.5, ny=1, pts=[(251, 464), (563, 464)], start_arrow="ERmandOne", end_arrow="ERzeroToMany", stroke="#1D4ED8", oy=-12)
+
+    d.box(
+        48,
+        484,
+        248,
+        62,
+        t("<b>OWASP Forensic Survival:</b><br/>security_audit_events has no FK<br/>to users (survives account erasure)", "<b>Lưu vết pháp y OWASP:</b><br/>security_audit_events không có FK<br/>tới users (bền vững khi xóa tài khoản)"),
+        fill="#FEF2F2",
+        stroke="#DC2626",
+        sw=1.1,
+        font_size=13,
+        font_color="#7F1D1D",
+        align="left",
+        extra="spacingLeft=6;",
+    )
+
+    # Left corridor users (1:N) -> essays cleanly outside Band 1 & Band 2 borders
+    d.edge(t_users, t_essays, "", ex=0, ey=0.45, nx=0, ny=0.5, pts=[(14, 390), (14, 96)], start_arrow="ERmandOne", end_arrow="ERzeroToMany", stroke="#047857")
+    d.box(2, 238, 34, 20, "<b>1:N</b>", fill="#F0FDF4", stroke="#047857", sw=0.8, font_size=13, font_color="#065F46", arc=4)
+
+    # Band 3: Auxiliary Academic Portal, Quota & Migrations (7 ORM tables → 18 TOTAL)
+    d.box(32, 588, 788, 166, "", fill="#FAF5FF", stroke="#64748B", sw=1.3, dashed=1)
+    d.text(44, 592, 766, 22, t("app.db — Band 3: Auxiliary Classrooms, Quota/Billing &amp; Migrations (7 Tables → 18 ORM Tables Total)", "app.db — Khối 3: Phụ trợ Lớp học, Hạn mức/Gói &amp; Di trú (7 bảng → Tổng 18 bảng ORM)"), font_size=13, font_color="#334155", bold=True, align="left")
+
+    t_cls = d.erd_table(48, 622, 148, "12. classes", ["<b>PK</b> id · <b>FK</b> teacher_id", "name · join_code (UQ)", "created_at"], hdr_fill="#0F766E", stroke="#0F766E")
+    t_mem = d.erd_table(234, 622, 162, "13. class_memberships", ["<b>PK</b> id · <b>FK</b> class_id", "<b>FK</b> student_id", "joined_at"], hdr_fill="#0F766E", stroke="#0F766E")
+    d.erd_table(
+        412,
+        622,
+        208,
+        t("14–17. Quota / Billing (4)", "14–17. Hạn mức / Gói (4)"),
+        ["billing_transactions", "promo_codes · redemptions", "processed_stripe_events"],
+        hdr_fill="#64748B",
+        stroke="#64748B",
+    )
+    d.erd_table(634, 622, 172, "18. schema_migrations", ["<b>PK</b> version (0001..0014)", "name · execution_ms", "checksum (SHA-256)"], hdr_fill="#475569", stroke="#475569")
+
+    d.edge(t_cls, t_mem, "1:N", ex=1, ey=0.5, nx=0, ny=0.5, start_arrow="ERmandOne", end_arrow="ERzeroToMany", stroke="#0F766E", oy=-12)
+
+    # Band 4: Offline Tier-0 Retrieval Stores
+    d.box(32, 768, 788, 158, "", fill="#EFF6FF", stroke="#1D4ED8", sw=1.4)
+    d.text(44, 772, 766, 22, t("Offline Tier-0 Retrieval Stores (Separate Read-Only Artifacts — Outside app.db)", "Kho truy hồi ngoại tuyến Tầng 0 (Tách biệt chỉ đọc — Ngoài app.db)"), font_size=13, font_color="#1E3A8A", bold=True, align="left")
 
     d.cylinder(
-        36,
-        814,
+        48,
+        804,
         374,
-        76,
-        t("<b>local_papers.db</b> (SQLite FTS5 BM25)<br/>129,137 records (98.42% ACL) · 87.6 ms mean", "<b>local_papers.db</b> (SQLite FTS5 BM25)<br/>129,137 bản ghi (98.42% ACL) · TB 87.6 ms"),
+        92,
+        t("<b>local_papers.db</b> (SQLite FTS5 BM25)<br/>129,137 eval snapshot (98.42% ACL)<br/>499/500 recall · 87.6 ms mean", "<b>local_papers.db</b> (SQLite FTS5 BM25)<br/>129,137 bản ghi mốc đánh giá (98.42% ACL)<br/>Độ phủ 499/500 · TB 87.6 ms"),
         fill="#DCFCE7",
         stroke="#047857",
         size=8,
     )
-    d.icon("sqlite", 44, 840, 26, 26)
-    d.icon("acl", 376, 840, 26, 26)
+    d.icon("sqlite", 56, 836, 26, 26)
+    d.icon("acl", 388, 836, 26, 26)
 
     d.card(
-        426,
-        816,
-        370,
-        72,
-        t("In-Memory _KNOWN_PAPERS (Python Dict)", "Từ điển bộ nhớ _KNOWN_PAPERS (Python Dict)"),
-        t("101 foundational CS/AI/Law entries · &lt;1 ms<br/>Non-DB static memory structure (not SQLite)", "101 công trình kinh điển KHMT/Luật · &lt;1 ms<br/>Cấu trúc bộ nhớ tĩnh (không phải CSDL)"),
+        438,
+        808,
+        368,
+        84,
+        t("Curated Classics Cache (In-Memory)", "Bộ đệm kinh điển (Trong bộ nhớ)"),
+        t("101 foundational CS / AI / NLP entries · &lt;1 ms<br/>Static read-only lookup (separate from SQLite)", "101 công trình kinh điển CS / AI / NLP · &lt;1 ms<br/>Bảng tra cứu tĩnh chỉ đọc (ngoài SQLite)"),
         icon_key="python",
         fill="#FFFFFF",
         stroke="#1D4ED8",
@@ -979,8 +996,8 @@ def build_fig3_3(vn: bool) -> DiagramBuilder:
 
 
 def build_fig3_4(vn: bool) -> DiagramBuilder:
-    """True UML 2.5 Deployment Diagram: exact docker-compose names (integrity-web, essay-check-grobid), volumes, clean SSRF vs Payments."""
-    d = DiagramBuilder("p34", "fig3_4_deployment", 820, 742)
+    """True UML 2.5 Deployment Diagram: CSP/HSTS/read_only/cap_drop:ALL badges, wide left gutter beside grobid, full VN."""
+    d = DiagramBuilder("p34", "fig3_4_deployment", 836, 756)
     def t(en: str, vi: str) -> str:
         return vi if vn else en
 
@@ -990,43 +1007,43 @@ def build_fig3_4(vn: bool) -> DiagramBuilder:
     d.icon("tls", 70, 218, 28, 28)
     d.text(30, 254, 124, 60, t("HTTPS TLS 1.2/1.3<br/>fetch() Stream SSE", "HTTPS TLS 1.2/1.3<br/>fetch() Stream SSE"), font_size=13, align="left")
 
-    # 2. Center Host Cube: Docker Engine on GCE (essay-check-net bridge)
+    # 2. Center Host Cube: Docker Engine on GCE (frontend-net / backend-net internal, wide left gutter for ./data line)
     d.cube(
-        208,
+        202,
         12,
-        400,
-        718,
-        t("«executionEnvironment» Docker Host\n(GCE · 2 vCPU · 5.8 GiB · essay-check-net)", "«executionEnvironment» Máy chủ Docker\n(GCE · 2 vCPU · 5.8 GiB · essay-check-net)"),
+        420,
+        732,
+        t("«executionEnvironment» Docker Host\n(GCE · 2 vCPU · 5.8 GiB · frontend/backend-net)", "«executionEnvironment» Máy chủ Docker\n(GCE · 2 vCPU · 5.8 GiB · frontend/backend-net)"),
         fill="#F8FAFC",
         stroke="#0F172A",
         sw=1.8,
     )
-    d.icon("docker", 560, 34, 32, 32)
+    d.icon("docker", 574, 34, 32, 32)
 
-    # Container 1: integrity-web (exact docker-compose service name!)
-    n_web = d.cube(228, 84, 360, 108, "«container» integrity-web (Nginx 1.27 + SPA)", fill="#ECFEFF", stroke="#0E7490")
-    d.icon("nginx", 248, 126, 26, 26)
-    d.icon("react", 280, 126, 26, 26)
-    d.icon("letsencrypt", 312, 126, 26, 26)
-    d.text(346, 122, 232, 62, t("Ports :80/:443 TLS · Leaky-bucket<br/>proxy_buffering off → :8000", "Cổng :80/:443 TLS · Leaky-bucket<br/>proxy_buffering off → :8000"), font_size=13, align="left")
+    # Container 1: integrity-web (with CSP · HSTS · read_only badges matching caption!)
+    n_web = d.cube(242, 84, 360, 114, "«container» integrity-web (Nginx 1.27 + SPA)", fill="#ECFEFF", stroke="#0E7490")
+    d.icon("nginx", 262, 124, 26, 26)
+    d.icon("react", 294, 124, 26, 26)
+    d.icon("letsencrypt", 326, 124, 26, 26)
+    d.text(358, 120, 234, 72, t("Ports :80/:443 TLS · read_only<br/>CSP · HSTS · X-Request-ID<br/>proxy_buffering off → :8000", "Cổng :80/:443 TLS · read_only<br/>CSP · HSTS · X-Request-ID<br/>proxy_buffering off → :8000"), font_size=13, align="left")
 
-    # Container 2: integrity-api (FastAPI + internal SSRF Guard)
-    n_api = d.cube(228, 218, 360, 236, "«container» integrity-api (FastAPI)", fill="#F0FDF4", stroke="#047857")
-    d.icon("fastapi", 248, 260, 26, 26)
-    d.icon("python", 280, 260, 26, 26)
-    d.icon("onnx", 312, 260, 26, 26)
+    # Container 2: integrity-api (with cap_drop: ALL · read_only · internal SSRF Guard)
+    n_api = d.cube(242, 224, 360, 240, "«container» integrity-api (FastAPI)", fill="#F0FDF4", stroke="#047857")
+    d.icon("fastapi", 262, 264, 26, 26)
+    d.icon("python", 294, 264, 26, 26)
+    d.icon("onnx", 326, 264, 26, 26)
     d.text(
-        346,
-        254,
-        232,
-        78,
-        t("Uvicorn --workers 1 · :8000<br/>(prod 127.0.0.1:8000) · ≤2 jobs<br/>ONNX SBERT · X-Accel-Buffering", "Uvicorn --workers 1 · :8000<br/>(prod 127.0.0.1:8000) · ≤2 việc<br/>ONNX SBERT · X-Accel-Buffering"),
+        358,
+        258,
+        234,
+        82,
+        t("Uvicorn --workers 1 · :8000<br/>cap_drop: ALL · read_only<br/>≤2 jobs · ONNX SBERT · SSE", "Uvicorn --workers 1 · :8000<br/>cap_drop: ALL · read_only<br/>≤2 việc · ONNX SBERT · SSE"),
         font_size=13,
         align="left",
     )
     n_ssrf = d.card(
-        248,
-        344,
+        262,
+        352,
         322,
         98,
         t("Pinned-IP SSRF Egress Guard", "Lớp chặn SSRF ghim IP đầu ra"),
@@ -1038,51 +1055,52 @@ def build_fig3_4(vn: bool) -> DiagramBuilder:
         title_color="#991B1B",
     )
 
-    # Container 3: essay-check-grobid (exact service name, NO worker_only!)
-    n_grob = d.cube(228, 480, 360, 134, "«container» essay-check-grobid (0.9.1-crf)", fill="#FFFBEB", stroke="#B45309")
-    d.icon("tei", 248, 522, 26, 26)
-    d.icon("java_duke", 280, 522, 26, 26)
+    # Container 3: essay-check-grobid (left edge x=242 -> 26 px clear gutter from ./data dashed drop at x=216!)
+    n_grob = d.cube(242, 490, 360, 134, "«container» essay-check-grobid (0.9.1-crf)", fill="#FFFBEB", stroke="#B45309")
+    d.icon("tei", 262, 532, 26, 26)
+    d.icon("java_duke", 294, 532, 26, 26)
     d.text(
-        314,
-        516,
+        328,
+        526,
         262,
         90,
-        t("Bind 127.0.0.1:8070 (prod) · <b>4 GiB</b><br/><b>-Xmx768m</b> · ~3.1 GiB Wapiti CRF<br/>modelPreload=true · pdfalto=1024 MB<br/>concurrency=2 · 0 B swap", "Cổng 127.0.0.1:8070 (prod) · <b>4 GiB</b><br/><b>-Xmx768m</b> · ~3.1 GiB Wapiti CRF<br/>modelPreload=true · pdfalto=1024 MB<br/>concurrency=2 · 0 B swap"),
+        t("Internal backend-net :8070 · <b>4 GiB</b><br/><b>-Xmx768m</b> · ~3.1 GiB Wapiti CRF<br/>modelPreload=true · pdfalto=1024 MB<br/>concurrency=2 · 0 B swap", "Nội bộ backend-net :8070 · <b>4 GiB</b><br/><b>-Xmx768m</b> · ~3.1 GiB Wapiti CRF<br/>modelPreload=true · pdfalto=1024 MB<br/>concurrency=2 · 0 B swap"),
         font_size=13,
         align="left",
     )
 
-    # Persistent Volumes Row inside Docker Host (icon cleanly clear of «artifact» guillemet in EN & VN!)
-    v_sql = d.cylinder(224, 634, 232, 78, t("<b>«artifact» ./data Volume</b><br/>app.db (WAL) + local_papers.db", "<b>«artifact» Phân vùng ./data</b><br/>app.db (WAL) + local_papers.db"), fill="#DCFCE7", stroke="#047857", size=8, extra="spacingLeft=22;")
-    d.icon("sqlite", 230, 665, 20, 20)
-    v_gcache = d.cylinder(464, 634, 126, 78, t("<b>grobid-cache</b><br/>TEI XML Cache", "<b>grobid-cache</b><br/>Đệm TEI XML"), fill="#FEF3C7", stroke="#B45309", size=8)
+    # Persistent Volumes Row inside Docker Host
+    v_sql = d.cylinder(238, 646, 232, 78, t("<b>«artifact» ./data Volume</b><br/>app.db (WAL) + local_papers.db", "<b>«artifact» Phân vùng ./data</b><br/>app.db (WAL) + local_papers.db"), fill="#DCFCE7", stroke="#047857", size=8, extra="spacingLeft=22;")
+    d.icon("sqlite", 244, 677, 20, 20)
+    d.cylinder(478, 646, 126, 78, t("<b>grobid-cache</b><br/>TEI XML Cache", "<b>grobid-cache</b><br/>Đệm TEI XML"), fill="#FEF3C7", stroke="#B45309", size=8)
 
     # 3. Right External Services
-    ex_apis = d.cube(646, 232, 164, 236, t("«external»\n15+ APIs &amp; URLs", "«external»\n15+ API &amp; URL"), fill="#EFF6FF", stroke="#1D4ED8")
+    ex_apis = d.cube(660, 236, 166, 236, t("«external»\n15+ APIs &amp; URLs", "«external»\n15+ API &amp; URL"), fill="#EFF6FF", stroke="#1D4ED8")
     for idx_i, ik in enumerate(["crossref", "openalex", "arxiv", "dblp", "epmc", "wayback"]):
         row, col = divmod(idx_i, 3)
-        d.icon(ik, 666 + col * 42, 300 + row * 38, 26, 26)
-    d.text(666, 384, 140, 74, t("Crossref, OpenAlex,<br/>arXiv, DBLP, EPMC,<br/>Wayback &amp; Cited URLs", "Crossref, OpenAlex,<br/>arXiv, DBLP, EPMC,<br/>Wayback &amp; URL nguồn"), font_size=13, align="left")
+        d.icon(ik, 680 + col * 42, 304 + row * 38, 26, 26)
+    d.text(680, 388, 140, 74, t("Crossref, OpenAlex,<br/>arXiv, DBLP, EPMC,<br/>Wayback &amp; Cited URLs", "Crossref, OpenAlex,<br/>arXiv, DBLP, EPMC,<br/>Wayback &amp; URL nguồn"), font_size=13, align="left")
 
-    ex_pay = d.cube(646, 510, 164, 132, t("«external»\nPayments", "«external»\nThanh toán"), fill="#F5F3FF", stroke="#6D28D9")
-    d.icon("payment", 666, 574, 26, 26)
-    d.text(698, 566, 102, 66, "Stripe REST\nVNPay\nHMAC-SHA512", font_size=13, align="left")
+    ex_pay = d.cube(660, 520, 166, 130, t("«external»\nAux. Gateways", "«external»\nCổng phụ trợ"), fill="#F8FAFC", stroke="#64748B")
+    d.icon("payment", 680, 590, 24, 24)
+    d.text(710, 584, 108, 60, t("OAuth2 · SMTP\nStripe / VNPay\n(optional)", "OAuth2 · SMTP\nStripe / VNPay\n(tùy chọn)"), font_size=13, align="left")
 
-    # Clean Non-Colliding Connections + Opaque Pill Labels Clear of 3D Walls!
-    d.edge(c_cli, n_web, "", ex=1, ey=0.35, nx=0, ny=0.5, pts=[(186, 211), (186, 138)], stroke="#0E7490", sw=1.7)
+    # Clean Non-Colliding Connections + Zero Slant + Zero Crossing!
+    d.edge(c_cli, n_web, "", ex=1, ey=0.35, nx=0, ny=0.5, pts=[(184, 211), (184, 141)], stroke="#0E7490", sw=1.7)
     d.box(100, 112, 102, 22, "<b>HTTPS / SSE</b>", fill="#FFFFFF", stroke="#0E7490", sw=0.9, font_size=13, font_color="#0E7490", arc=4)
 
     d.edge(n_web, n_api, "HTTP :8000", ex=0.5, ey=1, nx=0.5, ny=0, orth=False, stroke="#047857", ox=50, bold=True)
     d.edge(n_api, n_grob, "TEI :8070", ex=0.5, ey=1, nx=0.5, ny=0, orth=False, stroke="#B45309", ox=48, bold=True)
-    d.edge(n_api, v_sql, "", ex=0.04, ey=0.95, nx=0.1, ny=0, pts=[(218, 442), (218, 624), (249, 624)], dashed=1, stroke="#047857", sw=1.2)
-    d.edge(n_grob, v_gcache, "", ex=0.82, ey=1, nx=0.5, ny=0, orth=False, dashed=1, stroke="#B45309", sw=1.2)
+    d.edge(n_api, v_sql, "", ex=0.0, ey=0.90, nx=0.1, ny=0, pts=[(216, 440), (216, 636), (261, 636)], dashed=1, stroke="#047857", sw=1.2)
+    # Strictly vertical drop from n_grob to v_gcache center (478+63=541) -> 0.00 px slant!
+    d.edge(None, None, "", src_pt=(541, 624), dst_pt=(541, 646), orth=False, dashed=1, stroke="#B45309", sw=1.2)
 
-    # SSRF Guard -> 15+ APIs & Untrusted URLs; integrity-api DIRECTLY -> Payments (purple wire at x=636 clears red pill!)
+    # SSRF Guard -> 15+ APIs & Untrusted URLs; integrity-api bottom-right -> Aux Gateways
     d.edge(n_ssrf, ex_apis, "", ex=1, ey=0.5, nx=0, ny=0.68, stroke="#DC2626", sw=1.7)
-    d.box(576, 368, 54, 22, "<b>HTTPS</b>", fill="#FFFFFF", stroke="#DC2626", sw=0.9, font_size=13, font_color="#991B1B", arc=4)
+    d.box(592, 376, 54, 22, "<b>HTTPS</b>", fill="#FFFFFF", stroke="#DC2626", sw=0.9, font_size=13, font_color="#991B1B", arc=4)
 
-    d.edge(n_api, ex_pay, "", ex=1, ey=0.25, nx=0, ny=0.5, pts=[(636, 277), (636, 576)], stroke="#6D28D9", sw=1.6)
-    d.box(576, 546, 54, 22, "<b>HTTPS</b>", fill="#FFFFFF", stroke="#6D28D9", sw=0.9, font_size=13, font_color="#5B21B6", arc=4)
+    d.edge(n_api, ex_pay, "", ex=1, ey=0.96, nx=0, ny=0.5, pts=[(636, 454), (636, 585)], stroke="#64748B", sw=1.4)
+    d.box(592, 554, 54, 22, "<b>HTTPS</b>", fill="#FFFFFF", stroke="#64748B", sw=0.9, font_size=13, font_color="#334155", arc=4)
     return d
 
 
@@ -1109,9 +1127,9 @@ def build_fig4_1(vn: bool) -> DiagramBuilder:
     p1_box = d.box(16, 94, 780, 178, "", fill="#F8FAFC", stroke="#2563EB", sw=1.3, dashed=1)
     d.text(28, 98, 756, 22, t("Phase I: Ingestion, Structural Linking &amp; Multi-Registry Retrieval (Layers 1–4)", "Giai đoạn I: Trích xuất, Liên kết cấu trúc &amp; Truy hồi đa nguồn (Tầng 1–4)"), font_size=13, font_color="#1E3A8A", bold=True, align="left")
 
-    l1 = d.card(26, 130, 174, 128, t("L1. Parsing", "T1. Trích xuất"), t("GROBID TEI +<br/>PyMuPDF + OCR<br/>12 Formats · TOC filter", "GROBID TEI +<br/>PyMuPDF + OCR<br/>12 chuẩn · Lọc mục lục"), icon_key="tei", fill="#FFFFFF", stroke="#1D4ED8", title_color="#1E3A8A")
-    l2 = d.card(220, 130, 174, 128, t("L2. Merging", "T2. Hợp nhất"), t("Donor URL repair,<br/>NFC Unicode &amp;<br/>style consensus", "Sửa URL, chuẩn NFC<br/>&amp; đồng thuận chuẩn<br/>trích dẫn"), icon_key="merge", fill="#FFFFFF", stroke="#1D4ED8", title_color="#1E3A8A")
-    l3 = d.card(414, 130, 174, 128, t("L3. Linking", "T3. Liên kết"), t("Bidirectional 7-tier<br/>cascade (tei_link<br/>.. no_keys)", "Liên kết hai chiều<br/>7 bậc (tei_link<br/>.. no_keys)"), icon_key="link", fill="#FFFFFF", stroke="#1D4ED8", title_color="#1E3A8A")
+    l1 = d.card(26, 130, 174, 128, t("L1. Parsing", "T1. Trích xuất"), t("GROBID TEI + PyMuPDF<br/>12 formats · NFC<br/>&amp; Donor URL repair", "GROBID TEI + PyMuPDF<br/>12 chuẩn · NFC &amp;<br/>Sửa URL / Lọc mục lục"), icon_key="tei", fill="#FFFFFF", stroke="#1D4ED8", title_color="#1E3A8A")
+    l2 = d.card(220, 130, 174, 128, t("L2. Merging", "T2. Hợp nhất"), t("Work-level dedup.,<br/>canonical grouping<br/>&amp; citation union", "Khử trùng lặp công<br/>trình, gom nhóm &amp;<br/>hợp nhất trích dẫn"), icon_key="merge", fill="#FFFFFF", stroke="#1D4ED8", title_color="#1E3A8A")
+    l3 = d.card(414, 130, 174, 128, t("L3. Linking", "T3. Liên kết"), t("Bidirectional 7-tier<br/>cascade (tei_link<br/>→ no_keys)", "Liên kết hai chiều<br/>7 bậc (tei_link<br/>→ no_keys)"), icon_key="link", fill="#FFFFFF", stroke="#1D4ED8", title_color="#1E3A8A")
     l4 = d.card(608, 130, 174, 128, t("L4. Retrieval", "T4. Truy hồi"), t("Tier 0–3 (15+ APIs),<br/>SSRF Link/Wayback<br/>&amp; Abstract Enrich", "Tầng 0–3 (15+ API),<br/>SSRF/Wayback &amp;<br/>Bổ sung tóm tắt"), icon_key="globe", fill="#FFFFFF", stroke="#047857", title_color="#065F46")
 
     # Input enters TOP of Phase I container cleanly at x=406 (zero slicing of "Phase I:" title!)
@@ -1123,8 +1141,8 @@ def build_fig4_1(vn: bool) -> DiagramBuilder:
     d.box(16, 326, 780, 224, "", fill="#F0FDF4", stroke="#059669", sw=1.3, dashed=1)
     d.text(28, 330, 756, 22, t("Phase II: Multimodal Matching, Neuro-Symbolic Verification, Scoring &amp; Delivery (Layers 5–8)", "Giai đoạn II: So khớp đa phương thức, Kiểm chứng Nơ-ron–Ký hiệu &amp; Giao diện (Tầng 5–8)"), font_size=13, font_color="#065F46", bold=True, align="left")
 
-    l5 = d.card(26, 376, 168, 156, t("L5. Matching", "T5. So khớp"), t("RapidFuzz + SBERT<br/>Author 1-1 + Venue<br/>+ Context &amp; VI↔EN<br/>→ <b>MatchFeatures</b>", "RapidFuzz + SBERT<br/>Tác giả + Nơi công bố<br/>+ Ngữ cảnh &amp; VI↔EN<br/>→ <b>MatchFeatures</b>"), icon_key="neural", fill="#FFFFFF", stroke="#059669", title_color="#065F46")
-    l6 = d.card(236, 376, 174, 156, t("L6. Verify", "T6. Kiểm chứng"), t("68 Symbolic Rules<br/>+ 16D MLR (α=0.72)<br/>+ Platt Calibration<br/>→ <b>CitationVerdict</b>", "68 Luật ký hiệu<br/>+ 16D MLR (α=0.72)<br/>+ Hiệu chỉnh Platt<br/>→ <b>Phán quyết</b>"), icon_key="scale", fill="#FFFFFF", stroke="#B45309", title_color="#92400E")
+    l5 = d.card(26, 376, 174, 156, t("L5. Matching", "T5. So khớp"), t("RapidFuzz + SBERT<br/>Author 1-1 + Venue<br/>+ Context &amp; VI↔EN<br/>→ <b>MatchFeatures</b>", "RapidFuzz + SBERT<br/>Tác giả + Xuất bản<br/>+ Ngữ cảnh VI↔EN<br/>→ <b>MatchFeatures</b>"), icon_key="neural", fill="#FFFFFF", stroke="#059669", title_color="#065F46")
+    l6 = d.card(236, 376, 174, 156, t("L6. Verify", "T6. Kiểm chứng"), t("68 Symbolic Rules<br/>+ 16D MLR (α∈{.72,.90})<br/>+ Platt Calibration<br/>→ <b>CitationVerdict</b>", "68 Luật ký hiệu<br/>+ 16D MLR (α∈{.72,.90})<br/>+ Hiệu chỉnh Platt<br/>→ <b>Phán quyết</b>"), icon_key="scale", fill="#FFFFFF", stroke="#B45309", title_color="#92400E")
     l7 = d.card(436, 376, 166, 156, t("L7. CIS &amp; Fix", "T7. CIS &amp; Sửa"), t("5-Component Rubric<br/><b>CIS [0–100]</b> +<br/>BibTeX / DOCX<br/>Auto-Repair", "5 thành phần điểm<br/><b>CIS [0–100]</b> +<br/>Tự chuẩn hóa<br/>BibTeX / DOCX"), icon_key="cis_clean", fill="#FFFFFF", stroke="#1D4ED8", title_color="#1E3A8A")
     l8 = d.card(626, 376, 156, 156, t("L8. API &amp; UI", "T8. API &amp; UI"), t("FastAPI REST +<br/>ReadableStream<br/>SSE + React 18<br/>(EN / VI)", "FastAPI REST +<br/>ReadableStream<br/>SSE + React 18<br/>(EN / VI)"), icon_key="fastapi", fill="#FFFFFF", stroke="#0E7490", title_color="#0E7490")
 
@@ -1204,9 +1222,9 @@ def build_fig4_2(vn: bool) -> DiagramBuilder:
     c11 = d.card(
         18,
         372,
-        430,
+        436,
         106,
-        t("11 CitationFormat Implementations (Priority 100 → 70)", "11 triển khai giao thức CitationFormat (Ưu tiên 100 → 70)"),
+        t("11 CitationFormat Modules (Priority 100→70)", "11 bộ tách CitationFormat (Ưu tiên 100→70)"),
         t("APA (100), IEEE (90), ACM (88), Harvard (85), Vancouver (80),<br/>Nature (78), CSE (77), ACS (76), AMA (75), Chicago (70),<br/>MLA (70) — Dominant StyleDetector voting", "APA (100), IEEE (90), ACM (88), Harvard (85), Vancouver (80),<br/>Nature (78), CSE (77), ACS (76), AMA (75), Chicago (70),<br/>MLA (70) — Bỏ phiếu chuẩn chủ đạo StyleDetector"),
         icon_key="python",
         fill="#FFFFFF",
@@ -1220,19 +1238,19 @@ def build_fig4_2(vn: bool) -> DiagramBuilder:
         296,
         106,
         t("VN Legal Helper (Dedicated)", "Bộ tách văn bản Luật VN (Riêng)"),
-        t("parse_vn_legal_reference():<br/>Luật, Nghị định, Thông tư,<br/>Quyết định + issuing authority", "parse_vn_legal_reference():<br/>Luật, Nghị định, Thông tư,<br/>Quyết định + cơ quan ban hành"),
+        t("VN Statutory Parser:<br/>Luật, Nghị định, Thông tư,<br/>Quyết định + issuing authority", "Bộ tách pháp quy VN:<br/>Luật, Nghị định, Thông tư,<br/>Quyết định + cơ quan ban hành"),
         icon_key="scale",
         fill="#FEF3C7",
         stroke="#B45309",
         sw=1.5,
         title_color="#92400E",
     )
-    d.edge(mrg, c11, "", ex=0.3, ey=1, nx=0.5, ny=0, pts=[(261, 350), (233, 350)], stroke="#1D4ED8")
+    d.edge(mrg, c11, "", ex=0.3, ey=1, nx=0.5, ny=0, pts=[(261, 350), (236, 350)], stroke="#1D4ED8")
     d.edge(mrg, vnl, "", ex=0.75, ey=1, nx=0.5, ny=0, pts=[(551, 350), (614, 350)], stroke="#B45309")
 
-    out = d.box(96, 506, 588, 44, t("<b>Output:</b> Structured Inline Citations[] + ReferenceList[] + StyleProfile → Layer 3 Linking", "<b>Đầu ra:</b> Trích dẫn nội văn[] + Danh mục tham khảo[] + StyleProfile → Tầng 3 Liên kết"), fill="#DCFCE7", stroke="#047857", sw=1.5, font_size=13)
-    d.edge(c11, out, "", ex=0.5, ey=1, nx=0.35, ny=0, pts=[(233, 492), (302, 492)], stroke="#047857")
-    d.edge(vnl, out, "", ex=0.5, ey=1, nx=0.75, ny=0, pts=[(614, 492), (537, 492)], stroke="#047857")
+    out = d.box(68, 506, 644, 44, t("<b>Output:</b> Structured Inline[] + ReferenceList[] + StyleProfile → Layer 2 Merging &amp; Layer 3 Linking", "<b>Đầu ra:</b> Trích dẫn nội văn[] + Danh mục[] + StyleProfile → Tầng 2 Hợp nhất &amp; Tầng 3 Liên kết"), fill="#DCFCE7", stroke="#047857", sw=1.5, font_size=13)
+    d.edge(c11, out, "", ex=0.5, ey=1, nx=0.35, ny=0, pts=[(236, 492), (293, 492)], stroke="#047857")
+    d.edge(vnl, out, "", ex=0.5, ey=1, nx=0.75, ny=0, pts=[(614, 492), (551, 492)], stroke="#047857")
     return d
 
 
@@ -1310,9 +1328,9 @@ def build_fig4_3(vn: bool) -> DiagramBuilder:
     o_un = d.box(558, 574, 226, 88, t("<b>Bib-Side Issues (2)</b><br/>uncited_reference<br/>duplicate_reference → s_link", "<b>Lỗi danh mục (2)</b><br/>uncited_reference<br/>duplicate_reference → s_link"), fill="#FEE2E2", stroke="#DC2626", sw=1.5, font_size=13)
 
     d.edge(None, o_ok, "", src_pt=(18, 558), nx=0.22, ny=0, pts=[(66, 558)], stroke="#047857", sw=1.6)
-    d.edge(step_ids[6], o_or, "", ex=0.5, ey=1, nx=0.5, ny=0, pts=[(296, 548), (394, 548)], stroke="#B45309", sw=1.5)
-    d.edge(step_ids[6], o_un, "", ex=0.85, ey=1, nx=0.5, ny=0, pts=[(472, 540), (671, 540)], stroke="#DC2626", sw=1.5)
-    d.edge(man, o_ok, "", ex=0.5, ey=1, nx=0.85, ny=0, pts=[(678, 558), (199, 558)], dashed=1, stroke="#CA8A04", sw=1.4)
+    d.edge(step_ids[6], o_or, "", ex=0.5, ey=1, nx=0.5, ny=0, pts=[(296, 558), (394, 558)], stroke="#B45309", sw=1.5)
+    d.edge(step_ids[6], o_un, "", ex=0.85, ey=1, nx=0.5, ny=0, pts=[(472, 546), (671, 546)], stroke="#DC2626", sw=1.5)
+    d.edge(man, o_ok, "", ex=0.5, ey=1, nx=0.85, ny=0, pts=[(678, 532), (199, 532)], dashed=1, stroke="#CA8A04", sw=1.4)
     return d
 
 
@@ -1339,10 +1357,10 @@ def build_fig4_4(vn: bool) -> DiagramBuilder:
     t0 = d.box(18, 96, 530, 108, "", fill="#ECFDF5", stroke="#047857", sw=1.5)
     d.text(28, 100, 510, 24, t("Tier 0: Sub-100 ms Offline Index (87.6 ms mean · Zero Network)", "Tầng 0: Chỉ mục ngoại tuyến &lt;100 ms (TB 87.6 ms · Không cần mạng)"), font_size=14, font_color="#065F46", bold=True, align="left")
     d.card(30, 128, 258, 66, "local_papers.db (FTS5)", t("129,137 records · 98.42% ACL", "129,137 bài · 98.42% ACL"), icon_key="acl", fill="#FFFFFF", stroke="#047857", title_color="#065F46")
-    d.card(300, 128, 236, 66, "_KNOWN_PAPERS (RAM)", t("101 classics · &lt;1 ms", "101 bài kinh điển · &lt;1 ms"), icon_key="python", fill="#FFFFFF", stroke="#047857", title_color="#065F46")
+    d.card(300, 128, 236, 66, t("Curated Classics (RAM)", "Kinh điển (RAM)"), t("101 classics · &lt;1 ms", "101 bài kinh điển · &lt;1 ms"), icon_key="python", fill="#FFFFFF", stroke="#047857", title_color="#065F46")
 
     t1 = d.box(18, 226, 530, 114, "", fill="#EFF6FF", stroke="#1D4ED8", sw=1.5)
-    d.text(28, 230, 510, 24, t("Tier 1: Core Parallel Scholarly Registries (Circuit-Breaker Guarded)", "Tầng 1: 4 API học thuật lõi song song (Có bộ ngắt mạch)"), font_size=14, font_color="#1E3A8A", bold=True, align="left")
+    d.text(28, 230, 510, 24, t("Tier 1: Core Parallel APIs (Crossref, OpenAlex + Promotion / DOI RA)", "Tầng 1: API học thuật lõi (Crossref, OpenAlex + Thăng hạng / DOI RA)"), font_size=14, font_color="#1E3A8A", bold=True, align="left")
     t1_items = [("crossref", "Crossref"), ("openalex", "OpenAlex"), ("datacite", "DataCite"), ("doi", "DOI RA")]
     for idx, (ik, lbl) in enumerate(t1_items):
         bx = 30 + idx * 127
@@ -1384,7 +1402,7 @@ def build_fig4_4(vn: bool) -> DiagramBuilder:
     d.card(590, 112, 188, 108, "LinkValidator", t("HEAD/GET liveness,<br/>RFC 2606 fake URL,<br/>redirect blocks", "Kiểm tra URL sống,<br/>RFC 2606 URL giả,<br/>chặn chuyển hướng"), icon_key="tls", fill="#FFFFFF", stroke="#DC2626", title_color="#991B1B")
     d.card(590, 238, 188, 108, "SafeHtmlMeta", t("Reads ≤128 KB head<br/>&lt;title&gt; / JSON-LD<br/>&amp; Soft-404 guard", "Đọc ≤128 KB đầu trang<br/>&lt;title&gt; / JSON-LD<br/>&amp; lọc Soft-404"), icon_key="globe", fill="#FFFFFF", stroke="#DC2626", title_color="#991B1B")
     d.card(590, 364, 188, 108, "Wayback CDX", t("Internet Archive<br/>fallback for dead<br/>HTTP 404/410 URLs", "Kho Internet Archive<br/>khôi phục liên kết<br/>chết HTTP 404/410"), icon_key="wayback", fill="#FFFFFF", stroke="#B45309", title_color="#92400E")
-    d.card(590, 490, 188, 118, t("Abstract Enrich", "Bổ sung tóm tắt"), t("Fills missing abstracts<br/>on top pool[:3]<br/>via OpenAlex / EPMC", "Bổ sung tóm tắt cho<br/>3 ứng viên đầu<br/>qua OpenAlex / EPMC"), icon_key="openalex", fill="#ECFDF5", stroke="#047857", title_color="#065F46")
+    d.card(590, 490, 188, 118, t("Abstract Enrich", "Bổ sung tóm tắt"), t("Queries top 3 of 9<br/>priority adapters<br/>for missing abstracts", "Truy vấn tối đa 3/9<br/>nguồn ưu tiên để bổ<br/>sung tóm tắt thiếu"), icon_key="openalex", fill="#ECFDF5", stroke="#047857", title_color="#065F46")
 
     d.edge(pre, t0, "", ex=0.5, ey=1, nx=0.5, ny=0, orth=False, stroke="#047857")
     d.edge(t0, t1, t("Miss / low sim", "Không trúng"), ex=0.5, ey=1, nx=0.5, ny=0, orth=False, stroke="#1D4ED8", ox=58)
@@ -1392,9 +1410,10 @@ def build_fig4_4(vn: bool) -> DiagramBuilder:
     d.edge(t2, t3, t("If key set", "Nếu bật"), ex=0.5, ey=1, nx=0.5, ny=0, orth=False, dashed=1, stroke="#64748B", ox=46)
     d.edge(pre, rail, "", ex=1, ey=0.5, nx=0, ny=0.05, stroke="#DC2626", sw=1.5)
 
-    out_bar = d.box(18, 650, 772, 42, t("<b>Output:</b> SourceResult (ranked candidates[], abstracts, url_status, html_meta, api_errors[]) → Layer 5 Matching", "<b>Đầu ra:</b> SourceResult (ứng viên[], tóm tắt, trạng thái URL, html_meta, lỗi API[]) → Tầng 5 So khớp"), fill="#DCFCE7", stroke="#047857", sw=1.5, font_size=13)
-    d.edge(t3, out_bar, "", ex=0.5, ey=1, nx=0.34, ny=0, orth=False, stroke="#047857", sw=1.5)
-    d.edge(rail, out_bar, "", ex=0.5, ey=1, nx=0.86, ny=0, orth=False, stroke="#DC2626", sw=1.5)
+    d.box(18, 650, 772, 42, t("<b>Output:</b> SourceResult (ranked candidates[], abstracts, url_status, html_meta, api_errors[]) → Layer 5 Matching", "<b>Đầu ra:</b> SourceResult (ứng viên[], tóm tắt, trạng thái URL, html_meta, lỗi API[]) → Tầng 5 So khớp"), fill="#DCFCE7", stroke="#047857", sw=1.5, font_size=13)
+    # Strictly vertical 0.00-px-slant drops into out_bar!
+    d.edge(None, None, "", src_pt=(283, 624), dst_pt=(283, 650), orth=False, stroke="#047857", sw=1.5)
+    d.edge(None, None, "", src_pt=(684, 624), dst_pt=(684, 650), orth=False, stroke="#DC2626", sw=1.5)
     return d
 
 
@@ -1425,7 +1444,7 @@ def build_fig4_5(vn: bool) -> DiagramBuilder:
         354,
         122,
         t("2. 1-to-1 Author Reconciliation", "2. Đối chiếu tác giả 1-1"),
-        t("Greedy bipartite surname matching;<br/>VN diacritics (<b>Lê, Võ, Đỗ, Hồ, Lý</b>),<br/>particles (Van/De/Du) &amp; et al.", "Khớp họ hai phía 1-1;<br/>dấu tiếng Việt (<b>Lê, Võ, Đỗ, Hồ, Lý</b>),<br/>tiền tố (Van/De/Du) &amp; et al."),
+        t("Greedy bipartite surname matching;<br/>ASCII fold + short VN surnames (<b>Lê, Lý, Võ, Đỗ, Hồ</b>)<br/>particles (Van/De/Du) &amp; et al.", "Khớp họ hai phía 1-1; lược dấu<br/>nhưng bảo toàn họ ngắn (<b>Lê, Lý, Võ, Đỗ, Hồ</b>)<br/>tiền tố (Van/De/Du) &amp; et al."),
         icon_key="student",
         fill="#ECFDF5",
         stroke="#047857",
@@ -1449,7 +1468,7 @@ def build_fig4_5(vn: bool) -> DiagramBuilder:
         354,
         150,
         t("4. Semantic Context Alignment", "4. Đối chiếu ngữ cảnh trích dẫn"),
-        t("Hierarchical Sentence Pooling:<br/><b>0.65 · max(sᵢ) + 0.35 · s(abs)</b><br/><b>vn_en_academic_bridge (+0.08)</b><br/>Stance contradiction &amp; lexical guards", "Gộp câu phân cấp:<br/><b>0.65 · max(sᵢ) + 0.35 · s(abs)</b><br/><b>vn_en_academic_bridge (+0.08)</b><br/>Phát hiện mâu thuẫn lập trường"),
+        t("Hierarchical Sentence Pooling (Eq. 2.1):<br/><b>max(s_doc, 0.65·max(sᵢ) + 0.35·s_doc)</b><br/><b>Bilingual Academic Bridge (+0.08)</b><br/>Stance contradiction &amp; lexical guards", "Gộp câu phân cấp (PT 2.1):<br/><b>max(s_doc, 0.65·max(sᵢ) + 0.35·s_doc)</b><br/><b>Cầu nối học thuật VI–EN (+0.08)</b><br/>Phát hiện mâu thuẫn lập trường"),
         icon_key="onnx",
         fill="#F5F3FF",
         stroke="#6D28D9",
@@ -1461,7 +1480,7 @@ def build_fig4_5(vn: bool) -> DiagramBuilder:
         214,
         156,
         178,
-        "MatchFeatures\n&amp; 16D Vector x",
+        t("MatchFeatures\n&amp; 16D Vector x", "MatchFeatures\n&amp; Véc-tơ 16D x"),
         t("10 base cues +<br/>6 interaction<br/>terms<br/>→ <b>Layer 6</b>", "10 tín hiệu gốc<br/>+ 6 đặc trưng<br/>tương tác<br/>→ <b>Tầng 6</b>"),
         icon_key="vec16",
         fill="#DCFCE7",
@@ -1470,11 +1489,15 @@ def build_fig4_5(vn: bool) -> DiagramBuilder:
         title_color="#065F46",
     )
 
+    # Exact port-aligned orthogonal waypoints -> mathematically ZERO vertical kink or upward reversal into any card!
     for target in (m1, m2, m3, m4):
-        tx_y = d._coords[target][1] + d._coords[target][3] / 2
-        d.edge(in1, target, "", ex=1, ey=0.5, nx=0, ny=0.4, pts=[(208, 202), (208, tx_y - 12)], stroke="#1E3A8A", sw=1.2)
-        d.edge(in2, target, "", ex=1, ey=0.5, nx=0, ny=0.6, pts=[(218, 400), (218, tx_y + 12)], stroke="#047857", sw=1.2)
-        d.edge(target, out, "", ex=1, ey=0.5, nx=0, ny=0.5, pts=[(604, tx_y), (604, 303)], stroke="#047857", sw=1.4)
+        _, by, _, bh = d._coords[target]
+        y_top_port = round(by + bh * 0.35, 1)
+        y_bot_port = round(by + bh * 0.65, 1)
+        y_mid_port = round(by + bh * 0.50, 1)
+        d.edge(in1, target, "", ex=1, ey=0.5, nx=0, ny=0.35, pts=[(206, 202), (206, y_top_port)], stroke="#1E3A8A", sw=1.2)
+        d.edge(in2, target, "", ex=1, ey=0.5, nx=0, ny=0.65, pts=[(218, 400), (218, y_bot_port)], stroke="#047857", sw=1.2)
+        d.edge(target, out, "", ex=1, ey=0.5, nx=0, ny=0.5, pts=[(604, y_mid_port), (604, 303)], stroke="#047857", sw=1.4)
     return d
 
 
@@ -1487,17 +1510,17 @@ def build_fig4_6(vn: bool) -> DiagramBuilder:
     i_ml = d.card(14, 62, 212, 124, "MatchFeatures → x", t("16D vector x ∈ ℝ¹⁶<br/>Title, Author, Year,<br/>Venue, Context, Inter.", "Véc-tơ 16 chiều x ∈ ℝ¹⁶<br/>Tiêu đề, Tác giả, Năm,<br/>Nơi công bố, Ngữ cảnh"), icon_key="vec16", fill="#EFF6FF", stroke="#1D4ED8", title_color="#1E3A8A")
     i_sy = d.card(14, 268, 212, 134, t("Provenance Flags", "Cờ nguồn gốc rời rạc"), t("is_retracted, url_status,<br/>HTTP 429, doi_ra,<br/>VN statutory rules", "is_retracted, url_status,<br/>HTTP 429, doi_ra,<br/>quy tắc pháp luật VN"), icon_key="shield_ok", fill="#FFFBEB", stroke="#B45309", title_color="#92400E")
 
-    ml = d.card(270, 62, 230, 124, "HybridMLScorer (MLR)", t("L2 Multinomial Logistic Reg.<br/>C = 0.25 · Balanced weights<br/>→ <b>p_ML(y | x)</b>", "Hồi quy Logistic đa lớp L2<br/>C = 0.25 · Trọng số cân bằng<br/>→ <b>p_ML(y | x)</b>"), icon_key="neural", fill="#EFF6FF", stroke="#1D4ED8", sw=1.6, title_color="#1E3A8A")
+    ml = d.card(270, 62, 230, 124, "HybridMLScorer (MLR)", t("L2 Multinomial Logistic Reg.<br/>C = 0.25 · Balanced weights<br/>→ <b>P_ML(y | x)</b>", "Hồi quy Logistic đa lớp L2<br/>C = 0.25 · Trọng số cân bằng<br/>→ <b>P_ML(y | x)</b>"), icon_key="neural", fill="#EFF6FF", stroke="#1D4ED8", sw=1.6, title_color="#1E3A8A")
 
     # Exact Order 0 + Groups 1–16 (matching Table 4.6 & caption!)
-    sym = d.card(270, 268, 230, 134, t("SymbolicRules (68 R-*)", "Luật ký hiệu (68 R-*)"), t("Order 0 + Groups 1–16:<br/>Deterministic verdicts &amp;<br/>→ <b>y_sym, p_sym, rules[]</b>", "Bậc 0 + Nhóm 1–16:<br/>Phán quyết tất định &amp;<br/>→ <b>y_sym, p_sym, rules[]</b>"), icon_key="scale", fill="#FFFBEB", stroke="#B45309", sw=1.6, title_color="#92400E")
+    sym = d.card(270, 268, 230, 134, t("SymbolicRules (68 R-*)", "Luật ký hiệu (68 R-*)"), t("Order 0 + Groups 1–16:<br/>Deterministic verdicts<br/>→ <b>y_sym, C_sym, rules[]</b>", "Bậc 0 + Nhóm 1–16:<br/>Phán quyết tất định<br/>→ <b>y_sym, C_sym, rules[]</b>"), icon_key="scale", fill="#FFFBEB", stroke="#B45309", sw=1.6, title_color="#92400E")
 
     fuse = d.box(
         548,
         134,
-        240,
+        242,
         108,
-        t("<b>Monotonic Blend</b><br/>p_blend = α·p_sym + (1−α)·p_ML<br/>(α = 0.72 · Symbolic label y_sym<br/>never inverted by ML)", "<b>Hòa trộn đơn điệu</b><br/>p_blend = α·p_sym + (1−α)·p_ML<br/>(α = 0.72 · Nhãn ký hiệu y_sym<br/>không bị đảo bởi ML)"),
+        t("<b>Monotonic Blend</b><br/>p_blend = α·C_sym + (1−α)·P_ML<br/>(α ∈ {0.72, 0.90} · Label y_sym<br/>never inverted by ML)", "<b>Hòa trộn đơn điệu</b><br/>p_blend = α·C_sym + (1−α)·P_ML<br/>(α ∈ {0.72, 0.90} · Nhãn y_sym<br/>không bị đảo bởi ML)"),
         fill="#F0FDF4",
         stroke="#059669",
         sw=1.6,
@@ -1507,10 +1530,10 @@ def build_fig4_6(vn: bool) -> DiagramBuilder:
     platt = d.card(
         548,
         282,
-        240,
+        242,
         124,
         "PlattCalibrator",
-        t("z = logit(p_blend)<br/>p_cal = clip(σ(a·z + b),<br/>0.01, 0.99) − δ_style", "z = logit(p_blend)<br/>p_cal = clip(σ(a·z + b),<br/>0.01, 0.99) − δ_style"),
+        t("z = logit(p_blend)<br/>P_cal = clip(σ(az+b), .01, .99)<br/>max(.05, P_cal−δ) if δ &gt; 0", "z = logit(p_blend)<br/>P_cal = clip(σ(az+b), .01, .99)<br/>max(.05, P_cal−δ) nếu δ &gt; 0"),
         icon_key="platt_clean",
         fill="#ECFDF5",
         stroke="#047857",
@@ -1524,7 +1547,7 @@ def build_fig4_6(vn: bool) -> DiagramBuilder:
         584,
         96,
         t("Layer 6 Output: CitationVerdict", "Đầu ra Tầng 6: CitationVerdict"),
-        t("<b>label</b> ∈ {VERIFIED, METADATA_ERROR, SUSPECTED_HALLUCINATION, UNRESOLVED, RESOURCE}<br/><b>calibrated_confidence</b> p_cal ∈ {0} ∪ [0.01, 0.99] · <b>triggered_rules[]</b> → Layer 7 CIS", "<b>nhãn</b> ∈ {VERIFIED, METADATA_ERROR, SUSPECTED_HALLUCINATION, UNRESOLVED, RESOURCE}<br/><b>độ tin cậy hiệu chỉnh</b> p_cal ∈ {0} ∪ [0.01, 0.99] · <b>vết luật triggered_rules[]</b> → Tầng 7 CIS"),
+        t("<b>label</b> ∈ {VERIFIED, METADATA_ERROR, SUSPECTED_HALLUCINATION, UNRESOLVED, RESOURCE}<br/><b>calibrated_confidence</b> P_cal ∈ {0} ∪ [0.01, 0.99] · <b>triggered_rules[]</b> → Layer 7 CIS", "<b>nhãn</b> ∈ {VERIFIED, METADATA_ERROR, SUSPECTED_HALLUCINATION, UNRESOLVED, RESOURCE}<br/><b>độ tin cậy hiệu chỉnh</b> P_cal ∈ {0} ∪ [0.01, 0.99] · <b>vết luật triggered_rules[]</b> → Tầng 7 CIS"),
         icon_key="shield_ok",
         fill="#DCFCE7",
         stroke="#047857",
@@ -1535,10 +1558,14 @@ def build_fig4_6(vn: bool) -> DiagramBuilder:
     d.edge(i_ml, ml, "16D x", ex=1, ey=0.5, nx=0, ny=0.5, stroke="#1D4ED8", oy=-14)
     d.edge(i_sy, sym, t("Flags", "Cờ"), ex=1, ey=0.5, nx=0, ny=0.5, stroke="#B45309", oy=-14)
     d.edge(i_ml, sym, "", ex=0.5, ey=1, nx=0.25, ny=0, pts=[(120, 226), (328, 226)], dashed=1, stroke="#64748B")
-    d.edge(ml, fuse, "p_ML", ex=1, ey=0.5, nx=0, ny=0.35, pts=[(524, 124), (524, 172)], stroke="#1D4ED8", ox=0, oy=-14)
-    d.edge(sym, fuse, "p_sym", ex=1, ey=0.35, nx=0, ny=0.7, pts=[(524, 315), (524, 210)], stroke="#B45309", ox=0, oy=-14)
+    # Cleanly separated edge labels (zero wire collision on vertical stems!)
+    d.edge(ml, fuse, "", ex=1, ey=0.5, nx=0, ny=0.35, pts=[(524, 124), (524, 172)], stroke="#1D4ED8")
+    d.text(506, 98, 42, 20, "<b>P_ML</b>", font_size=13, font_color="#1D4ED8")
+    d.edge(sym, fuse, "", ex=1, ey=0.35, nx=0, ny=0.7, pts=[(524, 315), (524, 210)], stroke="#B45309")
+    d.text(500, 318, 48, 20, "<b>C_sym</b>", font_size=13, font_color="#B45309")
     d.edge(fuse, platt, "p_blend", ex=0.5, ey=1, nx=0.5, ny=0, orth=False, stroke="#059669", ox=42, bold=True)
-    d.edge(platt, out, t("p_cal", "độ tin cậy"), ex=0.5, ey=1, nx=0.8, ny=0, pts=[(668, 432), (577, 432)], stroke="#047857", ox=42, oy=-14, bold=True)
+    d.edge(platt, out, "", ex=0.5, ey=1, nx=0.8, ny=0, pts=[(668, 432), (577, 432)], stroke="#047857")
+    d.text(672, 412, 92, 20, t("<b>P_cal</b>", "<b>P_cal (tin cậy)</b>"), font_size=13, font_color="#047857", align="left")
     d.edge(sym, out, "y_sym, rules[]", ex=0.5, ey=1, nx=0.35, ny=0, pts=[(385, 428), (314, 428)], stroke="#B45309", ox=-54, oy=-14, bold=True)
     return d
 
@@ -1566,7 +1593,7 @@ def build_fig4_7(vn: bool) -> DiagramBuilder:
     d.edge(d0, d14, t("Academic", "Học thuật"), ex=0.5, ey=1, nx=0.5, ny=0, orth=False, stroke="#334155", ox=50, bold=True)
 
     o_ret = d.card(10, 218, 206, 88, "VERIF. / META_ERR", t("G3: R-KNOWN-PAPER<br/>G1: R-RETRACTED-PAPER", "N3: R-KNOWN-PAPER<br/>N1: R-RETRACTED-PAPER"), icon_key="scale", fill="#FEF3C7", stroke="#B45309", title_color="#92400E")
-    o_hal = d.card(604, 218, 206, 88, "HALLUCINATION", t("G1–2, G4: Fake URL /<br/>Chimeric DOI / No Record", "N1–2, N4: URL giả /<br/>DOI lai / Không bản ghi"), icon_key="alert_red", fill="#FEE2E2", stroke="#DC2626", title_color="#991B1B")
+    o_hal = d.card(604, 218, 206, 88, "SUSPECTED_HALLUC.", t("G1–2, G4: Fake URL /<br/>Chimeric DOI / No Record", "N1–2, N4: URL giả /<br/>DOI lai / Không bản ghi"), icon_key="alert_red", fill="#FEE2E2", stroke="#DC2626", title_color="#991B1B")
 
     d.edge(d14, o_ret, t("G3 / Retr.", "N3 / Rút"), ex=0, ey=0.5, nx=1, ny=0.5, orth=False, stroke="#B45309", oy=-14, bold=True)
     d.edge(d14, o_hal, t("Fabricated", "Bịa đặt"), ex=1, ey=0.5, nx=0, ny=0.5, orth=False, stroke="#DC2626", ox=-6, oy=-14, bold=True)
@@ -1575,17 +1602,17 @@ def build_fig4_7(vn: bool) -> DiagramBuilder:
     d5 = d.diamond(280, 360, 260, 92, t("Group 5: API Outage /\nRate Limit / No-CSL?", "Nhóm 5: Lỗi API / Cạn\nhạn mức / Thiếu CSL?"))
     d.edge(d14, d5, t("Pass", "Qua"), ex=0.5, ey=1, nx=0.5, ny=0, orth=False, stroke="#334155", ox=34, bold=True)
 
-    o_unr = d.card(604, 366, 206, 82, "UNRESOLVED", t("HTTP 429 · No-CSL DOI<br/>Safe Abstention (G5)", "HTTP 429 · DOI thiếu CSL<br/>Từ chối an toàn (N5)"), icon_key="teacher", fill="#F1F5F9", stroke="#475569", title_color="#1E293B")
+    o_unr = d.card(596, 362, 214, 90, "UNRESOLVED", t("HTTP 429 · No-CSL DOI<br/>Unindexed Book (G5)", "HTTP 429 · DOI thiếu CSL<br/>Sách chưa chỉ mục (N5)"), icon_key="teacher", fill="#F1F5F9", stroke="#475569", title_color="#1E293B")
     d.edge(d5, o_unr, t("Abstain", "Từ chối"), ex=1, ey=0.5, nx=0, ny=0.5, orth=False, stroke="#475569", oy=-14, bold=True)
 
-    # Groups 6–16 Multimodal Evidence Scoring + 16D MLR + Platt (wider 472px so [0.01, 0.99] stays cleanly on line 2!)
+    # Groups 6–16 Multimodal Evidence Scoring + 16D MLR + Platt (wider 536px so VN & EN both fit cleanly on 2 lines!)
     g616 = d.card(
-        174,
+        142,
         502,
-        472,
+        536,
         74,
         t("Groups 6–16: Multimodal Evidence + 16D MLR + Platt", "Nhóm 6–16: Luật đa phương thức + 16D MLR + Platt"),
-        t("Title, Author, Year, Venue, Context + α=0.72 + Platt [0.01, 0.99]", "Tiêu đề, Tác giả, Năm, Nơi công bố, Ngữ cảnh + α=0.72 + Platt"),
+        t("Title, Author, Year, Venue, Context · α∈{0.72, 0.90} · Platt [0.01, 0.99]", "Tiêu đề, Tác giả, Năm, Nơi công bố, Ngữ cảnh · α∈{0.72, 0.90} · Platt [0.01, 0.99]"),
         icon_key="platt_clean",
         fill="#ECFDF5",
         stroke="#047857",
@@ -1596,13 +1623,13 @@ def build_fig4_7(vn: bool) -> DiagramBuilder:
 
     f1 = d.box(12, 614, 184, 48, "<b>VERIFIED</b>", fill="#DCFCE7", stroke="#047857", sw=1.6, font_size=13, font_color="#065F46")
     f2 = d.box(216, 614, 184, 48, "<b>METADATA_ERROR</b>", fill="#FEF3C7", stroke="#B45309", sw=1.6, font_size=13, font_color="#92400E")
-    f3 = d.box(420, 614, 184, 48, "<b>HALLUCINATION</b>", fill="#FEE2E2", stroke="#DC2626", sw=1.6, font_size=13, font_color="#991B1B")
+    f3 = d.box(420, 614, 184, 48, "<b>SUSPECTED_HALLUC.</b>", fill="#FEE2E2", stroke="#DC2626", sw=1.6, font_size=13, font_color="#991B1B")
     f4 = d.box(624, 614, 184, 48, "<b>UNRESOLVED</b>", fill="#F1F5F9", stroke="#475569", sw=1.6, font_size=13, font_color="#1E293B")
 
-    d.edge(g616, f1, "", ex=0.15, ey=1, nx=0.5, ny=0, pts=[(245, 594), (104, 594)], stroke="#047857")
-    d.edge(g616, f2, "", ex=0.38, ey=1, nx=0.5, ny=0, pts=[(353, 594), (308, 594)], stroke="#B45309")
-    d.edge(g616, f3, "", ex=0.62, ey=1, nx=0.5, ny=0, pts=[(467, 594), (512, 594)], stroke="#DC2626")
-    d.edge(g616, f4, "", ex=0.85, ey=1, nx=0.5, ny=0, pts=[(575, 594), (716, 594)], stroke="#475569")
+    d.edge(g616, f1, "", ex=0.15, ey=1, nx=0.5, ny=0, pts=[(222, 594), (104, 594)], stroke="#047857")
+    d.edge(g616, f2, "", ex=0.38, ey=1, nx=0.5, ny=0, pts=[(346, 594), (308, 594)], stroke="#B45309")
+    d.edge(g616, f3, "", ex=0.62, ey=1, nx=0.5, ny=0, pts=[(474, 594), (512, 594)], stroke="#DC2626")
+    d.edge(g616, f4, "", ex=0.85, ey=1, nx=0.5, ny=0, pts=[(598, 594), (716, 594)], stroke="#475569")
 
     d.box(
         12,
