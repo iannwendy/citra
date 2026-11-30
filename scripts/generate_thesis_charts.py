@@ -364,67 +364,135 @@ def make_fig5_4_platt(data: dict, lang: str, out_path: Path) -> None:
 
 
 def make_fig5_5_live_coverage(abl: dict, lang: str, out_path: Path) -> None:
-    """Standalone Figure 5.5: Live 15-API Selective Accuracy vs. Coverage Curve (N = 120)."""
+    """Standalone Figure 5.5: Live 15-API Selective Accuracy vs. Coverage Progression (N = 500 + Final-Blind-100)."""
     is_vn = lang == "vn"
-    fig, ax = plt.subplots(figsize=(5.55, 3.55), dpi=350)
+    fig, ax = plt.subplots(figsize=(5.75, 3.75), dpi=350)
 
-    live_rc = abl["live_120_analysis"]["risk_coverage_curve"]
-    l_cov = [pt["actual_coverage"] * 100 for pt in live_rc]
-    l_acc = [pt["selective_accuracy"] * 100 for pt in live_rc]
+    l500 = abl["live_500_analysis"]
+    b0_rc = l500["baseline_500"]["risk_coverage_curve"]
+    r1_rc = l500["round1_blind_500"]["risk_coverage_curve"]
+    r2_rc = l500["round2_final_500"]["risk_coverage_curve"]
+    fb = l500["final_blind_100"]
 
-    ax.plot(l_cov, l_acc, "o-", color=NAVY, lw=2.1, ms=6.2, label="Selective Accuracy Curve" if not is_vn else "Đường cong chính xác chọn lọc", zorder=3)
-    ax.plot([88.33], [92.45], "D", color=EMERALD, ms=8.5, markeredgecolor="white", markeredgewidth=1.0, label="Symbolic Non-Abstained (106/120)" if not is_vn else "Điểm không từ chối ký hiệu (106/120)", zorder=5)
-    ax.axhline(89.17, color=AMBER, linestyle="--", lw=1.4, label="Full-Set Live Accuracy (89.17%)" if not is_vn else "Độ chính xác toàn tập trực tuyến (89.17%)", zorder=2)
+    cov_x = [pt["actual_coverage"] * 100 for pt in r2_rc]
+    b0_y = [pt["selective_accuracy"] * 100 for pt in b0_rc]
+    r1_y = [pt["selective_accuracy"] * 100 for pt in r1_rc]
+    r2_y = [pt["selective_accuracy"] * 100 for pt in r2_rc]
 
-    ax.annotate(
-        "Operating Point: 92.45%\n(88.33% cov., +3.28 pp)"
+    ax.plot(
+        cov_x,
+        b0_y,
+        "s--",
+        color="#94A3B8",
+        lw=1.7,
+        ms=5.2,
+        label="Baseline v3.91.3-pre (87.00%)" if not is_vn else "Nền tảng v3.91.3-pre (87.00%)",
+        zorder=2,
+    )
+    ax.plot(
+        cov_x,
+        r1_y,
+        "^-.",
+        color=AMBER,
+        lw=1.9,
+        ms=5.8,
+        label="Round 1 Strict Blind (91.20%)" if not is_vn else "Vòng 1 Blind mù (91.20%)",
+        zorder=3,
+    )
+    ax.plot(
+        cov_x,
+        r2_y,
+        "o-",
+        color=NAVY,
+        lw=2.2,
+        ms=6.0,
+        label="Round 2 Final (98.00%)" if not is_vn else "Vòng 2 Tối ưu (98.00%)",
+        zorder=4,
+    )
+    ax.plot(
+        [90.2],
+        [98.89],
+        "D",
+        color=EMERALD,
+        ms=8.2,
+        markeredgecolor="white",
+        markeredgewidth=1.0,
+        label="R2 Non-Abstained (451/500)" if not is_vn else "R2 Không từ chối (451/500)",
+        zorder=6,
+    )
+    ax.plot(
+        [fb["non_abstained_coverage"] * 100],
+        [fb["non_abstained_selective_accuracy"] * 100],
+        "*",
+        color="#7C3AED",
+        ms=10.5,
+        markeredgecolor="white",
+        markeredgewidth=0.9,
+        label="Post-Freeze Blind-100 (94.51%)" if not is_vn else "Blind-100 sau đóng băng (94.51%)",
+        zorder=6,
+    )
+
+    ann1 = ax.annotate(
+        "R2 Operating Pt: 98.89%\n(90.2% cov., 0 ver→hal)"
         if not is_vn
-        else "Điểm vận hành: 92.45%\n(phủ 88.33%, +3.28 pp)",
-        xy=(88.33, 92.45),
-        xytext=(63.5, 93.6),
+        else "Điểm R2: 98.89%\n(phủ 90.2%, 0 ver→hal)",
+        xy=(90.2, 98.89),
+        xytext=(64.0, 96.15),
         ha="center",
         va="center",
-        fontsize=8.9,
+        fontsize=8.6,
         fontweight="bold",
         color=EMERALD_DARK,
-        bbox=dict(boxstyle="round,pad=0.26", facecolor="#ECFDF5", edgecolor=EMERALD, lw=1.0),
-        arrowprops=dict(arrowstyle="->", color=EMERALD_DARK, lw=1.4),
-        zorder=6,
+        bbox=dict(boxstyle="round,pad=0.22", facecolor="#ECFDF5", edgecolor=EMERALD, lw=1.0),
+        arrowprops=dict(arrowstyle="->", color=EMERALD_DARK, lw=1.4, shrinkB=6, connectionstyle="arc3,rad=0.18"),
+        zorder=7,
     )
-    ax.annotate(
-        "100% cov.: 89.17%\n(incl. 14 abstentions)"
+    ann1.arrow_patch.set_path_effects([pe.Stroke(linewidth=3.2, foreground="white"), pe.Normal()])
+
+    ann2 = ax.annotate(
+        "Post-Freeze Blind-100:\n94.51% @ 91.0% (0 false hal)"
         if not is_vn
-        else "Phủ 100%: 89.17%\n(gồm 14 ca từ chối)",
-        xy=(100.0, 89.17),
-        xytext=(81.0, 87.35),
+        else "Blind-100 độc lập:\n94.51% @ 91.0% (0 cáo buộc sai)",
+        xy=(91.0, 94.51),
+        xytext=(66.0, 93.35),
         ha="center",
         va="center",
-        fontsize=8.9,
+        fontsize=8.5,
         fontweight="bold",
-        color="#92400E",
-        bbox=dict(boxstyle="round,pad=0.24", facecolor="#FFFBEB", edgecolor=AMBER, lw=0.9),
-        arrowprops=dict(arrowstyle="->", color=AMBER, lw=1.3),
-        zorder=6,
+        color="#5B21B6",
+        bbox=dict(boxstyle="round,pad=0.22", facecolor="#F5F3FF", edgecolor="#7C3AED", lw=0.95),
+        arrowprops=dict(arrowstyle="->", color="#7C3AED", lw=1.4, shrinkB=6),
+        zorder=7,
     )
+    ann2.arrow_patch.set_path_effects([pe.Stroke(linewidth=3.2, foreground="white"), pe.Normal()])
 
     ax.set_xlim(46, 104)
-    ax.set_ylim(86.2, 98.4)
+    ax.set_ylim(84.2, 104.8)
     ax.set_xticks([50, 60, 70, 80, 90, 100])
-    ax.set_yticks([87, 89, 91, 93, 95, 97])
-    ax.set_xlabel("Coverage (% of Live Citations Scored)" if not is_vn else "Độ phủ (% trích dẫn trực tuyến ra phán quyết)", fontsize=10.1)
-    ax.set_ylabel("Selective Accuracy (%)" if not is_vn else "Độ chính xác chọn lọc (%)", fontsize=10.1)
+    ax.set_yticks([85, 88, 91, 94, 97, 100])
+    ax.set_xlabel("Coverage (% of Live Citations Scored)" if not is_vn else "Độ phủ (% trích dẫn trực tuyến ra phán quyết)", fontsize=10.0)
+    ax.set_ylabel("Selective Accuracy (%)" if not is_vn else "Độ chính xác chọn lọc (%)", fontsize=10.0)
     ax.set_title(
-        "Live 15-API Selective Accuracy vs. Coverage (N = 120)"
+        "Live 15-API Selective Accuracy vs. Coverage (N = 500 & Blind-100)"
         if not is_vn
-        else "Độ chính xác chọn lọc theo độ phủ trên 15 API thực (N = 120)",
-        fontsize=10.8,
+        else "Độ chính xác chọn lọc theo độ phủ trên 15 API thực (N = 500 & Blind-100)",
+        fontsize=10.2,
         color=NAVY,
         pad=8,
     )
     ax.grid(True, linestyle="--", alpha=0.55)
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
-    ax.legend(loc="upper left", fontsize=8.4, frameon=True, framealpha=0.96, edgecolor="#CBD5E1")
+    ax.legend(
+        loc="upper left",
+        ncol=2,
+        fontsize=8.0,
+        frameon=True,
+        framealpha=0.96,
+        edgecolor="#CBD5E1",
+        columnspacing=0.8,
+        handlelength=2.1,
+    )
 
     fig.tight_layout(pad=0.45)
     fig.savefig(out_path, dpi=350, bbox_inches="tight", pad_inches=0.05)

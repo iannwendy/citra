@@ -93,7 +93,7 @@ Assemble `thesis.tex` in this exact sequence:
     - Ch. 2 Background & Related Work (literature gap analysis, registries, theoretical foundations)
     - Ch. 3 System Analysis & Design (IEEE 29148 FRs, ISO/IEC 25010 NFRs, RBAC/UML, 18-table ORM data model across migrations `0001`–`0014`, API/security)
     - Ch. 4 System Architecture & Implementation (8-layer implementation, 68 symbolic rules, 16D ML + Platt, CIS, React UI)
-    - Ch. 5 System Verification & Experimental Results (RTM, 3,344 default / 3,353 total automated tests, 120K ID, 2.4K OOD, 310 PDFs, latency/load, threats to validity)
+    - Ch. 5 System Verification & Experimental Results (RTM, 3,371 default / 3,380 total automated tests, 120K ID, 2.4K OOD, 500+100 live, 310 PDFs, latency/load, threats to validity)
     - Ch. 6 Conclusion & Future Work (concise synthesis of achieved results without redundant commentary per Section 1(5), limitations, future directions)
 12. **References (`TaiLieuThamKhao.tex`) — EXPLICIT IEEE STYLE OVERRIDE:**
     - **Keep IEEE numbered style (`[1]`, `[2]`, ...)** via `\begin{thebibliography}{99}` and inline `\cite{...}` markers across all chapters (explicitly overriding the generic APA section of the university-wide guideline).

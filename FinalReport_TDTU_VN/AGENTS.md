@@ -93,7 +93,7 @@ Các tệp thành phần trong `thesis.tex` phải tuân thủ đúng thứ tự
     - Chương 2: Cơ sở lý thuyết và Các nghiên cứu liên quan (phân tích công trình trong/ngoài nước, khoảng trống nghiên cứu, cơ sở toán học)
     - Chương 3: Phân tích và Thiết kế hệ thống (FR theo IEEE 29148, NFR theo ISO/IEC 25010, RBAC/UML, lược đồ ORM 18 bảng qua 14 bản di trú `0001`–`0014`, API & bảo mật)
     - Chương 4: Kiến trúc hệ thống và Hiện thực hóa (8 tầng phần mềm, 68 luật ký hiệu, MLR 16 chiều + Platt, CIS, giao diện React)
-    - Chương 5: Kiểm định hệ thống và Kết quả thực nghiệm (RTM, 3,344 kiểm thử tự động mặc định / 3,353 tổng số, 120K ID, 2.4K OOD, 310 PDF, độ trễ/chịu tải, đe dọa độ giá trị)
+    - Chương 5: Kiểm định hệ thống và Kết quả thực nghiệm (RTM, 3,371 kiểm thử tự động mặc định / 3,380 tổng số, 120K ID, 2.4K OOD, 500+100 trực tuyến, 310 PDF, độ trễ/chịu tải, đe dọa độ giá trị)
     - Chương 6: Kết luận và Hướng phát triển (trình bày ngắn gọn các kết quả đạt được theo Mục 1(5), hạn chế hiện tại và hướng nghiên cứu tiếp theo)
 12. **Tài liệu tham khảo (`TaiLieuThamKhao.tex`) — QUY ƯỚC GIỮ NGUYÊN CHUẨN IEEE:**
     - **Bắt buộc giữ nguyên chuẩn đánh số IEEE (`[1]`, `[2]`, ...)** sử dụng `\begin{thebibliography}{99}` và lệnh `\cite{...}` xuyên suốt Chương 1–6 (thay cho phần trình bày APA trong hướng dẫn chung, theo yêu cầu cố định của tác giả và thông lệ đồ án ngành CNTT).
