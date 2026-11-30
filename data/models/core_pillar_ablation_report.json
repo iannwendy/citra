@@ -1,0 +1,971 @@
+{
+  "generated_at": "2026-11-29T12:13:16Z",
+  "elapsed_seconds": 127.74,
+  "id_18k_ablations": {
+    "proposed_reproduced": {
+      "n": 18000,
+      "errors": 59,
+      "accuracy": 0.9967,
+      "macro_precision": 0.9965,
+      "macro_recall": 0.9964,
+      "macro_f1": 0.9965,
+      "ver_to_hal": 0,
+      "hal_to_ver": 0,
+      "false_hallucination_accusations": 4,
+      "per_class": {
+        "verified": {
+          "precision": 0.9943,
+          "recall": 0.9994,
+          "f1": 0.9968,
+          "support": 6480
+        },
+        "metadata_error": {
+          "precision": 0.999,
+          "recall": 0.9866,
+          "f1": 0.9928,
+          "support": 3960
+        },
+        "suspected_hallucination": {
+          "precision": 0.9993,
+          "recall": 0.9996,
+          "f1": 0.9994,
+          "support": 5400
+        },
+        "unresolved": {
+          "precision": 0.9936,
+          "recall": 1.0,
+          "f1": 0.9968,
+          "support": 2160
+        }
+      },
+      "confusion_matrix": {
+        "verified": {
+          "verified": 6476,
+          "metadata_error": 4,
+          "suspected_hallucination": 0,
+          "unresolved": 0
+        },
+        "metadata_error": {
+          "verified": 37,
+          "metadata_error": 3907,
+          "suspected_hallucination": 4,
+          "unresolved": 12
+        },
+        "suspected_hallucination": {
+          "verified": 0,
+          "metadata_error": 0,
+          "suspected_hallucination": 5398,
+          "unresolved": 2
+        },
+        "unresolved": {
+          "verified": 0,
+          "metadata_error": 0,
+          "suspected_hallucination": 0,
+          "unresolved": 2160
+        }
+      }
+    },
+    "B6_symbolic_no_sbert_lexical_only": {
+      "n": 18000,
+      "errors": 196,
+      "accuracy": 0.9891,
+      "macro_precision": 0.9916,
+      "macro_recall": 0.9876,
+      "macro_f1": 0.9894,
+      "ver_to_hal": 0,
+      "hal_to_ver": 0,
+      "false_hallucination_accusations": 5,
+      "per_class": {
+        "verified": {
+          "precision": 0.9733,
+          "recall": 0.9998,
+          "f1": 0.9864,
+          "support": 6480
+        },
+        "metadata_error": {
+          "precision": 0.9997,
+          "recall": 0.9515,
+          "f1": 0.975,
+          "support": 3960
+        },
+        "suspected_hallucination": {
+          "precision": 0.9991,
+          "recall": 0.9996,
+          "f1": 0.9994,
+          "support": 5400
+        },
+        "unresolved": {
+          "precision": 0.9945,
+          "recall": 0.9995,
+          "f1": 0.997,
+          "support": 2160
+        }
+      },
+      "confusion_matrix": {
+        "verified": {
+          "verified": 6479,
+          "metadata_error": 1,
+          "suspected_hallucination": 0,
+          "unresolved": 0
+        },
+        "metadata_error": {
+          "verified": 178,
+          "metadata_error": 3768,
+          "suspected_hallucination": 4,
+          "unresolved": 10
+        },
+        "suspected_hallucination": {
+          "verified": 0,
+          "metadata_error": 0,
+          "suspected_hallucination": 5398,
+          "unresolved": 2
+        },
+        "unresolved": {
+          "verified": 0,
+          "metadata_error": 0,
+          "suspected_hallucination": 1,
+          "unresolved": 2159
+        }
+      },
+      "mcnemar_vs_proposed": {
+        "a_only_correct": 142,
+        "b_only_correct": 5,
+        "chi2_cc": 125.82,
+        "p_value": 3.3614670873785246e-29
+      }
+    },
+    "B6a_symbolic_no_title_sbert": {
+      "n": 18000,
+      "errors": 58,
+      "accuracy": 0.9968,
+      "macro_precision": 0.9967,
+      "macro_recall": 0.9964,
+      "macro_f1": 0.9966,
+      "ver_to_hal": 0,
+      "hal_to_ver": 0,
+      "false_hallucination_accusations": 5,
+      "per_class": {
+        "verified": {
+          "precision": 0.9943,
+          "recall": 0.9994,
+          "f1": 0.9968,
+          "support": 6480
+        },
+        "metadata_error": {
+          "precision": 0.999,
+          "recall": 0.9871,
+          "f1": 0.993,
+          "support": 3960
+        },
+        "suspected_hallucination": {
+          "precision": 0.9991,
+          "recall": 0.9996,
+          "f1": 0.9994,
+          "support": 5400
+        },
+        "unresolved": {
+          "precision": 0.9945,
+          "recall": 0.9995,
+          "f1": 0.997,
+          "support": 2160
+        }
+      },
+      "confusion_matrix": {
+        "verified": {
+          "verified": 6476,
+          "metadata_error": 4,
+          "suspected_hallucination": 0,
+          "unresolved": 0
+        },
+        "metadata_error": {
+          "verified": 37,
+          "metadata_error": 3909,
+          "suspected_hallucination": 4,
+          "unresolved": 10
+        },
+        "suspected_hallucination": {
+          "verified": 0,
+          "metadata_error": 0,
+          "suspected_hallucination": 5398,
+          "unresolved": 2
+        },
+        "unresolved": {
+          "verified": 0,
+          "metadata_error": 0,
+          "suspected_hallucination": 1,
+          "unresolved": 2159
+        }
+      },
+      "mcnemar_vs_proposed": {
+        "a_only_correct": 1,
+        "b_only_correct": 2,
+        "chi2_cc": 0.0,
+        "p_value": 1.0
+      }
+    },
+    "B6b_symbolic_no_content_sbert": {
+      "n": 18000,
+      "errors": 197,
+      "accuracy": 0.9891,
+      "macro_precision": 0.9915,
+      "macro_recall": 0.9876,
+      "macro_f1": 0.9893,
+      "ver_to_hal": 0,
+      "hal_to_ver": 0,
+      "false_hallucination_accusations": 4,
+      "per_class": {
+        "verified": {
+          "precision": 0.9733,
+          "recall": 0.9998,
+          "f1": 0.9864,
+          "support": 6480
+        },
+        "metadata_error": {
+          "precision": 0.9997,
+          "recall": 0.951,
+          "f1": 0.9748,
+          "support": 3960
+        },
+        "suspected_hallucination": {
+          "precision": 0.9993,
+          "recall": 0.9996,
+          "f1": 0.9994,
+          "support": 5400
+        },
+        "unresolved": {
+          "precision": 0.9936,
+          "recall": 1.0,
+          "f1": 0.9968,
+          "support": 2160
+        }
+      },
+      "confusion_matrix": {
+        "verified": {
+          "verified": 6479,
+          "metadata_error": 1,
+          "suspected_hallucination": 0,
+          "unresolved": 0
+        },
+        "metadata_error": {
+          "verified": 178,
+          "metadata_error": 3766,
+          "suspected_hallucination": 4,
+          "unresolved": 12
+        },
+        "suspected_hallucination": {
+          "verified": 0,
+          "metadata_error": 0,
+          "suspected_hallucination": 5398,
+          "unresolved": 2
+        },
+        "unresolved": {
+          "verified": 0,
+          "metadata_error": 0,
+          "suspected_hallucination": 0,
+          "unresolved": 2160
+        }
+      },
+      "mcnemar_vs_proposed": {
+        "a_only_correct": 141,
+        "b_only_correct": 3,
+        "chi2_cc": 130.34,
+        "p_value": 3.452221442809493e-30
+      }
+    },
+    "B7_no_safe_abstention_hard": {
+      "n": 18000,
+      "errors": 2217,
+      "accuracy": 0.8768,
+      "macro_precision": 0.6765,
+      "macro_recall": 0.7465,
+      "macro_f1": 0.7055,
+      "ver_to_hal": 0,
+      "hal_to_ver": 0,
+      "false_hallucination_accusations": 2175,
+      "per_class": {
+        "verified": {
+          "precision": 0.9943,
+          "recall": 0.9994,
+          "f1": 0.9968,
+          "support": 6480
+        },
+        "metadata_error": {
+          "precision": 0.9987,
+          "recall": 0.9866,
+          "f1": 0.9926,
+          "support": 3960
+        },
+        "suspected_hallucination": {
+          "precision": 0.7129,
+          "recall": 1.0,
+          "f1": 0.8324,
+          "support": 5400
+        },
+        "unresolved": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 2160
+        }
+      },
+      "confusion_matrix": {
+        "verified": {
+          "verified": 6476,
+          "metadata_error": 4,
+          "suspected_hallucination": 0,
+          "unresolved": 0
+        },
+        "metadata_error": {
+          "verified": 37,
+          "metadata_error": 3907,
+          "suspected_hallucination": 16,
+          "unresolved": 0
+        },
+        "suspected_hallucination": {
+          "verified": 0,
+          "metadata_error": 0,
+          "suspected_hallucination": 5400,
+          "unresolved": 0
+        },
+        "unresolved": {
+          "verified": 0,
+          "metadata_error": 1,
+          "suspected_hallucination": 2159,
+          "unresolved": 0
+        }
+      },
+      "mcnemar_vs_proposed": {
+        "a_only_correct": 2160,
+        "b_only_correct": 2,
+        "chi2_cc": 2152.01,
+        "p_value": 0.0
+      }
+    },
+    "B7_no_safe_abstention_mlr_fallback": {
+      "n": 18000,
+      "errors": 2205,
+      "accuracy": 0.8775,
+      "macro_precision": 0.6517,
+      "macro_recall": 0.7473,
+      "macro_f1": 0.6942,
+      "ver_to_hal": 0,
+      "hal_to_ver": 0,
+      "false_hallucination_accusations": 888,
+      "per_class": {
+        "verified": {
+          "precision": 0.9943,
+          "recall": 0.9994,
+          "f1": 0.9968,
+          "support": 6480
+        },
+        "metadata_error": {
+          "precision": 0.7538,
+          "recall": 0.9896,
+          "f1": 0.8558,
+          "support": 3960
+        },
+        "suspected_hallucination": {
+          "precision": 0.8588,
+          "recall": 1.0,
+          "f1": 0.924,
+          "support": 5400
+        },
+        "unresolved": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 2160
+        }
+      },
+      "confusion_matrix": {
+        "verified": {
+          "verified": 6476,
+          "metadata_error": 4,
+          "suspected_hallucination": 0,
+          "unresolved": 0
+        },
+        "metadata_error": {
+          "verified": 37,
+          "metadata_error": 3919,
+          "suspected_hallucination": 4,
+          "unresolved": 0
+        },
+        "suspected_hallucination": {
+          "verified": 0,
+          "metadata_error": 0,
+          "suspected_hallucination": 5400,
+          "unresolved": 0
+        },
+        "unresolved": {
+          "verified": 0,
+          "metadata_error": 1276,
+          "suspected_hallucination": 884,
+          "unresolved": 0
+        }
+      },
+      "mcnemar_vs_proposed": {
+        "a_only_correct": 2160,
+        "b_only_correct": 14,
+        "chi2_cc": 2116.39,
+        "p_value": 0.0
+      }
+    }
+  },
+  "ood_2000_iid_ablations": {
+    "n_iid": 2000,
+    "proposed": {
+      "n": 2000,
+      "errors": 1,
+      "accuracy": 0.9995,
+      "macro_precision": 0.7494,
+      "macro_recall": 0.7497,
+      "macro_f1": 0.7495,
+      "ver_to_hal": 0,
+      "hal_to_ver": 0,
+      "false_hallucination_accusations": 0,
+      "per_class": {
+        "verified": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "metadata_error": {
+          "precision": 0.9975,
+          "recall": 1.0,
+          "f1": 0.9988,
+          "support": 400
+        },
+        "suspected_hallucination": {
+          "precision": 1.0,
+          "recall": 0.9988,
+          "f1": 0.9994,
+          "support": 800
+        },
+        "unresolved": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 800
+        }
+      },
+      "confusion_matrix": {
+        "verified": {
+          "verified": 0,
+          "metadata_error": 0,
+          "suspected_hallucination": 0,
+          "unresolved": 0
+        },
+        "metadata_error": {
+          "verified": 0,
+          "metadata_error": 400,
+          "suspected_hallucination": 0,
+          "unresolved": 0
+        },
+        "suspected_hallucination": {
+          "verified": 0,
+          "metadata_error": 1,
+          "suspected_hallucination": 799,
+          "unresolved": 0
+        },
+        "unresolved": {
+          "verified": 0,
+          "metadata_error": 0,
+          "suspected_hallucination": 0,
+          "unresolved": 800
+        }
+      }
+    },
+    "B6_symbolic_no_sbert": {
+      "n": 2000,
+      "errors": 0,
+      "accuracy": 1.0,
+      "macro_precision": 0.75,
+      "macro_recall": 0.75,
+      "macro_f1": 0.75,
+      "ver_to_hal": 0,
+      "hal_to_ver": 0,
+      "false_hallucination_accusations": 0,
+      "per_class": {
+        "verified": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "metadata_error": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 400
+        },
+        "suspected_hallucination": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 800
+        },
+        "unresolved": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 800
+        }
+      },
+      "confusion_matrix": {
+        "verified": {
+          "verified": 0,
+          "metadata_error": 0,
+          "suspected_hallucination": 0,
+          "unresolved": 0
+        },
+        "metadata_error": {
+          "verified": 0,
+          "metadata_error": 400,
+          "suspected_hallucination": 0,
+          "unresolved": 0
+        },
+        "suspected_hallucination": {
+          "verified": 0,
+          "metadata_error": 0,
+          "suspected_hallucination": 800,
+          "unresolved": 0
+        },
+        "unresolved": {
+          "verified": 0,
+          "metadata_error": 0,
+          "suspected_hallucination": 0,
+          "unresolved": 800
+        }
+      },
+      "mcnemar_vs_proposed": {
+        "a_only_correct": 0,
+        "b_only_correct": 1,
+        "chi2_cc": 0.0,
+        "p_value": 1.0
+      }
+    },
+    "B7_no_safe_abstention_hard": {
+      "n": 2000,
+      "errors": 801,
+      "accuracy": 0.5995,
+      "macro_precision": 0.3743,
+      "macro_recall": 0.4997,
+      "macro_f1": 0.4162,
+      "ver_to_hal": 0,
+      "hal_to_ver": 0,
+      "false_hallucination_accusations": 800,
+      "per_class": {
+        "verified": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "metadata_error": {
+          "precision": 0.9975,
+          "recall": 1.0,
+          "f1": 0.9988,
+          "support": 400
+        },
+        "suspected_hallucination": {
+          "precision": 0.4997,
+          "recall": 0.9988,
+          "f1": 0.6661,
+          "support": 800
+        },
+        "unresolved": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 800
+        }
+      },
+      "confusion_matrix": {
+        "verified": {
+          "verified": 0,
+          "metadata_error": 0,
+          "suspected_hallucination": 0,
+          "unresolved": 0
+        },
+        "metadata_error": {
+          "verified": 0,
+          "metadata_error": 400,
+          "suspected_hallucination": 0,
+          "unresolved": 0
+        },
+        "suspected_hallucination": {
+          "verified": 0,
+          "metadata_error": 1,
+          "suspected_hallucination": 799,
+          "unresolved": 0
+        },
+        "unresolved": {
+          "verified": 0,
+          "metadata_error": 0,
+          "suspected_hallucination": 800,
+          "unresolved": 0
+        }
+      },
+      "mcnemar_vs_proposed": {
+        "a_only_correct": 800,
+        "b_only_correct": 0,
+        "chi2_cc": 798.0,
+        "p_value": 1.467661929330789e-175
+      }
+    },
+    "B7_no_safe_abstention_mlr_fallback": {
+      "n": 2000,
+      "errors": 801,
+      "accuracy": 0.5995,
+      "macro_precision": 0.3743,
+      "macro_recall": 0.4997,
+      "macro_f1": 0.4162,
+      "ver_to_hal": 0,
+      "hal_to_ver": 0,
+      "false_hallucination_accusations": 800,
+      "per_class": {
+        "verified": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "metadata_error": {
+          "precision": 0.9975,
+          "recall": 1.0,
+          "f1": 0.9988,
+          "support": 400
+        },
+        "suspected_hallucination": {
+          "precision": 0.4997,
+          "recall": 0.9988,
+          "f1": 0.6661,
+          "support": 800
+        },
+        "unresolved": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 800
+        }
+      },
+      "confusion_matrix": {
+        "verified": {
+          "verified": 0,
+          "metadata_error": 0,
+          "suspected_hallucination": 0,
+          "unresolved": 0
+        },
+        "metadata_error": {
+          "verified": 0,
+          "metadata_error": 400,
+          "suspected_hallucination": 0,
+          "unresolved": 0
+        },
+        "suspected_hallucination": {
+          "verified": 0,
+          "metadata_error": 1,
+          "suspected_hallucination": 799,
+          "unresolved": 0
+        },
+        "unresolved": {
+          "verified": 0,
+          "metadata_error": 0,
+          "suspected_hallucination": 800,
+          "unresolved": 0
+        }
+      },
+      "mcnemar_vs_proposed": {
+        "a_only_correct": 800,
+        "b_only_correct": 0,
+        "chi2_cc": 798.0,
+        "p_value": 1.467661929330789e-175
+      }
+    }
+  },
+  "live_120_analysis": {
+    "n": 120,
+    "full_accuracy": 0.8917,
+    "full_macro_f1": 0.869,
+    "full_macro_f1_5class": 0.869,
+    "full_macro_f1_4class": 0.8518,
+    "non_abstained_n": 106,
+    "non_abstained_coverage": 0.8833,
+    "non_abstained_correct": 98,
+    "non_abstained_selective_accuracy": 0.9245,
+    "abstained_n": 14,
+    "abstained_by_ground_truth": {
+      "unresolved": 9,
+      "suspected_hallucination": 3,
+      "resource": 2
+    },
+    "abstained_by_rules": {
+      "R-UNINDEXED-BOOK-OR-SOURCE": 7,
+      "R-NO-CANDIDATE+R-RATE-LIMITED-ABSTAIN": 7
+    },
+    "risk_coverage_curve": [
+      {
+        "target_coverage": 0.5,
+        "n": 60,
+        "actual_coverage": 0.5,
+        "selective_accuracy": 0.8833,
+        "selective_risk": 0.1167,
+        "min_confidence": 0.963,
+        "ver_to_hal": 0
+      },
+      {
+        "target_coverage": 0.7,
+        "n": 84,
+        "actual_coverage": 0.7,
+        "selective_accuracy": 0.9048,
+        "selective_risk": 0.0952,
+        "min_confidence": 0.92,
+        "ver_to_hal": 0
+      },
+      {
+        "target_coverage": 0.8,
+        "n": 96,
+        "actual_coverage": 0.8,
+        "selective_accuracy": 0.9167,
+        "selective_risk": 0.0833,
+        "min_confidence": 0.9,
+        "ver_to_hal": 0
+      },
+      {
+        "target_coverage": 0.85,
+        "n": 102,
+        "actual_coverage": 0.85,
+        "selective_accuracy": 0.9216,
+        "selective_risk": 0.0784,
+        "min_confidence": 0.7853,
+        "ver_to_hal": 0
+      },
+      {
+        "target_coverage": 0.8833,
+        "n": 106,
+        "actual_coverage": 0.8833,
+        "selective_accuracy": 0.9245,
+        "selective_risk": 0.0755,
+        "min_confidence": 0.7722,
+        "ver_to_hal": 0
+      },
+      {
+        "target_coverage": 0.9,
+        "n": 108,
+        "actual_coverage": 0.9,
+        "selective_accuracy": 0.9259,
+        "selective_risk": 0.0741,
+        "min_confidence": 0.7519,
+        "ver_to_hal": 0
+      },
+      {
+        "target_coverage": 0.95,
+        "n": 114,
+        "actual_coverage": 0.95,
+        "selective_accuracy": 0.9298,
+        "selective_risk": 0.0702,
+        "min_confidence": 0.5143,
+        "ver_to_hal": 0
+      },
+      {
+        "target_coverage": 1.0,
+        "n": 120,
+        "actual_coverage": 1.0,
+        "selective_accuracy": 0.8917,
+        "selective_risk": 0.1083,
+        "min_confidence": 0.5143,
+        "ver_to_hal": 0
+      }
+    ],
+    "no_abstain_counterfactual": {
+      "accuracy": 0.8417,
+      "correct": 101,
+      "accuracy_drop_pp": -5.0,
+      "macro_f1": 0.7243,
+      "macro_f1_5class": 0.7243,
+      "macro_f1_5class_drop_pp": -14.46,
+      "macro_f1_4class": 0.671,
+      "macro_f1_4class_drop_pp": -18.08,
+      "false_hallucination_accusations_before": 6,
+      "false_hallucination_accusations_after": 17,
+      "false_hallucination_increase": 11,
+      "false_hallucination_increase_pct": 183.3,
+      "legitimate_vn_laws_branded_hallucination": 2
+    },
+    "error_clusters": {
+      "regional_doi_ra_miss": 4,
+      "chimeric_doi_crossref_circuit_open": 2,
+      "rate_limited_safe_abstention": 5,
+      "vn_local_partial_title_collision": 1,
+      "software_pypi_vs_paper_year": 1
+    },
+    "error_cases": [
+      {
+        "id": "E2E-017",
+        "ground_truth": "unresolved",
+        "predicted": "suspected_hallucination",
+        "confidence": 0.9698,
+        "triggered_rules": [
+          "R-NONEXISTENT-DOI"
+        ],
+        "category": "regional_doi_ra_miss",
+        "crossref_status": "Crossref: rate limited (429) for 'Morphological disambiguation for classical Japanese historic'",
+        "parsed_title": "Morphological disambiguation for classical Japanese historical corpora"
+      },
+      {
+        "id": "E2E-037",
+        "ground_truth": "unresolved",
+        "predicted": "suspected_hallucination",
+        "confidence": 0.9751,
+        "triggered_rules": [
+          "R-NONEXISTENT-DOI"
+        ],
+        "category": "regional_doi_ra_miss",
+        "crossref_status": "circuit_open (28s remaining)",
+        "parsed_title": "Epidemiological surveillance of nosocomial respiratory infections in regional Italian hospitals"
+      },
+      {
+        "id": "E2E-049",
+        "ground_truth": "metadata_error",
+        "predicted": "suspected_hallucination",
+        "confidence": 0.963,
+        "triggered_rules": [
+          "R-CHIMERIC-DOI-MISMATCH",
+          "R-HALLUCINATED-SOURCE"
+        ],
+        "category": "chimeric_doi_crossref_circuit_open",
+        "crossref_status": "circuit_open (14s remaining)",
+        "parsed_title": "Where Is the Land of Opportunity? The Geography of Intergenerational Mobility in the United States"
+      },
+      {
+        "id": "E2E-053",
+        "ground_truth": "suspected_hallucination",
+        "predicted": "unresolved",
+        "confidence": 0.5143,
+        "triggered_rules": [
+          "R-NO-CANDIDATE",
+          "R-RATE-LIMITED-ABSTAIN"
+        ],
+        "category": "rate_limited_safe_abstention",
+        "crossref_status": "circuit_open (6s remaining)",
+        "parsed_title": "Sovereign green bond yield premia and central bank climate collateral haircuts across emerging markets"
+      },
+      {
+        "id": "E2E-057",
+        "ground_truth": "unresolved",
+        "predicted": "suspected_hallucination",
+        "confidence": 0.99,
+        "triggered_rules": [
+          "R-NONEXISTENT-DOI"
+        ],
+        "category": "regional_doi_ra_miss",
+        "crossref_status": "circuit_open (44s remaining)",
+        "parsed_title": "Household Mortgage Deleveraging and Regional Consumption Elasticity in South Korea"
+      },
+      {
+        "id": "E2E-058",
+        "ground_truth": "unresolved",
+        "predicted": "metadata_error",
+        "confidence": 0.956,
+        "triggered_rules": [
+          "R-SINGLE-SOURCE-PARTIAL"
+        ],
+        "category": "vn_local_partial_title_collision",
+        "crossref_status": "circuit_open (43s remaining)",
+        "parsed_title": "Nghiên cứu các nhân tố ảnh hưởng đến ý định sử dụng ngân hàng số của sinh viên tại Thành phố Hồ Chí Minh"
+      },
+      {
+        "id": "E2E-071",
+        "ground_truth": "metadata_error",
+        "predicted": "suspected_hallucination",
+        "confidence": 0.9852,
+        "triggered_rules": [
+          "R-CHIMERIC-DOI-MISMATCH",
+          "R-HALLUCINATED-SOURCE"
+        ],
+        "category": "chimeric_doi_crossref_circuit_open",
+        "crossref_status": "circuit_open (35s remaining)",
+        "parsed_title": "A New Approach to Linear Filtering and Prediction Problems"
+      },
+      {
+        "id": "E2E-073",
+        "ground_truth": "suspected_hallucination",
+        "predicted": "unresolved",
+        "confidence": 0.5143,
+        "triggered_rules": [
+          "R-NO-CANDIDATE",
+          "R-RATE-LIMITED-ABSTAIN"
+        ],
+        "category": "rate_limited_safe_abstention",
+        "crossref_status": "circuit_open (28s remaining)",
+        "parsed_title": "Model-predictive harmonic suppression for grid-forming silicon-carbide inverters under asymmetrical faults"
+      },
+      {
+        "id": "E2E-074",
+        "ground_truth": "suspected_hallucination",
+        "predicted": "unresolved",
+        "confidence": 0.5143,
+        "triggered_rules": [
+          "R-NO-CANDIDATE",
+          "R-RATE-LIMITED-ABSTAIN"
+        ],
+        "category": "rate_limited_safe_abstention",
+        "crossref_status": "circuit_open (28s remaining)",
+        "parsed_title": "Thermo-mechanical fatigue modeling of solid-state lithium-metal anodes under fast-charging regimes"
+      },
+      {
+        "id": "E2E-077",
+        "ground_truth": "unresolved",
+        "predicted": "suspected_hallucination",
+        "confidence": 0.9723,
+        "triggered_rules": [
+          "R-NONEXISTENT-DOI"
+        ],
+        "category": "regional_doi_ra_miss",
+        "crossref_status": "circuit_open (22s remaining)",
+        "parsed_title": "Seismic fragility assessment of high-pier prestressed concrete bridges in mountainous fault zones"
+      },
+      {
+        "id": "E2E-087",
+        "ground_truth": "resource",
+        "predicted": "unresolved",
+        "confidence": 0.5143,
+        "triggered_rules": [
+          "R-NO-CANDIDATE",
+          "R-RATE-LIMITED-ABSTAIN"
+        ],
+        "category": "rate_limited_safe_abstention",
+        "crossref_status": "circuit_open (7s remaining)",
+        "parsed_title": "Luật Giao dịch điện tử (Luật số 20/2023/QH15) ngày 22/06/2023"
+      },
+      {
+        "id": "E2E-088",
+        "ground_truth": "resource",
+        "predicted": "unresolved",
+        "confidence": 0.5143,
+        "triggered_rules": [
+          "R-NO-CANDIDATE",
+          "R-RATE-LIMITED-ABSTAIN"
+        ],
+        "category": "rate_limited_safe_abstention",
+        "crossref_status": "circuit_open (4s remaining)",
+        "parsed_title": "Luật An ninh mạng (Luật số 24/2018/QH14) ngày 12/06/2018"
+      },
+      {
+        "id": "E2E-106",
+        "ground_truth": "verified",
+        "predicted": "metadata_error",
+        "confidence": 0.9672,
+        "triggered_rules": [
+          "R-SINGLE-SOURCE-PARTIAL",
+          "R-VENUE-MISMATCH"
+        ],
+        "category": "software_pypi_vs_paper_year",
+        "crossref_status": "ok",
+        "parsed_title": "scikit-learn: Machine Learning in Python"
+      }
+    ]
+  },
+  "live_updated_at": "2026-11-29T13:08:21Z"
+}
