@@ -169,19 +169,22 @@ def verify_edition(folder_name: str, is_vn: bool) -> list[str]:
     # Verify LOF/LOT colon prefix in frontmatter
     front_txt = "\n".join(doc[p].get_text("text") for p in range(2, ch1_pno))
     expected_lof_prefix = "Hình 2.1:" if is_vn else "Figure 2.1:"
-    expected_lot_prefix = "Bảng 1.1:" if is_vn else "Table 1.1:"
+    expected_lot_prefix = "Bảng 2.1:" if is_vn else "Table 2.1:"
     if expected_lof_prefix not in front_txt:
         errors.append(f"[{folder_name}] LOF missing {expected_lof_prefix!r} colon format")
     if expected_lot_prefix not in front_txt:
         errors.append(f"[{folder_name}] LOT missing {expected_lot_prefix!r} colon format")
 
-    # 6. Scan body pages (Chapters 1-6) for 12pt italic centered captions, 12pt table text, 13pt body text, and zero '??'
+    # 6. Scan body pages (Chapters 1-6) for 12pt italic centered captions, monotonic float order,
+    # 12pt table text, 13pt body text, and zero '??'
     fig_prefix = "Hình " if is_vn else "Figure "
     tab_prefix = "Bảng " if is_vn else "Table "
-    cap_re = re.compile(rf"^(?:{fig_prefix}|{tab_prefix})\d+\.\d+:\s+\S")
+    cap_re = re.compile(rf"^({fig_prefix}|{tab_prefix})(\d+)\.(\d+):\s+\S")
 
     caption_count = 0
     bad_captions: list[str] = []
+    seen_fig_nums: list[tuple[int, int, int]] = []
+    seen_tab_nums: list[tuple[int, int, int]] = []
     table_12pt_spans = 0
     table_bold_12pt_spans = 0
     body_13pt_spans = 0
@@ -200,8 +203,14 @@ def verify_edition(folder_name: str, is_vn: bool) -> list[str]:
                 line_txt = "".join(s["text"] for s in ln["spans"]).strip()
                 if not line_txt:
                     continue
-                if cap_re.match(line_txt):
+                m_cap = cap_re.match(line_txt)
+                if m_cap:
                     caption_count += 1
+                    cap_kind, cap_ch, cap_num = m_cap.group(1), int(m_cap.group(2)), int(m_cap.group(3))
+                    if cap_kind == fig_prefix:
+                        seen_fig_nums.append((cap_ch, cap_num, pno + 1))
+                    else:
+                        seen_tab_nums.append((cap_ch, cap_num, pno + 1))
                     x0, _, x1, _ = ln["bbox"]
                     line_center = 0.5 * (x0 + x1)
                     # Check Times New Roman spans on the caption line: must be 12pt, italic, NOT bold
@@ -238,9 +247,18 @@ def verify_edition(folder_name: str, is_vn: bool) -> list[str]:
                         elif _approx_pt(s["size"], 13.0):
                             body_13pt_spans += 1
 
-    if caption_count != 54:
+    # Monotonic caption order guard (prevents out-of-order float inversion such as Table 5.2 before Table 5.1)
+    for label, seq in (("Figure", seen_fig_nums), ("Table", seen_tab_nums)):
+        for prev, curr in zip(seq, seq[1:]):
+            if (curr[0], curr[1]) <= (prev[0], prev[1]):
+                errors.append(
+                    f"[{folder_name}] Out-of-order {label} caption: "
+                    f"{prev[0]}.{prev[1]} (p.{prev[2]}) before {curr[0]}.{curr[1]} (p.{curr[2]})"
+                )
+
+    if caption_count != 57:
         errors.append(
-            f"[{folder_name}] Expected 54 captions (34 tables + 20 figures), found {caption_count}"
+            f"[{folder_name}] Expected 57 captions (35 tables + 22 figures), found {caption_count}"
         )
     if bad_captions:
         errors.append(

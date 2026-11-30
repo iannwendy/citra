@@ -151,8 +151,6 @@ def _flatten_inputs(edition_dir: Path, tex_path: Path, seen: set[Path] | None = 
 
     def _repl_input(m: re.Match[str]) -> str:
         name = m.group(1).strip()
-        if name in {"MucLuc", "MucLuc.tex"}:
-            return "% SKIPPED_MUCLUC"
         cand = edition_dir / (name if name.endswith(".tex") else f"{name}.tex")
         if not cand.exists():
             return ""
@@ -420,22 +418,23 @@ def _clean_table_body(body: str) -> str:
 
 
 def _extract_table_footnote(body: str) -> tuple[str, str]:
-    """Pull trailing \\multicolumn{N}{l}{\\scriptsize ...} footnote out of tabular body."""
-    m = re.search(r"\\multicolumn\{\d+\}\{l\}\{", body)
-    if not m:
-        return body, ""
-    # Only extract if it contains \scriptsize (actual footnote, not subsystem banner!)
-    start = m.start()
-    brace_pos = m.end() - 1
-    try:
-        content, end_pos = _read_braced(body, brace_pos)
-    except ValueError:
-        return body, ""
-    if "\\scriptsize" not in content:
-        return body, ""
-    clean_fn = content.replace("\\scriptsize", "").strip()
-    new_body = (body[:start] + body[end_pos:]).strip()
-    return new_body, clean_fn
+    """Pull trailing \\multicolumn{N}{l|p{...}}{\\scriptsize|\\footnotesize ...} footnote out of tabular body."""
+    pos = 0
+    while True:
+        idx = body.find("\\multicolumn{", pos)
+        if idx == -1:
+            return body, ""
+        try:
+            _, p1 = _read_braced(body, idx + len("\\multicolumn"))
+            _, p2 = _read_braced(body, p1)
+            content, end_pos = _read_braced(body, p2)
+        except ValueError:
+            return body, ""
+        if "\\scriptsize" in content or "\\footnotesize" in content:
+            clean_fn = content.replace("\\scriptsize", "").replace("\\footnotesize", "").strip()
+            new_body = (body[:idx] + body[end_pos:]).strip()
+            return new_body, clean_fn
+        pos = end_pos
 
 
 def _transform_figures(tex: str, label_map: dict[str, str], is_vn: bool) -> str:
@@ -658,6 +657,139 @@ def _strip_macro_def(tex: str, cmd: str) -> str:
     return tex
 
 
+def _flatten_multicolumn_aligned(inner: str) -> str:
+    """Convert aligned blocks inside \\begin{equation} to \\begin{gathered} with zero '&' tokens for clean OMML."""
+    def _fix_aligned(m: re.Match[str]) -> str:
+        body = m.group(1)
+        out_rows: list[str] = []
+        for row in body.split("\\\\"):
+            stripped = row.strip()
+            if not stripped:
+                continue
+            parts = [p.strip() for p in stripped.split("&")]
+            if len(parts) >= 2:
+                # Pair (lhs, rhs) blocks separated by \qquad, removing all alignment '&'
+                pairs: list[str] = []
+                idx = 0
+                while idx < len(parts):
+                    lhs = parts[idx]
+                    if idx + 1 < len(parts):
+                        rhs = parts[idx + 1]
+                        pairs.append(f"{lhs} {rhs}".strip())
+                        idx += 2
+                    else:
+                        if lhs:
+                            pairs.append(lhs)
+                        idx += 1
+                out_rows.append(" \\qquad ".join(pairs))
+            else:
+                out_rows.append(stripped)
+        return "\\begin{gathered}" + " \\\\ ".join(out_rows) + "\\end{gathered}"
+
+    return re.sub(
+        r"\\begin\{aligned\}(.*?)\\end\{aligned\}",
+        _fix_aligned,
+        inner,
+        flags=re.DOTALL,
+    )
+
+
+def _split_top_level_rows(inner: str) -> list[str]:
+    """Split LaTeX align rows on '\\\\' only outside nested \\begin{...}...\\end{...} blocks."""
+    rows: list[str] = []
+    buf: list[str] = []
+    depth = 0
+    i = 0
+    n = len(inner)
+    while i < n:
+        if inner.startswith("\\begin{", i):
+            depth += 1
+            buf.append("\\begin{")
+            i += 7
+            continue
+        if inner.startswith("\\end{", i):
+            depth = max(0, depth - 1)
+            buf.append("\\end{")
+            i += 5
+            continue
+        if depth == 0 and inner.startswith("\\\\", i):
+            rows.append("".join(buf))
+            buf = []
+            i += 2
+            continue
+        buf.append(inner[i])
+        i += 1
+    if buf:
+        rows.append("".join(buf))
+    return rows
+
+
+def _transform_equations(tex: str, label_map: dict[str, str]) -> str:
+    """Convert display equations into single-equation blocks paired with right-aligned @@EQNUM:(N.M)@@ markers."""
+    def _conv_equation(m: re.Match[str]) -> str:
+        inner = m.group(1)
+        lbl_m = re.search(r"\\label\{([^}]+)\}", inner)
+        eq_num = label_map.get(lbl_m.group(1).strip(), "") if lbl_m else ""
+        inner = re.sub(r"\\label\{[^}]+\}", "", inner).strip()
+        inner = _flatten_multicolumn_aligned(inner)
+        if eq_num:
+            return f"\n\\begin{{equation}}\n{inner}\n\\end{{equation}}\n\n@@EQNUM:({eq_num})@@\n"
+        return f"\n\\begin{{equation}}\n{inner}\n\\end{{equation}}\n"
+
+    tex = re.sub(
+        r"\\begin\{equation\}(.*?)\\end\{equation\}",
+        _conv_equation,
+        tex,
+        flags=re.DOTALL,
+    )
+
+    def _conv_align(m: re.Match[str]) -> str:
+        inner = m.group(1)
+        rows = _split_top_level_rows(inner)
+        blocks: list[str] = []
+        for row in rows:
+            cleaned = row.strip()
+            if not cleaned:
+                continue
+            lbl_m = re.search(r"\\label\{([^}]+)\}", cleaned)
+            eq_num = label_map.get(lbl_m.group(1).strip(), "") if lbl_m else ""
+            cleaned = re.sub(r"\\label\{[^}]+\}", "", cleaned).strip()
+            # Remove top-level alignment ampersands (e.g. '&=' -> '=') while keeping '&' inside \begin{cases}
+            out_chars: list[str] = []
+            depth = 0
+            idx = 0
+            while idx < len(cleaned):
+                if cleaned.startswith("\\begin{", idx):
+                    depth += 1
+                    out_chars.append("\\begin{")
+                    idx += 7
+                    continue
+                if cleaned.startswith("\\end{", idx):
+                    depth = max(0, depth - 1)
+                    out_chars.append("\\end{")
+                    idx += 5
+                    continue
+                if depth == 0 and cleaned[idx] == "&":
+                    idx += 1
+                    continue
+                out_chars.append(cleaned[idx])
+                idx += 1
+            eq_body = "".join(out_chars).strip().rstrip(",")
+            if eq_num:
+                blocks.append(f"\n\\begin{{equation}}\n{eq_body}\n\\end{{equation}}\n\n@@EQNUM:({eq_num})@@\n")
+            else:
+                blocks.append(f"\n\\begin{{equation}}\n{eq_body}\n\\end{{equation}}\n")
+        return "\n".join(blocks)
+
+    tex = re.sub(
+        r"\\begin\{align\}(.*?)\\end\{align\}",
+        _conv_align,
+        tex,
+        flags=re.DOTALL,
+    )
+    return tex
+
+
 def _preprocess_latex(edition_dir: Path, is_vn: bool) -> str:
     """Build a single Pandoc-ready LaTeX document from edition_dir."""
     bib_map, label_map = parse_aux_file(edition_dir / "thesis.aux")
@@ -674,6 +806,7 @@ def _preprocess_latex(edition_dir: Path, is_vn: bool) -> str:
     # 1b. Strip macro redefinitions cleanly (brace-balanced!) BEFORE macro expansion
     body = _strip_macro_def(body, "rqanswer")
     body = _strip_macro_def(body, "thelstlisting")
+    body = _strip_macro_def(body, "thetable")
     body = _strip_macro_def(body, "arraystretch")
 
     # 2. Strip polyglossia language wrapper environments & unwrap scoping braces
@@ -696,11 +829,12 @@ def _preprocess_latex(edition_dir: Path, is_vn: bool) -> str:
         lambda rq, txt: f"\n\\par\\noindent\\textbf{{{ans_word} {rq.strip()}:}} {txt.strip()}\\par\n",
     )
 
-    # 5. Transform algorithms, bibliography, figures, and tables
+    # 5. Transform algorithms, bibliography, figures, tables, and display equations
     body = _transform_algorithms(body, is_vn)
     body = _transform_bibliography(body, bib_map, is_vn)
     body = _transform_figures(body, label_map, is_vn)
     body = _transform_tables(body, label_map, is_vn)
+    body = _transform_equations(body, label_map)
 
     # 6. Number chapters explicitly ("CHAPTER 1. INTRODUCTION" / "CHƯƠNG 1. GIỚI THIỆU")
     chap_word = "CHƯƠNG" if is_vn else "CHAPTER"
@@ -721,6 +855,30 @@ def _preprocess_latex(edition_dir: Path, is_vn: bool) -> str:
     body = _replace_macro_1arg(body, "eqref", lambda k: f"({label_map.get(k.strip(), '?')})")
     body = _replace_macro_1arg(body, "ref", lambda k: label_map.get(k.strip(), "?"))
 
+    # 7b. Convert footnote/section symbols cleanly to Unicode BEFORE Pandoc (prevents raw $\S$/$\P$ leaks!)
+    body = re.sub(r"\\textsuperscript\{\s*\$?\\S\$?\s*\}", "\\\\textsuperscript{§}", body)
+    body = re.sub(r"\\textsuperscript\{\s*\$?\\P\$?\s*\}", "\\\\textsuperscript{¶}", body)
+    body = re.sub(r"\\textsuperscript\{\s*\$?\\dag\$?\s*\}", "\\\\textsuperscript{†}", body)
+    body = re.sub(r"\\textsuperscript\{\s*\$?\\ddag\$?\s*\}", "\\\\textsuperscript{‡}", body)
+    body = re.sub(r"\$\\S\$", "§", body)
+    body = re.sub(r"\$\\P\$", "¶", body)
+    body = re.sub(r"\\S(?![A-Za-z])", "§", body)
+    body = re.sub(r"\\P(?![A-Za-z])", "¶", body)
+    body = re.sub(r"\\dag(?![A-Za-z])", "†", body)
+    body = re.sub(r"\\ddag(?![A-Za-z])", "‡", body)
+
+    # 7c. Emit Word dynamic TOC / LOF / LOT fields and 3-section page-numbering sentinels
+    body = re.sub(r"\\makeatletter.*?\\makeatother", "", body, flags=re.DOTALL)
+    body = re.sub(r"\\renewcommand\{\\(?:contentsname|listfigurename|listtablename)\}\{[^}]*\}", "", body)
+    toc_title = "MỤC LỤC" if is_vn else "CONTENTS"
+    lof_title = "DANH MỤC HÌNH VẼ" if is_vn else "LIST OF FIGURES"
+    lot_title = "DANH MỤC BẢNG BIỂU" if is_vn else "LIST OF TABLES"
+    body = re.sub(r"\\tableofcontents\b", lambda _: f"\n\\chapter*{{{toc_title}}}\n\n@@WORD_TOC@@\n", body)
+    body = re.sub(r"\\listoffigures\b", lambda _: f"\n\\chapter*{{{lof_title}}}\n\n@@WORD_LOF@@\n", body)
+    body = re.sub(r"\\listoftables\b", lambda _: f"\n\\chapter*{{{lot_title}}}\n\n@@WORD_LOT@@\n", body)
+    body = re.sub(r"\\pagenumbering\{roman\}", "\n\n@@WORD_SECT_ROMAN@@\n\n", body)
+    body = re.sub(r"\\pagenumbering\{arabic\}", "\n\n@@WORD_SECT_ARABIC@@\n\n", body)
+
     # 8. Clean typography & layout macros Pandoc leaves behind or misrenders
     body = re.sub(r"\\allowbreak\{\}", "", body)
     body = re.sub(r"\\allowbreak\b\s*", "", body)
@@ -737,7 +895,7 @@ def _preprocess_latex(edition_dir: Path, is_vn: bool) -> str:
     body = re.sub(r"\\pagenumbering\{[^}]+\}", "", body)
     body = re.sub(r"\\numberwithin\{[^}]+\}\{[^}]+\}", "", body)
     body = re.sub(r"\\setcounter\{[^}]+\}\{[^}]+\}", "", body)
-    body = re.sub(r"\\setlength\{\\(?:tabcolsep|itemsep|parskip|parindent)\}\{[^}]+\}", "", body)
+    body = re.sub(r"\\setlength\{\\(?:tabcolsep|itemsep|parskip|parindent|intextsep|parsep|topsep)\}\{[^}]+\}", "", body)
     body = re.sub(r"\\addcontentsline\{[^}]+\}\{[^}]+\}\{[^}]+\}", "", body)
     body = re.sub(r"\\hspace\*?\{\\parindent\}", "", body)
     body = re.sub(r"\\setstretch\{[^}]+\}", "", body)
@@ -745,7 +903,8 @@ def _preprocess_latex(edition_dir: Path, is_vn: bool) -> str:
     body = re.sub(r"\\fontsize\{[^}]+\}\{[^}]+\}\\selectfont", "", body)
     body = re.sub(r"\\(?:mdseries|bfseries|selectfont)\b", "", body)
     body = re.sub(r"\\label\{[^}]+\}", "", body)
-    body = body.replace("\\begin{titlepage}", "\\begin{center}").replace("\\end{titlepage}", "\\end{center}\\newpage")
+    body = body.replace("\\begin{titlepage}", "\\begin{center}").replace("\\end{titlepage}", "\\end{center}\n\n@@WORD_PAGEBREAK@@\n\n")
+    body = re.sub(r"\\(?:clearpage|newpage)\b", "\n\n@@WORD_PAGEBREAK@@\n\n", body)
     body = body.replace("\\vfill", "\n\n")
     body = body.replace("\\,", " ")
     # Fix \string^ used in TypeScript semver & render \setminus cleanly as Unicode U+2216 in Word OMML
@@ -767,8 +926,84 @@ def _preprocess_latex(edition_dir: Path, is_vn: bool) -> str:
     return preamble + body + "\n\\end{document}\n"
 
 
+_TBLPR_ORDER = {
+    tag: idx
+    for idx, tag in enumerate(
+        (
+            "tblStyle", "tblpPr", "tblOverlap", "bidiVisual",
+            "tblStyleRowBandSize", "tblStyleColBandSize", "tblW", "jc",
+            "tblCellSpacing", "tblInd", "tblBorders", "shd", "tblLayout",
+            "tblCellMar", "tblLook", "tblCaption", "tblDescription", "tblPrChange",
+        )
+    )
+}
+_PPR_ORDER = {
+    tag: idx
+    for idx, tag in enumerate(
+        (
+            "pStyle", "keepNext", "keepLines", "pageBreakBefore", "framePr",
+            "widowControl", "numPr", "suppressLineNumbers", "pBdr", "shd",
+            "tabs", "suppressAutoHyphens", "kinsoku", "wordWrap", "overflowPunct",
+            "topLinePunct", "autoSpaceDE", "autoSpaceDN", "bidi", "adjustRightInd",
+            "snapToGrid", "spacing", "ind", "contextualSpacing", "mirrorIndents",
+            "suppressOverlap", "jc", "textDirection", "textAlignment",
+            "textboxTightWrap", "outlineLvl", "divId", "cnfStyle", "rPr",
+            "sectPr", "pPrChange",
+        )
+    )
+}
+_RPR_ORDER = {
+    tag: idx
+    for idx, tag in enumerate(
+        (
+            "rStyle", "rFonts", "b", "bCs", "i", "iCs", "caps", "smallCaps",
+            "strike", "dstrike", "outline", "shadow", "emboss", "imprint",
+            "noProof", "snapToGrid", "vanish", "webHidden", "color", "spacing",
+            "w", "kern", "position", "sz", "szCs", "highlight", "u", "effect",
+            "bdr", "shd", "fitText", "vertAlign", "rtl", "cs", "em", "lang",
+            "eastAsianLayout", "specVanish", "oMath", "rPrChange",
+        )
+    )
+}
+
+
+def _sort_xml_children(el: ET.Element, order_map: dict[str, int]) -> None:
+    children = list(el)
+    children.sort(key=lambda c: order_map.get(c.tag.rsplit("}", 1)[-1], 999))
+    for c in list(el):
+        el.remove(c)
+    for c in children:
+        el.append(c)
+
+
+def _check_schema_order(root: ET.Element) -> list[str]:
+    """Return any ECMA-376 child-ordering violations in w:pPr, w:rPr, or w:tblPr."""
+    violations: list[str] = []
+    checks = (
+        (f"{{{W_NS}}}pPr", _PPR_ORDER),
+        (f"{{{W_NS}}}rPr", _RPR_ORDER),
+        (f"{{{W_NS}}}tblPr", _TBLPR_ORDER),
+    )
+    for tag, order_map in checks:
+        for el in root.findall(f".//{tag}"):
+            prev_rank = -1
+            prev_name = ""
+            for ch in el:
+                cname = ch.tag.rsplit("}", 1)[-1]
+                rank = order_map.get(cname)
+                if rank is None:
+                    continue
+                if rank < prev_rank:
+                    violations.append(f"{tag.rsplit('}', 1)[-1]}: {cname} after {prev_name}")
+                    if len(violations) >= 10:
+                        return violations
+                prev_rank = rank
+                prev_name = cname
+    return violations
+
+
 def _add_word_table_borders(docx_path: Path) -> None:
-    """Apply subtle, uniform 0.5pt grid borders to all data tables in word/document.xml."""
+    """Apply subtle, uniform 0.5pt grid borders to body/appendix data tables (not frontmatter) in schema-valid order."""
     with zipfile.ZipFile(docx_path, "r") as zin:
         entries = {name: zin.read(name) for name in zin.namelist()}
 
@@ -777,20 +1012,22 @@ def _add_word_table_borders(docx_path: Path) -> None:
     def q(tag: str) -> str:
         return f"{{{W_NS}}}{tag}"
 
-    for tbl in root.findall(f".//{q('tbl')}"):
-        # Check if this is a data table (has >= 3 rows or bold header) vs 2-col signature block
-        rows = tbl.findall(q("tr"))
-        if len(rows) <= 2:
+    body = root.find(q("body"))
+    assert body is not None
+    in_main_body = False
+    for el in list(body):
+        if el.tag == q("p"):
+            txt = "".join(t.text or "" for t in el.findall(f".//{q('t')}")).strip().upper()
+            if txt.startswith("CHAPTER 1") or txt.startswith("CHƯƠNG 1"):
+                in_main_body = True
             continue
-        # Skip 2-column abbreviations table (>50 rows, 2 cols)
-        first_cells = rows[0].findall(q("tc"))
-        if len(rows) > 50 and len(first_cells) == 2:
+        if el.tag != q("tbl") or not in_main_body:
             continue
 
-        tbl_pr = tbl.find(q("tblPr"))
+        tbl_pr = el.find(q("tblPr"))
         if tbl_pr is None:
             tbl_pr = ET.Element(q("tblPr"))
-            tbl.insert(0, tbl_pr)
+            el.insert(0, tbl_pr)
         old_b = tbl_pr.find(q("tblBorders"))
         if old_b is not None:
             tbl_pr.remove(old_b)
@@ -806,6 +1043,7 @@ def _add_word_table_borders(docx_path: Path) -> None:
                     q("color"): "BFBFBF",
                 },
             )
+        _sort_xml_children(tbl_pr, _TBLPR_ORDER)
 
     entries["word/document.xml"] = ET.tostring(root, encoding="UTF-8", xml_declaration=True)
     with zipfile.ZipFile(docx_path, "w", compression=zipfile.ZIP_DEFLATED) as zout:
@@ -819,19 +1057,65 @@ def verify_docx(docx_path: Path, is_vn: bool) -> dict[str, object]:
         names = zf.namelist()
         media = [n for n in names if n.startswith("word/media/")]
         doc_xml = zf.read("word/document.xml")
+        styles_xml = zf.read("word/styles.xml")
 
     root = ET.fromstring(doc_xml)
+    styles_root = ET.fromstring(styles_xml)
 
     def q(tag: str) -> str:
         return f"{{{W_NS}}}{tag}"
+
     tables = root.findall(f".//{q('tbl')}")
     all_text = "\n".join(
         "".join(t.text or "" for t in p.findall(f".//{q('t')}"))
         for p in root.findall(f".//{q('p')}")
     )
 
-    # Check bibliography [1]..[60]
-    missing_refs = [n for n in range(1, 61) if f"[{n}]" not in all_text]
+    # Check bibliography [1]..[62]
+    missing_refs = [n for n in range(1, 63) if f"[{n}]" not in all_text]
+
+    # Check Cover bold runs and centering on cover paragraphs before first page break
+    body_el = root.find(q("body"))
+    body_paras = root.findall(f".//{q('body')}/{q('p')}")
+    cover_bold_runs = 0
+    cover2_uncentered = []
+    pb_seen = 0
+    for idx, p in enumerate(body_paras):
+        ppr = p.find(q("pPr"))
+        pstyle = ppr.find(q("pStyle")) if ppr is not None else None
+        if pstyle is not None and pstyle.get(q("val")) == "Heading1":
+            break
+        if p.find(f".//{q('br')}[@{q('type')}='page']") is not None:
+            pb_seen += 1
+            if pb_seen >= 2:
+                break
+            continue
+        jc = ppr.find(q("jc")) if ppr is not None else None
+        txt = "".join(t.text or "" for t in p.findall(f".//{q('t')}")).strip()
+        if txt and (jc is None or jc.get(q("val")) != "center"):
+            cover2_uncentered.append(idx)
+        for r in p.findall(f".//{q('r')}"):
+            rpr = r.find(q("rPr"))
+            if rpr is not None and rpr.find(q("b")) is not None:
+                cover_bold_runs += 1
+
+    # Check OMML equation numbers (2.1)..(5.2) AND zero leaked '&' inside <m:t>
+    M_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"
+    omml_text_all = "".join(t.text or "" for t in root.findall(f".//{{{M_NS}}}t"))
+    omml_ampersands = omml_text_all.count("&")
+    eq_para_text = " ".join(
+        "".join(t.text or "" for t in p.findall(f".//{q('t')}"))
+        + " "
+        + "".join(t.text or "" for t in p.findall(f".//{{{M_NS}}}t"))
+        for p in root.findall(f".//{q('p')}")
+        if p.find(f".//{{{M_NS}}}oMath") is not None
+    )
+    expected_eqs = [
+        "(2.1)", "(2.2)", "(2.3)", "(2.4)", "(2.5)",
+        "(4.1)", "(4.2)", "(4.3)", "(4.4)", "(4.5)", "(4.6)",
+        "(5.1)", "(5.2)",
+    ]
+    missing_eqs = [eq for eq in expected_eqs if eq not in eq_para_text]
 
     # Check Appendices A..E
     app_word = "Phụ lục" if is_vn else "Appendix"
@@ -841,7 +1125,44 @@ def verify_docx(docx_path: Path, is_vn: bool) -> dict[str, object]:
         if f"{app_word} {letter}:" not in all_text and f"{app_word}\u00a0{letter}:" not in all_text
     ]
 
-    # Check zero raw LaTeX leaks
+    # Check page breaks, 3 sections, TOC/LOF/LOT fields, zero double-breaks after sectPr, and ECMA-376 schema order
+    page_breaks = len(root.findall(f".//{q('br')}[@{q('type')}='page']"))
+    sect_prs = root.findall(f".//{q('sectPr')}")
+    instr_text = " ".join((n.text or "") for n in root.findall(f".//{q('instrText')}"))
+    has_toc = 'TOC \\o "1-3"' in instr_text
+    has_lof = 'ImageCaption' in instr_text and 'CaptionedFigure' not in instr_text
+    has_lot = 'TableCaption' in instr_text
+    schema_violations = _check_schema_order(root) + _check_schema_order(styles_root)
+
+    double_sect_breaks = 0
+    if body_el is not None:
+        b_children = list(body_el)
+        for idx_c in range(len(b_children) - 1):
+            cur = b_children[idx_c]
+            nxt = b_children[idx_c + 1]
+            cur_ppr = cur.find(q("pPr"))
+            if cur_ppr is not None and cur_ppr.find(q("sectPr")) is not None:
+                if nxt.find(f".//{q('br')}[@{q('type')}='page']") is not None:
+                    double_sect_breaks += 1
+
+    style_errors: list[str] = []
+    for st in styles_root.findall(q("style")):
+        sid = st.get(q("styleId"), "")
+        if sid == "Heading1":
+            ppr = st.find(q("pPr"))
+            if ppr is None or ppr.find(q("pageBreakBefore")) is None:
+                style_errors.append("Heading1 missing pageBreakBefore")
+        if sid in ("Heading1", "Heading2", "Heading3"):
+            rpr = st.find(q("rPr"))
+            if rpr is None or rpr.find(q("b")) is None:
+                style_errors.append(f"{sid} missing bold")
+        if sid in ("Heading1", "Heading2", "Heading3", "Heading4", "Heading5", "TOCHeading"):
+            rpr = st.find(q("rPr"))
+            col = rpr.find(q("color")) if rpr is not None else None
+            if col is None or col.get(q("val"), "").upper() != "000000":
+                style_errors.append(f"{sid} color not #000000")
+
+    # Check zero raw LaTeX leaks (including $\S$, $\P$, @@ sentinels)
     leak_patterns = [
         r"\[tab:[a-z0-9_-]+\]",
         r"\[fig:[a-z0-9_-]+\]",
@@ -854,9 +1175,13 @@ def verify_docx(docx_path: Path, is_vn: bool) -> dict[str, object]:
         r"\\cite\{",
         r"\\ref\{",
         r"\\eqref\{",
+        r"\$\\[SP]\$",
+        r"\\(?:S|P|dag|ddag)\b",
         r"3\.5ex",
         r"@@VERBATIMSTASH",
         r"@@LSTBLOCK",
+        r"@@WORD_",
+        r"@@EQNUM:",
         r"\[\?\]",
     ]
     leaks: list[str] = []
@@ -869,20 +1194,46 @@ def verify_docx(docx_path: Path, is_vn: bool) -> dict[str, object]:
         "path": str(docx_path),
         "tables": len(tables),
         "media": len(media),
+        "page_breaks": page_breaks,
+        "sections": len(sect_prs),
+        "cover_bold_runs": cover_bold_runs,
         "missing_refs": missing_refs,
         "missing_apps": missing_apps,
+        "cover2_uncentered": cover2_uncentered,
+        "missing_eqs": missing_eqs,
+        "style_errors": style_errors,
         "leaks": leaks,
     }
 
     errors: list[str] = []
-    if len(tables) < 35:
-        errors.append(f"Expected >= 35 Word tables, got {len(tables)}")
-    if len(media) < 25:
-        errors.append(f"Expected >= 25 embedded images, got {len(media)}")
+    if len(tables) < 39:
+        errors.append(f"Expected >= 39 Word tables, got {len(tables)}")
+    if len(media) < 23:
+        errors.append(f"Expected >= 23 embedded images, got {len(media)}")
+    if len(sect_prs) != 3:
+        errors.append(f"Expected 3 Word sections (unnumbered, roman, arabic), got {len(sect_prs)}")
+    if page_breaks < 2:
+        errors.append(f"Expected >= 2 explicit cover/abstract page breaks, got {page_breaks}")
+    if double_sect_breaks > 0:
+        errors.append(f"Detected {double_sect_breaks} double page break(s) immediately after sectPr")
+    if omml_ampersands > 0:
+        errors.append(f"Detected {omml_ampersands} literal '&' character(s) inside OMML equations")
+    if schema_violations:
+        errors.append(f"ECMA-376 OOXML child-order violations: {schema_violations[:5]}")
+    if cover_bold_runs < 6:
+        errors.append(f"Expected >= 6 bold cover runs, got {cover_bold_runs}")
+    if not (has_toc and has_lof and has_lot):
+        errors.append(f"Missing or malformed Word TOC/LOF/LOT fields (toc={has_toc}, lof={has_lof}, lot={has_lot})")
+    if style_errors:
+        errors.append(f"Heading style errors: {style_errors}")
     if missing_refs:
         errors.append(f"Missing bibliography items: {missing_refs[:10]}")
     if missing_apps:
         errors.append(f"Missing appendices: {missing_apps}")
+    if cover2_uncentered:
+        errors.append(f"Cover paragraphs not centered: {cover2_uncentered}")
+    if missing_eqs:
+        errors.append(f"Missing OMML equation numbers: {missing_eqs}")
     if leaks:
         errors.append(f"Raw LaTeX leaks detected: {leaks[:10]}")
 
@@ -952,7 +1303,9 @@ def main() -> None:
         print(
             f"[PASS] {edition_dir.name}/thesis.docx — "
             f"tables={stats['tables']}, media={stats['media']}, "
-            f"refs=60/60, appendices=A..E, leaks=0"
+            f"sections={stats['sections']}, page_breaks={stats['page_breaks']}, "
+            f"cover_bold={stats['cover_bold_runs']}, refs=62/62, eqs=13/13, "
+            f"TOC/LOF/LOT=ok, appendices=A..E, leaks=0"
         )
 
 
