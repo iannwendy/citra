@@ -297,7 +297,7 @@ def assemble_edit(
 
 
 def true_peak_limit(samples: np.ndarray, ceiling_db: float = TRUE_PEAK_CEILING_DB, sr: int = SR) -> np.ndarray:
-    """Transparent 4x-oversampled lookahead peak limiter preventing inter-sample clipping."""
+    """Transparent vectorized 4x-oversampled lookahead peak limiter preventing inter-sample clipping."""
     ceiling = 10.0 ** (ceiling_db / 20.0)
     up = signal.resample_poly(samples, 4, 1, axis=0)
     up_abs = np.max(np.abs(up), axis=1)
@@ -308,21 +308,22 @@ def true_peak_limit(samples: np.ndarray, ceiling_db: float = TRUE_PEAK_CEILING_D
     if float(true_peak_env.max()) <= ceiling:
         return samples
 
-    lookahead_n = int(0.006 * sr)
-    held = ndimage.maximum_filter1d(true_peak_env, size=lookahead_n)
-    raw_gain = np.minimum(1.0, ceiling / np.maximum(held, 1e-9))
+    # Slight internal headroom (-0.04 dB) prevents smooth-gain FIR edge overshoot above ceiling
+    raw_gain = np.minimum(1.0, (ceiling * 0.995) / np.maximum(true_peak_env, 1e-12))
 
-    # Smooth attack/release envelope via asymmetric one-pole smoothing + centered box
-    atk = float(np.exp(-1.0 / (0.0015 * sr)))
-    rel = float(np.exp(-1.0 / (0.090 * sr)))
-    env = np.empty_like(raw_gain)
-    g = 1.0
-    for i, target_g in enumerate(raw_gain):
-        c = atk if target_g < g else rel
-        g = c * g + (1.0 - c) * target_g
-        env[i] = min(g, target_g)
+    # Minimum-hold over [-half_win, +half_win] followed by normalized Hann smoothing over the same
+    # radius guarantees env[i] <= raw_gain[i] everywhere while bounding |d(env)/di| <= 2 / (2*half_win + 1).
+    half_win = max(1, int(round(0.005 * sr)))
+    held = ndimage.minimum_filter1d(raw_gain, size=2 * half_win + 1, mode="nearest")
+    hann = np.hanning(2 * half_win + 3)[1:-1]
+    hann /= hann.sum()
+    padded = np.pad(held, half_win, mode="edge")
+    env = np.clip(signal.fftconvolve(padded, hann, mode="valid"), 0.0, 1.0)
 
     limited = samples * env[:, None]
+    out_tp = float(np.abs(signal.resample_poly(limited, 4, 1, axis=0)).max())
+    if out_tp > ceiling:
+        limited = limited * ((ceiling / out_tp) * 0.9999)
     return limited
 
 

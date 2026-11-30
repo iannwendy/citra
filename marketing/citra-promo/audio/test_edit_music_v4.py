@@ -6,10 +6,17 @@ import json
 import math
 import re
 import subprocess
+import sys
 import wave
 from pathlib import Path
 
 import numpy as np
+
+AUDIO_DIR = Path(__file__).resolve().parent
+if str(AUDIO_DIR) not in sys.path:
+    sys.path.insert(0, str(AUDIO_DIR))
+
+from edit_music_v4 import TRUE_PEAK_CEILING_DB, true_peak_limit, write_wav_24bit_stereo
 
 ROOT = Path(__file__).resolve().parents[1]
 MUSIC_WAV = ROOT / "public" / "audio" / "music_v4.wav"
@@ -186,3 +193,52 @@ def test_sfx_assets() -> None:
     assert -18.0 <= hit_peak_db <= -1.0, (
         f"Expected sfx_low_hit peak in [-18, -1] dBFS, got {hit_peak_db:.2f}"
     )
+
+
+def test_true_peak_limiter_smooth_and_ceiling(tmp_path: Path) -> None:
+    """Verify true_peak_limit enforces true-peak ceiling without 1-sample gain step edges."""
+    n = int(0.40 * SR)
+    t = np.arange(n, dtype=np.float64) / SR
+    # Smooth burst (1.50 peak) + sharp 0.4ms transient spike (1.60 peak) above -1.25 dBTP ceiling
+    burst = (
+        0.30
+        + 1.20 * np.exp(-((t - 0.14) / 0.025) ** 4)
+        + 1.30 * np.exp(-((t - 0.28) / 0.0004) ** 2)
+    )
+    theta = 2.0 * np.pi * 440.0 * t
+    sig = np.stack([burst * np.cos(theta), burst * np.sin(theta)], axis=1)
+
+    limited = true_peak_limit(sig, ceiling_db=TRUE_PEAK_CEILING_DB, sr=SR)
+    assert limited.shape == sig.shape
+
+    # Measure applied per-sample gain directly via quadrature analytic magnitude
+    in_env = np.hypot(sig[:, 0], sig[:, 1])
+    out_env = np.hypot(limited[:, 0], limited[:, 1])
+    applied_gain = out_env / np.maximum(in_env, 1e-12)
+    max_delta_gain = float(np.max(np.abs(np.diff(applied_gain))))
+    assert max_delta_gain < 0.01, (
+        f"Expected smooth gain ramp (|Δgain| < 0.01/sample), got {max_delta_gain:.4f}"
+    )
+
+    # Confirm limiter engaged meaningfully and true peak stays <= ceiling via ebur128
+    assert float(applied_gain.min()) < 0.60, "Expected limiter to attenuate 1.60 peak burst"
+    tmp_wav = tmp_path / "limited_test.wav"
+    write_wav_24bit_stereo(tmp_wav, limited, sr=SR)
+    _, true_peak_db = _measure_ebur128(tmp_wav)
+    assert true_peak_db <= TRUE_PEAK_CEILING_DB, (
+        f"Expected true peak <= {TRUE_PEAK_CEILING_DB:.2f} dBTP, got {true_peak_db:.2f} dBTP"
+    )
+
+    # Also verify inter-sample peak (fs/4 shifted by pi/4: sample peak ~0.95, true peak ~1.35)
+    isp_t = np.arange(int(0.20 * SR), dtype=np.float64) / SR
+    isp_env = np.minimum(1.0, isp_t / 0.005) * np.minimum(1.0, (0.20 - isp_t) / 0.005)
+    isp = isp_env * 1.35 * np.cos(2.0 * np.pi * (SR / 4.0) * isp_t + np.pi / 4.0)
+    isp_stereo = np.stack([isp, isp], axis=1)
+    isp_limited = true_peak_limit(isp_stereo, ceiling_db=TRUE_PEAK_CEILING_DB, sr=SR)
+    isp_wav = tmp_path / "isp_test.wav"
+    write_wav_24bit_stereo(isp_wav, isp_limited, sr=SR)
+    _, isp_tp_db = _measure_ebur128(isp_wav)
+    assert isp_tp_db <= TRUE_PEAK_CEILING_DB, (
+        f"Expected inter-sample true peak <= {TRUE_PEAK_CEILING_DB:.2f} dBTP, got {isp_tp_db:.2f} dBTP"
+    )
+
