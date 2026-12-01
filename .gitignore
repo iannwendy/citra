@@ -89,6 +89,11 @@ FinalReport_TDTU_VN/**/*.docx
 /*.pdf
 **/*.pdf
 
+# Bản phát hành đồ án đã biên dịch (EN & VN) công khai tải trực tiếp trên GitHub
+!FinalReport_Releases/
+!FinalReport_Releases/*.pdf
+!FinalReport_Releases/*.docx
+
 # OS
 .DS_Store
 Thumbs.db
