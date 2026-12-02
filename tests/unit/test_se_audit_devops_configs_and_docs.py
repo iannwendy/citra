@@ -606,7 +606,7 @@ class TestOps10ToOps14ConfigsDocsAndThesisParity:
         assert "[Trực tuyến]" in vn_bib
 
         en_phu_luc = (REPO_ROOT / "FinalReport_TDTU" / "PhuLuc.tex").read_text(encoding="utf-8")
-        assert r"fourteen SHA-256 checksummed schema migrations (\texttt{0001}--\texttt{0014})" in en_phu_luc
+        assert r"fourteen SHA-256 checksummed schema migrations (\texttt{0001} to \texttt{0014})" in en_phu_luc
 
     def test_conv05_configs_and_bilingual_theses_migration_status_test_count_and_semver_parity(
         self,
@@ -692,6 +692,11 @@ class TestOps10ToOps14ConfigsDocsAndThesisParity:
             )
             assert expected_link_cell in ch2
 
+            expected_mig_re = (
+                r"\\texttt\{0001\}[ ~]+to[ ~]+\\texttt\{0014\}"
+                if thesis_dir == "FinalReport_TDTU"
+                else r"\\texttt\{0001\}[ ~]+đến[ ~]+\\texttt\{0014\}"
+            )
             for mig_file in (
                 "chapter1_rewritten.tex",
                 "chapter3_rewritten.tex",
@@ -700,8 +705,8 @@ class TestOps10ToOps14ConfigsDocsAndThesisParity:
                 "PhuLuc.tex",
             ):
                 mig_txt = (REPO_ROOT / thesis_dir / mig_file).read_text(encoding="utf-8")
-                assert r"\texttt{0001}--\texttt{0014}" in mig_txt, (
-                    f"{thesis_dir}/{mig_file} missing \\texttt{{0001}}--\\texttt{{0014}}"
+                assert re.search(expected_mig_re, mig_txt), (
+                    f"{thesis_dir}/{mig_file} missing migration range 0001..0014"
                 )
 
             ch1 = (REPO_ROOT / thesis_dir / "chapter1_rewritten.tex").read_text(encoding="utf-8")
