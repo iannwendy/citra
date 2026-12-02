@@ -3,23 +3,23 @@
 
 \section{Chiến lược kiểm định và thiết lập thực nghiệm}
 
-Tuân thủ chuẩn mực Kỹ thuật phần mềm thực nghiệm~\cite{wohlin2012experimentation}, chương này đánh giá \textbf{CITRA} (\texttt{v3.91.3}) ở hai cấp độ bổ trợ nhau. Trước hết, kiểm định kỹ thuật phần mềm xác minh tính đúng đắn chức năng, truy vết yêu cầu và hồi quy bảo mật qua các bộ kiểm thử tự động. Tiếp theo, năm câu hỏi nghiên cứu thực nghiệm (\textbf{RQ1}--\textbf{RQ5}) đánh giá lõi kiểm chứng trích dẫn trên bộ chuẩn có kiểm soát, kiểm thử rào chắn ngoài phân phối (OOD), chạy trực tuyến qua 15+ API, kiểm toán bản thảo thực tế và thử tải trên phần cứng CPU phổ thông.
+Tuân thủ chuẩn mực Kỹ thuật phần mềm thực nghiệm~\cite{wohlin2012experimentation}, chương này đánh giá \textbf{CITRA} (\texttt{v3.91.3}) ở hai cấp độ bổ trợ nhau. Trước hết, kiểm định kỹ thuật phần mềm xác minh tính đúng đắn chức năng, truy vết yêu cầu và hồi quy bảo mật qua các bộ kiểm thử tự động. Tiếp theo, năm câu hỏi nghiên cứu thực nghiệm (\textbf{RQ1} đến \textbf{RQ5}) đánh giá lõi kiểm chứng trích dẫn trên bộ chuẩn có kiểm soát, kiểm thử rào chắn ngoài phân phối (OOD), chạy trực tuyến qua 15+ API, kiểm toán bản thảo thực tế và thử tải trên phần cứng CPU phổ thông.
 
 \subsection{Các câu hỏi nghiên cứu}
 
 \begin{itemize}
-    \item \textbf{RQ1 (Độ chính xác có kiểm soát và loại bỏ thành phần cốt lõi):} Bộ kiểm chứng lai của CITRA phân loại chính xác đến mức nào trên tập tách bài báo gốc so với các cơ sở đơn tín hiệu (\texttt{B0}--\texttt{B4}), Hồi quy Logistic Đa lớp 16 đặc trưng thuần túy (\texttt{B5}), luật thuần từ vựng không SBERT (\texttt{B6}, tách \texttt{B6a}/\texttt{B6b}) và các biến thể tắt từ chối an toàn (\texttt{B7-Hard}, \texttt{B7-MLR})?
-    \item \textbf{RQ2 (Độ bền vững của rào chắn ký hiệu ngoài phân phối):} Các luật ký hiệu rời rạc và cơ chế từ chối an toàn thực thi chính sách không cần huấn luyện lại (bài báo rút lại, DOI lai ghép, URL giữ chỗ, DOI khu vực, giới hạn tần suất API và sai thẩm quyền luật VN) hiệu quả ra sao khi mô hình thống kê (\texttt{B5}) và bản tắt từ chối (\texttt{B7}) thất bại?
+    \item \textbf{RQ1 (Độ chính xác có kiểm soát và loại bỏ thành phần cốt lõi):} Bộ kiểm chứng lai của CITRA phân loại chính xác đến mức nào trên tập tách bài báo gốc so với các cơ sở đơn tín hiệu (\texttt{B0} đến \texttt{B4}), Hồi quy Logistic Đa lớp 16 đặc trưng thuần túy (\texttt{B5}), luật thuần từ vựng không SBERT (\texttt{B6}, tách \texttt{B6a}/\texttt{B6b}) và các biến thể tắt từ chối an toàn (\texttt{B7-Hard}, \texttt{B7-MLR})?
+    \item \textbf{RQ2 (Độ ổn định của rào chắn ký hiệu ngoài phân phối):} Các luật ký hiệu rời rạc và cơ chế từ chối an toàn thực thi chính sách không cần huấn luyện lại (bài báo rút lại, DOI lai ghép, URL giữ chỗ, DOI khu vực, giới hạn tần suất API và sai thẩm quyền luật VN) hiệu quả ra sao khi mô hình thống kê (\texttt{B5}) và bản tắt từ chối (\texttt{B7}) thất bại?
     \item \textbf{RQ3 (Hiệu chỉnh xác suất, rủi ro có chọn lọc trực tuyến và độ ổn định CIS):} Hiệu chỉnh Platt cải thiện độ tin cậy xác suất như thế nào, tắt từ chối an toàn gây hậu quả gì trên 15~API trực tuyến, và thứ hạng Điểm toàn vẹn trích dẫn (CIS) ổn định ra sao dưới nhiễu loạn trọng số?
-    \item \textbf{RQ4 (Khả năng khái quát hóa trực tuyến 15+ API và kiểm toán bản thảo thực):} Hiệu năng đầu--cuối giữa kiểm thử có kiểm soát ($99.67\%$) và thực thi đa nguồn trực tuyến trên bộ chuẩn Pure-Live mở rộng 500 trích dẫn (Cơ sở $87.00\%$ $\rightarrow$ Vòng~1 mù nghiêm ngặt $91.20\%$ $\rightarrow$ Vòng~2 cuối cùng $98.00\%$) cùng kiểm toán mù hậu đóng băng 100 trích dẫn ($94.00\%$) đối chiếu ra sao, nguyên nhân gốc nào lý giải các lỗi tồn dư, và khả năng trích xuất trên 310 tệp PDF cùng 21 bản thảo thực đạt mức nào?
-    \item \textbf{RQ5 (Độ trễ, hiệu quả bộ đệm và khả năng chịu tải đồng thời):} Nền tảng có đáp ứng đầy đủ cam kết phi chức năng về độ trễ nóng/lạnh, bộ nhớ, GROBID không swap, kích thước gói trình duyệt và tải đột biến 50 người dùng trên máy chủ CPU hay không?
+    \item \textbf{RQ4 (Khả năng khái quát hóa trực tuyến 15+ API và kiểm toán bản thảo thực):} Hiệu năng toàn trình giữa đánh giá có kiểm soát và thực thi đa nguồn trên bộ chuẩn Trực tuyến thuần túy 500 trích dẫn (qua ba mốc Cơ sở, Vòng~1 mù nghiêm ngặt và Vòng~2 cuối cùng) cùng bộ kiểm toán mù hậu đóng băng 100 trích dẫn chênh lệch ra sao, nguyên nhân gốc nào giải thích các lỗi tồn dư, và mức độ bao phủ trích xuất trên 310 tệp PDF cùng 21 bản thảo thực đạt được như thế nào?
+    \item \textbf{RQ5 (Độ trễ, hiệu quả bộ đệm và khả năng chịu tải đồng thời):} Nền tảng có đáp ứng đầy đủ cam kết phi chức năng về độ trễ khi chưa đệm và khi có đệm, bộ nhớ, GROBID không swap, kích thước gói trình duyệt và tải đột biến 50 người dùng trên máy chủ CPU hay không?
 \end{itemize}
 
 \subsection{Các bộ kiểm thử tự động và ma trận truy vết yêu cầu}
 
 Kiểm định phần mềm tự động bao phủ ba tầng tổng hợp tại Bảng~\ref{tab:test-suites}, chạy \textbf{3,371} lượt kiểm tra mặc định (\textbf{3,380} tổng cộng tính cả 9 ca tích hợp chậm; không có lỗi nào, hai ca backend tự bỏ qua có điều kiện khi thiếu trọng số mô hình tùy chọn). Song song đó, phép đo truy hồi FTS5 ngoại tuyến trên 500 truy vấn phân tầng thuộc ACL Anthology đạt độ phủ $99.80\%$ ($499/500$) và độ chuẩn xác $100.0\%$ tại độ trễ trung bình $87.6\text{\,ms}$.
 
-Nhằm xác minh các kiểm soát an ninh thiết yếu mà không làm phân tán trọng tâm kiểm chứng trích dẫn, một đợt kiểm toán theo OWASP Top~10:2025~\cite{owasp2025} đã khắc phục các rủi ro P0--P2 trên 42 phát hiện duy nhất (2 Nghiêm trọng, 12 Cao, 18 Trung bình, 10 Thấp; các hạng mục vận hành mức P3 còn lại được theo dõi tại Mục~\ref{sec:limitations}). Các bản vá này được bảo vệ dài hạn bởi 91 kiểm thử hồi quy bảo mật (+66 backend, +25 frontend) cùng các cổng kiểm tra tĩnh và phụ thuộc trong CI (\texttt{ruff}, \texttt{npm audit} đạt 0 lỗ hổng vận hành, \texttt{pip-audit} và quét ảnh Trivy). Bảng~\ref{tab:rtm} trình bày Ma trận truy vết yêu cầu (RTM) ánh xạ trọn vẹn 20 yêu cầu chức năng (\texttt{FR-01}--\texttt{FR-20}) và 10 yêu cầu phi chức năng (\texttt{NFR-01}--\texttt{NFR-10}) tới mô-đun hiện thực và bằng chứng kiểm định.
+Nhằm xác minh các kiểm soát an ninh thiết yếu mà không làm phân tán trọng tâm kiểm chứng trích dẫn, một đợt kiểm toán theo OWASP Top~10:2025~\cite{owasp2025} đã khắc phục các rủi ro P0 đến P2 trên 42 phát hiện riêng biệt (2 Nghiêm trọng, 12 Cao, 18 Trung bình, 10 Thấp; các hạng mục vận hành mức P3 còn lại được theo dõi tại Mục~\ref{sec:limitations}). Các bản vá này được bảo vệ dài hạn bởi 91 kiểm thử hồi quy bảo mật (+66 backend, +25 frontend) cùng các cổng kiểm tra tĩnh và phụ thuộc trong CI (\texttt{ruff}, \texttt{npm audit} đạt 0 lỗ hổng vận hành, \texttt{pip-audit} và quét ảnh Trivy). Bảng~\ref{tab:rtm} trình bày Ma trận truy vết yêu cầu (RTM) ánh xạ trọn vẹn 20 yêu cầu chức năng (\texttt{FR-01} đến \texttt{FR-20}) và 10 yêu cầu phi chức năng (\texttt{NFR-01} đến \texttt{NFR-10}) tới mô-đun hiện thực và bằng chứng kiểm định.
 
 \begin{table}[!htbp]
 \centering
@@ -28,9 +28,9 @@ Nhằm xác minh các kiểm soát an ninh thiết yếu mà không làm phân t
 \hline
 \textbf{Tầng kiểm định} & \textbf{Kết quả thực thi} & \textbf{Phạm vi phân hệ kiểm định} \\
 \hline
-\textbf{Backend (\texttt{pytest})} & \textbf{2,548 mặc định} (2,557 tổng; 0 lỗi, 2 bỏ qua có ĐK) & Trích xuất đa định dạng, 12 chuẩn, luật VN, liên kết 7 phương pháp, FTS5 + 15+ API, SSRF ghim IP, 68 luật, Platt, CIS, xuất báo cáo, 18 bảng ORM \& di trú \texttt{0001}--\texttt{0014}, +66 ca OWASP Top~10:2025, +27 ca hồi quy độ chính xác trực tuyến/chịu tải API và quy trình quyền riêng tư/khóa bài. \\
+\textbf{Backend (\texttt{pytest})} & \textbf{2,548 mặc định} (2,557 tổng; 0 lỗi, 2 bỏ qua có ĐK) & Trích xuất đa định dạng, 12 chuẩn, luật VN, liên kết 7 phương pháp, FTS5 + 15+ API, SSRF ghim IP, 68 luật, Platt, CIS, xuất báo cáo, 18 bảng ORM \& di trú \texttt{0001} đến \texttt{0014}, +66 ca OWASP Top~10:2025, +27 ca hồi quy độ chính xác trực tuyến/chịu tải API và quy trình quyền riêng tư/khóa bài. \\
 \hline
-\textbf{Frontend (\texttt{Vitest})} & \textbf{638 đạt} (68 bộ, 0 lỗi) & Luồng Auth/OAuth, hệ nhãn phi quy chụp, không gian báo cáo 4 thẻ, ngăn chi tiết tầng 3, sửa lỗi thư mục, bảng điều khiển Lớp/Hệ thống, +25 ca OWASP frontend (CSP, XSS, liên kết chia sẻ) và chuyển giao SSE. \\
+\textbf{Frontend (\texttt{Vitest})} & \textbf{638 đạt} (68 bộ, 0 lỗi) & Luồng Auth/OAuth, hệ nhãn phi quy chụp, không gian báo cáo 4 thẻ, bảng chi tiết tầng 3, sửa lỗi thư mục, bảng điều khiển Lớp/Hệ thống, +25 ca OWASP frontend (CSP, XSS, liên kết chia sẻ) và chuyển giao SSE. \\
 \hline
 \textbf{Trình duyệt E2E (\texttt{Playwright})} & \textbf{21 bộ đặc tả} (185 kịch bản: 181 E2E + 4 smoke) & Không tràn ngang trên 5 khung nhìn $\times$ Sáng/Tối $\times$ EN/VI, tải tệp SSE, bố cục 4 thẻ, kiểm tra chia đôi, ghi đè giảng viên, hồi quy sản phẩm và phục hồi lỗi. \\
 \hline
@@ -40,7 +40,7 @@ Nhằm xác minh các kiểm soát an ninh thiết yếu mà không làm phân t
 \end{table}
 
 \begin{longtable}{|L{0.19}|L{0.31}|L{0.36}|C{0.14}|}
-\caption[Ma trận truy vết yêu cầu (RTM) cho FR-01--FR-20 và NFR-01--NFR-10]{Ma trận truy vết yêu cầu (RTM) ánh xạ \texttt{FR-01}--\texttt{FR-20} và \texttt{NFR-01}--\texttt{NFR-10} sang mã nguồn và bằng chứng kiểm định.}\label{tab:rtm}\\
+\caption[Ma trận truy vết yêu cầu (RTM) cho FR-01 đến FR-20 và NFR-01 đến NFR-10]{Ma trận truy vết yêu cầu (RTM) ánh xạ \texttt{FR-01} đến \texttt{FR-20} và \texttt{NFR-01} đến \texttt{NFR-10} sang mã nguồn và bằng chứng kiểm định.}\label{tab:rtm}\\
 \hline
 \textbf{Mã yêu cầu} & \textbf{Mô-đun hiện thực} & \textbf{Bộ kiểm định / Đo kiểm} & \textbf{Trạng thái} \\
 \hline
@@ -55,7 +55,7 @@ Nhằm xác minh các kiểm soát an ninh thiết yếu mà không làm phân t
 \endfoot
 \hline
 \endlastfoot
-\multicolumn{4}{|l|}{\textbf{Nhóm 1: Yêu cầu chức năng (\texttt{FR-01}--\texttt{FR-20})}}\\*\noalign{\nobreak\hrule\nobreak}
+\multicolumn{4}{|l|}{\textbf{Nhóm 1: Yêu cầu chức năng (\texttt{FR-01} đến \texttt{FR-20})}}\\*\noalign{\nobreak\hrule\nobreak}
 \textbf{\texttt{FR-01}}, \textbf{\texttt{FR-02}} & \texttt{api/routes/auth.py}, \texttt{users.py}, \texttt{db/migrations.py} & RBAC/IDOR, băm SHA-256 phiên, sổ cái bảo mật \& +91 ca OWASP & \textbf{Đạt} ($100\%$) \\
 \hline
 \textbf{\texttt{FR-03}}, \textbf{\texttt{FR-04}} & \texttt{api/routes/essays.py}, \texttt{api/progress.py}, \texttt{api/job\_recovery.py} & Magic-byte, PDF hỏng, hoàn hạn mức CAS, SSE \& phục hồi tác vụ treo & \textbf{Đạt} ($100\%$) \\
@@ -64,47 +64,47 @@ Nhằm xác minh các kiểm soát an ninh thiết yếu mà không làm phân t
 \hline
 \textbf{\texttt{FR-07}} & \texttt{linking/citation\_linker.py}, \texttt{duplicate\_detector.py} & Liên kết 7 phương pháp, khử trùng lặp \& kiểm thử E2E nhất quán & \textbf{Đạt} ($100\%$) \\
 \hline
-\textbf{\texttt{FR-08}}, \textbf{\texttt{FR-09}} & \texttt{database/local\_db.py}, \texttt{retrieval/retrieval\_orchestrator.py} & 500 truy vấn FTS5 ($99.80\%$), 500 mục trực tuyến 15~API ($98.00\%$) + Blind-100 ($94.00\%$) \& OOD 1, 3--5 & \textbf{Đạt} \\
+\textbf{\texttt{FR-08}}, \textbf{\texttt{FR-09}} & \texttt{database/local\_db.py}, \texttt{retrieval/retrieval\_orchestrator.py} & 500 truy vấn FTS5 ($99.80\%$), 500 mục trực tuyến 15~API ($98.00\%$) + Blind-100 ($94.00\%$) \& OOD 1, 3 đến 5 & \textbf{Đạt} \\
 \hline
-\textbf{\texttt{FR-10}}, \textbf{\texttt{FR-11}} & \texttt{matching/semantic.py}, \texttt{logic/rules.py}, \texttt{logic/calibration.py} & Tập 120K tách rời ($N=18\text{K}$), loại bỏ \texttt{B6}/\texttt{B7} \& 2.4K OOD (Bảng~\ref{tab:baselines}--\ref{tab:calibration-results}) & \textbf{Đạt} ($99.67\%$) \\
+\textbf{\texttt{FR-10}}, \textbf{\texttt{FR-11}} & \texttt{matching/semantic.py}, \texttt{logic/rules.py}, \texttt{logic/calibration.py} & Tập 120K tách rời ($N=18\text{K}$), loại bỏ \texttt{B6}/\texttt{B7} \& 2.4K OOD (Bảng~\ref{tab:baselines} đến~\ref{tab:calibration-results}) & \textbf{Đạt} ($99.67\%$) \\
 \hline
-\textbf{\texttt{FR-12}}--\textbf{\texttt{FR-14}} & \texttt{logic/cis.py}, \texttt{export/docx\_exporter.py}, giao diện chia sẻ & Ổn định CIS ($\rho = 0.9987$), sửa DOCX \& liên kết chia sẻ thu hồi được & \textbf{Đạt} ($100\%$) \\
+\textbf{\texttt{FR-12}..\texttt{FR-14}} & \texttt{logic/cis.py}, \texttt{export/docx\_exporter.py}, giao diện chia sẻ & Ổn định CIS ($\rho = 0.9987$), sửa DOCX \& liên kết chia sẻ thu hồi được & \textbf{Đạt} ($100\%$) \\
 \hline
 \textbf{\texttt{FR-15}}, \textbf{\texttt{FR-16}} & \texttt{api/routes/teacher.py}, \texttt{system.py}, giao diện lớp học & Ghi đè giao dịch giảng viên, phân tích lớp \& đặt lại bộ ngắt mạch & \textbf{Đạt} ($100\%$) \\
 \hline
-\textbf{\texttt{FR-17}}--\textbf{\texttt{FR-20}} & \texttt{api/routes/billing.py}, \texttt{users.py}, \texttt{essays.py} & Xác thực chữ ký nâng gói, ẩn danh/xóa Luật 91/2025~\cite{law91-2025}, khóa bài đã chấm & \textbf{Đạt} ($100\%$) \\
+\textbf{\texttt{FR-17}..\texttt{FR-20}} & \texttt{api/routes/billing.py}, \texttt{users.py}, \texttt{essays.py} & Xác thực chữ ký nâng gói, ẩn danh/xóa Luật 91/2025~\cite{law91-2025}, khóa bài đã chấm & \textbf{Đạt} ($100\%$) \\
 \hline
-\multicolumn{4}{|l|}{\textbf{Nhóm 2: Yêu cầu phi chức năng \& an ninh (\texttt{NFR-01}--\texttt{NFR-10})}}\\*\noalign{\nobreak\hrule\nobreak}
-\textbf{\texttt{NFR-01}}--\textbf{\texttt{NFR-04}} & Đường ống 8 tầng, SQLite WAL, GROBID $4\text{\,GiB}$ & Độ trễ nóng/lạnh, RSS, GROBID 0-swap \& tải 50/50 (Bảng~\ref{tab:nfr-step-latency}--\ref{tab:nfr-grobid-prod}) & \textbf{Đạt} ($100\%$) \\
+\multicolumn{4}{|l|}{\textbf{Nhóm 2: Yêu cầu phi chức năng \& an ninh (\texttt{NFR-01} đến \texttt{NFR-10})}}\\*\noalign{\nobreak\hrule\nobreak}
+\textbf{\texttt{NFR-01}..\texttt{NFR-04}} & Đường ống 8 tầng, SQLite WAL, GROBID $4\text{\,GiB}$ & Độ trễ chưa đệm/có đệm, RSS, GROBID 0-swap \& tải 50/50 (Bảng~\ref{tab:nfr-step-latency} đến~\ref{tab:nfr-grobid-prod}) & \textbf{Đạt} ($100\%$) \\
 \hline
 \textbf{\texttt{NFR-05}}, \textbf{\texttt{NFR-06}} & \texttt{logic/calibration.py}, \texttt{retrieval/html\_meta\_verifier.py}, \texttt{retrieval/link\_validator.py} & Platt ECE $0.0405$ / Brier $0.0067$, SSRF ghim IP, CSP \& +91 kiểm thử OWASP & \textbf{Đạt} ($100\%$) \\
 \hline
-\textbf{\texttt{NFR-07}}--\textbf{\texttt{NFR-10}} & Giao diện React (\texttt{web/}), Vite, Docker Compose CPU & WCAG 2.1 AA, gói khởi tạo $\le 80\text{\,kB}$ gzip, 3,371 kiểm tra, khởi động CPU & \textbf{Đạt} ($100\%$) \\
+\textbf{\texttt{NFR-07}..\texttt{NFR-10}} & Giao diện React (\texttt{web/}), Vite, Docker Compose CPU & WCAG 2.1 AA, gói khởi tạo $\le 80\text{\,kB}$ gzip, 3,371 kiểm tra, khởi động CPU & \textbf{Đạt} ($100\%$) \\
 \hline
 \end{longtable}
 
 \subsection{Tập dữ liệu đánh giá và quy trình thực nghiệm}
 
-Bảng~\ref{tab:dataset} tóm tắt bốn nhóm tập dữ liệu tách bạch giữa kiểm thử tầng quyết định có kiểm soát và đánh giá đầu--cuối trên mạng thực:
+Bảng~\ref{tab:dataset} tóm tắt bốn nhóm tập dữ liệu tách bạch giữa kiểm thử tầng quyết định có kiểm soát và đánh giá toàn trình trên mạng thực:
 \begin{enumerate}
-    \item \textbf{Bộ chuẩn tầng quyết định có kiểm soát (120,000 mẫu tách bài báo):} Từ 128,115 bài báo hợp lệ trong kho cục bộ, 120,000 bài phân biệt được chia \emph{trước khi sinh nhiễu} thành Huấn luyện ($70\%$), Kiểm định ($15\%$) và Kiểm thử ($15\%$) với không giao nhau về mã bài lẫn tiêu đề chuẩn hóa. Do lớp \texttt{resource} được tiền sàng lọc ở Bậc~0 (đánh giá đầu--cuối tại \textbf{RQ4}), tập này kiểm thử bốn nhãn học thuật qua 15 kiểu nhiễu: trích dẫn hợp lệ nguyên bản/rút gọn (\texttt{V1}--\texttt{V4}, $36\%$), nguồn ghép chéo/bịa đặt/liên kết chết (\texttt{H1}--\texttt{H4}, $30\%$), sai năm/tác giả/tạp chí/nhận định (\texttt{M1}--\texttt{M5}, $22\%$) và vùng giáp ranh hoặc cạn hạn mức API (\texttt{U1}--\texttt{U2}, $12\%$). Các bài có tóm tắt được phân tầng đều ($P(\texttt{verified} \mid \text{score} > 0) = 54.06\%$) và mã hóa thực bằng Sentence-BERT để tránh đường tắt gán nhãn~\cite{poliak2018hypothesis}.
-    \item \textbf{Bộ kiểm thử rào chắn OOD (2,400 mẫu):} Sáu nhóm chính sách ($400$ mẫu mỗi nhóm). Nhóm 1--5 ($N = 2{,}000$) rút các bài báo duy nhất từ tập kiểm thử nhằm bảo toàn giả định i.i.d., còn Nhóm~6 xoay vòng 10 mẫu sai thẩm quyền luật Việt Nam ($\times 40$) và được báo cáo tách riêng.
-    \item \textbf{Bộ chuẩn trực tuyến đa lĩnh vực mở rộng ($500 + 100$ mù hậu đóng băng + $15$ đối kháng):} Sáu chuyên ngành (Khoa học máy tính/AI, Y sinh, Kinh tế/Tài chính, Kỹ thuật/Vật lý, Tiêu chuẩn kỹ thuật và Pháp luật Việt Nam; $82$--$84$ mục mỗi ngành) trên bảy chuẩn trích dẫn. Gồm 120 mục chẩn đoán~v1 giữ nguyên bản, 380 trích dẫn đuôi dài tách biệt \texttt{Blind-380} đã xác minh trực tuyến ($15$--$350$ lượt trích dẫn, không trùng lặp \texttt{local\_papers.db}, bao gồm 32 bài không DOI, 8 lỗi gõ nhầm DOI va chạm thực, 8 DOI CNKI đã đăng ký thiếu CSL, bài rút lại và gói PyPI/NPM/GitHub/Hugging Face), cùng bộ kiểm toán mới 100 mục \texttt{Final-Blind-100} biên soạn và chạy đúng một lần sau khi đóng băng mã nguồn ở chế độ Trực tuyến thuần túy (\texttt{--no-local-db --no-cache --no-serpapi}).
-    \item \textbf{Kho PDF đa chuẩn và bản thảo kiểm toán thực tế:} 310 tệp PDF (220 bài báo truy cập mở thuộc 11 chuẩn, 30 tài liệu pháp lý Việt Nam và 60 tệp tổng hợp 12 chuẩn) chạy nhanh ở chế độ chỉ PyMuPDF, đợt quét ổn định 841 PDF và 21 bản thảo thực (329 mục tham khảo, 682 trích dẫn nội văn) kiểm toán từng dòng kèm GROBID và API trực tuyến (gồm 6 lượt đối chứng trực tuyến thuần túy tắt kho cục bộ).
+    \item \textbf{Bộ chuẩn tầng quyết định có kiểm soát (120,000 mẫu tách bài báo):} Từ 128,115 bài báo hợp lệ trong kho cục bộ, 120,000 bài phân biệt được chia \emph{trước khi sinh nhiễu} thành Huấn luyện ($70\%$), Kiểm định ($15\%$) và Kiểm thử ($15\%$), bảo đảm không trùng lặp về mã bài lẫn tiêu đề chuẩn hóa. Do lớp \texttt{resource} được tiền sàng lọc ở Bậc~0 (đánh giá toàn trình tại \textbf{RQ4}), tập này kiểm thử bốn nhãn học thuật qua 15 kiểu nhiễu: trích dẫn hợp lệ nguyên bản/rút gọn (\texttt{V1} đến \texttt{V4}, $36\%$), nguồn ghép chéo/bịa đặt/liên kết chết (\texttt{H1} đến \texttt{H4}, $30\%$), sai năm/tác giả/tạp chí/nhận định (\texttt{M1} đến \texttt{M5}, $22\%$) và vùng giáp ranh hoặc cạn hạn mức API (\texttt{U1} và \texttt{U2}, $12\%$). Các bài có tóm tắt được phân tầng đều ($P(\texttt{verified} \mid \text{score} > 0) = 54.06\%$) và mã hóa thực bằng Sentence-BERT để tránh đường tắt gán nhãn~\cite{poliak2018hypothesis}.
+    \item \textbf{Bộ kiểm thử rào chắn OOD (2,400 mẫu):} Sáu nhóm chính sách ($400$ mẫu mỗi nhóm). Nhóm 1 đến 5 ($N = 2{,}000$) rút các bài báo phân biệt từ tập kiểm thử nhằm bảo toàn giả định i.i.d., còn Nhóm~6 xoay vòng 10 mẫu sai thẩm quyền luật Việt Nam ($\times 40$) và được báo cáo tách riêng.
+    \item \textbf{Bộ chuẩn trực tuyến đa lĩnh vực mở rộng ($500 + 100$ mù hậu đóng băng và $15$ đối kháng):} Bộ dữ liệu phủ sáu chuyên ngành (Khoa học máy tính/AI, Y sinh, Kinh tế/Tài chính, Kỹ thuật/Vật lý, Tiêu chuẩn kỹ thuật và Pháp luật Việt Nam, mỗi ngành từ $82$ đến $84$ mục) trên bảy chuẩn trích dẫn. Tập $500$ mục gồm 120 mục chẩn đoán~v1 giữ nguyên bản và 380 trích dẫn đuôi dài tách biệt (\texttt{Blind-380}) đã xác minh trực tuyến (có từ $15$ đến $350$ lượt trích dẫn, không trùng lặp \texttt{local\_papers.db}). Riêng \texttt{Blind-380} bao gồm 32 bài không DOI, 8 lỗi gõ nhầm DOI vô tình trỏ sang công trình khác có thật, 8 DOI CNKI đã đăng ký nhưng thiếu CSL, các bài báo bị rút lại cùng các gói PyPI/NPM/GitHub/Hugging Face. Bộ kiểm toán mới gồm 100 mục \texttt{Final-Blind-100} được biên soạn và chạy đúng một lần sau khi đóng băng mã nguồn ở chế độ Trực tuyến thuần túy (\texttt{--no-local-db --no-cache --no-serpapi}).
+    \item \textbf{Kho PDF đa chuẩn và bản thảo kiểm toán thực tế:} Khối dữ liệu này gồm 310 tệp PDF (220 bài báo truy cập mở thuộc 11 chuẩn, 30 tài liệu pháp lý Việt Nam và 60 tệp tổng hợp 12 chuẩn) được chạy nhanh ở chế độ chỉ PyMuPDF, một đợt quét ổn định trên 841 PDF, và 21 bản thảo thực (329 mục tham khảo, 682 trích dẫn nội văn) được kiểm toán từng dòng kèm GROBID và API trực tuyến (trong đó có 6 lượt đối chứng trực tuyến thuần túy tắt kho cục bộ).
 \end{enumerate}
 
 \begin{table}[!htbp]
 \centering
-\caption[Tổng hợp các tập dữ liệu đánh giá tầng quyết định và đầu--cuối]{Tổng hợp các tập dữ liệu đánh giá tầng quyết định và đánh giá đầu--cuối.}\label{tab:dataset}
+\caption[Tổng hợp các tập dữ liệu đánh giá tầng quyết định và toàn trình]{Tổng hợp các tập dữ liệu đánh giá tầng quyết định và đánh giá toàn trình.}\label{tab:dataset}
 \begin{tabular}{|L{0.35}|L{0.23}|L{0.42}|}
 \hline
 \textbf{Tập dữ liệu / Kho ngữ liệu} & \textbf{Quy mô / Phân chia} & \textbf{Mục đích đánh giá} \\
 \hline
-\textbf{Bộ chuẩn tầng quyết định} & \textbf{120,000 trích dẫn} & 43.2K \texttt{ver.}, 36.0K \texttt{hall.}, 26.4K \texttt{meta.}, 14.4K \texttt{unr.} trên 15 phân nhóm (\texttt{V1}--\texttt{U2}). \\
+\textbf{Bộ chuẩn tầng quyết định} & \textbf{120,000 trích dẫn} & 43.2K \texttt{ver.}, 36.0K \texttt{hal.}, 26.4K \texttt{meta.}, 14.4K \texttt{unr.} trên 15 phân nhóm (\texttt{V1} đến \texttt{U2}). \\
 \hline
 \quad Tập Train / Val / Test & \textbf{84K / 18K / 18K} & Không trùng bài báo/tiêu đề; huấn luyện MLR ($C=0.25$), khớp Platt ($a_{\text{cal}}, b_{\text{cal}}$) và đánh giá \textbf{RQ1}, \textbf{RQ3}. \\
 \hline
-\textbf{Bộ kiểm thử rào chắn OOD} & \textbf{2,400 trích dẫn} & 2,000 ca i.i.d.\ duy nhất (Nhóm 1--5) + 400 ca mẫu luật VN (Nhóm 6) (\textbf{RQ2}). \\
+\textbf{Bộ kiểm thử rào chắn OOD} & \textbf{2,400 trích dẫn} & 2,000 ca i.i.d.\ phân biệt (Nhóm 1 đến 5) + 400 ca mẫu luật VN (Nhóm 6) (\textbf{RQ2}). \\
 \hline
 \textbf{Bộ chuẩn vàng trực tuyến đa ngành} & \textbf{500 + 100 + 15 mục} & 120 Dev + 380 mù đuôi dài + 100 mù hậu đóng băng trên 6 ngành $\times$ 7 chuẩn (\textbf{RQ3}, \textbf{RQ4}). \\
 \hline
@@ -115,7 +115,7 @@ Bảng~\ref{tab:dataset} tóm tắt bốn nhóm tập dữ liệu tách bạch g
 
 \subsection{Phương pháp đối chứng, độ đo và kiểm định thống kê}
 
-Chín cơ sở đối chứng và biến thể loại bỏ thành phần cốt lõi được đánh giá trên cùng tập kiểm thử độc lập 18,000 mẫu (Bảng~\ref{tab:baselines}): năm bộ đơn tín hiệu (\texttt{B0}--\texttt{B4}), Hồi quy Logistic Đa lớp 16 đặc trưng thuần túy (\texttt{B5}, $C=0.25$), luật thuần từ vựng loại bỏ SBERT (\texttt{B6}, phân rã thành \texttt{B6a} bỏ SBERT tiêu đề và \texttt{B6b} bỏ SBERT đối chiếu nội dung) cùng hai bản tắt từ chối an toàn (\texttt{B7-Hard} và \texttt{B7-MLR}).
+Chín cơ sở đối chứng và biến thể phân tích loại bỏ thành phần được đánh giá trên cùng tập kiểm thử độc lập 18,000 mẫu (Bảng~\ref{tab:baselines}): năm bộ đơn tín hiệu (\texttt{B0} đến \texttt{B4}), Hồi quy Logistic Đa lớp 16 đặc trưng thuần túy (\texttt{B5}, $C=0.25$), luật thuần từ vựng loại bỏ SBERT (\texttt{B6}, phân rã thành \texttt{B6a} bỏ SBERT tiêu đề và \texttt{B6b} bỏ SBERT đối chiếu nội dung) cùng hai bản tắt từ chối an toàn (\texttt{B7-Hard} và \texttt{B7-MLR}).
 
 Hiệu năng phân loại đo bằng Accuracy, Macro-Precision, Macro-Recall, Macro-F1~\cite{Chawla2009} và số cáo buộc ảo giác sai. Chất lượng hiệu chỉnh xác suất đo bằng Sai số hiệu chỉnh kỳ vọng (ECE) 10 khoảng~\cite{guo2017} và Điểm Brier~\cite{brier1950}:
 \begin{equation}\label{eq:ece}
@@ -124,7 +124,7 @@ Hiệu năng phân loại đo bằng Accuracy, Macro-Precision, Macro-Recall, Ma
 \begin{equation}\label{eq:brier}
 \text{Brier} = \frac{1}{N} \sum_{i=1}^{N} \bigl(\hat{p}_i - \mathbb{I}[\hat{y}_i = y_i]\bigr)^2,
 \end{equation}
-trong đó $B = 10$ chia đều $[0, 1]$, $I_b$ là tập chỉ số thuộc khoảng $b$, $\operatorname{acc}(I_b)$ và $\operatorname{conf}(I_b)$ là độ chính xác và độ tin cậy trung bình trong $I_b$, còn $(\hat{p}_i, \hat{y}_i, y_i)$ là độ tin cậy dự đoán, nhãn dự đoán và nhãn thật. Khác biệt từng cặp được kiểm định bằng phép kiểm McNemar $\chi^2$ hiệu chỉnh liên tục~\cite{mcnemar1947}, \cite{dietterich1998approximate} kèm điều chỉnh đa so sánh Holm--Bonferroni~\cite{holm1979simple}, khoảng tin cậy $95\%$ bootstrap bắt cặp 1,000 lần~\cite{bergkirkpatrick2012empirical}, \cite{dror2018hitchhiker}, phép kiểm Wilcoxon~\cite{wilcoxon1945} cho mức giảm Brier và cận nhị thức Clopper--Pearson~\cite{clopper1934} cho các ô bằng không.
+trong đó $B = 10$ chia đều $[0, 1]$, $I_b$ là tập chỉ số thuộc khoảng $b$, $\operatorname{acc}(I_b)$ và $\operatorname{conf}(I_b)$ là độ chính xác và độ tin cậy trung bình trong $I_b$, còn $(\hat{p}_i, \hat{y}_i, y_i)$ là độ tin cậy dự đoán, nhãn dự đoán và nhãn thật. Khác biệt từng cặp được kiểm định bằng phép kiểm McNemar $\chi^2$ hiệu chỉnh liên tục~\cite{mcnemar1947}, \cite{dietterich1998approximate} kèm điều chỉnh đa so sánh Holm-Bonferroni~\cite{holm1979simple}, khoảng tin cậy $95\%$ bootstrap bắt cặp 1,000 lần~\cite{bergkirkpatrick2012empirical}, \cite{dror2018hitchhiker}, phép kiểm Wilcoxon~\cite{wilcoxon1945} cho mức giảm Brier và cận nhị thức Clopper-Pearson~\cite{clopper1934} cho các ô bằng không.
 
 \section{RQ1: Độ chính xác có kiểm soát và loại bỏ thành phần cốt lõi}
 
@@ -132,7 +132,7 @@ Bảng~\ref{tab:baselines} và Hình~\ref{fig:ablation} báo cáo hiệu năng k
 
 \begin{table}[!htbp]
 \centering
-\caption[Thực nghiệm loại bỏ thành phần cốt lõi trong phân phối (N = 18,000)]{Thực nghiệm loại bỏ thành phần cốt lõi trong phân phối ($N = 18{,}000$, sắp xếp theo độ chính xác) kèm kiểm định McNemar hiệu chỉnh Holm--Bonferroni.}\label{tab:baselines}
+\caption[Thực nghiệm loại bỏ thành phần cốt lõi trong phân phối (N = 18,000)]{Thực nghiệm loại bỏ thành phần cốt lõi trong phân phối ($N = 18{,}000$, sắp xếp theo độ chính xác) kèm kiểm định McNemar hiệu chỉnh Holm-Bonferroni.}\label{tab:baselines}
 \begin{tabular}{|L{0.27}|C{0.08}|C{0.08}|C{0.08}|C{0.08}|C{0.135}|C{0.275}|}
 \hline
 \textbf{Phương pháp (Cơ chế)} & \textbf{Acc.\ (\%)} & \textbf{P (\%)} & \textbf{R (\%)} & \textbf{F1 (\%)} & \textbf{Lỗi (Cáo buộc sai)} & \textbf{McNemar so với Proposed\textsuperscript{*}} \\
@@ -157,20 +157,20 @@ Bảng~\ref{tab:baselines} và Hình~\ref{fig:ablation} báo cáo hiệu năng k
 \hline
 \textbf{\texttt{Proposed}} (CITRA + Platt) & \textbf{99.67} & \textbf{99.65} & \textbf{99.64} & \textbf{99.65} & \textbf{59 (4)} & \textbf{Đối chiếu (\#1)} \\
 \hline
-\multicolumn{7}{p{\dimexpr\textwidth-2\tabcolsep\relax}}{\footnotesize\textsuperscript{*}Phép kiểm McNemar hiệu chỉnh liên tục kèm điều chỉnh Holm--Bonferroni trên họ $m=9$ phép so sánh trong bảng ($p$ thô: $1.66{\times}10^{-73}$ cho \texttt{B5}, $3.36{\times}10^{-29}$ cho \texttt{B6}; khi mở rộng $m=11$ gồm \texttt{B6a}/\texttt{B6b} cho $p_{\text{adj}} = 6.63{\times}10^{-73}$ với \texttt{B5}, $1.04{\times}10^{-29}$ với \texttt{B6b}, $6.72{\times}10^{-29}$ với \texttt{B6} và $1.000$ với \texttt{B6a}). Kiểm định bootstrap bắt cặp ($1{,}000$ lần trên sáu cơ sở gốc \texttt{B0}--\texttt{B5}, $m=6$) xác nhận $p_{\text{adj}} = 0.006$. Cột ``Lỗi (Cáo buộc sai)'' ghi tổng lỗi và số cáo buộc ảo giác sai trong ngoặc.}
+\multicolumn{7}{p{\dimexpr\textwidth-2\tabcolsep\relax}}{\footnotesize\textsuperscript{*}Phép kiểm McNemar hiệu chỉnh liên tục kèm điều chỉnh Holm-Bonferroni trên họ $m=9$ phép so sánh trong bảng ($p$ thô: $1.66{\times}10^{-73}$ cho \texttt{B5}, $3.36{\times}10^{-29}$ cho \texttt{B6}; khi mở rộng $m=11$ gồm \texttt{B6a}/\texttt{B6b} cho $p_{\text{adj}} = 6.63{\times}10^{-73}$ với \texttt{B5}, $1.04{\times}10^{-29}$ với \texttt{B6b}, $6.72{\times}10^{-29}$ với \texttt{B6} và $1.000$ với \texttt{B6a}). Kiểm định bootstrap bắt cặp ($1{,}000$ lần trên sáu cơ sở gốc \texttt{B0} đến \texttt{B5}, $m=6$) xác nhận $p_{\text{adj}} = 0.006$. Cột ``Lỗi (Cáo buộc sai)'' ghi tổng lỗi và số cáo buộc ảo giác sai trong ngoặc.}
 \end{tabular}
 \end{table}
 
 \begin{figure}[!htbp]
     \centering
     \includegraphics[width=0.92\textwidth,keepaspectratio]{picture/figures/fig5_1_ablation.png}
-    \caption[Loại bỏ thành phần cốt lõi trên tập có kiểm soát (N = 18,000)]{Thực nghiệm loại bỏ thành phần cốt lõi trên tập kiểm thử có kiểm soát ($N = 18{,}000$), đối chiếu độ chính xác và Macro-F1 từ \texttt{B0}--\texttt{B7} với \texttt{Proposed} (CITRA).}
+    \caption[Loại bỏ thành phần cốt lõi trên tập có kiểm soát (N = 18,000)]{Thực nghiệm loại bỏ thành phần cốt lõi trên tập kiểm thử có kiểm soát ($N = 18{,}000$), đối chiếu độ chính xác và Macro-F1 từ \texttt{B0} đến \texttt{B7} với \texttt{Proposed} (CITRA).}
     \label{fig:ablation}
 \end{figure}
 
 \begin{table}[!htbp]
 \centering
-\caption[Độ đo theo từng nhãn và ma trận nhầm lẫn của Proposed (N = 18,000)]{Độ đo theo từng nhãn và ma trận nhầm lẫn thẳng hàng đường chéo của \texttt{Proposed} ($N = 18{,}000$).}\label{tab:per-class}
+\caption[Độ đo theo từng nhãn và ma trận nhầm lẫn của Proposed (N = 18,000)]{Độ đo theo từng nhãn và ma trận nhầm lẫn bốn nhãn của \texttt{Proposed} ($N = 18{,}000$).}\label{tab:per-class}
 \begin{tabular}{|L{0.25}|C{0.12}|C{0.11}|C{0.11}|C{0.11}|L{0.30}|}
 \hline
 \textbf{Nhãn phán quyết} & \textbf{Số mẫu} & \textbf{Prec.\ (\%)} & \textbf{Rec.\ (\%)} & \textbf{F1 (\%)} & \textbf{Nhầm lẫn (\texttt{ver/meta/hal/unr})} \\
@@ -195,22 +195,22 @@ Bảng~\ref{tab:baselines} và Hình~\ref{fig:ablation} báo cáo hiệu năng k
     \label{fig:confusion}
 \end{figure}
 
-Ba kết luận kỹ thuật cốt lõi được rút ra từ Bảng~\ref{tab:baselines} và Bảng~\ref{tab:per-class}:
+Ba kết luận kỹ thuật rút ra từ Bảng~\ref{tab:baselines} và Bảng~\ref{tab:per-class}:
 \begin{enumerate}
     \item \textbf{Bộ kiểm chứng đơn tín hiệu sớm chạm trần:} Khớp DOI thuần (\texttt{B0}) thất bại trước bài hội nghị không DOI, đơn nguồn Crossref (\texttt{B1}) bỏ sót bài ACL/arXiv, còn nhúng thuần túy (\texttt{B3}) nhầm tiêu đề ghép chéo cùng lĩnh vực với bài thật. Hợp nhất luật ký hiệu với bằng chứng nơ-ron và thống kê giảm \textbf{85.7\% lỗi tồn dư} so với MLR thuần túy (\texttt{B5}, $414 \rightarrow 59$; Macro-F1 $95\%$ CI $[99.55\%, 99.74\%]$).
-    \item \textbf{Lợi ích SBERT chủ yếu đến từ đối chiếu nội dung câu trích dẫn -- tóm tắt:} Bỏ SBERT khỏi 68 luật (\texttt{B6}) làm lỗi tăng gấp ba ($59 \rightarrow 196$; khôi phục SBERT giảm \textbf{69.9\%} số lỗi). Phân rã sâu chỉ rõ: bỏ riêng SBERT tiêu đề (\texttt{B6a}) tương đương hệ thống đầy đủ ($99.68\%$, 58 so với 59 lỗi; $\chi^2 = 0.00, p = 1.000$) vì nhiễu chính tả/OCR trên tiêu đề đã được RapidFuzz xử lý bão hòa. Trái lại, bỏ SBERT đối chiếu nội dung (\texttt{B6b}) làm tụt độ chính xác về $98.91\%$ (197 lỗi; $\chi^2 = 130.34, p_{\text{adj}} = 1.04 \times 10^{-29}$), chứng minh đóng góp quyết định của SBERT nằm ở kiểm tra ngữ nghĩa câu trích dẫn -- tóm tắt (\texttt{R-CONTENT-MISMATCH}), còn SBERT tiêu đề phục vụ các tiêu đề diễn giải lại và xuyên ngữ \texttt{VI}$\leftrightarrow$\texttt{EN}.
-    \item \textbf{Từ chối an toàn triệt tiêu cáo buộc gian lận sai:} Tắt lớp \texttt{unresolved} tạo trần đại số $88.00\%$ trên tập ID, nhưng phát hiện quyết định là \textbf{tính bất đối xứng đích chuyển lỗi}. Ép từ chối cứng (\texttt{B7-Hard}) đẩy cáo buộc ảo giác sai vọt \textbf{543.8$\times$} ($4 \rightarrow 2{,}175$). Ngay cả dự phòng MLR mạnh nhất (\texttt{B7-MLR}) vẫn đẩy $40.9\%$ ($884/2{,}160$) mẫu bất định thành cáo buộc ảo giác sai ($4 \rightarrow 888$, tăng \textbf{222$\times$}). Ngược lại, \texttt{Proposed} đạt \textbf{không có bài thật nào bị gán nhầm ảo giác} ($0/6{,}480$; cận trên Clopper--Pearson $95\%$ là $0.057\%$) và không có bài bịa đặt nào lọt vào lớp hợp lệ ($0/5{,}400$; cận trên $0.068\%$).
+    \item \textbf{Lợi ích SBERT chủ yếu đến từ đối chiếu nội dung giữa câu trích dẫn và tóm tắt:} Bỏ SBERT khỏi 68 luật (\texttt{B6}) làm lỗi tăng gấp ba ($59 \rightarrow 196$; khôi phục SBERT giảm \textbf{69.9\%} số lỗi). Phân rã sâu chỉ rõ: bỏ riêng SBERT tiêu đề (\texttt{B6a}) cho kết quả tương đương hệ thống đầy đủ ($99.68\%$, 58 so với 59 lỗi; $\chi^2 = 0.00, p = 1.000$) vì nhiễu chính tả và OCR trên tiêu đề đã được RapidFuzz xử lý gần như toàn bộ. Trái lại, bỏ SBERT đối chiếu nội dung (\texttt{B6b}) làm tụt độ chính xác xuống $98.91\%$ (197 lỗi; $\chi^2 = 130.34, p_{\text{adj}} = 1.04 \times 10^{-29}$). Kết quả này cho thấy đóng góp chính của SBERT nằm ở kiểm tra ngữ nghĩa giữa câu trích dẫn và tóm tắt (\texttt{R-CONTENT-MISMATCH}), trong khi SBERT tiêu đề phục vụ các tiêu đề diễn giải lại và xuyên ngữ \texttt{VI}$\leftrightarrow$\texttt{EN}.
+    \item \textbf{Từ chối an toàn giảm mạnh cáo buộc ảo giác sai:} Tắt lớp \texttt{unresolved} tạo trần đại số $88.00\%$ trên tập ID, nhưng hệ quả nghiêm trọng hơn nằm ở \textbf{chiều lệch nhãn bất đối xứng}. Ép từ chối cứng (\texttt{B7-Hard}) đẩy cáo buộc ảo giác sai vọt \textbf{543.8$\times$} ($4 \rightarrow 2{,}175$). Ngay cả dự phòng MLR (\texttt{B7-MLR}) vẫn đẩy $40.9\%$ ($884/2{,}160$) mẫu bất định thành cáo buộc ảo giác sai ($4 \rightarrow 888$, tăng \textbf{222$\times$}). Ngược lại, \texttt{Proposed} chỉ còn 4 ca \texttt{metadata\_error} bị gán nhầm và đạt \textbf{không có bài thật nào bị gán nhầm ảo giác} ($0/6{,}480$; cận trên Clopper-Pearson $95\%$ là $0.057\%$), đồng thời không có bài bịa đặt nào lọt vào lớp hợp lệ ($0/5{,}400$; cận trên $0.068\%$).
 \end{enumerate}
 
-\rqanswer{RQ1}{Trên 18,000 trích dẫn kiểm thử tách bài báo, CITRA đạt độ chính xác $99.67\%$ và Macro-F1 $99.65\%$, giảm $85.7\%$ lỗi so với \texttt{B5} và $69.9\%$ so với luật thuần từ vựng \texttt{B6} (chủ yếu nhờ SBERT đối chiếu nội dung \texttt{B6b}), đồng thời ngăn chặn mức tăng $222\times$--$543.8\times$ cáo buộc ảo giác sai với $0/6{,}480$ bài thật bị gán nhầm.}
+\rqanswer{RQ1}{Trên 18,000 trích dẫn kiểm thử tách bài báo, CITRA đạt độ chính xác $99.67\%$ và Macro-F1 $99.65\%$, giảm $85.7\%$ lỗi so với \texttt{B5} và $69.9\%$ so với luật thuần từ vựng \texttt{B6} (chủ yếu nhờ SBERT đối chiếu nội dung \texttt{B6b}), đồng thời ngăn chặn mức tăng từ $222\times$ đến $543.8\times$ cáo buộc ảo giác sai với $0/6{,}480$ bài thật bị gán nhầm.}
 
-\section{RQ2: Độ bền vững của rào chắn ký hiệu ngoài phân phối (OOD)}
+\section{RQ2: Độ ổn định của rào chắn ký hiệu ngoài phân phối (OOD)}
 
-Bảng~\ref{tab:ood-stress} và Hình~\ref{fig:ood-guardrails} đối chiếu \texttt{B4}, \texttt{B7}, \texttt{B5} và \texttt{Proposed} trên bộ kiểm thử OOD 2,400 mẫu, tách bạch 2,000 mẫu i.i.d.\ duy nhất theo bài báo (Nhóm 1--5) với 10 mẫu sai thẩm quyền văn bản luật Việt Nam (Nhóm~6).
+Bảng~\ref{tab:ood-stress} và Hình~\ref{fig:ood-guardrails} đối chiếu \texttt{B4}, \texttt{B7}, \texttt{B5} và \texttt{Proposed} trên bộ kiểm thử OOD 2,400 mẫu, tách bạch 2,000 mẫu i.i.d.\ phân biệt theo bài báo (Nhóm 1 đến 5) với 10 mẫu sai thẩm quyền văn bản luật Việt Nam (Nhóm~6).
 
 \begin{table}[!htbp]
 \centering
-\caption[Đánh giá rào chắn ký hiệu ngoài phân phối OOD (N = 2,400)]{Đánh giá rào chắn ký hiệu ngoài phân phối (OOD) tách riêng Nhóm 1--5 i.i.d.\ ($N=2{,}000$) và Nhóm 6 mẫu luật VN ($10 \times 40 = 400$).}\label{tab:ood-stress}
+\caption[Đánh giá rào chắn ký hiệu ngoài phân phối OOD (N = 2,400)]{Đánh giá rào chắn ký hiệu ngoài phân phối (OOD) tách riêng Nhóm 1 đến 5 i.i.d.\ ($N=2{,}000$) và Nhóm 6 mẫu luật VN ($10 \times 40 = 400$).}\label{tab:ood-stress}
 \begin{tabular}{|L{0.31}|L{0.21}|C{0.09}|C{0.13}|C{0.10}|C{0.16}|}
 \hline
 \textbf{Nhóm OOD (mỗi nhóm $N = 400$)} & \textbf{Rào chắn chính} & \textbf{\texttt{B4} (\%)} & \textbf{\texttt{B7}\textsuperscript{\S} (\%)} & \textbf{\texttt{B5} (\%)} & \textbf{\texttt{Proposed} (\%)} \\
@@ -225,36 +225,36 @@ Bảng~\ref{tab:ood-stress} và Hình~\ref{fig:ood-guardrails} đối chiếu \t
 \hline
 \textbf{5. Cạn hạn mức HTTP~429}\textsuperscript{*} & \texttt{R-RATE-LIMITED-\allowbreak{}ABSTAIN} & 0.00 & \textbf{0.00} & 100.00 & \textbf{100.00} \\
 \hline
-\textbf{Tổng phụ: Nhóm 1--5 i.i.d.\ ($N=2{,}000$)} & \textbf{$\chi^2{=}801$ (\texttt{B5}) / $798$ (\texttt{B7})} & 0.00 & 59.95 & 59.80 & \textbf{99.95} \\
+\textbf{Tổng phụ: Nhóm 1 đến 5 i.i.d.\ ($N=2{,}000$)} & \textbf{$\chi^2{=}801$ (\texttt{B5}) / $798$ (\texttt{B7})} & 0.00 & 59.95 & 59.80 & \textbf{99.95} \\
 \hline
 \textbf{6. Sai thẩm quyền luật VN} ($10{\times}40$) & Bộ kiểm chứng luật VN & 25.00 & 100.00 & 45.00 & \textbf{100.00} (10/10) \\
 \hline
 \textbf{Tổng gộp bộ OOD ($N = 2{,}400$)} & \textbf{Cả 6 nhóm} & 4.17 & 66.63 & 57.33 & \textbf{99.96} \\
 \hline
-\multicolumn{6}{p{\dimexpr\textwidth-2\tabcolsep\relax}}{\footnotesize\textsuperscript{\dag}Cờ rút bài và cờ URL RFC~2606 nằm ngoài véc-tơ 16D của \texttt{B5}. \textsuperscript{*}Nhóm 4--5 cấp chỉ thị từ chối $x_{16}$ cho \texttt{B5}. \textsuperscript{\S}\texttt{B7-Hard} và \texttt{B7-MLR} cho kết quả giống hệt nhau trên OOD ($59.95\%$, 801 lỗi, 800 cáo buộc ảo giác sai trên Nhóm 4--5; McNemar $p = 1.47{\times}10^{-175}$); \texttt{B7} trùng \texttt{Proposed} ở Nhóm~6 về mặt đại số do không phát sinh ca từ chối nào.}
+\multicolumn{6}{p{\dimexpr\textwidth-2\tabcolsep\relax}}{\footnotesize\textsuperscript{\dag}Cờ rút bài và cờ URL RFC~2606 nằm ngoài véc-tơ 16D của \texttt{B5}. \textsuperscript{*}Nhóm 4 và 5 cấp chỉ thị từ chối $x_{16}$ cho \texttt{B5}. \textsuperscript{\S}\texttt{B7-Hard} và \texttt{B7-MLR} cho kết quả giống hệt nhau trên OOD ($59.95\%$, 801 lỗi, 800 cáo buộc ảo giác sai trên Nhóm 4 và 5; McNemar $p = 1.47{\times}10^{-175}$); \texttt{B7} trùng \texttt{Proposed} ở Nhóm~6 về mặt đại số do không phát sinh ca từ chối nào.}
 \end{tabular}
 \end{table}
 
 \begin{figure}[!htbp]
     \centering
     \includegraphics[width=0.92\textwidth,keepaspectratio]{picture/figures/fig5_3_ood_guardrails.png}
-    \caption[Độ chính xác rào chắn ngoài phân phối và suy sụp khi tắt từ chối an toàn (N = 2,400)]{So sánh độ chính xác rào chắn ngoài phân phối trên Nhóm 1--6 ($N = 2{,}400$): \dag~cờ nguồn gốc rời rạc ngoài véc-tơ 16D của \texttt{B5}; $*$~chỉ thị từ chối $x_{16}$ cấp cho \texttt{B5}; \ddag~10 mẫu văn bản luật Việt Nam duy nhất lặp $\times 40$.}
+    \caption[Độ chính xác rào chắn ngoài phân phối và sụt giảm mạnh khi tắt từ chối an toàn (N = 2,400)]{So sánh độ chính xác rào chắn ngoài phân phối trên Nhóm 1 đến 6 ($N = 2{,}400$): \dag~cờ nguồn gốc rời rạc ngoài véc-tơ 16D của \texttt{B5}; $*$~chỉ thị từ chối $x_{16}$ cấp cho \texttt{B5}; \ddag~10 mẫu văn bản luật Việt Nam phân biệt lặp $\times 40$.}
     \label{fig:ood-guardrails}
 \end{figure}
 
-Hai cơ chế kiến trúc tạo nên cách biệt hơn 40 điểm phần trăm của \texttt{Proposed} so với cả \texttt{B5} lẫn \texttt{B7} trên Nhóm 1--5:
+Hai cơ chế kiến trúc tạo nên cách biệt từ 40 điểm phần trăm trở lên của \texttt{Proposed} so với cả \texttt{B5} lẫn \texttt{B7} trên Nhóm 1 đến 5:
 \begin{itemize}
     \item \textbf{Thực thi chính sách không cần huấn luyện lại:} Do \texttt{B5} chỉ khai thác tín hiệu tương đồng liên tục, các tín hiệu nguồn gốc rời rạc như cờ rút bài (Nhóm~1) và tên miền giả RFC~2606 (Nhóm~3) đánh lừa hoàn toàn \texttt{B5} ($0.00\%$). Luật ký hiệu áp dụng tức thời mà không cần huấn luyện lại trọng số.
-    \item \textbf{Bất đối xứng đích chuyển lỗi trên nguồn chưa xác minh được:} Dù tắt từ chối đặt trần đại số $60.00\%$ trên Nhóm 1--5 (Nhóm 4--5 chiếm $40\%$), cả \texttt{B7-Hard} và \texttt{B7-MLR} đều đẩy trọn vẹn \textbf{100\% ($800/800$)} DOI khu vực hợp lệ và yêu cầu bị nghẽn tần suất sang cáo buộc ảo giác sai. Lưu ý rằng Nhóm~4 kiểm thử DOI khu vực đã xác nhận qua Global DOI RA, khác với các mã DOI chưa đăng ký gặp trên mạng thực (Cụm~2 tại Bảng~\ref{tab:live-error-taxonomy}).
+    \item \textbf{Chiều lệch nhãn bất đối xứng trên các nguồn chưa xác minh được:} Dù tắt từ chối đặt trần đại số $60.00\%$ trên Nhóm 1 đến 5 (Nhóm 4 và 5 chiếm $40\%$), cả \texttt{B7-Hard} và \texttt{B7-MLR} đều đẩy trọn vẹn \textbf{100\% ($800/800$)} DOI khu vực hợp lệ và yêu cầu bị nghẽn tần suất sang cáo buộc ảo giác sai. Lưu ý rằng Nhóm~4 kiểm thử DOI khu vực đã xác nhận qua Global DOI RA, khác với các mã DOI chưa đăng ký gặp trên mạng thực (Cụm~2 tại Bảng~\ref{tab:live-error-taxonomy}).
 \end{itemize}
 
-Ghi nhận trung thực, bản thuần từ vựng \texttt{B6} đạt $100.00\%$ ($0$ lỗi) trên Nhóm 1--5 so với $99.95\%$ ($1$ lỗi; McNemar $p = 1.000$) của \texttt{Proposed}. Lỗi duy nhất ở Nhóm~2 phát sinh khi độ tương đồng tiêu đề SBERT giữa hai bài báo liền kề vượt ngưỡng lỗi siêu dữ liệu ($0.60$)---một đánh đổi rất nhỏ ($1/2{,}000$) để đổi lấy mức giảm 137 lỗi ngữ nghĩa tại \textbf{RQ1}.
+Trên Nhóm 1 đến 5, bản thuần từ vựng \texttt{B6} đạt $100.00\%$ ($0$ lỗi) so với $99.95\%$ ($1$ lỗi; McNemar $p = 1.000$) của \texttt{Proposed}. Lỗi duy nhất ở Nhóm~2 phát sinh khi độ tương đồng tiêu đề SBERT giữa hai bài báo có chủ đề rất gần nhau vượt ngưỡng lỗi siêu dữ liệu ($0.60$); đây là mức đánh đổi rất nhỏ ($1/2{,}000$) so với 137 lỗi ngữ nghĩa được loại bỏ ở \textbf{RQ1}.
 
-\rqanswer{RQ2}{Rào chắn ký hiệu và cơ chế từ chối an toàn đạt độ chính xác $99.95\%$ trên tập OOD độc lập (Nhóm 1--5, $N=2{,}000$) cùng $10/10$ mẫu luật VN, vượt hơn $40$\,pp so với \texttt{B5} ($59.80\%$) và bản tắt từ chối \texttt{B7} ($59.95\%$, chặn trọn $800$ cáo buộc ảo giác sai).}
+\rqanswer{RQ2}{Rào chắn ký hiệu và cơ chế từ chối an toàn đạt độ chính xác $99.95\%$ trên tập OOD độc lập (Nhóm 1 đến 5, $N=2{,}000$) cùng $10/10$ mẫu luật VN, vượt $40.00$ đến $40.15$\,pp so với \texttt{B5} ($59.80\%$) và bản tắt từ chối \texttt{B7} ($59.95\%$, chặn trọn $800$ cáo buộc ảo giác sai).}
 
 \section{RQ3: Hiệu chỉnh xác suất, rủi ro có chọn lọc trực tuyến và độ ổn định CIS}
 
-Bảng~\ref{tab:calibration-results} và Hình~\ref{fig:platt-reliability} báo cáo hiệu chỉnh Platt trên tập kiểm soát ($N = 18{,}000$), còn Bảng~\ref{tab:live-selective-risk} và Hình~\ref{fig:live-coverage} đánh giá đường cong rủi ro -- độ phủ và phép thử phản thực tế tắt từ chối trên 15~API trực tuyến mở rộng ($N = 500$) cùng bộ kiểm toán mù hậu đóng băng \texttt{Final-Blind-100}.
+Bảng~\ref{tab:calibration-results} và Hình~\ref{fig:platt-reliability} báo cáo hiệu chỉnh Platt trên tập kiểm soát ($N = 18{,}000$), còn Bảng~\ref{tab:live-selective-risk} và Hình~\ref{fig:live-coverage} đánh giá đường cong rủi ro theo độ phủ và kịch bản đối chứng giả định khi tắt từ chối trên 15~API trực tuyến mở rộng ($N = 500$) cùng bộ kiểm toán mù hậu đóng băng \texttt{Final-Blind-100}.
 
 \begin{table}[!htbp]
 \centering
@@ -271,7 +271,7 @@ Sai số hiệu chỉnh kỳ vọng (ECE $\downarrow$) & 0.2477 & \textbf{0.0405
 \hline
 Độ chính xác chọn lọc tại $50\%$ độ phủ\textsuperscript{*} & \textbf{99.76\%} & 99.60\% & $-0.16$\,pp (trần $0.99$) \\
 \hline
-Độ chính xác chọn lọc tại $70\%$ / $90\%$ / $95\%$ & 99.64 / 99.69 / 99.70\% & \textbf{99.67 / 99.73 / 99.74\%} & $+0.03$--$+0.04$\,pp \\
+Độ chính xác chọn lọc tại $70\%$ / $90\%$ / $95\%$ & 99.64 / 99.69 / 99.70\% & \textbf{99.67 / 99.73 / 99.74\%} & $+0.03$ đến $+0.04$\,pp \\
 \hline
 Độ chính xác toàn tập tại $100\%$ độ phủ & 99.67\% & \textbf{99.67\%} & $0.00$\,pp \\
 \hline
@@ -288,7 +288,7 @@ Sai số hiệu chỉnh kỳ vọng (ECE $\downarrow$) & 0.2477 & \textbf{0.0405
 
 \begin{table}[!htbp]
 \centering
-\caption[Rủi ro có chọn lọc và phản thực tế tắt từ chối trên 15 API trực tuyến (N = 500 và Blind-100)]{Rủi ro -- độ bao phủ có chọn lọc và phản thực tế tắt từ chối trên 15~API Trực tuyến thuần túy ($N = 500$ Vòng~2 cuối cùng và kiểm toán mù hậu đóng băng \texttt{Final-Blind-100}).}\label{tab:live-selective-risk}
+\caption[Rủi ro có chọn lọc và kịch bản đối chứng tắt từ chối trên 15 API trực tuyến (N = 500 và Blind-100)]{Rủi ro theo độ bao phủ có chọn lọc và kịch bản đối chứng giả định khi tắt từ chối trên 15~API Trực tuyến thuần túy ($N = 500$ Vòng~2 cuối cùng và kiểm toán mù hậu đóng băng \texttt{Final-Blind-100}).}\label{tab:live-selective-risk}
 \begin{tabular}{|L{0.42}|C{0.20}|C{0.20}|C{0.18}|}
 \hline
 \textbf{Độ đo trực tuyến 15~API ($N = 500$ V2)} & \textbf{Tắt từ chối} & \textbf{CITRA (Đầy đủ)} & \textbf{Tác động} \\
@@ -299,9 +299,9 @@ Macro-F1 năm lớp\textsuperscript{*} & 75.63\% & \textbf{97.30\%} & \textbf{$+
 \hline
 Cáo buộc ảo giác sai ($\downarrow$) & 53 (gồm 5 \texttt{ver}$\rightarrow$\texttt{hal}) & \textbf{4} ($0/151$ \texttt{ver}$\rightarrow$\texttt{hal}) & \textbf{$-49$ ($-92.5\%$)\textsuperscript{\dag}} \\
 \hline
-Hiệu chỉnh trực tuyến (ECE / Brier) & --- & \textbf{0.0589 / 0.0318} & Giảm Brier $3.91\times$\textsuperscript{\ddag} \\
+Hiệu chỉnh trực tuyến (ECE / Brier) & N/A & \textbf{0.0589 / 0.0318} & Giảm Brier $3.91\times$\textsuperscript{\ddag} \\
 \hline
-Độ chính xác chọn lọc không từ chối ($90.20\%$) & --- & \textbf{98.89\%} (446/451) & \textbf{$+0.89$\,pp} so với toàn tập \\
+Độ chính xác chọn lọc không từ chối ($90.20\%$) & N/A & \textbf{98.89\%} (446/451) & \textbf{$+0.89$\,pp} so với toàn tập \\
 \hline
 Hậu đóng băng \texttt{Final-Blind-100} ($91.0\%$) & 87.00\% (8 cáo buộc sai) & \textbf{94.51\%} (86/91) & \textbf{0 cáo buộc sai} \\
 \hline
@@ -316,32 +316,32 @@ Hậu đóng băng \texttt{Final-Blind-100} ($91.0\%$) & 87.00\% (8 cáo buộc 
     \label{fig:live-coverage}
 \end{figure}
 
-Trên dữ liệu có kiểm soát (Bảng~\ref{tab:calibration-results}, Hình~\ref{fig:platt-reliability}), hiệu chỉnh Platt khắc phục tính thiếu tự tin của điểm luật tĩnh, hạ mạnh cả ECE lẫn Điểm Brier mà không làm đổi độ phủ. Trên lưu lượng 15~API trực tuyến với $N=500$ trích dẫn (Bảng~\ref{tab:live-selective-risk}, Hình~\ref{fig:live-coverage}), hai vòng tối ưu kỹ thuật nâng toàn bộ đường cong độ chính xác chọn lọc từ $85.6$--$88.0\%$ (Cơ sở) lên $89.2$--$91.8\%$ (Vòng~1 mù) và $98.0$--$98.9\%$ (Vòng~2 cuối cùng), đồng thời hạ Điểm Brier trực tuyến $3.91\times$ ($0.1244 \rightarrow 0.0318$). Quan trọng nhất, \textbf{cơ chế từ chối ký hiệu theo lớp} đẩy độ chính xác nhóm không từ chối lên \textbf{98.89\%} ($446/451$) trên $N=500$ và \textbf{94.51\%} ($86/91$) trên \texttt{Final-Blind-100} trong khi giữ lỗi \texttt{verified}$\rightarrow$\texttt{hallucination} ở mức \textbf{0/151} và \textbf{0/30}; trái lại, tắt từ chối trực tuyến làm cáo buộc ảo giác sai tăng vọt \textbf{13.25$\times$} ($4 \rightarrow 53$, gán oan 5 bài báo thật).
+Trên dữ liệu có kiểm soát (Bảng~\ref{tab:calibration-results}, Hình~\ref{fig:platt-reliability}), hiệu chỉnh Platt khắc phục tính thiếu tự tin của điểm luật tĩnh, hạ mạnh cả ECE lẫn Điểm Brier mà không làm đổi độ phủ. Trên lưu lượng 15~API trực tuyến với $N=500$ trích dẫn (Bảng~\ref{tab:live-selective-risk}, Hình~\ref{fig:live-coverage}), hai vòng tối ưu kỹ thuật nâng toàn bộ đường cong độ chính xác chọn lọc từ mức $85.6\%$ đến $88.0\%$ (Cơ sở) lên mức $89.2\%$ đến $91.8\%$ (Vòng~1 mù) và đạt $98.0\%$ đến $98.9\%$ (Vòng~2 cuối cùng), đồng thời hạ Điểm Brier trực tuyến $3.91\times$ ($0.1244 \rightarrow 0.0318$). Với \textbf{cơ chế từ chối ký hiệu theo lớp}, độ chính xác trên nhóm không từ chối đạt \textbf{98.89\%} ($446/451$) ở tập $N=500$ và \textbf{94.51\%} ($86/91$) ở \texttt{Final-Blind-100}, đồng thời giữ lỗi \texttt{verified}$\rightarrow$\texttt{hallucination} ở mức \textbf{0/151} và \textbf{0/30}. Khi tắt từ chối trên lưu lượng trực tuyến, số cáo buộc ảo giác sai tăng \textbf{13.25$\times$} ($4 \rightarrow 53$), trong đó có 5 bài báo thật bị gán oan.
 
 Cuối cùng, nhiễu loạn bộ trọng số CIS qua 20 véc-tơ đơn hình trên 300 hồ sơ bản thảo xác nhận thứ hạng điểm rất ổn định (Spearman trung bình $\rho = 0.9987$, $\min \rho = 0.9964$, Kendall $\tau = 0.9765$, độ lệch tuyệt đối trung bình $1.75$ điểm).
 
-\rqanswer{RQ3}{Hiệu chỉnh Platt giảm ECE $6.12\times$ ($0.0405$) và Brier $12.58\times$ ($0.0067$) trên tập kiểm soát. Trên $N=500$ truy vấn Trực tuyến thuần túy 15~API, Vòng~2 hạ Brier trực tuyến $3.91\times$ ($0.0318$) và từ chối ký hiệu đạt độ chính xác chọn lọc $98.89\%$ (độ phủ $90.2\%$; $94.51\%$ trên \texttt{Final-Blind-100} hậu đóng băng) với $0$ bài thật bị gán ảo giác; tắt từ chối làm Macro-F1 năm lớp giảm $21.67$\,pp ($97.30\% \rightarrow 75.63\%$) và đẩy cáo buộc sai tăng $13.25\times$ ($4 \rightarrow 53$), trong khi CIS giữ thứ hạng ổn định ($\rho = 0.9987$).}
+\rqanswer{RQ3}{Hiệu chỉnh Platt giảm ECE $6.12\times$ ($0.0405$) và Brier $12.58\times$ ($0.0067$) trên tập kiểm soát. Trên $N=500$ truy vấn Trực tuyến thuần túy 15~API, Vòng~2 hạ Brier trực tuyến $3.91\times$ ($0.0318$), còn cơ chế từ chối ký hiệu đạt độ chính xác chọn lọc $98.89\%$ tại độ phủ $90.2\%$ ($94.51\%$ trên \texttt{Final-Blind-100} hậu đóng băng) với $0$ bài thật bị gán nhầm ảo giác. Nếu tắt từ chối, Macro-F1 năm lớp giảm $21.67$\,pp ($97.30\% \rightarrow 75.63\%$) và cáo buộc sai tăng $13.25\times$ ($4 \rightarrow 53$); song song đó, thứ hạng CIS giữ độ ổn định cao ($\rho = 0.9987$).}
 
 \section{RQ4: Khái quát hóa trực tuyến 15+ API, phân tích lỗi và bản thảo thực}
 \label{sec:rq4}
 
 \subsection{Đối chiếu có kiểm soát (99.67\%) và Trực tuyến thuần túy 15~API mở rộng ($N = 500$ và Blind-100)}
 
-Một yêu cầu trọng tâm của kỹ thuật phần mềm thực nghiệm minh bạch là đối diện trực diện với hiệu năng WAN thực mà không dùng đường tắt cục bộ hay quá khớp dữ liệu. Đợt đo trực tuyến v1 ban đầu trên 120 tài liệu tham khảo đạt $89.17\%$ ($107/120$, Macro-F1 $86.90\%$). Nhằm triệt tiêu phương sai mẫu nhỏ và thiên lệch bài nổi tiếng, chúng tôi mở rộng bộ chuẩn trực tuyến $4.17\times$ lên \textbf{500 tài liệu tham khảo phân biệt} (giữ nguyên bản 120 mục Chẩn đoán~v1 cộng thêm 380 trích dẫn đuôi dài tách biệt \texttt{Blind-380} đã xác minh trực tuyến, không trùng lặp \texttt{local\_papers.db}) chạy nghiêm ngặt ở chế độ Trực tuyến thuần túy (\texttt{--no-local-db --no-cache --no-serpapi}) theo \textbf{quy trình ba giai đoạn chống rò rỉ dữ liệu} (Bảng~\ref{tab:e2e-gold}):
+Để đánh giá đúng hiệu năng trên mạng WAN thực mà không dùng kho cục bộ hay quá khớp dữ liệu, đợt đo trực tuyến v1 ban đầu trên 120 tài liệu tham khảo đạt $89.17\%$ ($107/120$, Macro-F1 $86.90\%$). Nhằm giảm phương sai mẫu nhỏ và thiên lệch bài nổi tiếng, bộ chuẩn trực tuyến được mở rộng $4.17\times$ lên \textbf{500 tài liệu tham khảo phân biệt} (giữ nguyên 120 mục Chẩn đoán~v1 và bổ sung 380 trích dẫn đuôi dài tách biệt \texttt{Blind-380} đã xác minh trực tuyến, không trùng lặp \texttt{local\_papers.db}). Toàn bộ thử nghiệm chạy nghiêm ngặt ở chế độ Trực tuyến thuần túy (\texttt{--no-local-db --no-cache --no-serpapi}) theo \textbf{quy trình ba giai đoạn chống rò rỉ dữ liệu} (tổng hợp tại Bảng~\ref{tab:e2e-gold} và phân loại chi tiết lỗi tồn dư tại Bảng~\ref{tab:live-error-taxonomy}):
 \begin{enumerate}\setlength{\itemsep}{1pt}\setlength{\parsep}{0pt}
     \item \textbf{Cơ sở trước tối ưu (\texttt{v3.91.3-pre}):} Đạt \textbf{87.00\%} toàn tập ($435/500$, Macro-F1 $86.02\%$) và \textbf{85.00\%} trên tập đuôi dài niêm phong \texttt{Blind-380} ($323/380$, $3$ ca \texttt{ver}$\rightarrow$\texttt{hal}, $13$ cáo buộc ảo giác sai).
-    \item \textbf{Vòng~1 (Mù nghiêm ngặt không nhìn dữ liệu kiểm thử):} Năm bản vá khái quát rút ra \emph{duy nhất} từ các lỗi của Chẩn đoán~v1 mà tuyệt đối không xem \texttt{Blind-380} (phân tách văn bản luật Việt Nam ghi cơ quan trước với năm trần, khử nhập nhằng tiêu đề khi xung đột DOI nhằm phân biệt gõ nhầm DOI va chạm với DOI lai ghép, ưu tiên URL kho gói chuẩn hóa cho PyPI/NPM/GitHub/Hugging Face, rào chắn đảo trật tự họ tên và tên đệm ``Văn'' tiếng Việt, và bác bỏ DOI bằng phản hồi \texttt{doi\_ra} từ Handle kết hợp định tốc lịch sự Crossref). Trên tập chưa từng thấy \texttt{Blind-380}, độ chính xác tăng \textbf{+4.74\,pp} ($85.00\% \rightarrow 89.74\%$, Macro-F1 $84.00\% \rightarrow 89.61\%$, McNemar $p = 1.21 \times 10^{-4}$), đẩy \texttt{All-500} lên \textbf{91.20\%} ($p = 4.92 \times 10^{-5}$).
-    \item \textbf{Vòng~2 (Sửa lỗi hệ thống hậu kiểm toán + Chịu tải API) \& Kiểm toán hậu đóng băng \texttt{Final-Blind-100}:} Khám nghiệm toàn bộ 44 lỗi tồn dư của Vòng~1 chỉ ra bảy khiếm khuyết kỹ thuật mang tính hệ thống: cắt cụt tiêu đề chứa dấu phẩy và quay lui biểu thức đồng tác giả có gạch nối ở chuẩn Harvard; tráo đổi tác giả--tiêu đề trên tên nhà bảo trì gói chữ thường và tách nhầm \texttt{U.S.} ở APA; DOI chứa dấu ngoặc ở MLA và tách nhầm hậu tố \texttt{Ed.} ở AMA; lọc nhầm tên gói ngắn và dự phòng packument NPM quá khổ ($>2\text{\,MB}$) qua \texttt{/latest} + \texttt{deps.dev}; va chạm nghị định/thông tư hướng dẫn với luật gốc và bịa đặt \emph{Bộ luật} trong bộ kiểm chứng pháp lý Việt Nam; điểm mù \texttt{venue\_swap} trên ấn phẩm định kỳ không chứa chữ ``Journal'' (kèm rào chắn nhà xuất bản/bản thảo tiền ấn/từ viết tắt); và giới hạn API thực tế (tuân thủ \texttt{x-concurrency-limit: 3} cùng trần \texttt{3/1s} truy vấn thư mục của Crossref bằng \texttt{Semaphore(3)} + $2.5\text{\,req/s}$, đồng thời cô lập hạn mức tìm kiếm trả phí của OpenAlex khỏi truy vấn đơn \$0 \texttt{/works/doi:}). Đánh giá lại xác nhận \textbf{không hồi quy} trên 18,000 ID ($99.67\%$) và 2,000 OOD ($99.95\%$), đưa \texttt{All-500} lên \textbf{98.00\%} ($490/500$, Macro-F1 \textbf{97.30\%}, $p = 4.87 \times 10^{-13}$, \textbf{0/151} \texttt{ver}$\rightarrow$\texttt{hal}), và---sau khi \textbf{đóng băng hoàn toàn mã nguồn}---bộ kiểm toán độc lập mới hoàn toàn gồm 100 trích dẫn \texttt{Final-Blind-100} đạt \textbf{94.00\%} độ chính xác (Macro-F1 \textbf{93.54\%}, \textbf{0/100} cáo buộc ảo giác sai).
+    \item \textbf{Vòng~1 (Mù nghiêm ngặt không nhìn dữ liệu kiểm thử):} Năm bản vá khái quát được rút ra \emph{duy nhất} từ các lỗi của Chẩn đoán~v1 mà không xem tập \texttt{Blind-380}. Các cải tiến gồm: phân tách văn bản luật Việt Nam ghi cơ quan trước với năm ban hành đứng độc lập; khử nhập nhằng theo tiêu đề khi xung đột DOI để phân biệt lỗi gõ nhầm DOI va chạm với DOI lai ghép; ưu tiên URL kho gói chuẩn hóa cho PyPI, NPM, GitHub và Hugging Face; bổ sung rào chắn đảo trật tự họ tên và tên đệm ``Văn'' tiếng Việt; và bác bỏ DOI chưa đăng ký dựa trên phản hồi \texttt{doi\_ra} từ Handle kết hợp giới hạn tốc độ theo nhóm Polite Pool của Crossref. Trên tập chưa từng thấy \texttt{Blind-380}, độ chính xác tăng \textbf{+4.74\,pp} ($85.00\% \rightarrow 89.74\%$, Macro-F1 $84.00\% \rightarrow 89.61\%$, McNemar $p = 1.21 \times 10^{-4}$), đưa \texttt{All-500} lên \textbf{91.20\%} ($p = 4.92 \times 10^{-5}$).
+    \item \textbf{Vòng~2 (Sửa lỗi hệ thống hậu kiểm toán + Chịu tải API) \& Kiểm toán hậu đóng băng \texttt{Final-Blind-100}:} Phân tích toàn bộ 44 lỗi tồn dư của Vòng~1 cho thấy bảy nhóm khiếm khuyết kỹ thuật có tính hệ thống. Ở tầng phân tích chuẩn trích dẫn, hệ thống khắc phục: (1)~lỗi cắt cụt tiêu đề chứa dấu phẩy và quay lui biểu thức đồng tác giả có gạch nối ở chuẩn Harvard; (2)~lỗi tráo đổi tác giả với tiêu đề khi tên người bảo trì gói viết chữ thường và tách nhầm cụm \texttt{U.S.} ở APA; và (3)~lỗi đọc DOI chứa dấu ngoặc ở MLA cùng tách nhầm hậu tố \texttt{Ed.} ở AMA. Ở tầng truy hồi và đối chiếu nghiệp vụ, hệ thống xử lý: (4)~lọc nhầm tên gói ngắn và dự phòng tệp siêu dữ liệu gói NPM dung lượng lớn ($>2\text{\,MB}$) qua điểm cuối \texttt{/latest} kết hợp \texttt{deps.dev}; (5)~va chạm nghị định/thông tư hướng dẫn với luật gốc và bịa đặt \emph{Bộ luật} trong bộ kiểm chứng pháp lý Việt Nam; và (6)~điểm mù \texttt{venue\_swap} trên ấn phẩm định kỳ không chứa chữ ``Journal'' (bổ sung rào chắn nhà xuất bản, tiền ấn phẩm và từ viết tắt). Ở tầng điều tiết API, hạng mục (7)~tuân thủ \texttt{x-concurrency-limit: 3} cùng trần \texttt{3/1s} truy vấn thư mục của Crossref bằng \texttt{Semaphore(3)} kết hợp $2.5\text{\,req/s}$, đồng thời tách biệt hạn mức tìm kiếm trả phí của OpenAlex khỏi truy vấn đơn \$0 \texttt{/works/doi:}. Đánh giá lại xác nhận \textbf{không hồi quy} trên 18,000 mẫu ID ($99.67\%$) và 2,000 mẫu OOD ($99.95\%$), đưa \texttt{All-500} lên \textbf{98.00\%} ($490/500$, Macro-F1 \textbf{97.30\%}, $p = 4.87 \times 10^{-13}$, \textbf{0/151} \texttt{ver}$\rightarrow$\texttt{hal}). Sau khi \textbf{đóng băng hoàn toàn mã nguồn}, bộ kiểm toán độc lập gồm 100 trích dẫn mới \texttt{Final-Blind-100} đạt \textbf{94.00\%} độ chính xác (Macro-F1 \textbf{93.54\%}, \textbf{0/100} cáo buộc ảo giác sai); toàn bộ 10 lỗi tồn dư của Vòng~2 cùng 6 ca lệch trên \texttt{Final-Blind-100} được phân loại tại Bảng~\ref{tab:live-error-taxonomy}.
 \end{enumerate}
 
 \begin{table}[!htbp]
 \centering
-\caption[Tiến triển thực nghiệm Trực tuyến thuần túy 15 API (N = 500) và kiểm toán Blind-100]{Đánh giá Trực tuyến thuần túy 15~API mở rộng ($N = 500$: Cơ sở $\rightarrow$ Vòng~1 mù $\rightarrow$ Vòng~2 cuối cùng) và kiểm toán hậu đóng băng \texttt{Final-Blind-100} (tắt kho cục bộ, tắt bộ đệm, tắt SerpApi).}\label{tab:e2e-gold}
+\caption[Tiến triển thực nghiệm Trực tuyến thuần túy 15 API (N = 500) và kiểm toán Blind-100]{Đánh giá Trực tuyến thuần túy 15~API mở rộng ($N = 500$: Cơ sở $\rightarrow$ Vòng~1 mù $\rightarrow$ Vòng~2 cuối cùng) và kiểm toán hậu đóng băng \texttt{Final-Blind-100} (tắt kho cục bộ, tắt bộ đệm, tắt SerpAPI).}\label{tab:e2e-gold}
 \begin{tabular}{|L{0.40}|C{0.10}|C{0.13}|C{0.13}|C{0.24}|}
 \hline
 \textbf{Giai đoạn đánh giá / Nhãn} & \textbf{$N$} & \textbf{Acc.\ (\%)} & \textbf{Macro-F1} & \textbf{95\% CI / An toàn / Ý nghĩa} \\
 \hline
-\textbf{Ngoại tuyến tất định} (Dev-120 + 15 đ/k) & 135 & 100.00 & 100.00 & Ngưỡng sạch bộ phân tách/luật \\
+\textbf{Ngoại tuyến tất định} (Dev-120 + 15 đối kháng) & 135 & 100.00 & 100.00 & Ngưỡng sạch bộ phân tách/luật \\
 \hline
 \textbf{Cơ sở (\texttt{v3.91.3-pre}, All-500)} & 500 & 87.00 & 86.02 & [83.77, 89.67]; 3 \texttt{ver}$\rightarrow$\texttt{hal} \\
 \hline
@@ -361,7 +361,7 @@ Một yêu cầu trọng tâm của kỹ thuật phần mềm thực nghiệm mi
 \hline
 \textbf{Hậu đóng băng \texttt{Final-Blind-100}} & \textbf{100} & \textbf{94.00} & \textbf{93.54} & \textbf{[87.52, 97.22]}; \textbf{0 cáo buộc sai} \\
 \hline
-\multicolumn{5}{p{\dimexpr\textwidth-2\tabcolsep\relax}}{\footnotesize\textsuperscript{*}Các dòng theo lớp báo cáo Recall (\%) và F1 từng lớp (\%) của Vòng~2 \texttt{All-500}. Độ chính xác V2 theo ngành: $100.00\%$ Kỹ thuật/Vật lý ($84/84$), Tiêu chuẩn kỹ thuật ($82/82$) và Pháp luật Việt Nam ($82/82$); $97.62\%$ Y sinh ($82/84$); $95.24\%$ Khoa học máy tính/AI ($80/84$) và Kinh tế/Tài chính ($80/84$). Cả bảy chuẩn đạt $96.97\%$--$98.86\%$ (APA $98.70\%$, Chicago $98.51\%$, Harvard $96.97\%$, IEEE $97.14\%$, MLA $98.46\%$, TDTU VN $98.86\%$, Vancouver $97.01\%$).}
+\multicolumn{5}{p{\dimexpr\textwidth-2\tabcolsep\relax}}{\footnotesize\textsuperscript{*}Các dòng theo lớp báo cáo Recall (\%) và F1 từng lớp (\%) của Vòng~2 \texttt{All-500}. Độ chính xác V2 theo ngành: $100.00\%$ Kỹ thuật/Vật lý ($84/84$), Tiêu chuẩn kỹ thuật ($82/82$) và Pháp luật Việt Nam ($82/82$); $97.62\%$ Y sinh ($82/84$); $95.24\%$ Khoa học máy tính/AI ($80/84$) và Kinh tế/Tài chính ($80/84$). Cả bảy chuẩn đạt từ $96.97\%$ đến $98.86\%$ (APA $98.70\%$, Chicago $98.51\%$, Harvard $96.97\%$, IEEE $97.14\%$, MLA $98.46\%$, TDTU VN $98.86\%$, Vancouver $97.01\%$).}
 \end{tabular}
 \end{table}
 
@@ -374,22 +374,22 @@ Một yêu cầu trọng tâm của kỹ thuật phần mềm thực nghiệm mi
 \hline
 \textbf{1. Từ chối an toàn do nghẽn API} & \textbf{5} & \texttt{E2E-139/142/143} (\texttt{R-RATE-\allowbreak LIMITED}), \texttt{205/267} (\texttt{R-WEAK-\allowbreak EVIDENCE}) & \texttt{Blind-380} & \texttt{verified} $\rightarrow$ \texttt{unresolved} ở bài không DOI khi Crossref 429 thoáng qua + cạn hạn mức tìm kiếm OpenAlex (\$0); \textbf{0 cáo buộc sai}. \\
 \hline
-\textbf{2. DOI khu vực Dev-120 chưa đăng ký} & \textbf{3} & \texttt{E2E-017/037/057}; \texttt{R-NONEXISTENT-\allowbreak DOI} & \texttt{Dev-120} & \texttt{unresolved} $\rightarrow$ \texttt{hall.} trên mã DOI JP/IT/KR tổng hợp trả HTTP~200 ``DOI does not exist'' tại \texttt{doi.org/doiRA} (không liệt kê trắng). \\
+\textbf{2. DOI khu vực Dev-120 chưa đăng ký} & \textbf{3} & \texttt{E2E-017/037/057}; \texttt{R-NONEXISTENT-\allowbreak DOI} & \texttt{Dev-120} & \texttt{unresolved} $\rightarrow$ \texttt{hal.} trên mã DOI JP/IT/KR tổng hợp trả HTTP~200 ``DOI does not exist'' tại \texttt{doi.org/doiRA} (không đưa vào danh sách trắng). \\
 \hline
-\textbf{3. DOI va chạm lúc giãn nhịp} & \textbf{1} & \texttt{E2E-049}; \texttt{R-CHIMERIC-\allowbreak DOI-MISMATCH} & \texttt{Dev-120} & \texttt{metadata\_error} $\rightarrow$ \texttt{hall.} do giãn nhịp Crossref bỏ qua bước khử nhập nhằng theo tiêu đề lúc hết hạn mức OpenAlex. \\
+\textbf{3. DOI va chạm lúc giãn nhịp} & \textbf{1} & \texttt{E2E-049}; \texttt{R-CHIMERIC-\allowbreak DOI-MISMATCH} & \texttt{Dev-120} & \texttt{metadata\_error} $\rightarrow$ \texttt{hal.} do giãn nhịp Crossref bỏ qua bước khử nhập nhằng theo tiêu đề lúc hết hạn mức OpenAlex. \\
 \hline
 \textbf{4. Khớp cục bộ tạp chí VN} & \textbf{1} & \texttt{E2E-308}; \texttt{R-SINGLE-\allowbreak SOURCE-\allowbreak PARTIAL} & \texttt{Blind-380} & \texttt{unresolved} $\rightarrow$ \texttt{meta.} trên bài báo Kinh tế VN chưa lập chỉ mục khớp một phần bản ghi Crossref đơn lẻ. \\
 \hline
-\multicolumn{5}{p{\dimexpr\textwidth-2\tabcolsep\relax}}{\footnotesize Tổng 10 lỗi tồn dư trên $N=500$ ($98.00\%$; $0/151$ \texttt{ver}$\rightarrow$\texttt{hal}, $0/110$ \texttt{hal}$\rightarrow$\texttt{ver}, $0/380$ cáo buộc ảo giác sai trên \texttt{Blind-380}). Trên bộ hậu đóng băng \texttt{Final-Blind-100} giữ nguyên nhãn ($94/100 = 94.00\%$, $0$ cáo buộc ảo giác sai), 2 trong 6 ca lệch là do CITRA phát hiện bất thường thật mà khâu thu thập tự động bỏ sót (bài báo rút lại thật \texttt{BLIND100-003} phát hiện qua OpenAlex DOI \$0 và gói \texttt{lodash} phát hành NPM cuối năm 2021 thay vì 2024 ở \texttt{BLIND100-062}), 2 ca va chạm một phần Crossref trên tài liệu xám chưa lập chỉ mục (\texttt{080/082}), 1 ca biên dung sai $\pm 1$ năm TCVN (\texttt{067}) và 1 ca từ chối an toàn trên mục bịa không DOI (\texttt{028}).}
+\multicolumn{5}{p{\dimexpr\textwidth-2\tabcolsep\relax}}{\footnotesize Tổng 10 lỗi tồn dư trên $N=500$ ($98.00\%$; $0/151$ \texttt{ver}$\rightarrow$\texttt{hal}, $0/110$ \texttt{hal}$\rightarrow$\texttt{ver}, $0/380$ cáo buộc ảo giác sai trên \texttt{Blind-380}). Trên bộ hậu đóng băng \texttt{Final-Blind-100} giữ nguyên nhãn gốc ($94/100 = 94.00\%$, $0$ cáo buộc ảo giác sai), 2 trong 6 ca lệch bắt nguồn từ việc CITRA phát hiện bất thường thật mà khâu thu thập tự động bỏ sót: bài báo rút lại thật \texttt{BLIND100-003} (qua OpenAlex DOI \$0) và gói \texttt{lodash} phát hành trên NPM cuối năm 2021 thay vì 2024 (\texttt{BLIND100-062}). Bốn ca còn lại gồm 2 ca va chạm một phần trên Crossref đối với tài liệu xám chưa lập chỉ mục (\texttt{080/082}), 1 ca tại biên dung sai $\pm 1$ năm TCVN (\texttt{067}) và 1 ca từ chối an toàn trên mục bịa không DOI (\texttt{028}).}
 \end{tabular}
 \end{table}
 
-Điểm cốt lõi từ Bảng~\ref{tab:e2e-gold} và Bảng~\ref{tab:live-error-taxonomy} là khoảng cách lịch sử giữa kiểm thử có kiểm soát và mạng trực tuyến đã được thu hẹp từ $10.50$\,pp xuống chỉ còn \textbf{1.67\,pp} trên $N=500$ ($99.67\% \rightarrow 98.00\%$) và \textbf{5.67\,pp} trên tập hoàn toàn chưa thấy hậu đóng băng \texttt{Final-Blind-100} ($94.00\%$, với $0$ cáo buộc ảo giác sai). Đáng chú ý, toàn bộ 8 mã DOI khu vực CNKI đã đăng ký nhưng thiếu siêu dữ liệu CSL công khai trong \texttt{Blind-380} đều được định tuyến an toàn sang \texttt{unresolved}, còn 3 lỗi DOI khu vực tồn dư thuộc \texttt{Dev-120} (\texttt{E2E-017/037/057}) đã được xác nhận độc lập qua \texttt{doi.org/doiRA} là mã tổng hợp chưa đăng ký---nên CITRA chủ động từ chối lập danh sách trắng theo tiền tố.
+Kết quả tại Bảng~\ref{tab:e2e-gold} và Bảng~\ref{tab:live-error-taxonomy} cho thấy chênh lệch giữa đánh giá có kiểm soát ($99.67\%$) và thực thi trực tuyến thu hẹp từ \textbf{12.67\,pp} ở mốc Cơ sở \texttt{All-500} ($87.00\%$; tương ứng $10.50$\,pp trên đợt đo v1 với $N=120$ đạt $89.17\%$) xuống còn \textbf{1.67\,pp} ở Vòng~2 ($98.00\%$) và \textbf{5.67\,pp} trên tập hậu đóng băng \texttt{Final-Blind-100} ($94.00\%$, $0$ cáo buộc ảo giác sai). Toàn bộ 8 mã DOI khu vực CNKI đã đăng ký nhưng thiếu siêu dữ liệu CSL công khai trong \texttt{Blind-380} đều được định tuyến an toàn sang \texttt{unresolved}. Ngược lại, 3 lỗi DOI khu vực tồn dư thuộc \texttt{Dev-120} (\texttt{E2E-017/037/057}) đã được xác nhận qua \texttt{doi.org/doiRA} là mã tổng hợp chưa đăng ký, nên CITRA không đưa tiền tố này vào danh sách trắng.
 
 \FloatBarrier
 \subsection{Trích xuất PDF đa chuẩn và kiểm toán bản thảo thực tế}
 
-Bảng~\ref{tab:pdf-corpora} đánh giá khả năng trích xuất và liên kết hai chiều trên 310 PDF khi tắt GROBID (\emph{cận dưới chỉ dùng PyMuPDF} nhằm đo hàng loạt tốc độ cao). Độ phủ nhận diện danh mục đạt \textbf{99.7\% tổng hợp} ($309/310$ PDF), liên kết nội văn tài liệu pháp lý Việt Nam đạt \textbf{99.7\%} (tăng từ $46.4\%$ trước v3.80), còn liên kết trên 220 bài báo truy cập mở đạt \textbf{88.4\%} trải khắp 11 chuẩn, với phần hụt tập trung ở chuẩn tác giả -- năm và chỉ số trên (Harvard, Nature) nơi GROBID TEI-XML đảm nhiệm khi vận hành thật. Đợt quét hồi quy mở rộng trên 841 PDF hoàn tất với không có ngoại lệ chưa xử lý nào.
+Bảng~\ref{tab:pdf-corpora} đánh giá khả năng trích xuất và liên kết hai chiều trên 310 PDF khi tắt GROBID (\emph{cận dưới chỉ dùng PyMuPDF} nhằm đo hàng loạt tốc độ cao). Độ phủ nhận diện danh mục đạt \textbf{99.7\% tổng hợp} ($309/310$ PDF), liên kết nội văn tài liệu pháp lý Việt Nam đạt \textbf{99.7\%} (tăng từ $46.4\%$ trước v3.80), còn liên kết trên 220 bài báo truy cập mở đạt \textbf{88.4\%} trải khắp 11 chuẩn, với phần hụt tập trung ở chuẩn tác giả-năm và chỉ số trên (Harvard, Nature) nơi GROBID TEI-XML đảm nhiệm khi vận hành thật. Đợt quét hồi quy mở rộng trên 841 PDF hoàn tất mà không phát sinh ngoại lệ chưa được xử lý nào.
 
 \begin{table}[!htbp]
 \centering
@@ -437,56 +437,56 @@ Bảng~\ref{tab:samples} tóm tắt chín bản thảo tiêu biểu từ đợt 
 \hline
 \textbf{Bản thảo mẫu giao diện} & APA & 6 & \textbf{75.08} & 3 & \textbf{1} & \textbf{1} & 1 / 0 \\
 \hline
-\multicolumn{8}{p{\dimexpr\textwidth-2\tabcolsep\relax}}{\footnotesize\textsuperscript{*}Xác nhận đồng nhất 100\% nhãn và CIS ở chế độ API trực tuyến thuần túy (tắt kho cục bộ và danh mục kinh điển). \textsuperscript{\dag}Mức trừ $0.22$ điểm phản ánh độ tin cậy hồ sơ phong cách ($< 1.0$) trong $s_{\text{fmt}}$.}
+\multicolumn{8}{p{\dimexpr\textwidth-2\tabcolsep\relax}}{\footnotesize\textit{Ghi chú:} \textbf{Sai DL} = Sai lệch siêu dữ liệu (\texttt{metadata\_error}); \textbf{TN/Chưa XĐ} = Tài nguyên (\texttt{resource}) / Chưa xác định (\texttt{unresolved}). \textsuperscript{*}Xác nhận đồng nhất 100\% nhãn và CIS ở chế độ API trực tuyến thuần túy (tắt kho cục bộ và danh mục kinh điển). \textsuperscript{\dag}Mức trừ $0.22$ điểm phản ánh độ tin cậy hồ sơ phong cách ($< 1.0$) trong $s_{\text{fmt}}$.}
 \end{tabular}
 \end{table}
 
-Hình~\ref{fig:demo-debugger} và Hình~\ref{fig:demo-trace-context} minh họa không gian kiểm toán bốn thẻ trên bản thảo mẫu ($\text{CIS} = 75.08$, hiển thị \texttt{75.1 / 100}). Hình~\ref{fig:demo-debugger} đối chiếu một DOI AlphaFold2 lai ghép (\textit{Không tìm thấy nguồn}) với bản ghi Crossref gốc cạnh một lỗi lệch năm (\textit{Sai lệch thông tin}), còn Hình~\ref{fig:demo-trace-context} mở ngăn chi tiết tầng~3 thể hiện xác suất hiệu chỉnh, căn chỉnh ngữ nghĩa xuyên ngữ \texttt{VI}$\leftrightarrow$\texttt{EN} ($86\%$) và công cụ ghi đè của giảng viên.
+Hình~\ref{fig:demo-debugger} và Hình~\ref{fig:demo-trace-context} minh họa không gian kiểm toán bốn thẻ trên bản thảo mẫu ($\text{CIS} = 75.08$, hiển thị \texttt{75.1 / 100}). Hình~\ref{fig:demo-debugger} đối chiếu một DOI AlphaFold2 lai ghép (\textit{Không tìm thấy nguồn}) với bản ghi Crossref gốc cạnh một lỗi lệch năm (\textit{Sai lệch thông tin}), còn Hình~\ref{fig:demo-trace-context} mở bảng chi tiết tầng~3 thể hiện xác suất hiệu chỉnh, đối chiếu ngữ nghĩa xuyên ngữ \texttt{VI}$\leftrightarrow$\texttt{EN} ($86\%$) và công cụ ghi đè của giảng viên.
 
 \begin{figure}[!htbp]
     \centering
     \fboxsep=0pt\fboxrule=0.4pt\fbox{\includegraphics[width=\dimexpr\textwidth-1pt\relax,keepaspectratio]{picture/figures/05-verification-report.png}}
-    \caption[Không gian Trích dẫn hợp nhất đối chiếu DOI lai ghép và lệch siêu dữ liệu]{Không gian Trích dẫn hợp nhất trên bản thảo mẫu ($\text{CIS} = 75.1 / 100$, chính xác $75.08$; bộ lọc Cần chú ý (3) gồm hai mục đánh dấu và một mục chưa trích dẫn ở thẻ Khớp trích dẫn), đối chiếu DOI lai ghép Không tìm thấy nguồn (\texttt{suspected\_hallucination}) với bản ghi Crossref AlphaFold2 bên cạnh Sai lệch thông tin (\texttt{metadata\_error}).}
+    \caption[Không gian ``Trích dẫn'' hợp nhất đối chiếu DOI lai ghép và lệch siêu dữ liệu]{Không gian ``Trích dẫn'' hợp nhất trên bản thảo mẫu ($\text{CIS} = 75.1 / 100$, chính xác $75.08$; bộ lọc ``Cần chú ý (3)'' gồm hai mục đánh dấu và một mục chưa trích dẫn ở thẻ ``Khớp trích dẫn''), đối chiếu DOI lai ghép ``Không tìm thấy nguồn'' (\texttt{suspected\_hallucination}) với bản ghi Crossref AlphaFold2 bên cạnh ``Sai lệch thông tin'' (\texttt{metadata\_error}).}
     \label{fig:demo-debugger}
 \end{figure}
 
 \begin{figure}[!htbp]
     \centering
     \fboxsep=0pt\fboxrule=0.4pt\fbox{\includegraphics[width=0.68\textwidth,keepaspectratio]{picture/figures/07-logic-trace.png}}
-    \caption[Ngăn Chi tiết tầng 3 hiển thị căn chỉnh VI--EN và ghi đè giảng viên]{Ngăn Chi tiết kiểm tra tầng~3 (thẻ 3.~Đối chiếu nội dung) hiển thị độ tin cậy hiệu chỉnh $95\%$, khớp tiêu đề $100\%$, căn chỉnh ngữ nghĩa xuyên ngữ \texttt{VI}$\leftrightarrow$\texttt{EN} $86\%$ và điều khiển Ghi đè của giảng viên.}
+    \caption[Bảng chi tiết tầng 3 hiển thị đối chiếu ngữ nghĩa VI-EN và ghi đè giảng viên]{Bảng chi tiết kiểm tra tầng~3 (thẻ ``3.~Đối chiếu nội dung'') hiển thị độ tin cậy hiệu chỉnh $95\%$, khớp tiêu đề $100\%$, đối chiếu ngữ nghĩa xuyên ngữ \texttt{VI}$\leftrightarrow$\texttt{EN} $86\%$ và công cụ ``Ghi đè của giảng viên''.}
     \label{fig:demo-trace-context}
 \end{figure}
 
 \FloatBarrier
-\rqanswer{RQ4}{Trên bộ chuẩn Trực tuyến thuần túy 15~API mở rộng gồm 500 trích dẫn, hai vòng tối ưu kỹ thuật nâng độ chính xác từ $87.00\%$ (Cơ sở) lên $91.20\%$ ở kiểm thử mù nghiêm ngặt ($+4.74$\,pp trên \texttt{Blind-380} chưa thấy, $p = 1.21 \times 10^{-4}$) và $98.00\%$ sau Vòng~2 sửa lỗi hệ thống cùng chịu tải API (Macro-F1 $97.30\%$, $98.89\%$ độ chính xác chọn lọc không từ chối, $0/151$ \texttt{ver}$\rightarrow$\texttt{hal}); kiểm toán hậu đóng băng \texttt{Final-Blind-100} xác nhận độc lập độ chính xác $94.00\%$ với $0$ cáo buộc ảo giác sai. Trên 310 PDF, độ phủ chỉ PyMuPDF đạt $99.7\%$ ($88.4\%$ liên kết bài báo truy cập mở, $99.7\%$ pháp lý VN), còn bản thảo thực đạt đồng nhất $100.0\%$ khi tắt kho cục bộ.}
+\rqanswer{RQ4}{Trên bộ chuẩn Trực tuyến thuần túy 15~API mở rộng gồm 500 trích dẫn, hai vòng tối ưu kỹ thuật nâng độ chính xác từ $87.00\%$ (Cơ sở) lên $91.20\%$ ở Vòng~1 mù nghiêm ngặt ($+4.74$\,pp trên \texttt{Blind-380} chưa thấy, $p = 1.21 \times 10^{-4}$) và đạt $98.00\%$ sau Vòng~2 (Macro-F1 $97.30\%$, $98.89\%$ độ chính xác chọn lọc không từ chối, $0/151$ \texttt{ver}$\rightarrow$\texttt{hal}). Kiểm toán hậu đóng băng \texttt{Final-Blind-100} xác nhận độc lập độ chính xác $94.00\%$ với $0$ cáo buộc ảo giác sai. Trên 310 PDF, độ phủ ở chế độ chỉ PyMuPDF đạt $99.7\%$ ($88.4\%$ liên kết bài báo truy cập mở, $99.7\%$ pháp lý VN), còn 6 bản thảo thực đối chứng đạt đồng nhất $100.0\%$ khi tắt kho cục bộ.}
 
 \section{RQ5: Độ trễ, hiệu quả bộ đệm và khả năng chịu tải đồng thời}
 \label{sec:nfr-benchmarks}
 
-Các phép đo CPU cục bộ (Hình~\ref{fig:warm-latency}--\ref{fig:io-burst} và Bảng~\ref{tab:nfr-step-latency}--\ref{tab:nfr-deadline-stress}) chạy trên máy trạm Apple Silicon ARM64 (thuần CPU, bật Sentence-BERT thật), còn phép đo tối ưu bộ nhớ GROBID (Bảng~\ref{tab:nfr-grobid-prod}) chạy trên máy ảo Google Compute Engine 2~vCPU, $5.8\text{\,GiB}$ RAM.
+Các phép đo CPU cục bộ (Hình~\ref{fig:warm-latency} đến~\ref{fig:io-burst} và Bảng~\ref{tab:nfr-step-latency} đến~\ref{tab:nfr-deadline-stress}) chạy trên máy trạm Apple Silicon ARM64 (thuần CPU, bật Sentence-BERT thật), còn phép đo tối ưu bộ nhớ GROBID (Bảng~\ref{tab:nfr-grobid-prod}) chạy trên máy ảo Google Compute Engine 2~vCPU, $5.8\text{\,GiB}$ RAM.
 
-Độ trễ đệm ấm tăng tuyến tính theo quy mô bản thảo (Bảng~\ref{tab:nfr-step-latency} và Hình~\ref{fig:warm-latency}): đồ án 50 trang hoàn tất trong $1.33\text{\,s}$ ($P_{90} \le 2.5\text{\,s}$ của \texttt{NFR-01}), trong khi RAM RSS backend giữ gọn ở $1.03\text{\,GB}$ ($\le 1.5\text{\,GB}$ của \texttt{NFR-02}) với mức tăng heap tối đa dưới $11.1\text{\,MB}$. Trên mạng WAN lạnh (Bảng~\ref{tab:nfr-cold-warm-cache} và Hình~\ref{fig:cold-warm}), đồ án 50 trang đạt trung vị $12.64\text{\,s}$ ($\le 15\text{\,s}$ của \texttt{NFR-01}), tăng tốc truy hồi $151.2\times$ và đầu--cuối $6.31\times$ khi ấm đệm.
+Độ trễ khi có đệm tăng tuyến tính theo quy mô bản thảo (Bảng~\ref{tab:nfr-step-latency} và Hình~\ref{fig:warm-latency}): đồ án 50 trang hoàn tất trong $1.33\text{\,s}$ ($P_{90} \le 2.5\text{\,s}$ của \texttt{NFR-01}), trong khi RAM RSS backend cực đại trên chuyên khảo 156 trang giữ ở mức $1.03\text{\,GB}$ ($\le 1.5\text{\,GB}$ của \texttt{NFR-02}) với mức tăng heap tối đa $11.1\text{\,MB}$. Ở chế độ WAN chưa đệm (Bảng~\ref{tab:nfr-cold-warm-cache} và Hình~\ref{fig:cold-warm}), đồ án 50 trang đạt trung vị $12.64\text{\,s}$ ($\le 15\text{\,s}$ của \texttt{NFR-01}), tăng tốc truy hồi $151.2\times$ và toàn trình $6.31\times$ khi có đệm.
 
 \begin{table}[!htbp]
 \centering
-\caption[Độ trễ phân vị đệm ấm và bộ nhớ cực đại trên ba quy mô bản thảo]{Độ trễ cộng dồn trung bình theo chặng, phân vị tổng ($n = 5$ sau 1 lượt làm nóng, CPU ARM64) và bộ nhớ cực đại trên ba quy mô bản thảo.}\label{tab:nfr-step-latency}
+\caption[Độ trễ phân vị khi có đệm và bộ nhớ cực đại trên ba quy mô bản thảo]{Độ trễ cộng dồn trung bình theo chặng, phân vị tổng ($n = 5$ sau 1 lượt làm nóng, CPU ARM64) và bộ nhớ cực đại trên ba quy mô bản thảo.}\label{tab:nfr-step-latency}
 \begin{tabular}{|L{0.21}|L{0.23}|C{0.11}|C{0.15}|C{0.10}|C{0.10}|C{0.10}|}
 \hline
 \textbf{Quy mô bản thảo} & \textbf{Nhóm giai đoạn} & \textbf{TB (ms)} & \textbf{$P_{50} / P_{90}$ (ms)} & \textbf{$P_{99}$\textsuperscript{*} (ms)} & \textbf{Max $\Delta$ (MB)} & \textbf{RSS (MB)} \\
 \hline
-\textbf{Bài báo} (12\,tr., 24\,mục) & Phân tách + Chuẩn + Trích & 209.7 & --- & --- & 1.61 & 835.7 \\
- & Liên kết + Truy hồi & 42.0 & --- & --- & 0.16 & 835.7 \\
- & Đối sánh + Kiểm chứng + CIS & 268.9 & --- & --- & 0.16 & 835.7 \\
+\textbf{Bài báo} (12\,tr., 24\,mục) & Phân tách + Chuẩn + Trích & 209.7 & N/A & N/A & 1.61 & 835.7 \\
+ & Liên kết + Truy hồi & 42.0 & N/A & N/A & 0.16 & 835.7 \\
+ & Đối sánh + Kiểm chứng + CIS & 268.9 & N/A & N/A & 0.16 & 835.7 \\
  & \textbf{Tổng (Đủ 8 bước)} & \textbf{520.5} & \textbf{494.1 / 583.4} & \textbf{635.5} & \textbf{1.61} & \textbf{835.7} \\
 \hline
-\textbf{Đồ án} (50\,tr., 32\,mục) & Phân tách + Chuẩn + Trích & 696.9 & --- & --- & 4.39 & 843.2 \\
- & Liên kết + Truy hồi & 98.2 & --- & --- & 0.26 & 843.3 \\
- & Đối sánh + Kiểm chứng + CIS & 513.3 & --- & --- & 0.22 & 843.4 \\
+\textbf{Đồ án} (50\,tr., 32\,mục) & Phân tách + Chuẩn + Trích & 696.9 & N/A & N/A & 4.39 & 843.2 \\
+ & Liên kết + Truy hồi & 98.2 & N/A & N/A & 0.26 & 843.3 \\
+ & Đối sánh + Kiểm chứng + CIS & 513.3 & N/A & N/A & 0.22 & 843.4 \\
  & \textbf{Tổng (Đủ 8 bước)} & \textbf{1,308.4} & \textbf{1,306.9 / 1,325.1} & \textbf{1,333.0} & \textbf{4.39} & \textbf{843.4} \\
 \hline
-\textbf{Chuyên khảo} (156\,tr., 87\,mục) & Phân tách + Chuẩn + Trích & 1,261.5 & --- & --- & 11.10 & 1,030.6 \\
- & Liên kết + Truy hồi & 317.3 & --- & --- & 0.24 & 1,030.7 \\
- & Đối sánh + Kiểm chứng + CIS & 2,577.6 & --- & --- & 1.16 & 1,030.8 \\
+\textbf{Chuyên khảo} (156\,tr., 87\,mục) & Phân tách + Chuẩn + Trích & 1,261.5 & N/A & N/A & 11.10 & 1,030.6 \\
+ & Liên kết + Truy hồi & 317.3 & N/A & N/A & 0.24 & 1,030.7 \\
+ & Đối sánh + Kiểm chứng + CIS & 2,577.6 & N/A & N/A & 1.16 & 1,030.8 \\
  & \textbf{Tổng (Đủ 8 bước)} & \textbf{4,156.5} & \textbf{4,159.7 / 4,215.3} & \textbf{4,215.6} & \textbf{11.10} & \textbf{1,030.8} \\
 \hline
 \multicolumn{7}{p{\dimexpr\textwidth-2\tabcolsep\relax}}{\footnotesize\textsuperscript{*}Trung bình ba nhóm chặng cộng lại khớp Tổng TB ($\pm 0.1\text{\,ms}$ làm tròn; độ lệch chuẩn: $67.7$, $16.8$ và $66.6\text{\,ms}$). Các phân vị tính trên Tổng ($P_{99}$ ở $n=5$ xấp xỉ cực đại mẫu). Max $\Delta$ là mức tăng heap cực đại của nhóm chặng.}
@@ -496,24 +496,24 @@ Các phép đo CPU cục bộ (Hình~\ref{fig:warm-latency}--\ref{fig:io-burst} 
 \begin{figure}[!htbp]
     \centering
     \includegraphics[width=0.84\textwidth,keepaspectratio]{picture/figures/fig5_6_warm_latency.png}
-    \caption[Độ trễ từng chặng, tổng P90 và RAM đỉnh ở chế độ đệm ấm]{Độ trễ cộng dồn theo chặng ở đệm ấm, tổng $P_{90}$ và RAM đỉnh RSS trên ba quy mô bản thảo đối chiếu ngưỡng $\le 2{,}500\text{\,ms}$ của \texttt{NFR-01}.}
+    \caption[Độ trễ từng chặng, tổng P90 và RAM đỉnh ở chế độ có đệm]{Độ trễ cộng dồn theo chặng khi có đệm, tổng $P_{90}$ và RAM đỉnh RSS trên ba quy mô bản thảo đối chiếu ngưỡng $\le 2{,}500\text{\,ms}$ của \texttt{NFR-01}.}
     \label{fig:warm-latency}
 \end{figure}
 
 \begin{table}[!htbp]
 \centering
-\caption[So sánh độ trễ WAN lạnh và đệm ấm trên bài báo 12 trang và đồ án 50 trang]{Độ trễ WAN lạnh so với đệm ấm trên bài báo 12 trang và đồ án 50 trang (API trực tuyến thật + Sentence-BERT thật).}\label{tab:nfr-cold-warm-cache}
+\caption[So sánh độ trễ WAN chưa đệm và có đệm trên bài báo 12 trang và đồ án 50 trang]{Độ trễ WAN chưa đệm so với có đệm trên bài báo 12 trang và đồ án 50 trang (API trực tuyến thật + Sentence-BERT thật).}\label{tab:nfr-cold-warm-cache}
 \begin{tabular}{|L{0.26}|C{0.14}|C{0.15}|C{0.15}|C{0.16}|C{0.14}|}
 \hline
 \textbf{Tài liệu \& Chế độ đệm} & \textbf{Phân tách} & \textbf{Truy hồi} & \textbf{Tổng độ trễ} & \textbf{Tăng tốc (Truy hồi/E2E)} & \textbf{Trạng thái SLA} \\
 \hline
-Bài báo 12\,tr.\ --- WAN lạnh ($n{=}1$) & 319.2\,ms & 8,635.8\,ms & 9,407.6\,ms & $1.00\times$ / $1.00\times$ & Chuẩn gốc \\
+Bài báo 12\,tr.: WAN chưa đệm ($n{=}1$) & 319.2\,ms & 8,635.8\,ms & 9,407.6\,ms & $1.00\times$ / $1.00\times$ & Chuẩn gốc \\
 \hline
-\textbf{Bài báo 12\,tr.\ --- Đệm ấm} ($n{=}1$) & 183.1\,ms & \textbf{12.54\,ms}\textsuperscript{*} & \textbf{484.8\,ms} & \textbf{$688.72\times$ / $19.41\times$} & \textbf{Đạt} \\
+\textbf{Bài báo 12\,tr.: Có đệm} ($n{=}1$) & 183.1\,ms & \textbf{12.54\,ms}\textsuperscript{*} & \textbf{484.8\,ms} & \textbf{$688.72\times$ / $19.41\times$} & \textbf{Đạt} \\
 \hline
-Đồ án 50\,tr.\ --- WAN lạnh ($n{=}3$) & 1,185.9\,ms & 10,687.8\,ms & \textbf{12,639.1\,ms} & $1.00\times$ / $1.00\times$ & \textbf{Đạt} ($\le 15\text{\,s}$) \\
+Đồ án 50\,tr.: WAN chưa đệm ($n{=}3$) & 1,185.9\,ms & 10,687.8\,ms & \textbf{12,639.1\,ms} & $1.00\times$ / $1.00\times$ & \textbf{Đạt} ($\le 15\text{\,s}$) \\
 \hline
-\textbf{Đồ án 50\,tr.\ --- Đệm ấm} ($n{=}3$)\textsuperscript{\dag} & 1,182.7\,ms & \textbf{70.7\,ms} & \textbf{2,003.9\,ms} & \textbf{$151.2\times$ / $6.31\times$} & \textbf{Đạt} ($\le 2.5\text{\,s}$) \\
+\textbf{Đồ án 50\,tr.: Có đệm} ($n{=}3$)\textsuperscript{\dag} & 1,182.7\,ms & \textbf{70.7\,ms} & \textbf{2,003.9\,ms} & \textbf{$151.2\times$ / $6.31\times$} & \textbf{Đạt} ($\le 2.5\text{\,s}$) \\
 \hline
 \multicolumn{6}{p{\dimexpr\textwidth-2\tabcolsep\relax}}{\footnotesize\textsuperscript{*}Hệ số $688.72\times$ tính từ độ trễ truy hồi chưa làm tròn ($12.539\text{\,ms}$). \textsuperscript{\dag}Trung vị tiến trình mới ($2{,}003.9\text{\,ms}$) gồm chi phí nạp trang HĐH so với trung vị liên tục trong tiến trình ($1{,}306.9\text{\,ms}$) ở Bảng~\ref{tab:nfr-step-latency}.}
 \end{tabular}
@@ -522,11 +522,11 @@ Bài báo 12\,tr.\ --- WAN lạnh ($n{=}1$) & 319.2\,ms & 8,635.8\,ms & 9,407.6\
 \begin{figure}[!htbp]
     \centering
     \includegraphics[width=0.84\textwidth,keepaspectratio]{picture/figures/fig5_7_cold_vs_warm.png}
-    \caption[So sánh thang log độ trễ WAN lạnh và đệm ấm]{So sánh thang log độ trễ truy hồi và đầu--cuối giữa WAN lạnh với đệm ấm trên bài báo 12 trang và đồ án 50 trang đối chiếu ngưỡng $15\text{\,s}$ của \texttt{NFR-01}.}
+    \caption[So sánh thang log độ trễ WAN chưa đệm và có đệm]{So sánh thang log độ trễ truy hồi và toàn trình giữa WAN chưa đệm với có đệm trên bài báo 12 trang và đồ án 50 trang đối chiếu ngưỡng $15\text{\,s}$ của \texttt{NFR-01}.}
     \label{fig:cold-warm}
 \end{figure}
 
-Bảng~\ref{tab:nfr-deadline-stress} và Hình~\ref{fig:io-burst} cô lập khả năng chịu tải đồng thời 20 và 50 người dùng bằng \textbf{tầng điều phối NLP giả lập (stubbed NLP)} nhằm kiểm định trực tiếp tiếp nhận HTTP đa phần, trừ hạn mức CAS, hàng đợi FIFO và ghi đồng thời SQLite WAL. Toàn bộ $50/50$ lượt nộp đồng thời thành công với không có lỗi khóa SQLite hay HTTP 5xx/429. Theo định luật Little, khi chạy đủ suy diễn AI trên CPU (3 khe đồng thời ở $1.31$--$2.00\text{\,s}$ ấm hoặc $12.64\text{\,s}$ lạnh), thông lượng bền vững đạt $\sim 1.5$--$2.3\text{\,bài/s}$ ấm ($\sim 0.24\text{\,bài/s}$ WAN lạnh), còn hàng đợi hấp thụ an toàn trọn 50 lượt nộp cùng lúc.
+Bảng~\ref{tab:nfr-deadline-stress} và Hình~\ref{fig:io-burst} cô lập khả năng chịu tải đồng thời 20 và 50 người dùng bằng \textbf{tầng điều phối NLP giả lập (stubbed NLP)} nhằm kiểm định trực tiếp tiếp nhận HTTP đa phần, trừ hạn mức CAS, hàng đợi FIFO và ghi đồng thời SQLite WAL. Toàn bộ $50/50$ lượt nộp đồng thời hoàn tất thành công mà không có lỗi khóa SQLite hay HTTP 5xx/429. Theo định luật Little, khi chạy đủ suy diễn AI trên CPU (3 khe đồng thời ở mức từ $1.31$ đến $2.00\text{\,s}$ khi có đệm hoặc $12.64\text{\,s}$ khi chưa đệm), thông lượng bền vững đạt khoảng $1.5$ đến $2.3\text{\,bài/s}$ khi có đệm (khoảng $0.24\text{\,bài/s}$ ở WAN chưa đệm), còn hàng đợi tiếp nhận và xử lý ổn định trọn 50 lượt nộp cùng lúc.
 
 \begin{table}[!htbp]
 \centering
@@ -543,7 +543,7 @@ HTTP \texttt{POST /api/essays} & 20 & \textbf{20 / 20} & 514.2 / 659.4 & \textbf
 \hline
 HTTP \texttt{POST /api/essays} & \textbf{50} & \textbf{50 / 50} & 1,530.2 / 1,948.0 & 24.49 req/s & \textbf{0 / 0} \\
 \hline
-\multicolumn{6}{p{\dimexpr\textwidth-2\tabcolsep\relax}}{\footnotesize\textsuperscript{*}Báo cáo phân vị chờ hàng đợi và xử lý HTTP; $P_{90}$ đầu--cuối giả lập là $601.8 / 4{,}159.1\text{\,ms}$ (hàng đợi, $N{=}20/50$) và $671.6 / 1{,}964.3\text{\,ms}$ (HTTP, $N{=}20/50$).}
+\multicolumn{6}{p{\dimexpr\textwidth-2\tabcolsep\relax}}{\footnotesize\textsuperscript{*}Báo cáo phân vị chờ hàng đợi và xử lý HTTP; $P_{90}$ toàn trình giả lập là $601.8 / 4{,}159.1\text{\,ms}$ (hàng đợi, $N{=}20/50$) và $671.6 / 1{,}964.3\text{\,ms}$ (HTTP, $N{=}20/50$).}
 \end{tabular}
 \end{table}
 
@@ -554,7 +554,7 @@ HTTP \texttt{POST /api/essays} & \textbf{50} & \textbf{50 / 50} & 1,530.2 / 1,94
     \label{fig:io-burst}
 \end{figure}
 
-Trên máy ảo vận hành GCE (Bảng~\ref{tab:nfr-grobid-prod}), cấp $4\text{\,GiB}$ cho GROBID với heap JVM $768\text{\,MB}$ xóa sạch tráo bộ nhớ, giảm $99.74\%$ lỗi trang cứng, tăng tốc phân tách không đệm gấp $5.48\times$ ($95.53\text{\,s} \rightarrow 17.44\text{\,s}$) và xử lý song song hai bản thảo 117 trang trong khi còn dư $885\text{\,MiB}$ RAM. Các cam kết nền tảng còn lại đều đạt chuẩn: WCAG~2.1~AA với không tràn ngang (\texttt{NFR-07}), gói khởi tạo React nén gzip $72.38\text{\,kB}$ ($\le 80\text{\,kB}$, \texttt{NFR-08}), 3,371 kiểm tra mặc định đạt (\texttt{NFR-09}) và khởi động ba container thuần CPU trong ngân sách (\texttt{NFR-10}).
+Trên máy ảo vận hành GCE (Bảng~\ref{tab:nfr-grobid-prod}), cấu hình $4\text{\,GiB}$ cho GROBID với heap JVM $768\text{\,MB}$ loại bỏ hoàn toàn hiện tượng tráo trang bộ nhớ, giảm $99.74\%$ lỗi trang cứng, tăng tốc phân tách không đệm gấp $5.48\times$ ($95.53\text{\,s} \rightarrow 17.44\text{\,s}$) và xử lý song song hai bản thảo 117 trang trong khi còn dư $885\text{\,MiB}$ RAM. Các cam kết nền tảng còn lại đều đạt chuẩn: WCAG~2.1~AA và không tràn ngang (\texttt{NFR-07}), gói khởi tạo React nén gzip $72.38\text{\,kB}$ ($\le 80\text{\,kB}$, \texttt{NFR-08}), 3,371 kiểm tra mặc định đạt (\texttt{NFR-09}) và khởi động ba container thuần CPU trong giới hạn cho phép (\texttt{NFR-10}).
 
 \begin{table}[!htbp]
 \centering
@@ -565,39 +565,39 @@ Trên máy ảo vận hành GCE (Bảng~\ref{tab:nfr-grobid-prod}), cấp $4\tex
 \hline
 Cũ $3\text{\,GiB}$ (heap $1{,}280\text{\,MB}$, 10 luồng) & 95.53\,s & 2.19\,GiB & 91,718 & 236.3\,kB & 46 / 73 \\
 \hline
-\textbf{Tối ưu $4\text{\,GiB}$\textsuperscript{*} --- JIT lạnh (không đệm)} & \textbf{46.93\,s} ($2.04\times$) & \textbf{0\,B} & \textbf{239 (+0 khi chạy)} & \textbf{227.3\,kB} & \textbf{46 / 73} \\
+\textbf{Tối ưu $4\text{\,GiB}$\textsuperscript{*}: JIT lạnh (không đệm)} & \textbf{46.93\,s} ($2.04\times$) & \textbf{0\,B} & \textbf{239 (+0 khi chạy)} & \textbf{227.3\,kB} & \textbf{46 / 73} \\
 \hline
-\textbf{Tối ưu $4\text{\,GiB}$\textsuperscript{*} --- JIT ấm (không đệm)} & \textbf{17.44\,s} ($5.48\times$) & \textbf{0\,B} & \textbf{239 (+0 khi chạy)} & \textbf{227.3\,kB} & \textbf{46 / 73} \\
+\textbf{Tối ưu $4\text{\,GiB}$\textsuperscript{*}: JIT ấm (không đệm)} & \textbf{17.44\,s} ($5.48\times$) & \textbf{0\,B} & \textbf{239 (+0 khi chạy)} & \textbf{227.3\,kB} & \textbf{46 / 73} \\
 \hline
-\textbf{Tối ưu $4\text{\,GiB}$\textsuperscript{*} --- 2$\times$ Song song (234\,tr.)} & \textbf{31.31\,s thực} & \textbf{0\,B} & \textbf{239 (+0 khi chạy)} & \textbf{227.3\,kB} & \textbf{46 / 73 ($\times 2$)} \\
+\textbf{Tối ưu $4\text{\,GiB}$\textsuperscript{*}: 2$\times$ Song song (234\,tr.)} & \textbf{31.31\,s thực} & \textbf{0\,B} & \textbf{239 (+0 khi chạy)} & \textbf{227.3\,kB} & \textbf{46 / 73 ($\times 2$)} \\
 \hline
-\multicolumn{6}{p{\dimexpr\textwidth-2\tabcolsep\relax}}{\footnotesize\textsuperscript{*}Cấu hình $4\text{\,GiB}$ (\texttt{4G} Docker) đặt heap G1GC $768\text{\,MB}$ (\texttt{-Xmx768m}), hai luồng đồng thời, nạp sẵn mô hình và tắt tọa độ hộp bao.}
+\multicolumn{6}{p{\dimexpr\textwidth-2\tabcolsep\relax}}{\footnotesize\textsuperscript{*}Cấu hình $4\text{\,GiB}$ (\texttt{4G} Docker) đặt heap G1GC $768\text{\,MB}$ (\texttt{-Xmx768m}), hai luồng đồng thời, nạp sẵn mô hình và tắt tọa độ khung bao.}
 \end{tabular}
 \end{table}
 
-\rqanswer{RQ5}{CITRA kiểm chứng đồ án 50 trang trong $1.33\text{\,s}$ ($P_{90}$ đệm ấm) và trung vị $12.64\text{\,s}$ WAN lạnh (tăng tốc truy hồi $151.2\times$), giới hạn RSS API ở $1.03\text{\,GB}$, triệt tiêu swap GROBID trên GCE ($5.48\times$, $0\text{\,B}$ swap), đạt \texttt{NFR-07}--\texttt{NFR-10} (3,371 kiểm tra tự động) và hấp thụ tải 50 người dùng với $0$ lỗi khóa hay HTTP 5xx.}
+\rqanswer{RQ5}{CITRA kiểm chứng đồ án 50 trang trong $1.33\text{\,s}$ ($P_{90}$ khi có đệm) và trung vị $12.64\text{\,s}$ ở WAN chưa đệm (tăng tốc truy hồi $151.2\times$), giới hạn RSS API ở $1.03\text{\,GB}$, loại bỏ hoàn toàn swap GROBID trên GCE ($5.48\times$, $0\text{\,B}$ swap), đáp ứng \texttt{NFR-07} đến \texttt{NFR-10} (3,371 kiểm tra tự động), đồng thời tiếp nhận và xử lý ổn định tải 50 người dùng với $0$ lỗi khóa hay HTTP 5xx.}
 
 \section{Minh bạch thực nghiệm và các mối đe dọa đến độ giá trị}
 \label{sec:difficulties}
 
 Theo khung Wohlin và cộng sự~\cite{wohlin2012experimentation}, mục này ghi nhận ranh giới thực nghiệm, phần giả lập (stubbed) và hạn chế chấm chéo theo bốn chiều độ giá trị:
 
-\subsection{Độ giá trị nội tại và minh bạch chênh lệch kiểm soát -- trực tuyến}
+\subsection{Độ giá trị nội tại và chênh lệch giữa đánh giá có kiểm soát và trực tuyến}
 
-Tập 120,000 mẫu gây nhiễu có lập trình trên bài báo thật; mức $99.67\%$ đo \emph{nhất quán tầng quyết định} dưới tín hiệu sạch, không phải độ chính xác miễn nhiễu ngoài mạng thực. Trên thực thi trực tuyến 15~API, chúng tôi tách bạch rõ kiểm thử mù nghiêm ngặt Vòng~1 trên \texttt{Blind-380} ($85.00\% \rightarrow 89.74\%$, $p = 1.21 \times 10^{-4}$), các bản vá hệ thống hậu kiểm toán Vòng~2 ($98.00\%$ trên $N=500$) và kiểm toán hậu đóng băng \texttt{Final-Blind-100} ($94.00\%$, $0$ cáo buộc ảo giác sai) để mức cải thiện kỹ thuật không bao giờ bị nhầm lẫn với quá khớp hậu nghiệm. Ngoài ra, phép thử 50 người dùng (Bảng~\ref{tab:nfr-deadline-stress}) dùng \textbf{điều phối NLP giả lập (stubbed NLP)} để cô lập I/O, hàng đợi và SQLite WAL, tách biệt với thông lượng AI đầy đủ trên CPU ($\sim 0.24$--$2.3\text{\,bài/s}$).
+Tập 120,000 mẫu được tạo bằng cách gây nhiễu có lập trình trên bài báo thật, do đó mức $99.67\%$ phản ánh \emph{độ nhất quán của tầng quyết định} dưới tín hiệu sạch, không phải độ chính xác miễn nhiễu trên mạng thực. Trên thực thi trực tuyến 15~API, nghiên cứu tách bạch ba giai đoạn: kiểm thử mù nghiêm ngặt Vòng~1 trên \texttt{Blind-380} ($85.00\% \rightarrow 89.74\%$, $p = 1.21 \times 10^{-4}$), các bản vá hệ thống hậu kiểm toán Vòng~2 ($98.00\%$ trên $N=500$) và kiểm toán hậu đóng băng \texttt{Final-Blind-100} ($94.00\%$, $0$ cáo buộc ảo giác sai). Cách phân tách này giúp tránh nhầm lẫn giữa cải thiện kỹ thuật thực chất với quá khớp hậu nghiệm. Ngoài phạm vi suy diễn AI, phép thử 50 người dùng (Bảng~\ref{tab:nfr-deadline-stress}) dùng \textbf{điều phối NLP giả lập (stubbed NLP)} để cô lập I/O, hàng đợi và SQLite WAL, tách biệt với thông lượng AI đầy đủ trên CPU (khoảng $0.24$ đến $2.3\text{\,bài/s}$).
 
 \subsection{Độ giá trị ngoại tại}
 
-Thứ nhất, $98.42\%$ kho ngoại tuyến đến từ ACL Anthology nên các ngành khác dựa vào 15+ API trực tuyến ($95.24\%$--$100.00\%$ trên cả sáu lĩnh vực ở Bảng~\ref{tab:e2e-gold}). Thứ hai, luật pháp lý và họ tên hướng tới tiếng Anh và Việt, còn các mã DOI tổng hợp chưa đăng ký trong \texttt{Dev-120} (\texttt{E2E-017/037/057}) và hạn mức tìm kiếm theo ngày của OpenAlex phản ánh ràng buộc API thượng nguồn thực tế. Thứ ba, Bảng~\ref{tab:pdf-corpora} tắt GROBID để chạy lô nên là cận dưới thuần PyMuPDF, hụt nhiều nhất ở Harvard ($74.4\%$) và Nature ($78.2\%$). Thứ tư, nguồn thu phí (Scopus, Web of Science) nằm ngoài thiết kế miễn phí.
+Thứ nhất, $98.42\%$ kho ngoại tuyến đến từ ACL Anthology nên các ngành khác dựa vào 15+ API trực tuyến (từ $95.24\%$ đến $100.00\%$ trên cả sáu lĩnh vực ở Bảng~\ref{tab:e2e-gold}). Thứ hai, luật pháp lý và họ tên hướng tới tiếng Anh và Việt, còn các mã DOI tổng hợp chưa đăng ký trong \texttt{Dev-120} (\texttt{E2E-017/037/057}) và hạn mức tìm kiếm theo ngày của OpenAlex phản ánh ràng buộc API phía nhà cung cấp. Thứ ba, Bảng~\ref{tab:pdf-corpora} tắt GROBID để chạy lô nên là cận dưới thuần PyMuPDF, hụt nhiều nhất ở Harvard ($74.4\%$) và Nature ($78.2\%$). Thứ tư, nguồn thu phí (Scopus, Web of Science) nằm ngoài thiết kế miễn phí.
 
 \subsection{Độ giá trị cấu trúc và ghi chú về chấm chéo độc lập}
 
-Bốn giới hạn cấu trúc cần lưu ý. Thứ nhất, tường phí giới hạn đối sánh ngữ nghĩa ở tiêu đề và tóm tắt mở. Thứ hai, trọng số CIS phản ánh chính sách mặc định; thiếu DOI/URL cho $s_{\text{id}} = 1.00$ và \texttt{unresolved} không trừ $s_{\text{meta}}$, nên giảng viên cần xem số mục chưa xác định cạnh CIS. Thứ ba, dù mọi định danh ngoài trong \texttt{Blind-380} và \texttt{Final-Blind-100} đều được xác minh trực tiếp qua API công khai gốc tại thời điểm xây dựng (OpenAlex, Crossref, \texttt{doi.org/doiRA}, RFC Editor, PyPI, NPM, GitHub, Hugging Face), \textbf{chưa có chấm chéo mù giữa nhiều đánh giá viên độc lập} cho các bộ trực tuyến và 21 PDF (329 mục), nên hệ số đồng thuận (Cohen's $\kappa$) được đặt vào giai đoạn thử nghiệm cấp trường. Thứ tư, \textbf{RQ1} đối chiếu MLR (\texttt{B5}) và các bản loại bỏ thành phần cốt lõi (\texttt{B6}/\texttt{B7}), để lại XGBoost và LLM-as-a-Judge có truy hồi~\cite{hu2024refchecker}, \cite{press2024citeme} cho giai đoạn sau.
+Bốn giới hạn cấu trúc cần lưu ý. Thứ nhất, tường phí giới hạn đối sánh ngữ nghĩa ở tiêu đề và tóm tắt mở. Thứ hai, trọng số CIS phản ánh chính sách mặc định; việc không có DOI/URL vẫn cho $s_{\text{id}} = 1.00$ và mục \texttt{unresolved} không trừ điểm $s_{\text{meta}}$, nên giảng viên cần đối chiếu số mục chưa xác định ngay cạnh điểm CIS. Thứ ba, mọi định danh ngoài trong \texttt{Blind-380} và \texttt{Final-Blind-100} đều được xác minh trực tiếp qua API công khai gốc tại thời điểm xây dựng (OpenAlex, Crossref, \texttt{doi.org/doiRA}, RFC Editor, PyPI, NPM, GitHub và Hugging Face). Tuy vậy, các bộ trực tuyến và 21 PDF (329 mục) \textbf{chưa trải qua chấm chéo mù giữa nhiều đánh giá viên độc lập}, nên việc đo hệ số đồng thuận (Cohen's $\kappa$) được chuyển sang giai đoạn thử nghiệm cấp trường. Thứ tư, \textbf{RQ1} tập trung đối chiếu MLR (\texttt{B5}) và các biến thể phân tích loại bỏ thành phần (\texttt{B6}/\texttt{B7}), dành việc so sánh với XGBoost và LLM-as-a-Judge có truy hồi~\cite{hu2024refchecker}, \cite{press2024citeme} cho giai đoạn nghiên cứu tiếp theo.
 
 \subsection{Độ giá trị kết luận}
 
-Cỡ mẫu nhỏ ở Bảng~\ref{tab:nfr-step-latency} ($n = 5$) và Bảng~\ref{tab:nfr-cold-warm-cache} ($n = 3$) làm phân vị đuôi $P_{99}$ chỉ xấp xỉ. Trên dữ liệu kiểm soát, trần $0.99$ gây đồng hạng tại mức phủ $50\%$; còn trực tuyến 15~API, việc mở rộng từ $N=120$ lên $N=500$ (+100 mù hậu đóng băng) thu hẹp đáng kể khoảng tin cậy Wilson 95\% ($[96.36\%, 98.91\%]$ trên Vòng~2 \texttt{All-500}, $[87.52\%, 97.22\%]$ trên \texttt{Final-Blind-100}), đồng thời khẳng định cơ chế từ chối ký hiệu ($98.89\%$ / $94.51\%$) vượt trội cắt ngưỡng xác suất đơn lẻ.
+Cỡ mẫu nhỏ ở Bảng~\ref{tab:nfr-step-latency} ($n = 5$) và Bảng~\ref{tab:nfr-cold-warm-cache} ($n = 3$) khiến phân vị đuôi $P_{99}$ chỉ mang tính xấp xỉ. Trên dữ liệu kiểm soát, trần xác suất $0.99$ gây đồng hạng tại mức phủ $50\%$. Trên lưu lượng trực tuyến 15~API, việc mở rộng quy mô từ $N=120$ lên $N=500$ cùng 100 mẫu mù hậu đóng băng giúp thu hẹp đáng kể khoảng tin cậy Wilson 95\% ($[96.36\%, 98.91\%]$ ở Vòng~2 \texttt{All-500} và $[87.52\%, 97.22\%]$ ở \texttt{Final-Blind-100}). Kết quả này cũng cho thấy độ chính xác chọn lọc của cơ chế từ chối ký hiệu ($98.89\%$ và $94.51\%$) cao hơn so với cắt ngưỡng xác suất đơn lẻ.
 
 \section{Tóm tắt chương}
 
-Chương này kiểm định \textbf{CITRA} (\texttt{v3.91.3}) qua 3,371 kiểm tra mặc định (3,380 tổng), ma trận 20~FR/10~NFR và năm câu hỏi nghiên cứu. Phép loại bỏ (\texttt{B6}/\texttt{B7}), rào chắn OOD và tiến triển Trực tuyến thuần túy 15~API mở rộng ($87.00\% \rightarrow 91.20\%$ mù $\rightarrow 98.00\%$ trên $N=500$, cùng $94.00\%$ trên \texttt{Final-Blind-100} hậu đóng băng với $0$ ca gán nhầm bài thật thành ảo giác) khẳng định dung hợp luật nguồn gốc, SBERT đối chiếu nội dung, từ chối an toàn, chịu tải đồng thời API và hiệu chỉnh Platt tối ưu đồng thời độ chính xác lẫn công bằng học thuật. Phân tích minh bạch lỗi tồn dư, phần giả lập và SLA thuần CPU tạo nền tảng cho Chương~\ref{chap:conclusion}.
+Chương này đã kiểm định \textbf{CITRA} (\texttt{v3.91.3}) qua 3,371 kiểm tra tự động mặc định (3,380 tổng), ma trận 20~FR/10~NFR và năm câu hỏi nghiên cứu. Các phép loại bỏ thành phần (\texttt{B6}/\texttt{B7}) và bộ kiểm thử OOD khẳng định vai trò riêng biệt của luật nguồn gốc, SBERT đối chiếu nội dung và cơ chế từ chối an toàn. Trên bộ chuẩn Trực tuyến thuần túy 15~API mở rộng, độ chính xác tăng từ $87.00\%$ lên $91.20\%$ ở Vòng~1 mù và đạt $98.00\%$ ở Vòng~2 trên $N=500$, đồng thời đạt $94.00\%$ trên \texttt{Final-Blind-100} hậu đóng băng với $0$ bài thật bị gán nhầm ảo giác. Toàn bộ bằng chứng về lỗi tồn dư, phạm vi giả lập và hiệu năng thuần CPU trong chương này được tổng hợp cùng hạn chế và hướng phát triển tại Chương~\ref{chap:conclusion}.
