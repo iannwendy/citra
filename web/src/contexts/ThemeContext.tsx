@@ -61,16 +61,47 @@ interface ThemeProviderProps {
   defaultTheme?: Theme;
 }
 
+function readStoredTheme(defaultTheme: Theme): Theme {
+  if (typeof window === 'undefined') return defaultTheme;
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (stored === 'light' || stored === 'dark' || stored === 'system') {
+      return stored;
+    }
+  } catch {
+    // Ignore storage errors in restricted contexts
+  }
+  return defaultTheme;
+}
+
+function resolveInitialTheme(candidate: Theme): ResolvedTheme {
+  if (candidate === 'dark' || candidate === 'light') {
+    return candidate;
+  }
+  if (typeof document !== 'undefined') {
+    if (document.documentElement.classList.contains('dark')) return 'dark';
+    if (document.documentElement.classList.contains('light')) return 'light';
+  }
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function'
+  ) {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches
+      ? 'dark'
+      : 'light';
+  }
+  return 'light';
+}
+
 export function ThemeProvider({
   children,
   defaultTheme = 'system',
 }: ThemeProviderProps): ReactNode {
-  const [theme, setThemeState] = useState<Theme>(() => {
-    if (typeof window === 'undefined') return defaultTheme;
-    return (localStorage.getItem(STORAGE_KEY) as Theme) || defaultTheme;
-  });
+  const [theme, setThemeState] = useState<Theme>(() => readStoredTheme(defaultTheme));
 
-  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>('light');
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
+    resolveInitialTheme(readStoredTheme(defaultTheme)),
+  );
   const switchingTimerRef = useRef<number | null>(null);
 
   const resolveActualTheme = useCallback((candidate: Theme): ResolvedTheme => {
@@ -216,11 +247,17 @@ export function ThemeToggle({
   const { theme, setTheme } = useTheme();
   const { t } = useTranslation();
 
-  const sizeClasses = {
-    sm: 'p-1.5',
-    md: 'p-2',
-    lg: 'p-3',
-  };
+  const sizeClasses = showLabel
+    ? {
+        sm: 'min-h-[40px] sm:min-h-[32px] px-2.5 py-1.5',
+        md: 'min-h-[40px] px-3 py-2',
+        lg: 'min-h-[44px] px-3.5 py-2.5',
+      }
+    : {
+        sm: 'h-10 w-10 sm:h-8 sm:w-8 justify-center',
+        md: 'h-10 w-10 sm:h-9 sm:w-9 justify-center',
+        lg: 'h-11 w-11 justify-center',
+      };
 
   const iconSizes = {
     sm: 'w-4 h-4',
@@ -256,6 +293,7 @@ export function ThemeToggle({
 
   return (
     <button
+      type="button"
       onClick={() => {
         const nextTheme: Record<Theme, Theme> = {
           light: 'dark',
@@ -269,6 +307,7 @@ export function ThemeToggle({
         text-slate-600 dark:text-slate-400
         hover:bg-slate-100 dark:hover:bg-slate-800
         hover:text-slate-900 dark:hover:text-slate-100
+        focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background
         transition-colors duration-200
         ${sizeClasses[size]}
         ${className}

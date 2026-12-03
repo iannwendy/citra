@@ -3,10 +3,12 @@ import {
   LazyMotion,
   MotionConfig,
   AnimatePresence,
-  domMax,
   type Transition,
 } from 'motion/react';
 import * as m from 'motion/react-m';
+
+const loadMotionFeatures = () =>
+  import('./motion-features').then((mod) => mod.default);
 
 /**
  * Calibrated Solva Editorial × Forensic IDE transition tokens.
@@ -45,14 +47,14 @@ export interface CitraMotionProviderProps {
 /**
  * Global Motion provider enforcing:
  * 1. `reducedMotion="user"` so OS-level accessibility settings disable transform/layout animations automatically.
- * 2. `LazyMotion` with `domMax` + `strict` so only slim `m.*` components are used while supporting `layoutId` and `AnimatePresence`.
+ * 2. `LazyMotion` with async `domMax` + `strict` so only slim `m.*` components enter the initial bundle while layout animations and `AnimatePresence` hydrate on demand ([PERF-02]).
  */
 export function CitraMotionProvider({
   children,
 }: CitraMotionProviderProps): JSX.Element {
   return (
     <MotionConfig reducedMotion="user" transition={TRANSITION_ENTER}>
-      <LazyMotion features={domMax} strict>
+      <LazyMotion features={loadMotionFeatures} strict>
         {children}
       </LazyMotion>
     </MotionConfig>
