@@ -19,7 +19,9 @@ import {
   XCircle,
   Globe,
 } from 'lucide-react';
+import { copyTextToClipboard } from '@/lib/clipboard';
 import { isDocxFilename } from '@/lib/fileKind';
+import { useExitPresence } from '@/hooks/useExitPresence';
 import { useModalA11y } from '@/hooks/useModalA11y';
 import { useToast } from '@/contexts/ToastContext';
 import {
@@ -45,6 +47,16 @@ interface BibliographyRemediationModalProps {
 }
 
 type StyleOption = 'apa' | 'ieee' | 'tdtu' | 'bibtex' | 'ris';
+
+const NON_BIBLIOGRAPHIC_DIFF_FIELDS = new Set([
+  'content',
+  'claim',
+  'context',
+  'stance',
+  'cited_claim_content',
+  'claim_content',
+  'content_alignment',
+]);
 
 /**
  * Deduplicate adjacent repeated venue strings like "CVPR - CVPR" or
@@ -109,8 +121,8 @@ export function BibliographyRemediationModal({
   const [filterMode, setFilterMode] = useState<'all' | 'flagged_red' | 'modified'>('all');
   const [healedBusy, setHealedBusy] = useState(false);
   const [healedError, setHealedError] = useState<string | null>(null);
-  // The healed-DOCX endpoint only works for original Word uploads (HTTP 400 for PDFs).
   const isDocxSource = isDocxFilename(filename);
+  const { mounted, phase } = useExitPresence(open, 150);
   const { dialogProps, titleId } = useModalA11y<HTMLDivElement>(open, onClose);
 
   useEffect(() => {
@@ -136,11 +148,12 @@ export function BibliographyRemediationModal({
     };
   }, [open, essayId, selectedStyle, lang]);
 
-  if (!open) return null;
+  if (!mounted) return null;
 
   const handleCopy = async (text: string, key: string) => {
     try {
-      await navigator.clipboard.writeText(deduplicateRepeatedVenue(text));
+      const ok = await copyTextToClipboard(deduplicateRepeatedVenue(text));
+      if (ok === false) return;
       setCopiedKey(key);
       toast.success(
         lang === 'vi'
@@ -157,8 +170,9 @@ export function BibliographyRemediationModal({
     }
   };
 
+  // Updated Bibliography .docx export works for BOTH Word (.docx) and PDF/BibTeX uploads ([EXPORT-05])
   const handleDownloadHealedDocx = async () => {
-    if (!isDocxSource || healedBusy) return;
+    if (healedBusy) return;
     const selectedDocxStyle =
       selectedStyle === 'ieee' ? 'ieee' : selectedStyle === 'tdtu' ? 'tdtu' : 'apa';
     setHealedBusy(true);
@@ -166,9 +180,13 @@ export function BibliographyRemediationModal({
     try {
       await api.downloadAutoHealedDocx(essayId, selectedDocxStyle, filename);
       toast.success(
-        lang === 'vi'
-          ? 'Đã tải xuống bản Word gợi ý sửa (.docx)'
-          : 'Downloaded suggested Word (.docx) file',
+        isDocxSource
+          ? lang === 'vi'
+            ? 'Đã tải xuống bản Word gợi ý sửa (.docx)'
+            : 'Downloaded suggested Word (.docx) file'
+          : lang === 'vi'
+            ? 'Đã tải xuống danh mục tài liệu Word (.docx)'
+            : 'Downloaded updated bibliography (.docx)',
       );
     } catch (err) {
       const detail = formatUserError(err, lang);
@@ -181,11 +199,6 @@ export function BibliographyRemediationModal({
       setHealedBusy(false);
     }
   };
-
-  const healedDisabledHint =
-    lang === 'vi'
-      ? 'Chỉ khả dụng cho tệp Word (.docx) — bài nộp PDF không hỗ trợ xuất trực tiếp .docx'
-      : 'Available for Word (.docx) uploads only — PDF uploads cannot export directly to .docx';
 
   const handleDownloadFile = (content: string, ext: string, suffix: string) => {
     const cleaned = deduplicateRepeatedVenue(content);
@@ -236,30 +249,36 @@ export function BibliographyRemediationModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/65 backdrop-blur-sm p-3 sm:p-4"
+      className={`fixed inset-0 z-[100] flex items-center justify-center bg-[#141310]/60 backdrop-blur-sm p-2 sm:p-4 transition-opacity duration-150 ${
+        phase === 'closing' ? 'opacity-0' : 'opacity-100'
+      }`}
       onClick={onClose}
       data-testid="bibliography-remediation-modal"
+      data-phase={phase}
     >
       <div
         {...dialogProps}
-        className="t-modal is-open w-full max-w-5xl max-h-[90dvh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden outline-none"
+        className={`t-modal ${
+          phase === 'closing' ? 'is-closing' : 'is-open'
+        } w-full max-w-5xl max-h-[92dvh] sm:max-h-[90dvh] flex flex-col rounded-2xl bg-[#FBFAF6] dark:bg-[#141310] border border-[#E7E3D9] dark:border-[#2E2A22] shadow-2xl overflow-hidden outline-none`}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Top Header */}
-        <div className="px-6 py-4 bg-gradient-to-r from-indigo-950 via-slate-900 to-violet-950 text-white flex flex-wrap items-center justify-between gap-4 border-b border-slate-800">
-          <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center">
-              <Sparkles className="h-5 w-5 text-indigo-300" />
+        {/* Warm Solva Editorial Header — X stays pinned top-right on 375px ([VISUAL-02], [RESP-03]) */}
+        <div className="shrink-0 px-4 py-3 sm:px-6 sm:py-4 bg-[#FBFAF6] dark:bg-[#191713] text-[#1C1A15] dark:text-[#F4F2EC] flex items-start justify-between gap-2 border-b border-[#E7E3D9] dark:border-[#2E2A22]">
+          <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 flex-1 min-w-0">
+            <div className="h-8 w-8 sm:h-10 sm:w-10 rounded-xl bg-[#ECE9E0] dark:bg-[#26231C] border border-[#D6D0C4] dark:border-[#3A352C] flex items-center justify-center shrink-0">
+              <Sparkles className="h-4 w-4 sm:h-5 sm:w-5 text-[#1C1A15] dark:text-[#F4F2EC]" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 id={titleId} className="text-base sm:text-lg font-display font-bold tracking-tight">
-                  {lang === 'vi'
-                    ? 'Gợi ý sửa & Định dạng Tài liệu tham khảo'
-                    : 'Fix & Format Bibliography'}
-                </h2>
-              </div>
-              <p className="text-xs text-slate-300 mt-0.5">
+            <div className="flex-1 min-w-0">
+              <h2
+                id={titleId}
+                className="text-sm sm:text-lg font-sans font-semibold tracking-tight leading-snug text-[#1C1A15] dark:text-[#F4F2EC] truncate"
+              >
+                {lang === 'vi'
+                  ? 'Gợi ý sửa & Định dạng Tài liệu tham khảo'
+                  : 'Fix & Format Bibliography'}
+              </h2>
+              <p className="hidden sm:block text-xs text-[#56524A] dark:text-[#B6B0A4] mt-0.5 leading-relaxed">
                 {lang === 'vi'
                   ? 'Tự động đối chiếu và gợi ý chỉnh sửa Năm xuất bản, Tiêu đề, Tác giả, Nơi công bố và DOI từ hơn 15 thư viện học thuật.'
                   : 'Automatically compares and suggests fixes for Year, Title, Authors, Venue & DOI from 15+ academic libraries.'}
@@ -270,31 +289,34 @@ export function BibliographyRemediationModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
+            data-testid="remediation-close-btn"
+            className="shrink-0 p-2 rounded-lg text-[#56524A] dark:text-[#B6B0A4] hover:text-[#1C1A15] dark:hover:text-[#F4F2EC] hover:bg-[#ECE9E0] dark:hover:bg-[#26231C] transition-colors cursor-pointer"
             aria-label={lang === 'vi' ? 'Đóng cửa sổ chuẩn hóa' : 'Close bibliography modal'}
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        {/* Toolbar: Style Selector (#16 Sliding Tabs) + Bulk Export Actions */}
-        <div className="px-6 py-3.5 bg-slate-50 dark:bg-slate-900/90 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+        {/* Compact Single-Row Scrollable Style Selector & Export Toolbar ([RESP-03], [SEAM-06]) */}
+        <div className="shrink-0 px-4 py-2 sm:px-6 sm:py-3 bg-[#F4F2EC]/80 dark:bg-[#181612] border-b border-[#E7E3D9] dark:border-[#2E2A22] flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 sm:gap-3">
           <div
             ref={stylePillRef}
-            className="relative flex flex-wrap items-center gap-1.5"
+            data-testid="remediate-style-bar"
+            className="relative flex flex-nowrap overflow-x-auto scrollbar-none items-center gap-1.5 max-w-full py-0.5"
             role="group"
             aria-label={lang === 'vi' ? 'Chọn chuẩn trích dẫn' : 'Target citation style'}
           >
             {stylePill.ready && (
               <span
                 aria-hidden="true"
+                data-testid="remediate-style-sliding-pill"
                 style={{
                   width: `${stylePill.width}px`,
                   height: `${stylePill.height}px`,
                   transform: `translate3d(${stylePill.left}px, ${stylePill.top}px, 0)`,
                   transition: stylePill.animate ? undefined : 'none',
                 }}
-                className="t-tabs-pill rounded-lg !bg-indigo-600 shadow-sm"
+                className="t-tabs-pill rounded-lg bg-primary shadow-sm"
               />
             )}
             {STYLE_LABELS.map((st) => {
@@ -306,12 +328,12 @@ export function BibliographyRemediationModal({
                   data-testid={`remediate-style-${st.id}`}
                   data-pill-active={isActive ? 'true' : 'false'}
                   onClick={() => setSelectedStyle(st.id)}
-                  className={`t-tab px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                  className={`t-tab shrink-0 whitespace-nowrap px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                     isActive
                       ? stylePill.ready
-                        ? 'text-white'
-                        : 'bg-indigo-600 text-white shadow-sm'
-                      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-indigo-400'
+                        ? 'text-primary-foreground'
+                        : 'bg-primary text-primary-foreground shadow-sm'
+                      : 'bg-white dark:bg-[#221F19] text-[#3F3B33] dark:text-[#D5D0C6] border border-[#E7E3D9] dark:border-[#332F26] hover:border-[#B6B0A4] dark:hover:border-[#56524A]'
                   }`}
                 >
                   {lang === 'vi' ? st.labelVi : st.labelEn}
@@ -320,7 +342,7 @@ export function BibliographyRemediationModal({
             })}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-nowrap sm:flex-wrap overflow-x-auto scrollbar-none items-center gap-1.5 sm:gap-2 max-w-full">
             {data && (
               <>
                 {flaggedRedCount > 0 && (
@@ -330,17 +352,17 @@ export function BibliographyRemediationModal({
                     onClick={() =>
                       setFilterMode((m) => (m === 'flagged_red' ? 'all' : 'flagged_red'))
                     }
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                    className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
                       filterMode === 'flagged_red'
-                        ? 'bg-red-600 text-white border-red-600 shadow-sm'
+                        ? 'bg-red-700 text-white border-red-700 shadow-sm'
                         : 'bg-red-50 dark:bg-red-950/60 border-red-300 dark:border-red-800 text-red-700 dark:text-red-300 hover:bg-red-100'
                     }`}
                   >
                     <AlertTriangle className="h-3.5 w-3.5" />
                     <span>
                       {lang === 'vi'
-                        ? `Cần kiểm tra lại nguồn (${flaggedRedCount})`
-                        : `Needs Source Verification (${flaggedRedCount})`}
+                        ? `Cần kiểm tra (${flaggedRedCount})`
+                        : `Needs Review (${flaggedRedCount})`}
                     </span>
                   </button>
                 )}
@@ -350,27 +372,27 @@ export function BibliographyRemediationModal({
                   onClick={() =>
                     setFilterMode((m) => (m === 'modified' ? 'all' : 'modified'))
                   }
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                  className={`shrink-0 whitespace-nowrap px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
                     filterMode === 'modified'
                       ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300'
-                      : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                      : 'bg-white dark:bg-[#221F19] border-[#E7E3D9] dark:border-[#332F26] text-[#3F3B33] dark:text-[#D5D0C6]'
                   }`}
                 >
                   {lang === 'vi'
-                    ? `Có gợi ý sửa (${data.remediated_count}/${data.total_entries})`
-                    : `Suggested Fixes (${data.remediated_count}/${data.total_entries})`}
+                    ? `Gợi ý sửa (${data.remediated_count}/${data.total_entries})`
+                    : `Fixes (${data.remediated_count}/${data.total_entries})`}
                 </button>
 
                 <button
                   type="button"
                   data-testid="copy-all-remediated-btn"
-                  onClick={() => handleCopy(data.combined_text, 'all')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:border-indigo-400 transition-colors"
+                  onClick={() => void handleCopy(data.combined_text, 'all')}
+                  className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-[#221F19] border border-[#D6D0C4] dark:border-[#3A352C] text-[#1C1A15] dark:text-[#F4F2EC] hover:bg-[#ECE9E0] dark:hover:bg-[#2B2720] transition-colors cursor-pointer"
                 >
                   <IconSwap
                     active={copiedKey === 'all'}
-                    iconA={<Copy className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />}
-                    iconB={<Check className="h-3.5 w-3.5 text-emerald-500" />}
+                    iconA={<Copy className="h-3.5 w-3.5 text-[#56524A] dark:text-[#B6B0A4]" />}
+                    iconB={<Check className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />}
                   />
                   <TextMorph
                     text={
@@ -379,7 +401,7 @@ export function BibliographyRemediationModal({
                           ? 'Đã sao chép!'
                           : 'Copied All!'
                         : lang === 'vi'
-                          ? 'Sao chép toàn bộ'
+                          ? 'Sao chép tất cả'
                           : 'Copy All'
                     }
                   />
@@ -394,11 +416,11 @@ export function BibliographyRemediationModal({
                       ? 'Tải tệp BibTeX (.bib) dùng cho LaTeX / Overleaf'
                       : 'Download BibTeX (.bib) for LaTeX / Overleaf'
                   }
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition-colors"
+                  className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-[#221F19] border border-[#D6D0C4] dark:border-[#3A352C] text-[#1C1A15] dark:text-[#F4F2EC] hover:bg-[#ECE9E0] dark:hover:bg-[#2B2720] transition-colors cursor-pointer"
                 >
                   <Download className="h-3.5 w-3.5" />
                   <span>
-                    .BIB <span className="font-normal opacity-85">(LaTeX)</span>
+                    .BIB <span className="font-normal opacity-75">(LaTeX)</span>
                   </span>
                 </button>
 
@@ -411,11 +433,11 @@ export function BibliographyRemediationModal({
                       ? 'Tải tệp RIS (.ris) dùng cho Zotero, EndNote, Mendeley'
                       : 'Download RIS (.ris) for Zotero, EndNote, or Mendeley'
                   }
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-violet-600 hover:bg-violet-700 text-white shadow-sm transition-colors"
+                  className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-[#221F19] border border-[#D6D0C4] dark:border-[#3A352C] text-[#1C1A15] dark:text-[#F4F2EC] hover:bg-[#ECE9E0] dark:hover:bg-[#2B2720] transition-colors cursor-pointer"
                 >
                   <FileCode2 className="h-3.5 w-3.5" />
                   <span>
-                    .RIS <span className="font-normal opacity-85">(Zotero/EndNote)</span>
+                    .RIS <span className="font-normal opacity-75">(Zotero)</span>
                   </span>
                 </button>
 
@@ -423,38 +445,32 @@ export function BibliographyRemediationModal({
                   type="button"
                   data-testid="download-auto-healed-docx-btn"
                   onClick={() => void handleDownloadHealedDocx()}
-                  disabled={!isDocxSource || healedBusy}
-                  aria-disabled={!isDocxSource}
+                  disabled={healedBusy}
                   aria-busy={healedBusy}
-                  title={isDocxSource ? undefined : healedDisabledHint}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
                   {healedBusy ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   ) : (
-                    <Sparkles className="h-3.5 w-3.5" />
+                    <Sparkles className="h-3.5 w-3.5 text-amber-300 dark:text-amber-700" />
                   )}
                   <span>
-                    {lang === 'vi'
-                      ? 'Tải bản Word gợi ý sửa (.docx)'
-                      : 'Download Suggested Word (.docx)'}
+                    {isDocxSource
+                      ? lang === 'vi'
+                        ? 'Tải bản Word gợi ý sửa (.docx)'
+                        : 'Download Suggested Word (.docx)'
+                      : lang === 'vi'
+                        ? 'Tải danh mục Word (.docx)'
+                        : 'Download Updated Bibliography (.docx)'}
                   </span>
                 </button>
-                {!isDocxSource && (
-                  <span
-                    data-testid="auto-healed-docx-hint"
-                    className="text-[11px] text-slate-600 dark:text-slate-400"
-                  >
-                    {healedDisabledHint}
-                  </span>
-                )}
               </>
             )}
           </div>
         </div>
 
-        {/* Body Content */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-4 bg-slate-50/50 dark:bg-slate-950/60">
+        {/* Scrollable Diff Body (gets >=65% viewport height on 375px mobile, [RESP-03]) */}
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-3.5 bg-[#F4F2EC]/55 dark:bg-[#11100D]">
           {healedError && (
             <div
               role="alert"
@@ -543,7 +559,7 @@ export function BibliographyRemediationModal({
                             : isManualReview
                               ? 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/70 border border-amber-200 dark:border-amber-800'
                               : isResource
-                                ? 'text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/70 border border-sky-200 dark:border-sky-800'
+                                ? 'text-violet-700 dark:text-violet-300 bg-violet-50 dark:bg-violet-950/70 border border-violet-200 dark:border-violet-800'
                                 : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
                         }`}
                       >
@@ -583,7 +599,7 @@ export function BibliographyRemediationModal({
                       ) : isResource ? (
                         <span
                           data-testid={`remediation-status-resource-${entry.index}`}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-sky-50 dark:bg-sky-950/80 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-violet-50 dark:bg-violet-950/80 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800"
                         >
                           <Globe className="h-3 w-3" />
                           {lang === 'vi'
@@ -620,28 +636,33 @@ export function BibliographyRemediationModal({
                         </span>
                       )}
 
-                      {entry.diff_fields.map((field) => {
-                        const fieldLabel = getFieldDisplayName(field, lang).replace(
-                          /^the\s+/i,
-                          '',
-                        );
-                        return (
-                          <span
-                            key={field}
-                            className={`text-[11px] px-1.5 py-0.5 rounded ${
-                              isFlaggedError
-                                ? 'text-red-600 dark:text-red-400 font-semibold'
-                                : 'text-indigo-700 dark:text-indigo-300 font-medium'
-                            }`}
-                          >
-                            {isFlaggedError
-                              ? lang === 'vi'
-                                ? `Sửa: ${fieldLabel}`
-                                : `Fix: ${fieldLabel}`
-                              : `+${fieldLabel}`}
-                          </span>
-                        );
-                      })}
+                      {(entry.diff_fields ?? [])
+                        .filter(
+                          (field) =>
+                            !NON_BIBLIOGRAPHIC_DIFF_FIELDS.has(field.trim().toLowerCase()),
+                        )
+                        .map((field) => {
+                          const fieldLabel = getFieldDisplayName(field, lang).replace(
+                            /^the\s+/i,
+                            '',
+                          );
+                          return (
+                            <span
+                              key={field}
+                              className={`text-[11px] px-1.5 py-0.5 rounded ${
+                                isFlaggedError
+                                  ? 'text-red-600 dark:text-red-400 font-semibold'
+                                  : 'text-[#3F3B33] dark:text-[#D5D0C6] bg-[#F4F2EC] dark:bg-[#26231C] font-medium'
+                              }`}
+                            >
+                              {isFlaggedError
+                                ? lang === 'vi'
+                                  ? `Sửa: ${fieldLabel}`
+                                  : `Fix: ${fieldLabel}`
+                                : `+${fieldLabel}`}
+                            </span>
+                          );
+                        })}
                       {entry.source_used && (
                         <span className="text-[11px] text-slate-500 dark:text-slate-400">
                           {lang === 'vi'
@@ -704,7 +725,7 @@ export function BibliographyRemediationModal({
                             : isManualReview
                               ? 'text-amber-700 dark:text-amber-400'
                               : isResource
-                                ? 'text-sky-700 dark:text-sky-400'
+                                ? 'text-violet-700 dark:text-violet-400'
                                 : 'text-slate-400'
                         }`}
                       >
@@ -746,8 +767,8 @@ export function BibliographyRemediationModal({
                           : isManualReview
                             ? 'text-amber-500'
                             : isResource
-                              ? 'text-sky-500'
-                              : 'text-indigo-500'
+                              ? 'text-violet-500'
+                              : 'text-[#56524A] dark:text-[#B6B0A4]'
                       }`}
                     >
                       <ArrowRight className="h-4 w-4" />
@@ -762,12 +783,12 @@ export function BibliographyRemediationModal({
                             : isManualReview
                               ? 'text-amber-700 dark:text-amber-400'
                               : isResource
-                                ? 'text-sky-700 dark:text-sky-400'
+                                ? 'text-violet-700 dark:text-violet-400'
                                 : isMetadataError
                                   ? entry.was_modified
                                     ? 'text-emerald-700 dark:text-emerald-400'
                                     : 'text-amber-700 dark:text-amber-400'
-                                  : 'text-indigo-600 dark:text-indigo-400'
+                                  : 'text-[#1C1A15] dark:text-[#F4F2EC]'
                         }`}
                       >
                         <span>

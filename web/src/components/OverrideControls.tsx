@@ -18,6 +18,7 @@ import { DecisionSupportBanner } from '@/components/DecisionSupportBanner';
 import { cn } from '@/lib/utils';
 import { ChevronDown, RefreshCw, X } from 'lucide-react';
 import { useRole } from '@/hooks/useRole';
+import { useExitPresence, type ExitPresencePhase } from '@/hooks/useExitPresence';
 import { useModalA11y } from '@/hooks/useModalA11y';
 import { useToast } from '@/contexts/ToastContext';
 import { Button } from '@/components/ui/button';
@@ -192,10 +193,14 @@ function getLecturerMappingSpec(
 
 function OverrideForm({
   verdict,
+  open,
+  phase,
   onClose,
   onSubmit,
 }: {
   verdict: Verdict;
+  open: boolean;
+  phase: ExitPresencePhase;
   onClose: () => void;
   onSubmit: (req: OverrideRequest) => Promise<void>;
 }) {
@@ -209,7 +214,7 @@ function OverrideForm({
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
-  const { dialogProps, titleId } = useModalA11y<HTMLFormElement>(true, onClose, {
+  const { dialogProps, titleId } = useModalA11y<HTMLFormElement>(open, onClose, {
     disableEscape: submitting,
   });
 
@@ -256,7 +261,12 @@ function OverrideForm({
 
   return createPortal(
     <div
-      className="fixed inset-0 !mt-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+      data-testid="override-modal-backdrop"
+      data-phase={phase}
+      className={cn(
+        'fixed inset-0 !mt-0 z-[60] flex items-center justify-center bg-[#141310]/55 backdrop-blur-sm p-3 sm:p-4 transition-opacity duration-150',
+        phase === 'closing' ? 'opacity-0' : 'opacity-100',
+      )}
       onClick={() => {
         if (!submitting) onClose();
       }}
@@ -265,12 +275,19 @@ function OverrideForm({
         {...dialogProps}
         onClick={(e) => e.stopPropagation()}
         onSubmit={handleSubmit}
-        className="bg-background rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl w-full max-w-lg max-h-[90dvh] overflow-y-auto p-4 sm:p-6 space-y-4 outline-none"
+        className={cn(
+          't-modal bg-background rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden outline-none',
+          phase === 'closing' ? 'is-closing' : 'is-open',
+        )}
       >
-        <div className="flex items-center justify-between gap-3">
-          <h3 id={titleId} className="text-base font-bold flex items-center gap-2 text-slate-900 dark:text-white">
-            <RefreshCw className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-            <span>
+        {/* Sticky Header ([TEACHER-13]) */}
+        <div
+          data-testid="override-modal-header"
+          className="sticky top-0 z-10 shrink-0 flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-slate-200/80 dark:border-slate-800 bg-background"
+        >
+          <h3 id={titleId} className="text-base font-bold flex items-center gap-2 text-slate-900 dark:text-white min-w-0">
+            <RefreshCw className="h-4 w-4 text-primary shrink-0" />
+            <span className="truncate">
               {isVi ? 'Cập nhật kết quả kiểm tra' : 'Update Review Result'}
             </span>
           </h3>
@@ -280,12 +297,14 @@ function OverrideForm({
             onClick={onClose}
             disabled={submitting}
             aria-label={t('teacher.closeModal', isVi ? 'Đóng' : 'Close')}
-            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-50"
+            className="shrink-0 p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-50"
           >
             <X className="h-5 w-5 text-slate-500" />
           </button>
         </div>
 
+        {/* Scrollable Middle Body */}
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4 space-y-4">
         <DecisionSupportBanner variant="compact" lang={lang} />
 
         {/* Section 1: Source verification status (5 canonical options) */}
@@ -443,7 +462,13 @@ function OverrideForm({
           </p>
         </div>
 
-        <div className="flex justify-end gap-2 pt-2">
+        </div>
+
+        {/* Sticky Footer ([TEACHER-13]) */}
+        <div
+          data-testid="override-modal-footer"
+          className="sticky bottom-0 z-10 shrink-0 flex justify-end gap-2 px-4 sm:px-6 py-3 border-t border-slate-200/80 dark:border-slate-800 bg-background"
+        >
           <Button
             type="button"
             variant="outline"
@@ -484,6 +509,7 @@ export function OverrideControls({
   const { i18n } = useTranslation();
   const { has } = useRole();
   const [open, setOpen] = useState(false);
+  const { mounted, phase } = useExitPresence(open, 150);
 
   if (!has('override_verdict')) return null;
 
@@ -574,9 +600,11 @@ export function OverrideControls({
         )}
       </button>
 
-      {open && (
+      {mounted && (
         <OverrideForm
           verdict={verdict}
+          open={open}
+          phase={phase}
           onClose={() => setOpen(false)}
           onSubmit={async (req) => {
             await onOverride(req);
