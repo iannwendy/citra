@@ -311,12 +311,24 @@
     "dragToAdjust": "Drag with mouse to adjust frame",
     "adjustFrame": "Adjust",
     "changePhoto": "Change photo",
+    "removePhoto": "Remove photo",
+    "removingPhoto": "Removing...",
+    "removePhotoFailed": "Failed to remove photo. Please try again.",
+    "avatarPreview": "Avatar preview",
+    "zoomOut": "Zoom out",
+    "zoomIn": "Zoom in",
+    "zoomLevel": "Zoom",
     "resetPosition": "Reset position",
     "saveAvatar": "Save frame",
     "username": "Username",
     "usernameReadonly": "Username cannot be changed",
     "fullName": "Full Name",
     "fullNamePlaceholder": "Your full name",
+    "fullNameRequired": "Full name cannot be empty. Please enter your display name.",
+    "leaveClassTitle": "Leave class?",
+    "leaveClassMessage": "Are you sure you want to leave \"{{className}}\"? You will need a join code to enroll in this class again.",
+    "leaveClassConfirm": "Leave Class",
+    "leaveClassCancel": "Stay in Class",
     "email": "Email",
     "emailPlaceholder": "your@email.com",
     "saveChanges": "Save Changes",
@@ -652,7 +664,13 @@
     "apiKeysSubtitle": "Connect CITRA with Zotero, Overleaf, or automated research tools",
     "apiKeyCreateBtn": "Create API Key",
     "apiKeyRevokeBtn": "Revoke",
-    "apiKeyCopyWarning": "Copy this secret key now — it will never be shown again."
+    "apiKeyCopyWarning": "Copy this secret key now — it will never be shown again.",
+    "renewsOn": "Renews {{date}}",
+    "accessEndsOn": "Access ends {{date}}",
+    "invoiceIdLabel": "Invoice",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "soleAdminDeleteNote": "Administrator accounts are protected from self-deletion here to prevent locking out the workspace. Ask another active administrator to manage or transfer admin privileges first."
   },
   "error": {
     "network": "Connection error",
@@ -811,5 +829,12 @@
     "secureFooter": "Secure checkout via Stripe & VNPay-QR/ATM · Cancel anytime with 1 click",
     "comparePlansLink": "Compare all 3 plans in detail",
     "billingCycleAriaLabel": "Billing cycle toggle"
+  },
+  "checkout": {
+    "vnpaySandboxBadge": "SANDBOX",
+    "vnpaySandboxHint": "VNPay Sandbox active — use test bank NCB (card 9704198526191432198, holder NGUYEN VAN A, issued 07/15, OTP 123456) to complete end-to-end checkout with no real charge.",
+    "vnpayUnavailableBadge": "Unavailable",
+    "vnpayTemporarilyDisabled": "VNPay is temporarily disabled",
+    "fairUseCitationsCap": "Up to 2,000 citations / paper (fair-use cap)"
   }
 }

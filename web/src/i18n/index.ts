@@ -29,10 +29,26 @@ export function resolveInitialLanguage(
   return navClean.startsWith('vi') ? 'vi' : 'en';
 }
 
+function safeReadStorage(key: string): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeWriteStorage(key: string, value: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage quota or restricted WebView errors
+  }
+}
+
 const savedLanguage =
-  typeof window !== 'undefined'
-    ? localStorage.getItem('language') || localStorage.getItem('i18nextLng')
-    : null;
+  safeReadStorage('language') || safeReadStorage('i18nextLng');
 
 const browserLanguage =
   typeof navigator !== 'undefined' ? navigator.language : null;
@@ -73,10 +89,10 @@ if (typeof document !== 'undefined') {
 
 // Persist language choice to both storage keys and update <html lang="...">
 i18n.on('languageChanged', (lng) => {
-  if (typeof window !== 'undefined') {
-    const cleanLng = lng.split('-')[0];
-    localStorage.setItem('language', cleanLng);
-    localStorage.setItem('i18nextLng', cleanLng);
+  const cleanLng = resolveInitialLanguage(lng, null);
+  safeWriteStorage('language', cleanLng);
+  safeWriteStorage('i18nextLng', cleanLng);
+  if (typeof document !== 'undefined') {
     document.documentElement.lang = cleanLng;
   }
 });
