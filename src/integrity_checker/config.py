@@ -182,6 +182,18 @@ class EmailConfig(BaseModel):
         return (self.smtp_password or "").strip().strip('"').strip("'").replace(" ", "").strip()
 
 
+class VNPayConfig(BaseModel):
+    """VNPay Payment Gateway v2.1.0 configuration (Sandbox / Live)."""
+
+    tmn_code: str = ""
+    hash_secret: str = ""
+    payment_url: str = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html"
+    api_url: str = "https://sandbox.vnpayment.vn/merchant_webapi/api/transaction"
+    return_url: str = ""
+    usd_to_vnd_rate: int = 25000
+    external_redirect: bool = False
+
+
 class PathsConfig(BaseModel):
     data_dir: Path = PROJECT_ROOT / "data"
     essays_dir: Path = PROJECT_ROOT / "data" / "essays"
@@ -536,6 +548,7 @@ class Settings(BaseSettings):
     database: DatabaseConfig = Field(default_factory=DatabaseConfig)
     auth: AuthConfig = Field(default_factory=AuthConfig)
     email: EmailConfig = Field(default_factory=EmailConfig)
+    vnpay: VNPayConfig = Field(default_factory=VNPayConfig)
     paths: PathsConfig = Field(default_factory=PathsConfig)
     extraction: ExtractionConfig = Field(default_factory=ExtractionConfig)
     style_detection: StyleDetectionConfig = Field(default_factory=StyleDetectionConfig)
@@ -612,6 +625,31 @@ class Settings(BaseSettings):
             self.email.from_name = os.environ["SMTP_FROM_NAME"]
         if os.getenv("FRONTEND_URL"):
             self.email.frontend_url = os.environ["FRONTEND_URL"].rstrip("/")
+
+        # VNPay Payment Gateway v2.1.0 env overrides
+        if os.getenv("VNPAY_TMN_CODE") is not None:
+            self.vnpay.tmn_code = os.environ["VNPAY_TMN_CODE"].strip()
+        if os.getenv("VNPAY_HASH_SECRET") is not None:
+            self.vnpay.hash_secret = os.environ["VNPAY_HASH_SECRET"].strip()
+        if os.getenv("VNPAY_PAYMENT_URL"):
+            self.vnpay.payment_url = os.environ["VNPAY_PAYMENT_URL"].strip()
+        if os.getenv("VNPAY_API_URL"):
+            self.vnpay.api_url = os.environ["VNPAY_API_URL"].strip()
+        if os.getenv("VNPAY_RETURN_URL") is not None:
+            self.vnpay.return_url = os.environ["VNPAY_RETURN_URL"].strip()
+        raw_vnp_rate = (os.getenv("VNPAY_USD_TO_VND_RATE") or "").strip()
+        if raw_vnp_rate:
+            try:
+                parsed_rate = int(raw_vnp_rate)
+                if parsed_rate >= 1000:
+                    self.vnpay.usd_to_vnd_rate = parsed_rate
+            except ValueError:
+                pass
+        raw_vnp_ext = (os.getenv("VNPAY_EXTERNAL_REDIRECT") or "").strip().lower()
+        if raw_vnp_ext in {"1", "true", "yes", "on"}:
+            self.vnpay.external_redirect = True
+        elif raw_vnp_ext in {"0", "false", "no", "off"}:
+            self.vnpay.external_redirect = False
 
         # Retrieval / API keys env overrides
         if os.getenv("CONTACT_EMAIL"):

@@ -27,7 +27,15 @@ import urllib.parse
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Literal
+
+VNPayMode = Literal["live", "sandbox", "simulated_sandbox", "disabled"]
+
+# Ephemeral CSPRNG HMAC-SHA512 secret used ONLY when an operator explicitly enables
+# production simulated sandbox mode (ALLOW_VNPAY_SANDBOX_IN_PROD=true + DEMO_USERS_ENABLED=true
+# + VNPAY_EXTERNAL_REDIRECT=false) without configuring a static merchant hash secret.
+# Never falls back to the publicly known VNPAY_DEFAULT_HASH_SECRET in production.
+_EPHEMERAL_SANDBOX_SECRET: str = secrets.token_hex(32)
 
 VNPAY_VERSION = "2.1.0"
 VNPAY_COMMAND_PAY = "pay"
@@ -357,6 +365,82 @@ def validate_vnpay_production_secret(
         )
 
 
+def is_simulated_sandbox_allowed_in_prod() -> bool:
+    """Return True when simulated VNPay sandbox mode is explicitly opted into for public demo."""
+    allow_sim = os.getenv("ALLOW_VNPAY_SANDBOX_IN_PROD", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+    demo_enabled = os.getenv("DEMO_USERS_ENABLED", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+    external_redirect = os.getenv("VNPAY_EXTERNAL_REDIRECT", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+    return allow_sim and demo_enabled and not external_redirect
+
+
+def get_vnpay_runtime_status(
+    service: VNPayService | None = None,
+    *,
+    is_prod_override: bool | None = None,
+) -> dict[str, Any]:
+    """Return honest runtime availability and mode for VNPay checkout UI & endpoints."""
+    from integrity_checker.config import is_production_env, is_test_runtime
+
+    is_prod = (
+        is_prod_override
+        if is_prod_override is not None
+        else (is_production_env() and not is_test_runtime())
+    )
+    svc = service or VNPayService(is_prod_runtime=is_prod)
+    has_strong_secret = not is_insecure_vnpay_secret(svc._explicit_hash_secret)
+    is_sandbox_url = "sandbox.vnpayment.vn" in (svc.payment_url or "").lower()
+    sim_allowed_in_prod = is_simulated_sandbox_allowed_in_prod()
+
+    mode: VNPayMode
+    if is_prod:
+        if has_strong_secret:
+            if svc.external_redirect and not is_sandbox_url:
+                mode = "live"
+            elif svc.external_redirect:
+                mode = "sandbox"
+            elif sim_allowed_in_prod:
+                mode = "simulated_sandbox"
+            else:
+                mode = "sandbox"
+            enabled = True
+        elif sim_allowed_in_prod and not svc.external_redirect:
+            mode = "simulated_sandbox"
+            enabled = True
+        else:
+            mode = "disabled"
+            enabled = False
+    else:
+        if svc.external_redirect and has_strong_secret and not is_sandbox_url:
+            mode = "live"
+        elif svc.external_redirect:
+            mode = "sandbox"
+        else:
+            mode = "simulated_sandbox"
+        enabled = True
+
+    return {
+        "enabled": enabled,
+        "mode": mode,
+        "external_redirect": svc.external_redirect,
+        "has_strong_secret": has_strong_secret,
+    }
+
+
 def validate_vnpay_return_url(
     return_url: str,
     *,
@@ -428,7 +512,10 @@ class VNPayService:
         return_url: str | None = None,
         usd_to_vnd_rate: int | None = None,
         external_redirect: bool | None = None,
+        is_prod_runtime: bool | None = None,
     ) -> None:
+        from integrity_checker.config import is_production_env, is_test_runtime
+
         self.tmn_code = (
             tmn_code
             or os.getenv("VNPAY_TMN_CODE", "").strip()
@@ -439,7 +526,29 @@ class VNPayService:
             if hash_secret is not None
             else os.getenv("VNPAY_HASH_SECRET", "").strip()
         )
-        self.hash_secret = self._explicit_hash_secret or VNPAY_DEFAULT_HASH_SECRET
+        if external_redirect is not None:
+            self.external_redirect = external_redirect
+        else:
+            env_ext = os.getenv("VNPAY_EXTERNAL_REDIRECT", "").strip().lower()
+            self.external_redirect = env_ext in ("1", "true", "yes", "on")
+
+        effective_is_prod = (
+            is_prod_runtime
+            if is_prod_runtime is not None
+            else (is_production_env() and not is_test_runtime())
+        )
+        if (
+            effective_is_prod
+            and is_insecure_vnpay_secret(self._explicit_hash_secret)
+            and is_simulated_sandbox_allowed_in_prod()
+            and not self.external_redirect
+        ):
+            self.hash_secret = _EPHEMERAL_SANDBOX_SECRET
+            self._uses_ephemeral_sandbox_secret = True
+        else:
+            self.hash_secret = self._explicit_hash_secret or VNPAY_DEFAULT_HASH_SECRET
+            self._uses_ephemeral_sandbox_secret = False
+
         self.payment_url = (
             payment_url
             or os.getenv("VNPAY_PAYMENT_URL", "").strip()
@@ -458,12 +567,6 @@ class VNPayService:
         )
         raw_rate = usd_to_vnd_rate or int(os.getenv("VNPAY_USD_TO_VND_RATE", str(VNPAY_DEFAULT_USD_TO_VND_RATE)) or VNPAY_DEFAULT_USD_TO_VND_RATE)
         self.usd_to_vnd_rate = max(1000, int(raw_rate))
-
-        if external_redirect is not None:
-            self.external_redirect = external_redirect
-        else:
-            env_ext = os.getenv("VNPAY_EXTERNAL_REDIRECT", "").strip().lower()
-            self.external_redirect = env_ext in ("1", "true", "yes", "on")
 
     def usd_to_vnd(self, amount_usd: float) -> int:
         """Convert USD plan price to integer VND amount using configured exchange rate."""
@@ -515,7 +618,8 @@ class VNPayService:
         expire_minutes: int = 15,
     ) -> dict[str, Any]:
         """Build a signed VNPay v2.1.0 payment URL and return full metadata."""
-        validate_vnpay_production_secret(hash_secret=self._explicit_hash_secret)
+        if not self._uses_ephemeral_sandbox_secret:
+            validate_vnpay_production_secret(hash_secret=self._explicit_hash_secret)
         now_vn = (create_date or datetime.now(VN_TZ)).astimezone(VN_TZ)
         expire_vn = now_vn + timedelta(minutes=max(5, expire_minutes))
 
@@ -603,30 +707,31 @@ class VNPayService:
             raw_vnp_amount = -1
         amount_vnd = raw_vnp_amount // 100 if raw_vnp_amount >= 0 else -1
 
-        try:
-            validate_vnpay_production_secret(hash_secret=self._explicit_hash_secret)
-        except ValueError as exc:
-            from integrity_checker.logging import logger
+        if not self._uses_ephemeral_sandbox_secret:
+            try:
+                validate_vnpay_production_secret(hash_secret=self._explicit_hash_secret)
+            except ValueError as exc:
+                from integrity_checker.logging import logger
 
-            logger.error(f"VNPay production secret validation failed: {exc}")
-            return VNPayVerifyResult(
-                is_verified=False,
-                is_success=False,
-                response_code=response_code,
-                transaction_status=transaction_status,
-                txn_ref=txn_ref,
-                amount_vnd=amount_vnd,
-                raw_vnp_amount=raw_vnp_amount,
-                bank_code=bank_code,
-                bank_tran_no=bank_tran_no,
-                card_type=card_type,
-                transaction_no=transaction_no,
-                pay_date=pay_date,
-                order_info=order_info,
-                tmn_code=tmn_code,
-                message_en="Payment gateway is not configured on the server.",
-                message_vi="Khoá bí mật VNPay trên môi trường Production chưa được cấu hình an toàn.",
-            )
+                logger.error(f"VNPay production secret validation failed: {exc}")
+                return VNPayVerifyResult(
+                    is_verified=False,
+                    is_success=False,
+                    response_code=response_code,
+                    transaction_status=transaction_status,
+                    txn_ref=txn_ref,
+                    amount_vnd=amount_vnd,
+                    raw_vnp_amount=raw_vnp_amount,
+                    bank_code=bank_code,
+                    bank_tran_no=bank_tran_no,
+                    card_type=card_type,
+                    transaction_no=transaction_no,
+                    pay_date=pay_date,
+                    order_info=order_info,
+                    tmn_code=tmn_code,
+                    message_en="Payment gateway is not configured on the server.",
+                    message_vi="Khoá bí mật VNPay trên môi trường Production chưa được cấu hình an toàn.",
+                )
 
         # Reject missing signature or downgraded hash algorithm (must be SHA512 / HMACSHA512)
         if not received_hash or len(received_hash) != 128:

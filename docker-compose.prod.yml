@@ -114,6 +114,15 @@ services:
       - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-https://citra.io.vn}
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
+      # VNPay Payment Gateway v2.1.0 (Sandbox / Live) — credentials injected via host .env, never hardcoded
+      - VNPAY_TMN_CODE=${VNPAY_TMN_CODE:-}
+      - VNPAY_HASH_SECRET=${VNPAY_HASH_SECRET:-}
+      - VNPAY_PAYMENT_URL=${VNPAY_PAYMENT_URL:-https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
+      - VNPAY_API_URL=${VNPAY_API_URL:-https://sandbox.vnpayment.vn/merchant_webapi/api/transaction}
+      - VNPAY_RETURN_URL=${VNPAY_RETURN_URL:-https://citra.io.vn/billing/vnpay-return}
+      - VNPAY_USD_TO_VND_RATE=${VNPAY_USD_TO_VND_RATE:-25000}
+      - VNPAY_EXTERNAL_REDIRECT=${VNPAY_EXTERNAL_REDIRECT:-false}
+      - ALLOW_VNPAY_SANDBOX_IN_PROD=${ALLOW_VNPAY_SANDBOX_IN_PROD:-false}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://localhost:8000/api/health',timeout=5).status==200 else 1)"]
       interval: 30s

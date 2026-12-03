@@ -13,7 +13,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
@@ -51,6 +51,8 @@ from integrity_checker.billing.vnpay import (
     IpnUnknownError,
     VNPayService,
     get_vnpay_response_message,
+    get_vnpay_runtime_status,
+    is_simulated_sandbox_allowed_in_prod,
     validate_vnpay_production_secret,
     validate_vnpay_return_url,
 )
@@ -206,11 +208,13 @@ class VNPayVerifyReturnRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     session_id: str | None = Field(default=None, max_length=120)
-    vnp_params: dict[str, Any] = Field(default_factory=dict)
+    vnp_params: dict[str, Any] = Field(...)
 
     @field_validator("vnp_params")
     @classmethod
     def _validate_vnp_params_bounds(cls, v: dict[str, Any]) -> dict[str, Any]:
+        if not v:
+            raise ValueError("vnp_params must not be empty.")
         if len(v) > 50:
             raise ValueError("vnp_params exceeds maximum allowed parameter count (50).")
         for k, val in v.items():
@@ -455,7 +459,11 @@ def _build_checkout_session_details(
     repo: Repository, tx: BillingTransaction, customer_user: User
 ) -> dict[str, Any]:
     policy = get_plan_policy(tx.plan_tier)
-    vnpay = VNPayService()
+    is_prod_rt = _is_production_runtime()
+    vnpay = VNPayService(is_prod_runtime=is_prod_rt)
+    vnpay_status = get_vnpay_runtime_status(vnpay, is_prod_override=is_prod_rt)
+    vnpay_enabled = bool(vnpay_status["enabled"])
+    vnpay_mode = str(vnpay_status["mode"])
     monthly_equiv = (
         policy.annual_monthly_equiv_usd
         if tx.billing_cycle == "annual"
@@ -488,6 +496,11 @@ def _build_checkout_session_details(
                 "discount_usd": round(discount_usd, 2),
             }
 
+    supported_methods = (
+        list(VALID_PAYMENT_METHODS)
+        if vnpay_enabled
+        else [m for m in VALID_PAYMENT_METHODS if m != "vnpay"]
+    )
     return {
         "session_id": tx.stripe_session_id,
         "status": tx.status,
@@ -510,10 +523,13 @@ def _build_checkout_session_details(
         "monthly_equivalent_usd": monthly_equiv,
         "annual_savings_usd": savings_usd,
         "currency": tx.currency,
-        "supported_payment_methods": list(VALID_PAYMENT_METHODS),
+        "supported_payment_methods": supported_methods,
         "supported_card_brands": ["visa", "mastercard", "amex", "jcb"],
+        "vnpay_enabled": vnpay_enabled,
+        "vnpay_mode": vnpay_mode,
         "vnpay": {
-            "enabled": True,
+            "enabled": vnpay_enabled,
+            "mode": vnpay_mode,
             "version": VNPAY_VERSION,
             "tmn_code": vnpay.tmn_code,
             "curr_code": "VND",
@@ -525,7 +541,9 @@ def _build_checkout_session_details(
             "vnp_txn_ref": getattr(tx, "vnp_txn_ref", None),
             "external_redirect": vnpay.external_redirect,
             "supported_banks": list(VNPAY_SUPPORTED_BANKS),
-            "sandbox_test_cards": {} if _is_production_runtime() else VNPAY_SANDBOX_TEST_CARDS,
+            "sandbox_test_cards": (
+                VNPAY_SANDBOX_TEST_CARDS if vnpay_mode == "simulated_sandbox" else {}
+            ),
         },
         "features_en": list(policy.features_en[:6]),
         "features_vi": list(policy.features_vi[:6]),
@@ -654,6 +672,9 @@ def create_checkout_session(
     stripe_secret = os.getenv("STRIPE_SECRET_KEY", "").strip()
     frontend_url = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
     is_prod = _is_production_runtime()
+    vnpay_status = get_vnpay_runtime_status(is_prod_override=is_prod)
+    vnpay_enabled = bool(vnpay_status["enabled"])
+    vnpay_mode = str(vnpay_status["mode"])
     allow_demo_in_prod = os.getenv("ALLOW_DEMO_CHECKOUT_IN_PROD", "").strip().lower() in (
         "1",
         "true",
@@ -753,6 +774,8 @@ def create_checkout_session(
                 "promo_code": applied_promo_code,
                 "amount_usd": amount_usd,
                 "transaction_id": tx.id,
+                "vnpay_enabled": vnpay_enabled,
+                "vnpay_mode": vnpay_mode,
             }
         except Exception as exc:
             logger.error(f"Stripe Checkout Session creation failed: {exc}")
@@ -766,7 +789,7 @@ def create_checkout_session(
     # Full 100% promotional fee waiver ($0.00): safe in production without Stripe or demo mode
     if applied_promo_code and amount_usd <= 0.0:
         session_id = f"cs_promo_waiver_{secrets.token_hex(16)}"
-        vnpay = VNPayService()
+        vnpay = VNPayService(is_prod_runtime=is_prod)
         tx = repo.create_billing_transaction(
             user_id=current_user.id,
             stripe_session_id=session_id,
@@ -797,17 +820,19 @@ def create_checkout_session(
             "amount_vnd": 0,
             "usd_to_vnd_rate": vnpay.usd_to_vnd_rate,
             "transaction_id": tx.id,
+            "vnpay_enabled": vnpay_enabled,
+            "vnpay_mode": vnpay_mode,
         }
 
     # Built-in Interactive Checkout Session (works offline/local in dev; pending VNPay/waiver checkout in prod)
-    is_prod_no_stripe = _is_production_runtime()
+    is_prod_no_stripe = is_prod
     session_id = (
         f"cs_vnp_pending_{secrets.token_hex(16)}"
         if is_prod_no_stripe
         else f"cs_test_demo_{secrets.token_hex(16)}"
     )
     checkout_mode = "vnpay_pending" if is_prod_no_stripe else "stripe_demo"
-    vnpay = VNPayService()
+    vnpay = VNPayService(is_prod_runtime=is_prod)
     amount_vnd = vnpay.usd_to_vnd(amount_usd)
     tx = repo.create_billing_transaction(
         user_id=current_user.id,
@@ -838,6 +863,8 @@ def create_checkout_session(
         "amount_vnd": amount_vnd,
         "usd_to_vnd_rate": vnpay.usd_to_vnd_rate,
         "transaction_id": tx.id,
+        "vnpay_enabled": vnpay_enabled,
+        "vnpay_mode": vnpay_mode,
     }
 
 
@@ -1019,7 +1046,11 @@ def _activate_paid_transaction(
                         )
                     else:
                         db.rollback()
-                        raise HTTPException(status_code=400, detail=str(exc)) from exc
+                        logger.warning("Promo code redemption failed for tx %s: %s", tx.id, exc)
+                        raise HTTPException(
+                            status_code=400,
+                            detail="Promo code could not be redeemed because its usage limit has been reached.",
+                        ) from exc
             except HTTPException:
                 if honor_paid_webhook_promo:
                     logger.warning(
@@ -1136,12 +1167,15 @@ def _is_production_runtime() -> bool:
 
 
 def _enforce_vnpay_secret_for_env() -> None:
-    """Reject missing/default/weak VNPay hash secrets unconditionally in production."""
+    """Reject missing/default/weak VNPay hash secrets unconditionally in production,
+    unless explicit simulated sandbox mode is enabled with an ephemeral server secret."""
     from integrity_checker.config import is_production_env
 
     settings = get_settings()
     env_val = (os.getenv("APP_ENV") or settings.app.env or "").strip().lower()
     if is_production_env(env_val):
+        if _is_production_runtime() and is_simulated_sandbox_allowed_in_prod():
+            return
         try:
             validate_vnpay_production_secret(env_val)
         except ValueError as exc:
@@ -1390,9 +1424,15 @@ def create_vnpay_payment_url(
     try:
         return_url = validate_vnpay_return_url(raw_return_url, frontend_url=frontend_url)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        logger.warning("Invalid VNPay return_url rejected: %s", exc)
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid or untrusted VNPay return_url.",
+        ) from exc
 
-    vnpay = VNPayService()
+    is_prod_rt = _is_production_runtime()
+    vnpay = VNPayService(is_prod_runtime=is_prod_rt)
+    vnpay_status = get_vnpay_runtime_status(vnpay, is_prod_override=is_prod_rt)
     policy = get_plan_policy(tx.plan_tier)
     amount_usd = float(tx.amount_usd)
     amount_vnd = vnpay.usd_to_vnd(amount_usd)
@@ -1426,13 +1466,21 @@ def create_vnpay_payment_url(
             return_url=return_url,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        logger.warning("VNPay build_payment_url rejected invalid request: %s", exc)
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid VNPay payment request parameters.",
+        ) from exc
 
     return {
         "session_id": tx.stripe_session_id,
         **built,
+        "vnpay_enabled": bool(vnpay_status["enabled"]),
+        "vnpay_mode": str(vnpay_status["mode"]),
         "supported_banks": list(VNPAY_SUPPORTED_BANKS),
-        "sandbox_test_cards": {} if _is_production_runtime() else VNPAY_SANDBOX_TEST_CARDS,
+        "sandbox_test_cards": (
+            VNPAY_SANDBOX_TEST_CARDS if vnpay_status["mode"] == "simulated_sandbox" else {}
+        ),
     }
 
 
@@ -1443,11 +1491,7 @@ def authorize_vnpay_sandbox_payment(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Authorize a payment in the Built-in Interactive VNPay v2.1.0 Sandbox Gateway and return signed ReturnURL params."""
-    if _is_production_runtime() and os.getenv("ALLOW_VNPAY_SANDBOX_IN_PROD", "").strip().lower() not in (
-        "1",
-        "true",
-        "yes",
-    ):
+    if _is_production_runtime() and not is_simulated_sandbox_allowed_in_prod():
         raise HTTPException(
             status_code=403,
             detail="VNPay sandbox simulator is disabled in production.",
@@ -1533,7 +1577,7 @@ def authorize_vnpay_sandbox_payment(
         else:
             response_code = "00"
 
-    vnpay = VNPayService()
+    vnpay = VNPayService(is_prod_runtime=_is_production_runtime())
     policy = get_plan_policy(tx.plan_tier)
     amount_vnd = vnpay.usd_to_vnd(float(tx.amount_usd))
     if not tx.vnp_txn_ref or tx.status in ("failed", "canceled"):
@@ -1635,7 +1679,7 @@ def _process_vnpay_return_verification(
 ) -> dict[str, Any]:
     """Cryptographically verify VNPay ReturnURL parameters via HMAC-SHA512 and finalize subscription."""
     _enforce_vnpay_secret_for_env()
-    vnpay = VNPayService()
+    vnpay = VNPayService(is_prod_runtime=_is_production_runtime())
     verify_result = vnpay.verify_return_url(query_params)
     if not verify_result.is_verified:
         raise HTTPException(
@@ -1801,7 +1845,7 @@ def vnpay_ipn_webhook(
         except HTTPException:
             return dict(IpnUnknownError)
         query_params = dict(http_request.query_params)
-        vnpay = VNPayService()
+        vnpay = VNPayService(is_prod_runtime=_is_production_runtime())
         verify_result = vnpay.verify_ipn_call(query_params)
 
         if not verify_result.is_verified:
@@ -2371,7 +2415,7 @@ def _validate_promo_fields(
 @router.get("/admin/promos")
 def admin_list_promo_codes(
     limit: Annotated[int, Query(ge=1, le=500)] = 200,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
     admin_user: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
@@ -2460,7 +2504,7 @@ def admin_create_promo_code(
 @router.patch("/admin/promos/{promo_id}")
 @router.put("/admin/promos/{promo_id}")
 def admin_update_promo_code(
-    promo_id: int,
+    promo_id: Annotated[int, Path(ge=1, le=2_147_483_647)],
     request: PromoCodeUpdateRequest,
     admin_user: User = Depends(require_admin),
     db: Session = Depends(get_db),
@@ -2518,7 +2562,7 @@ def admin_update_promo_code(
 
 @router.delete("/admin/promos/{promo_id}")
 def admin_delete_promo_code(
-    promo_id: int,
+    promo_id: Annotated[int, Path(ge=1, le=2_147_483_647)],
     admin_user: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
