@@ -22,8 +22,10 @@ def list_audit(
     db: Session = Depends(get_db),
 ) -> list[dict]:
     del admin
-    cleaned_user = user.strip() if user and user.strip() else None
-    cleaned_label = new_label.strip().lower() if new_label and new_label.strip() else None
+    cleaned_user = user.strip() if isinstance(user, str) and user.strip() else None
+    cleaned_label = (
+        new_label.strip().lower() if isinstance(new_label, str) and new_label.strip() else None
+    )
     if cleaned_label:
         q = db.query(AuditLog)
         if cleaned_user:

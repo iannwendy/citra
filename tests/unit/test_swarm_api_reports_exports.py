@@ -1517,3 +1517,19 @@ def test_audit_log_supports_server_side_new_label_filter(isolated_env) -> None:
     assert len(combo_rows) == 1
     assert combo_rows[0]["user"] == "teacher_a"
     assert combo_rows[0]["new_label"] == "suspected_hallucination"
+
+    # Direct Python call omitting FastAPI Query defaults (user / new_label) must not fail
+    from integrity_checker.api.routes.audit import list_audit
+
+    s_direct = isolated_env.session_factory()
+    try:
+        admin_user = s_direct.query(User).filter(User.username == "audit_seam_admin").one()
+        direct_all = list_audit(limit=50, offset=0, admin=admin_user, db=s_direct)
+        assert len(direct_all) == 3
+        direct_ver = list_audit(
+            limit=50, offset=0, new_label="VERIFIED", admin=admin_user, db=s_direct
+        )
+        assert len(direct_ver) == 2
+        assert all(row["new_label"] == "verified" for row in direct_ver)
+    finally:
+        s_direct.close()
