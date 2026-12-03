@@ -891,28 +891,78 @@ class ReferenceListParser:
         if len(coalesced) < 2:
             return []
 
+        # Bail out when blank lines merely delimit multi-entry PDF page slabs rather than
+        # individual reference paragraphs: splitting a multi-page bibliography page-by-page
+        # breaks document-wide style/URL detection (e.g., a URL-less page falls back to
+        # naive newline splitting and glues entries missing a trailing period) and risks
+        # collapsing whole pages when one sub-chunk lacks a year. Unless a standalone bare
+        # scholarly identifier block (e.g. "arXiv:1706.03762") needs blank-line isolation,
+        # let `_split_by_year_boundary(text)` process the entire bibliography holistically.
+        _slab_signal_re = re.compile(
+            r"\b(?:18|19|20)\d{2}[a-z]?\b|\bn\.?\s*d\.?\b|https?://",
+            re.IGNORECASE,
+        )
+        has_bare_id_block = any(
+            _BARE_SCHOLARLY_ID_RE.fullmatch(p.rstrip(".,;")) for p in coalesced
+        )
+        has_page_slab = any(
+            (
+                sum(
+                    1
+                    for ln in para_lines
+                    if _INLINE_ENTRY_START_RE.match(ln) or is_vn_legal_reference(ln)
+                )
+                >= 3
+            )
+            or (
+                len(para_lines) >= 8
+                and len(para) >= 700
+                and sum(
+                    1
+                    for ln in para_lines
+                    if _INLINE_ENTRY_START_RE.match(ln)
+                    or is_vn_legal_reference(ln)
+                    or _slab_signal_re.search(ln)
+                )
+                >= 3
+            )
+            for para in coalesced
+            for para_lines in ([ln.strip() for ln in para.splitlines() if ln.strip()],)
+        )
+        if has_page_slab and not has_bare_id_block:
+            return []
+
         expanded: list[str] = []
         for para in coalesced:
             if _BARE_SCHOLARLY_ID_RE.fullmatch(para.rstrip(".,;")):
                 expanded.append(para)
                 continue
             sub = self._split_by_year_boundary(para)
-            if len(sub) >= 2 and all(
-                _is_valid_ref_chunk(s)
-                and (
-                    _BARE_SCHOLARLY_ID_RE.fullmatch(s.strip().rstrip(".,;"))
-                    or is_vn_legal_reference(s)
-                    or _INLINE_ENTRY_START_RE.match(s.strip())
-                    or re.search(
-                        r"\b(?:18|19|20)\d{2}[a-z]?\b|\bn\.?\s*d\.?\b",
-                        s,
-                        re.IGNORECASE,
+            if len(sub) >= 2:
+                valid_sub_count = sum(
+                    1
+                    for s in sub
+                    if _is_valid_ref_chunk(s)
+                    and (
+                        _BARE_SCHOLARLY_ID_RE.fullmatch(s.strip().rstrip(".,;"))
+                        or is_vn_legal_reference(s)
+                        or _INLINE_ENTRY_START_RE.match(s.strip())
+                        or re.search(
+                            r"\b(?:18|19|20)\d{2}[a-z]?\b|\bn\.?\s*d\.?\b",
+                            s,
+                            re.IGNORECASE,
+                        )
                     )
                 )
-                for s in sub
-            ):
-                expanded.extend(sub)
-            elif _is_valid_ref_chunk(para):
+                accept_sub = (
+                    valid_sub_count == 2
+                    if len(sub) == 2
+                    else valid_sub_count >= max(2, int(len(sub) * 0.6))
+                )
+                if accept_sub:
+                    expanded.extend(sub)
+                    continue
+            if _is_valid_ref_chunk(para):
                 expanded.append(para)
         return expanded if len(expanded) >= 2 else []
 
@@ -2025,6 +2075,24 @@ class ReferenceListParser:
                 or (
                     bool(re.search(r'(?:[.)"\u201d]|https?://\S+|doi\.org/\S+)\s*$', current, re.IGNORECASE))
                     and bool(re.search(r"(?:18|19|20)\d{2}|\bn\.?d\.?\b|https?://", current, re.IGNORECASE))
+                )
+                or (
+                    bool(_INLINE_ENTRY_START_RE.match(stripped))
+                    and len(current) >= 35
+                    and bool(
+                        re.search(
+                            r"\b(?:18|19|20)\d{2}[a-z]?\b|\bn\.?\s*d\.?\b|https?://",
+                            current,
+                            re.IGNORECASE,
+                        )
+                    )
+                    and not bool(
+                        re.search(
+                            r"(?:[,;&\-–—]|\b(?:and|và|in|of|for|from|to|by|with))\s*$",
+                            current,
+                            re.IGNORECASE,
+                        )
+                    )
                 )
             ):
                 # Line starts with uppercase or numbered legal item - new entry

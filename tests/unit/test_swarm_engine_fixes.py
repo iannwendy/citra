@@ -465,6 +465,74 @@ class TestBlankLineSplittingAndArxivProtection:
         assert "Vol. 12, pp. 45-60." in wrapped_entries[0]
         assert wrapped_entries[1].startswith("Jones, M.")
 
+    def test_multipage_pdf_page_slabs_do_not_swallow_entries_or_merge_unpunctuated_refs(
+        self,
+    ) -> None:
+        """Multi-page PDF bibliographies separated only by page-break \\n\\n must not be
+        isolated page-by-page (which previously collapsed Thesis 185 p.3 losing PAM (2019)
+        and merged Thesis 134 Bryman (2012) + Cao (2017) into a bogus title)."""
+        rp = ReferenceListParser()
+
+        # 1. Reproduces Thesis 185: dense URL-less page 1 + dense URL-bearing page 2 with
+        # a two-URL entry (Commitment 2050) followed by PAM (2019) and SOL (2019).
+        multipage_185 = (
+            "Dyllick, T., & Hockerts, K. (2002). Beyond the business case for corporate sustainability.\n"
+            "Business Strategy and the Environment, 11(2), pp. 130-141.\n"
+            "Engert, S. & Baumgartner, J. (2016). Corporate sustainability strategy bridging the gap.\n"
+            "Journal of Cleaner Production, 113, pp. 822-834.\n"
+            "Flyvbjerg, B. (2006). Five misunderstandings about case-study research. Qualitative inquiry,\n"
+            "12(2), 219-245.\n"
+            "Galpin, T & Whittington, J. L. (2012). Sustainability leadership: from strategy to results.\n"
+            "Journal of Business Strategy, 33(4), pp. 40-48.\n\n"
+            "Accenture, 2013. The UN Global Compact-Accenture CEO Study on Sustainability 2013.\n"
+            "Architects of a Better World. 13-1739 / 02-7088.\n"
+            "Commitment 2050, 2016. The Finland we want by 2050. Commission on Sustainable Development,\n"
+            "20.4.2016. Taken 22.2.2019. https://commitment2050.fi/ and\n"
+            "https://kestavakehitys.fi/documents/2167391/FINAL_EN_rev.pdf\n"
+            "PAM (2019). Palvelualojen ammattiliitto. Kiinteistöpalvelualan työehtosopimus.\n"
+            "Palkkataulukot 1.2.2018 – 31.1.2020. Taken 25.2.2019. http://netpaper.lonnberg.fi/pam/tes\n"
+            "SOL (2019). SOL official internet page. Taken 12.2.2019. https://www.sol.fi/en/\n"
+            "Talouselämä (2018). Talouselämä 500 Suomen Suurimmat Yritykset. Erkka Felt. 21/2018. pp.\n"
+            "38-60 & 93-96."
+        )
+        entries_185 = rp._split_entries(multipage_185)
+        assert any(e.startswith("PAM (2019).") for e in entries_185)
+        assert any(
+            e.startswith("Dyllick, T., & Hockerts, K. (2002).")
+            and "Business Strategy and the Environment" in e
+            for e in entries_185
+        )
+        assert any(e.startswith("SOL (2019).") for e in entries_185)
+        assert any(e.startswith("Talouselämä (2018).") for e in entries_185)
+
+        # 2. Reproduces Thesis 134: unpunctuated year-ending entry (Bryman missing book title)
+        # followed on the next line by Cao et al. (2017) in a URL-less page/section.
+        unpunctuated_134 = (
+            "Attaran, M., & Attaran, S. (2007). Collaborative supply chain management.\n"
+            "Business Process Management Journal, 13(3), 390-404.\n"
+            "Brundtland, G. H. (1987). Report of the World Commission on environment.\n"
+            "United Nations.\n"
+            "Bryman, A (2012), Oxford University Press, 2012\n"
+            "Cao, H., Scudder, C., & Dickson, M. A. (2017). Sustainability of Apparel Supply Chain.\n"
+            "Clothing and Textiles Research Journal, 35(2), 81–97.\n"
+            "Carter, C. R., & Rogers, D. S. (2008). A framework of sustainable supply chain management.\n"
+            "International Journal of Physical Distribution & Logistics Management, 38(5), 360-387."
+        )
+        parsed_134 = rp.parse_reference_section(unpunctuated_134)
+        bryman_refs = [r for r in parsed_134 if "Bryman" in (r.raw_text or "")]
+        cao_refs = [r for r in parsed_134 if "Cao" in (r.raw_text or "")]
+        assert len(bryman_refs) == 1
+        assert len(cao_refs) == 1
+        assert "Cao" not in (bryman_refs[0].raw_text or "")
+        assert not (bryman_refs[0].title and "Cao" in bryman_refs[0].title)
+        assert "Sustainability of Apparel Supply Chain" in (cao_refs[0].title or "")
+
+        # 3. Hybrid batch: multi-entry dense block + blank line + standalone bare arXiv ID
+        hybrid_with_bare = f"{multipage_185}\n\narXiv:1706.03762"
+        hybrid_entries = rp._split_entries(hybrid_with_bare)
+        assert "arXiv:1706.03762" in hybrid_entries
+        assert any(e.startswith("PAM (2019).") for e in hybrid_entries)
+
 
 # ============================================================================
 # 5. [SANDBOX-06] — KNOWN_PAPERS Multi-Paper Disambiguation & Bare ID Rules
