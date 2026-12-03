@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -31,9 +31,8 @@ interface EssayActionBarProps {
 
 /**
  * Single-purpose View Switcher Bar beneath the report header.
- * When `onChangeWorkspaceMode` is provided (Unified Single-Page Report), all 4 views
- * (`Citations`, `In Document`, `In-Text Check`, `Network`) stay pinned in one fixed
- * container and glide at 120fps via GPU-composited `useSlidingPill`.
+ * Keeps a single horizontal scrollable row across all viewports (Conflict Resolution #6)
+ * so the 120fps GPU-composited sliding pill stays crisp on mobile.
  */
 export function EssayActionBar({
   essayId,
@@ -86,13 +85,22 @@ export function EssayActionBar({
     `${activePillKey}-${lang}`,
   );
 
+  useEffect(() => {
+    const container = tabsRef.current;
+    if (!container) return;
+    const activeEl = container.querySelector<HTMLElement>('[data-pill-active="true"]');
+    if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+      activeEl.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+    }
+  }, [activePillKey, lang, tabsRef]);
+
   const handleLockedClick = (featureTitle: string) => {
     setLockedFeature(featureTitle);
     setUpgradeOpen(true);
   };
 
   const tabBtnClass = (isActive: boolean) =>
-    `t-tab inline-flex items-center justify-center gap-1 sm:gap-1.5 h-8 px-1.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-semibold min-w-0 sm:shrink-0 whitespace-nowrap select-none cursor-pointer transition-colors ${
+    `t-tab inline-flex items-center justify-center gap-1 sm:gap-1.5 h-8 px-2 sm:px-3 rounded-lg text-[11px] sm:text-xs font-semibold shrink-0 whitespace-nowrap select-none cursor-pointer transition-colors ${
       isActive
         ? pillStyle.ready
           ? 'text-slate-900 dark:text-white'
@@ -101,7 +109,7 @@ export function EssayActionBar({
     }`;
 
   const lockedTabBtnClass =
-    't-tab inline-flex items-center justify-center gap-1 sm:gap-1.5 h-8 px-1.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-medium min-w-0 sm:shrink-0 whitespace-nowrap text-slate-500 hover:text-indigo-600 cursor-pointer transition-colors';
+    't-tab inline-flex items-center justify-center gap-1 sm:gap-1.5 h-8 px-2 sm:px-3 rounded-lg text-[11px] sm:text-xs font-medium shrink-0 whitespace-nowrap text-slate-500 hover:text-indigo-600 cursor-pointer transition-colors';
 
   return (
     <>
@@ -110,11 +118,7 @@ export function EssayActionBar({
         role="tablist"
         data-testid="report-view-tablist"
         aria-label={isVi ? 'Chế độ xem báo cáo' : 'Report Views'}
-        className={`t-tabs relative ${
-          isUnifiedMode && hideRemediationButton
-            ? 'grid grid-cols-2 w-full sm:w-auto sm:inline-flex'
-            : 'flex flex-wrap sm:inline-flex'
-        } items-center gap-1 p-1 rounded-xl bg-slate-100/90 dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 max-w-full shrink-0`}
+        className="t-tabs relative flex flex-nowrap overflow-x-auto scrollbar-none items-center gap-1 p-1 rounded-xl bg-slate-100/90 dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 max-w-full shrink-0"
       >
         {/* 120fps GPU-Composited Sliding Pill */}
         <span
