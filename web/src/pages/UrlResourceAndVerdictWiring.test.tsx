@@ -819,7 +819,7 @@ describe('Wave 2A: URL Resource Metadata, Verdict Diff Table, Composite Sub-Refs
       expect(screen.getByTestId('sandbox-result-card-1')).toBeDefined(),
     );
     const resCard0 = screen.getByTestId('sandbox-result-card-1');
-    expect(resCard0.className).toContain('border-sky-200');
+    expect(resCard0.className).toContain('border-violet-200');
     expect(resCard0.textContent).toContain('[1a]');
     expect(resCard0.textContent).toContain('Web / Legal Source');
     expect(resCard0.textContent).toContain(

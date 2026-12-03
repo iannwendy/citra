@@ -1706,7 +1706,7 @@ function SolvaBenchmark120KSection({ lang }: { lang: Lang }) {
           : 'Overall accuracy (99.96% across 2,400 unseen tricky cases)',
       desc:
         lang === 'vi'
-          ? 'Đạt độ chính xác 99,67% (17.941 / 18.000 bài kiểm thử), vượt xa các công cụ chỉ dựa vào AI thuần túy — vốn chỉ còn 57,33% khi gặp 2.400 trích dẫn khó chưa từng thấy.'
+          ? 'Đạt độ chính xác 99,67% (17.941 / 18.000 trích dẫn kiểm thử), vượt xa các công cụ chỉ dựa vào AI thuần túy — vốn chỉ còn 57,33% khi gặp 2.400 trích dẫn khó chưa từng thấy.'
           : 'Reaches 99.67% accuracy (17,941 / 18,000 unseen test citations), staying at 99.96% on 2,400 novel edge cases where pure-AI classifiers drop to 57.33%.',
     },
     {
@@ -2502,7 +2502,7 @@ function SolvaBenchmark120KSection({ lang }: { lang: Lang }) {
                         className="font-solva-sans text-[13px] sm:text-[14px] mt-1"
                       >
                         {lang === 'vi'
-                          ? 'Mức độ khớp hiển thị trên CITRA được hiệu chỉnh độc lập trên 18.000 bài mẫu để phản ánh đúng độ chắc chắn thực tế — không bao giờ thổi phồng kết quả.'
+                          ? 'Mức độ khớp hiển thị trên CITRA được hiệu chỉnh độc lập trên 18.000 trích dẫn mẫu để phản ánh đúng độ chắc chắn thực tế — không bao giờ thổi phồng kết quả.'
                           : 'Match confidence scores are calibrated independently on 18,000 citations so high percentages genuinely reflect real-world accuracy without overconfidence.'}
                       </p>
                     </div>
@@ -2970,6 +2970,7 @@ function SolvaInteractiveDebuggerSection({
     'Vaswani, A., Shazeer, N., & Parmar, N. (2017). Attention Is All You Need. NeurIPS. https://doi.org/10.48550/arXiv.1706.03762',
   );
   const [inlineChecking, setInlineChecking] = useState<boolean>(false);
+  const inlineCheckingRef = useRef<boolean>(false);
   const [inlineResult, setInlineResult] = useState<SandboxInstantVerifyResponse | null>(null);
   const [inlineError, setInlineError] = useState<string | null>(null);
   const [inlineRateLimitSec, setInlineRateLimitSec] = useState<number>(0);
@@ -2984,7 +2985,7 @@ function SolvaInteractiveDebuggerSection({
 
   const handleInlineQuickCheck = async () => {
     const trimmed = inlineInput.trim();
-    if (!trimmed || inlineChecking || inlineRateLimitSec > 0) return;
+    if (!trimmed || inlineCheckingRef.current || inlineChecking || inlineRateLimitSec > 0) return;
     if (trimmed.length > 1500) {
       setInlineError(
         lang === 'vi'
@@ -2993,9 +2994,9 @@ function SolvaInteractiveDebuggerSection({
       );
       return;
     }
+    inlineCheckingRef.current = true;
     setInlineChecking(true);
     setInlineError(null);
-    setInlineResult(null);
     try {
       const res = await api.publicVerifySandbox({
         references_text: trimmed,
@@ -3026,6 +3027,7 @@ function SolvaInteractiveDebuggerSection({
         );
       }
     } finally {
+      inlineCheckingRef.current = false;
       setInlineChecking(false);
     }
   };

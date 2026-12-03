@@ -1210,9 +1210,9 @@ const ERROR_MAPPING_RULES: ErrorMappingRule[] = [
     en: 'You have already used this promo code.',
   },
   {
-    pattern: /promo\s+code\s+must\s+be\s+exactly\s+6/i,
-    vi: 'Mã khuyến mãi phải gồm đúng 6 ký tự chữ in hoa hoặc chữ số (A–Z, 0–9).',
-    en: 'Promo code must be exactly 6 uppercase alphanumeric characters (A-Z, 0-9).',
+    pattern: /promo\s+code\s+must\s+be\s+(?:exactly\s+6|4[–-]16)/i,
+    vi: 'Mã khuyến mãi phải gồm 4–16 ký tự chữ in hoa hoặc chữ số (A–Z, 0–9).',
+    en: 'Promo code must be 4–16 uppercase alphanumeric characters (A-Z, 0-9).',
   },
   {
     pattern: /promo\s+codes?\s+cannot\s+be\s+modified|promo\s+code\s+must\s+be\s+applied/i,

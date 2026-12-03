@@ -364,10 +364,10 @@ function formatPromoError(
           ? String((err as { detail?: unknown }).detail ?? '')
           : '';
 
-  if (/exactly\s+6\s+alphanumeric/i.test(raw)) {
+  if (/(?:exactly\s+6|4[–-]16)\s+(?:uppercase\s+)?alphanumeric/i.test(raw)) {
     return lang === 'vi'
-      ? 'Mã giảm giá phải gồm đúng 6 ký tự chữ và số (A–Z, 0–9).'
-      : 'Promo code must be exactly 6 alphanumeric characters (A-Z, 0-9).';
+      ? 'Mã giảm giá phải gồm 4–16 ký tự chữ và số (A–Z, 0–9).'
+      : 'Promo code must be 4–16 uppercase alphanumeric characters (A-Z, 0-9).';
   }
 
   if (lang === 'vi') {
@@ -705,11 +705,11 @@ export function StripeDemoCheckoutPage() {
       return;
     }
 
-    if (!/^[A-Z0-9]{6}$/.test(targetCode)) {
+    if (!/^[A-Z0-9]{4,16}$/.test(targetCode)) {
       setPromoError(
         lang === 'vi'
-          ? 'Mã giảm giá phải gồm đúng 6 ký tự chữ và số (A–Z, 0–9).'
-          : 'Promo code must be exactly 6 alphanumeric characters (A-Z, 0-9).',
+          ? 'Mã giảm giá phải gồm 4–16 ký tự chữ và số (A–Z, 0–9).'
+          : 'Promo code must be 4–16 uppercase alphanumeric characters (A-Z, 0-9).',
       );
       setPromoSuccessMsg(null);
       return;

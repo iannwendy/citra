@@ -473,6 +473,7 @@ export function LiveCitationSandbox({
   const [generatingPdf, setGeneratingPdf] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [verifyingInstant, setVerifyingInstant] = useState(false);
+  const verifyingRef = useRef(false);
   const [instantResult, setInstantResult] = useState<SandboxInstantVerifyResponse | null>(null);
   const [rawRefsText, setRawRefsText] = useState<string>(
     isAuthenticated ? DEFAULT_RAW_REFS_SAMPLE : GUEST_DEFAULT_SAMPLE,
@@ -875,14 +876,13 @@ export function LiveCitationSandbox({
   };
 
   const handleInstantVerify = async () => {
+    if (verifyingRef.current) return;
     if (effectiveMode === 'raw_paste' && !rawRefsText.trim()) return;
     if (!isAuthenticated && guestLimitExceeded) return;
     if (rateLimitCountdown > 0) return;
 
+    verifyingRef.current = true;
     setVerifyingInstant(true);
-    setInstantResult(null);
-    setIsResultStale(false);
-    setExpandedTechCards({});
     setRateLimitBannerVisible(false);
     const submittedText = rawRefsText;
     try {
@@ -908,6 +908,8 @@ export function LiveCitationSandbox({
         res = await api.verifySandboxCitationsInstant(payload);
       }
       setInstantResult(res);
+      setIsResultStale(false);
+      setExpandedTechCards({});
       if (effectiveMode === 'raw_paste') {
         setLastVerifiedText(submittedText);
       }
@@ -928,6 +930,7 @@ export function LiveCitationSandbox({
         );
       }
     } finally {
+      verifyingRef.current = false;
       setVerifyingInstant(false);
     }
   };

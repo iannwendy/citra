@@ -175,7 +175,8 @@ describe('v3.70.0 Groups 5 & 6: Cross-Lingual ONNX INT8 UI, RevisionDiff Polarit
       expect(screen.getAllByText(/Fabricated Title With Real DOI/).length).toBeGreaterThan(0),
     );
 
-    // Switch to Tab 2 (Verification Checks) and verify plain-language chimeric DOI & conflict checks (no raw R-* / IF...THEN)
+    // Open Deep Verification Drawer (collapsed drawer is inert per [REPORT-04]), then switch to Tab 2 (Verification Checks)
+    fireEvent.click(screen.getByTestId('deep-verification-drawer-toggle'));
     const rulesTab = screen.getByRole('tab', { name: /2\. Verification Checks/i });
     fireEvent.mouseDown(rulesTab);
     fireEvent.click(rulesTab);
@@ -223,6 +224,7 @@ describe('v3.70.0 Groups 5 & 6: Cross-Lingual ONNX INT8 UI, RevisionDiff Polarit
     await waitFor(() =>
       expect(screen.getAllByText(/Fabricated Title With Real DOI/).length).toBeGreaterThan(0),
     );
+    fireEvent.click(screen.getByTestId('deep-verification-drawer-toggle'));
     const sourcesTabVi = screen.getByRole('tab', { name: /1\. Nguồn đối chiếu/i });
     fireEvent.mouseDown(sourcesTabVi);
     fireEvent.click(sourcesTabVi);

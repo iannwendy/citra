@@ -2760,7 +2760,7 @@ describe('Premium Subscription, Pricing, Stripe Checkout & Paywall UI/UX Flows',
         status: 'pending',
       });
       const promoSpy = vi.spyOn(api, 'applyCheckoutSessionPromo').mockRejectedValue(
-        new Error('Promo code must be exactly 6 alphanumeric characters (A-Z, 0-9).'),
+        new Error('Promo code must be 4-16 uppercase alphanumeric characters (A-Z, 0-9).'),
       );
 
       const { container: checkoutC, unmount: unmountCheckout } = renderWithAuth(
@@ -2793,26 +2793,26 @@ describe('Premium Subscription, Pricing, Stripe Checkout & Paywall UI/UX Flows',
       expect(checkoutC.textContent).not.toContain('TDTU50');
       expect(screen.queryByTestId('quick-promo-TDTU50')).toBeNull();
 
-      // Client-side validation for >6-char promo code displays localized Vietnamese error (no raw English)
+      // Client-side validation for >16-char promo code displays localized Vietnamese error (no raw English)
       fireEvent.change(screen.getByTestId('checkout-promo-input'), {
-        target: { value: 'INVALIDPROMO' },
+        target: { value: 'INVALIDPROMOCODE999' },
       });
       fireEvent.click(screen.getByTestId('checkout-promo-apply-btn'));
       expect(screen.getByTestId('checkout-promo-error').textContent).toBe(
-        'Mã giảm giá phải gồm đúng 6 ký tự chữ và số (A–Z, 0–9).',
+        'Mã giảm giá phải gồm 4–16 ký tự chữ và số (A–Z, 0–9).',
       );
       expect(promoSpy).not.toHaveBeenCalled();
 
-      // Backend rejection for a 6-char code also maps cleanly to localized Vietnamese
+      // Backend rejection for a valid-length 4–16 char code also maps cleanly to localized Vietnamese
       fireEvent.change(screen.getByTestId('checkout-promo-input'), {
-        target: { value: 'ABC123' },
+        target: { value: 'SUMMER2026' },
       });
       fireEvent.click(screen.getByTestId('checkout-promo-apply-btn'));
       await waitFor(() => {
-        expect(promoSpy).toHaveBeenCalledWith('cs_r2_vi_pro_annual', 'ABC123');
+        expect(promoSpy).toHaveBeenCalledWith('cs_r2_vi_pro_annual', 'SUMMER2026');
       });
       expect(screen.getByTestId('checkout-promo-error').textContent).toBe(
-        'Mã giảm giá phải gồm đúng 6 ký tự chữ và số (A–Z, 0–9).',
+        'Mã giảm giá phải gồm 4–16 ký tự chữ và số (A–Z, 0–9).',
       );
       unmountCheckout();
     } finally {

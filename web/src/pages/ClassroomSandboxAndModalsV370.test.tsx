@@ -382,7 +382,7 @@ describe('v3.70.0 Classroom, Pending Reviews, Sandbox, Modals & RuleInspector', 
     ).toBeTruthy();
   });
 
-  it('BibliographyRemediationModal displays [14a], manual_review & resource badges, passes tdtu on .docx, and keeps .pdf disabled', async () => {
+  it('BibliographyRemediationModal displays [14a], manual_review & resource badges, passes tdtu on .docx, and enables Updated Bibliography .docx export on .pdf', async () => {
     const mockRemediated: RemediatedBibliographyResponse = {
       essay_id: 42,
       style: 'apa',
@@ -488,7 +488,7 @@ describe('v3.70.0 Classroom, Pending Reviews, Sandbox, Modals & RuleInspector', 
       expect(healedSpy).toHaveBeenCalledWith(42, 'tdtu', 'Dissertation.docx');
     });
 
-    // Rerender with .pdf upload -> must remain disabled with .docx hint
+    // Rerender with .pdf upload -> [EXPORT-05] enables Updated Bibliography .docx export
     rerender(
       <MemoryRouter>
         <AuthContext.Provider
@@ -515,11 +515,15 @@ describe('v3.70.0 Classroom, Pending Reviews, Sandbox, Modals & RuleInspector', 
       </MemoryRouter>,
     );
 
-    const disabledBtn = (await screen.findByTestId(
+    const pdfDocxBtn = (await screen.findByTestId(
       'download-auto-healed-docx-btn',
     )) as HTMLButtonElement;
-    expect(disabledBtn.disabled).toBe(true);
-    expect(screen.getByTestId('auto-healed-docx-hint').textContent).toMatch(/\.docx/i);
+    expect(pdfDocxBtn.disabled).toBe(false);
+    expect(pdfDocxBtn.textContent).toContain('Download Updated Bibliography (.docx)');
+    fireEvent.click(pdfDocxBtn);
+    await waitFor(() => {
+      expect(healedSpy).toHaveBeenCalledWith(42, 'tdtu', 'Dissertation.pdf');
+    });
   });
 
   it('EssayHeader passes tdtu for TDTU styleName, EssayActionBar localizes Remediation Engine, and OverrideControls shows attribution', async () => {

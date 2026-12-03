@@ -141,6 +141,8 @@ describe('Stage B — Guest 1-Citation Sandbox, Scholarly Workbench, Landing, Pr
     expect(screen.getByTestId('sandbox-rate-limit-banner').textContent).toMatch(/Campus Wi-Fi/i);
     expect(submitBtn.disabled).toBe(true);
     expect(submitBtn.textContent).toContain('45s');
+    // Prior result remains visible when a 2nd attempt hits 429 (#150/#151)
+    expect(screen.getByTestId('sandbox-result-card-1')).toBeDefined();
   });
 
   /* ================================================================
@@ -473,6 +475,10 @@ describe('Stage B — Guest 1-Citation Sandbox, Scholarly Workbench, Landing, Pr
     const heroH1After = container.querySelector('#hero h1');
     expect(heroH1After).toBe(heroH1Before);
     expect(heroH1After?.textContent).toContain('\u00A0');
+    // [LANDING-01] VI benchmark copy refers to "trích dẫn" (citations), not "bài" (#150/#151)
+    expect(container.textContent).toContain('18.000 trích dẫn kiểm thử');
+    expect(container.textContent).not.toContain('18.000 bài kiểm thử');
+    expect(container.textContent).not.toContain('18.000 bài mẫu');
 
     // [RESP-05] Mobile drawer backdrop scrim opens and closes drawer on click
     const hamburger = screen.getByRole('button', { name: /mở hoặc đóng trình đơn điều hướng/i });
