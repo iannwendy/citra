@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useParams, Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -10,6 +10,8 @@ import {
   type CitationMappingStatus,
 } from '@/api/client';
 import { useModalA11y } from '@/hooks/useModalA11y';
+import { useWindowedList } from '@/hooks/useWindowedList';
+import { matchesVietnameseSearch } from '@/lib/reportSelectors';
 import { VerdictBadge } from '@/components/VerdictBadge';
 import { MappingStatusBadge } from '@/components/MappingStatusBadge';
 import { DecisionSupportBanner } from '@/components/DecisionSupportBanner';
@@ -56,6 +58,7 @@ import {
   Maximize2,
   X,
   ArrowLeft,
+  Search,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -81,19 +84,155 @@ function filterValidBridgedConcepts(concepts?: string[] | null): string[] {
   });
 }
 
-const _UNDERLINE_COLORS = {
-  verified: 'border-emerald-500 dark:border-emerald-400',
-  metadata_error: 'border-amber-500 dark:border-amber-400',
-  suspected_hallucination: 'border-red-500 dark:border-red-400',
-  unresolved: 'border-slate-400 dark:border-slate-500',
-};
+const GENERIC_NON_AUTHOR_WORDS = new Set([
+  'asking',
+  'multi',
+  'recommendation',
+  'recommendations',
+  'using',
+  'based',
+  'model',
+  'models',
+  'study',
+  'studies',
+  'learning',
+  'deep',
+  'neural',
+  'network',
+  'networks',
+  'analysis',
+  'review',
+  'survey',
+  'approach',
+  'method',
+  'methods',
+  'system',
+  'systems',
+  'data',
+  'from',
+  'with',
+  'towards',
+  'toward',
+  'improving',
+  'evaluating',
+  'evaluation',
+  'understanding',
+  'predicting',
+  'prediction',
+  'classification',
+  'detection',
+  'framework',
+  'algorithm',
+  'attention',
+  'language',
+  'large',
+  'paper',
+  'report',
+  'table',
+  'figure',
+  'section',
+  'chapter',
+  'luật',
+  'nghị',
+  'định',
+  'thông',
+  'quyết',
+  'quốc',
+  'chính',
+  'nghiên',
+  'phương',
+  'pháp',
+  'tổng',
+  'quan',
+  'ứng',
+  'dụng',
+]);
 
-interface InlineCitation {
+function escapeRegExp(input: string): string {
+  return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function extractSurnameFromAuthor(author: string): string | undefined {
+  const cleaned = author
+    .replace(/^\s*(?:\[\s*\d+[a-z]?\s*\]|\d+[.)])\s*/i, '')
+    .replace(/\bet\s+al\.?/gi, '')
+    .trim();
+  if (!cleaned) return undefined;
+  // "Vaswani, A." -> "Vaswani"
+  if (cleaned.includes(',')) {
+    const first = cleaned.split(',')[0].trim();
+    const parts = first.split(/\s+/).filter(Boolean);
+    const candidate = parts[parts.length - 1] || first;
+    if (candidate.length >= 2 && !GENERIC_NON_AUTHOR_WORDS.has(candidate.toLowerCase())) {
+      return candidate;
+    }
+  }
+  const tokens = cleaned
+    .split(/\s+/)
+    .map((t) => t.replace(/[.,;:()]+$/g, ''))
+    .filter((t) => t.length >= 2 && !/^[A-ZÀ-Ỹ]\.?$/.test(t));
+  if (tokens.length === 0) return undefined;
+  // Prefer last token for "Ashish Vaswani" or first token if single surname
+  const candidate = tokens[tokens.length - 1];
+  if (GENERIC_NON_AUTHOR_WORDS.has(candidate.toLowerCase())) return undefined;
+  return candidate;
+}
+
+function extractPrimaryAuthorAndYear(
+  verdict: Verdict,
+  matchedRef?: Citation,
+): { surname?: string; year?: string } {
+  const explicitYear = String(verdict.cited_year ?? matchedRef?.year ?? '').trim();
+  const yearMatch =
+    /^(?:19|20)\d{2}[a-z]?$/.test(explicitYear)
+      ? explicitYear
+      : (verdict.citation_raw.match(/\(\s*((?:19|20)\d{2}[a-z]?)\s*\)/)?.[1] ??
+        verdict.citation_raw.match(/\b((?:19|20)\d{2})\b/)?.[1]);
+
+  const rawAuthorCandidates = [
+    verdict.cited_authors?.[0],
+    matchedRef?.authors?.[0],
+    verdict.matched_sources?.[0]?.authors?.[0],
+  ].filter((a): a is string => Boolean(a && a.trim()));
+
+  for (const cand of rawAuthorCandidates) {
+    const surname = extractSurnameFromAuthor(cand);
+    if (surname) return { surname, year: yearMatch };
+  }
+
+  // Fallback: extract author prefix ONLY before explicit (YYYY) in APA-style raw text
+  const stripped = verdict.citation_raw
+    .replace(/^\s*(?:\[\s*\d+[a-z]?\s*\]|\d+[.)])\s*/i, '')
+    .trim();
+  const apaPrefix = stripped.match(/^([A-ZÀ-Ỹ][^()]{1,60}?)\s*\((?:19|20)\d{2}[a-z]?\)/);
+  if (apaPrefix) {
+    const firstAuthorChunk = apaPrefix[1].split(/\s*(?:&|and|;)\s*/i)[0]?.trim() || '';
+    const surname = extractSurnameFromAuthor(firstAuthorChunk);
+    if (surname) return { surname, year: yearMatch };
+  }
+
+  return { surname: undefined, year: yearMatch };
+}
+
+export interface CitationOccurrence {
+  page: number;
+  marker?: string;
+  sentence?: string;
+}
+
+export interface InlineCitation {
   id: string;
   raw: string;
   refNum: number;
   subIndex?: string;
   markerLabel: string;
+  inTextMarker?: string;
+  bestCitedSentence?: string;
+  primaryAuthorSurname?: string;
+  citedYear?: string;
+  bodyPages: number[];
+  referencePage?: number;
+  occurrences: CitationOccurrence[];
   label: string;
   mapping_status: CitationMappingStatus;
   page: number;
@@ -108,66 +247,276 @@ interface InlineCitation {
   crossLingualSim?: number;
 }
 
-function ContextWithHighlight({
-  context,
-  marker,
-  markerLabel,
-  label,
-}: {
-  context: string;
-  marker: string;
-  markerLabel?: string;
-  label?: string;
-}) {
+function isWordBoundaryAround(text: string, start: number, end: number): boolean {
+  const prev = start > 0 ? text[start - 1] : '';
+  const next = end < text.length ? text[end] : '';
+  const isWordChar = (ch: string) => /[A-Za-z0-9À-ỹ_]/.test(ch);
+  const startsWord = isWordChar(text[start] ?? '');
+  const endsWord = isWordChar(text[end - 1] ?? '');
+  if (startsWord && prev && isWordChar(prev)) return false;
+  if (endsWord && next && isWordChar(next)) return false;
+  return true;
+}
+
+/**
+ * Finds an exact, word-boundary-safe highlight span inside an in-text context passage.
+ * Never falls back to unanchored substring matching on arbitrary words like "multi" or "Asking".
+ */
+export function findInTextHighlightRange(
+  context: string,
+  citation: Pick<
+    InlineCitation,
+    'raw' | 'markerLabel' | 'inTextMarker' | 'primaryAuthorSurname' | 'citedYear'
+  >,
+): { start: number; end: number } | null {
   if (!context) return null;
   const lowerContext = context.toLowerCase();
-  const isFlaggedRed =
-    label === 'suspected_hallucination' || label === 'metadata_error';
-  const markClass = isFlaggedRed
-    ? 'bg-transparent text-red-600 dark:text-red-400 font-bold'
-    : 'bg-amber-200/80 dark:bg-amber-900/60 text-inherit rounded px-1 py-0.5 font-medium';
 
-  let idx = lowerContext.indexOf(marker.toLowerCase());
-  let matchLen = marker.length;
+  // 1. Exact explicit in-text marker (e.g. "(Vaswani et al., 2017)" or "[7]")
+  if (
+    citation.inTextMarker &&
+    citation.inTextMarker.trim().length >= 2 &&
+    citation.inTextMarker.trim().length <= 80 &&
+    citation.inTextMarker.trim().toLowerCase() !== citation.raw.trim().toLowerCase()
+  ) {
+    const needle = citation.inTextMarker.trim();
+    const needleLow = needle.toLowerCase();
+    let searchFrom = 0;
+    while (searchFrom < lowerContext.length) {
+      const idx = lowerContext.indexOf(needleLow, searchFrom);
+      if (idx === -1) break;
+      const end = idx + needle.length;
+      if (isWordBoundaryAround(context, idx, end)) {
+        return { start: idx, end };
+      }
+      searchFrom = idx + 1;
+    }
+  }
 
-  if (idx === -1 && markerLabel && markerLabel !== '[?]') {
-    idx = lowerContext.indexOf(markerLabel.toLowerCase());
+  // 2. Exact bracket numeric citation [N] / [14a] or multi-citation bracket like [3, 7]
+  const rawMarker = citation.markerLabel?.trim();
+  if (rawMarker && rawMarker !== '[?]') {
+    const bracketDigits = rawMarker.match(/^\[(\d+[a-z]?)\]$/i);
+    if (bracketDigits) {
+      const directIdx = lowerContext.indexOf(rawMarker.toLowerCase());
+      if (directIdx !== -1) {
+        return { start: directIdx, end: directIdx + rawMarker.length };
+      }
+      const token = escapeRegExp(bracketDigits[1]);
+      const multiBracketRe = new RegExp(
+        `\\[\\s*(?:\\d+[a-z]?\\s*[,;–-]\\s*)*${token}(?:\\s*[,;–-]\\s*\\d+[a-z]?)*\\s*\\]`,
+        'i',
+      );
+      const multiMatch = context.match(multiBracketRe);
+      if (multiMatch && multiMatch.index !== undefined) {
+        return { start: multiMatch.index, end: multiMatch.index + multiMatch[0].length };
+      }
+    }
+  }
+
+  // 3. Author–Year parenthetical or narrative citation anchored to Surname + Year
+  const surname = citation.primaryAuthorSurname?.trim();
+  const year = citation.citedYear?.trim();
+  if (
+    surname &&
+    surname.length >= 2 &&
+    !GENERIC_NON_AUTHOR_WORDS.has(surname.toLowerCase())
+  ) {
+    const escSurname = escapeRegExp(surname);
+    if (year) {
+      const escYear = escapeRegExp(year);
+      // Parenthetical: (Do et al., 2021) or (Smith, 2020; Do et al., 2021)
+      const parenRe = new RegExp(
+        `\\([^()]*\\b${escSurname}\\b[^()]*\\b${escYear}[a-z]?\\b[^()]*\\)`,
+        'i',
+      );
+      const parenMatch = context.match(parenRe);
+      if (parenMatch && parenMatch.index !== undefined) {
+        return { start: parenMatch.index, end: parenMatch.index + parenMatch[0].length };
+      }
+
+      // Narrative: Vaswani et al. (2017) or Smith and Jones (2020)
+      const narrativeRe = new RegExp(
+        `\\b${escSurname}\\b(?:\\s+(?:et\\s+al\\.?|(?:&|and|và)\\s+[A-ZÀ-Ỹ][A-Za-zÀ-ỹ'-]+))?\\s*\\(\\s*${escYear}[a-z]?\\s*\\)`,
+        'i',
+      );
+      const narrativeMatch = context.match(narrativeRe);
+      if (narrativeMatch && narrativeMatch.index !== undefined) {
+        return {
+          start: narrativeMatch.index,
+          end: narrativeMatch.index + narrativeMatch[0].length,
+        };
+      }
+    }
+
+    // Narrative surname explicitly accompanied by "et al." or possessive "'s" (e.g., "Salah et al.'s")
+    const etAlRe = new RegExp(
+      `\\b${escSurname}\\b(?:\\s+et\\s+al\\.?(?:'s|’s)?)`,
+      'i',
+    );
+    const etAlMatch = context.match(etAlRe);
+    if (etAlMatch && etAlMatch.index !== undefined) {
+      return { start: etAlMatch.index, end: etAlMatch.index + etAlMatch[0].length };
+    }
+  }
+
+  // 4. Short explicit raw citation text (only when short in-text marker <= 48 chars)
+  const trimmedRaw = citation.raw.trim();
+  if (trimmedRaw.length >= 3 && trimmedRaw.length <= 48) {
+    const rawIdx = lowerContext.indexOf(trimmedRaw.toLowerCase());
+    if (rawIdx !== -1 && isWordBoundaryAround(context, rawIdx, rawIdx + trimmedRaw.length)) {
+      return { start: rawIdx, end: rawIdx + trimmedRaw.length };
+    }
+  }
+
+  return null;
+}
+
+function extractCompactSentenceSnippet(sentence: string, anchor?: string): string {
+  const normalized = sentence.replace(/\s+/g, ' ').trim();
+  if (normalized.length <= 64) return normalized;
+  if (anchor && anchor.trim().length >= 2) {
+    const idx = normalized.toLowerCase().indexOf(anchor.trim().toLowerCase());
     if (idx !== -1) {
-      matchLen = markerLabel.length;
+      const start = Math.max(0, idx - 20);
+      const end = Math.min(normalized.length, start + 64);
+      return normalized.slice(start, end).trim();
     }
   }
-  if (idx === -1) {
-    // Try bracket number [N] or [14a] from marker
-    const numMatch = marker.match(/^\s*(\[\s*\d+[a-z]?\s*\])/i);
-    if (numMatch) {
-      idx = lowerContext.indexOf(numMatch[1].toLowerCase());
-      matchLen = numMatch[1].length;
-    }
-  }
-  if (idx === -1) {
-    // Try first author surname (>= 4 letters)
-    const cleanMarker = marker.replace(/^\s*(?:\[\d+\]|\d+[.)])\s*/, '');
-    const tokMatch = cleanMarker.match(/[A-Za-zÀ-ỹ]{4,}/);
-    if (tokMatch) {
-      idx = lowerContext.indexOf(tokMatch[0].toLowerCase());
-      matchLen = tokMatch[0].length;
-    }
+  return normalized.slice(0, 64).trim();
+}
+
+/**
+ * Resolves the exact highlight query string for `/api/essays/:id/page-preview/:page`.
+ *
+ * - On **body pages**: NEVER sends full bibliography `citation.raw` when an in-text marker,
+ *   `best_cited_sentence`, `occurrence_alignments` snippet, `(Author, Year)`, or `[N]` exists!
+ * - On **References pages**: sends `citation.raw` so the bibliography entry itself highlights.
+ */
+export function resolvePdfHighlightQuery(
+  citation: Pick<
+    InlineCitation,
+    | 'raw'
+    | 'markerLabel'
+    | 'inTextMarker'
+    | 'bestCitedSentence'
+    | 'context'
+    | 'primaryAuthorSurname'
+    | 'citedYear'
+    | 'bodyPages'
+    | 'referencePage'
+    | 'occurrences'
+  >,
+  targetPage: number,
+  referenceStartPage?: number,
+): string {
+  const isBodyPageMatch = citation.bodyPages.includes(targetPage);
+  const isReferencePage =
+    !isBodyPageMatch &&
+    ((citation.referencePage != null && targetPage === citation.referencePage) ||
+      (referenceStartPage != null && targetPage >= referenceStartPage));
+
+  if (isReferencePage) {
+    return citation.raw || '';
   }
 
-  if (idx === -1) {
+  // 1. Page-specific occurrence marker or focal sentence
+  const pageOcc = citation.occurrences.find((occ) => occ.page === targetPage);
+  if (
+    pageOcc?.marker &&
+    pageOcc.marker.trim().length >= 2 &&
+    pageOcc.marker.trim().length <= 90 &&
+    pageOcc.marker.trim() !== citation.raw.trim()
+  ) {
+    return pageOcc.marker.trim();
+  }
+  if (pageOcc?.sentence && pageOcc.sentence.trim().length >= 6) {
+    return extractCompactSentenceSnippet(
+      pageOcc.sentence,
+      pageOcc.marker || citation.inTextMarker || citation.markerLabel,
+    );
+  }
+
+  // 2. General in-text marker (e.g., "(Do et al., 2021)" or "[7]")
+  if (
+    citation.inTextMarker &&
+    citation.inTextMarker.trim().length >= 2 &&
+    citation.inTextMarker.trim().length <= 90 &&
+    citation.inTextMarker.trim() !== citation.raw.trim()
+  ) {
+    return citation.inTextMarker.trim();
+  }
+
+  // 3. Best cited sentence / surrounding context snippet from the body text
+  const bodySentence = citation.bestCitedSentence || citation.context;
+  if (
+    bodySentence &&
+    bodySentence.trim().length >= 6 &&
+    bodySentence.trim() !== citation.raw.trim()
+  ) {
+    return extractCompactSentenceSnippet(bodySentence, citation.markerLabel);
+  }
+
+  // 4. Author–Year in-text pattern when parsed
+  if (citation.primaryAuthorSurname && citation.citedYear) {
+    return `${citation.primaryAuthorSurname}, ${citation.citedYear}`;
+  }
+
+  // 5. Numeric bracket marker [N] / [14a] when citation uses explicit numeric numbering
+  if (
+    citation.markerLabel &&
+    /^\[\d+[a-z]?\]$/i.test(citation.markerLabel) &&
+    /^\s*\[\s*\d+[a-z]?\s*\]/i.test(citation.raw)
+  ) {
+    return citation.markerLabel;
+  }
+
+  // 6. Final fallback (e.g., uncited bibliography entry with no body occurrences)
+  return citation.raw || '';
+}
+
+function ContextWithHighlight({
+  context,
+  citation,
+  onClickHighlight,
+}: {
+  context: string;
+  citation: InlineCitation;
+  onClickHighlight?: () => void;
+}) {
+  if (!context) return null;
+  const isFlaggedRed =
+    citation.label === 'suspected_hallucination' || citation.label === 'metadata_error';
+  const markClass = isFlaggedRed
+    ? 'bg-red-100/80 dark:bg-red-950/70 text-red-800 dark:text-red-300 font-bold rounded px-1 py-0.5 cursor-pointer hover:underline'
+    : 'bg-amber-200/80 dark:bg-amber-900/60 text-slate-900 dark:text-amber-100 rounded px-1 py-0.5 font-medium cursor-pointer hover:underline';
+
+  const range = findInTextHighlightRange(context, citation);
+
+  if (!range) {
     return (
-      <span className={isFlaggedRed ? 'text-red-600 dark:text-red-400 font-medium' : undefined}>
+      <span className={isFlaggedRed ? 'text-red-700 dark:text-red-400 font-medium' : undefined}>
         {context}
       </span>
     );
   }
-  const before = context.slice(0, idx);
-  const match = context.slice(idx, idx + matchLen);
-  const after = context.slice(idx + matchLen);
+  const before = context.slice(0, range.start);
+  const match = context.slice(range.start, range.end);
+  const after = context.slice(range.end);
   return (
     <>
       {before}
-      <mark className={markClass}>{match}</mark>
+      {onClickHighlight ? (
+        <button
+          type="button"
+          onClick={onClickHighlight}
+          className="inline p-0 border-0 bg-transparent font-inherit text-inherit align-baseline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
+        >
+          <mark className={markClass}>{match}</mark>
+        </button>
+      ) : (
+        <mark className={markClass}>{match}</mark>
+      )}
       {after}
     </>
   );
@@ -185,7 +534,9 @@ function buildInlineCitations(
     }
   }
   const refs = references ?? [];
-  const inTextList = extractedCitations ?? [];
+  const inTextList = (extractedCitations ?? []).filter(
+    (c) => c.citation_type !== 'reference_list',
+  );
 
   const items = verdicts.map((v, vIdx) => {
     const refId =
@@ -217,7 +568,7 @@ function buildInlineCitations(
       );
     }
 
-    const matchedInText = inTextList.find(
+    const matchedInTextEntries = inTextList.filter(
       (c) =>
         (refId &&
           (c.citation_link?.reference_id === refId ||
@@ -229,14 +580,67 @@ function buildInlineCitations(
             .toLowerCase()
             .includes(matchedRef.authors[0].split(',')[0].toLowerCase())),
     );
+    const matchedInText = matchedInTextEntries[0];
 
-    const resolvedPage =
-      pageByRaw.get(v.citation_raw.trim()) ||
-      matchedInText?.page_num ||
-      matchedRef?.cited_on_pages?.[0] ||
-      v.features?.occurrence_alignments?.[0]?.page ||
-      matchedRef?.page_num ||
-      1;
+    const occurrences: CitationOccurrence[] = [];
+    for (const oa of v.features?.occurrence_alignments ?? []) {
+      if (oa.page && oa.page > 0) {
+        occurrences.push({
+          page: oa.page,
+          marker: oa.marker?.trim() || undefined,
+          sentence: oa.focal_sentence?.trim() || undefined,
+        });
+      }
+    }
+    for (const c of matchedInTextEntries) {
+      if (c.page_num && c.page_num > 0) {
+        const alreadyOnPage = occurrences.some((o) => o.page === c.page_num);
+        if (!alreadyOnPage) {
+          occurrences.push({
+            page: c.page_num,
+            marker: c.raw_text?.trim() || undefined,
+            sentence: c.context?.trim() || undefined,
+          });
+        }
+      }
+    }
+
+    const bodyPagesSet = new Set<number>();
+    const rawPage = pageByRaw.get(v.citation_raw.trim());
+    if (rawPage && rawPage > 0) bodyPagesSet.add(rawPage);
+    if (matchedInText?.page_num && matchedInText.page_num > 0) {
+      bodyPagesSet.add(matchedInText.page_num);
+    }
+    for (const p of matchedRef?.cited_on_pages ?? []) {
+      if (p && p > 0) bodyPagesSet.add(p);
+    }
+    for (const occ of occurrences) {
+      if (occ.page > 0) bodyPagesSet.add(occ.page);
+    }
+    const bodyPages = Array.from(bodyPagesSet).sort((a, b) => a - b);
+
+    const referencePage =
+      matchedRef?.page_num && matchedRef.page_num > 0 ? matchedRef.page_num : undefined;
+
+    const resolvedPage = bodyPages[0] || referencePage || 1;
+
+    const { surname: primaryAuthorSurname, year: citedYear } =
+      extractPrimaryAuthorAndYear(v, matchedRef);
+
+    const explicitInTextMarker =
+      occurrences.find((o) => o.marker && o.marker.length <= 90)?.marker ||
+      (matchedInText?.raw_text &&
+      matchedInText.raw_text.trim().length <= 90 &&
+      matchedInText.raw_text.trim() !== v.citation_raw.trim()
+        ? matchedInText.raw_text.trim()
+        : undefined);
+
+    const bestCitedSentence =
+      v.features?.best_cited_sentence?.trim() ||
+      occurrences.find((o) => o.sentence)?.sentence ||
+      v.context?.trim() ||
+      matchedInText?.context?.trim() ||
+      undefined;
 
     return {
       id: v.citation_id,
@@ -244,15 +648,18 @@ function buildInlineCitations(
       refNum: resolvedRefNum,
       subIndex: resolvedSubIndex || undefined,
       markerLabel,
+      inTextMarker: explicitInTextMarker,
+      bestCitedSentence,
+      primaryAuthorSurname,
+      citedYear,
+      bodyPages,
+      referencePage,
+      occurrences,
       label: isUrlResource(v) ? 'resource' : normalizeVerdictKey(v.label),
       mapping_status: v.mapping_status,
       page: resolvedPage,
       line: v.citation_raw,
-      context:
-        v.features?.best_cited_sentence ||
-        v.context ||
-        matchedInText?.context ||
-        undefined,
+      context: bestCitedSentence,
       alignmentScore: v.features?.content_alignment_score,
       citationIntent: v.features?.citation_intent || undefined,
       stanceLabel: v.features?.stance_label || undefined,
@@ -302,28 +709,28 @@ function getInlineStatusBadge(
   switch (norm) {
     case 'verified':
       return {
-        bg: 'bg-emerald-100/90 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80',
+        bg: 'bg-emerald-100/90 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80',
         text: 'text-emerald-700 dark:text-emerald-300',
         label: display.label,
         icon: <CheckCircle className="h-3 w-3" />,
       };
     case 'metadata_error':
       return {
-        bg: 'bg-amber-100/90 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/80',
-        text: 'text-amber-700 dark:text-amber-300',
+        bg: 'bg-amber-100/90 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/80',
+        text: 'text-amber-800 dark:text-amber-300',
         label: display.label,
         icon: <AlertTriangle className="h-3 w-3" />,
       };
     case 'suspected_hallucination':
       return {
-        bg: 'bg-red-100/90 dark:bg-red-950/80 text-red-700 dark:text-red-300 border border-red-200/80 dark:border-red-800/80',
+        bg: 'bg-red-100/90 dark:bg-red-950/80 text-red-800 dark:text-red-300 border border-red-200/80 dark:border-red-800/80',
         text: 'text-red-700 dark:text-red-300',
         label: display.label,
         icon: <XCircle className="h-3 w-3" />,
       };
     case 'resource':
       return {
-        bg: 'bg-violet-100/90 dark:bg-violet-950/80 text-violet-700 dark:text-violet-300 border border-violet-200/80 dark:border-violet-800/80',
+        bg: 'bg-violet-100/90 dark:bg-violet-950/80 text-violet-800 dark:text-violet-300 border border-violet-200/80 dark:border-violet-800/80',
         text: 'text-violet-700 dark:text-violet-300',
         label: display.label,
         icon: <Link2 className="h-3 w-3" />,
@@ -338,6 +745,17 @@ function getInlineStatusBadge(
   }
 }
 
+function formatCompactInlineChipLabel(citation: InlineCitation): string {
+  if (citation.primaryAuthorSurname && citation.citedYear) {
+    return `${citation.markerLabel} ${citation.primaryAuthorSurname} (${citation.citedYear})`;
+  }
+  const stripped = citation.raw
+    .replace(/^\s*(?:\[\s*\d+[a-z]?\s*\]|\([a-z]\))\s*/i, '')
+    .trim();
+  const shortText = stripped.length > 38 ? `${stripped.slice(0, 36).trim()}…` : stripped;
+  return `${citation.markerLabel} ${shortText}`;
+}
+
 function InlineCitationMarker({
   citation,
   onClick,
@@ -348,23 +766,125 @@ function InlineCitationMarker({
   const { i18n } = useTranslation();
   const lang: 'vi' | 'en' = i18n.language?.startsWith('vi') ? 'vi' : 'en';
   const status = getInlineStatusBadge(citation.label, lang);
-  const isFlaggedRed =
-    citation.label === 'suspected_hallucination' ||
-    citation.label === 'metadata_error';
 
   return (
     <button
+      type="button"
       onClick={onClick}
-      className={`inline-flex items-center gap-1 hover:opacity-85 transition-all text-xs font-mono font-semibold ${
-        isFlaggedRed
-          ? 'text-red-600 dark:text-red-400 underline decoration-red-500/70'
-          : `${status.text} underline`
-      }`}
+      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${status.bg} hover:opacity-90`}
       title={`${status.label}: ${citation.raw}`}
     >
-      <span className="max-w-[160px] truncate">{citation.raw}</span>
       <span className="shrink-0">{status.icon}</span>
+      <span className="max-w-[220px] truncate">{formatCompactInlineChipLabel(citation)}</span>
     </button>
+  );
+}
+
+function PdfLightboxModal({
+  previewUrl,
+  previewPage,
+  totalPages,
+  previewZoom,
+  onChangePage,
+  onToggleZoom,
+  onClose,
+  lang,
+}: {
+  previewUrl: string;
+  previewPage: number;
+  totalPages: number;
+  previewZoom: 100 | 150;
+  onChangePage: (nextPage: number) => void;
+  onToggleZoom: () => void;
+  onClose: () => void;
+  lang: 'vi' | 'en';
+}) {
+  const { t } = useTranslation();
+  const { dialogProps, titleId } = useModalA11y<HTMLDivElement>(true, onClose);
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[110] bg-slate-950/85 backdrop-blur-sm flex flex-col p-4"
+      onClick={onClose}
+    >
+      <div
+        {...dialogProps}
+        data-testid="pdf-lightbox-modal"
+        className="flex flex-col flex-1 min-h-0 outline-none"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 text-white pb-3">
+          <div className="flex items-center gap-2">
+            <h2 id={titleId} className="text-sm font-semibold">
+              {t('inspector.pageOf', {
+                current: previewPage,
+                total: totalPages,
+              })}
+            </h2>
+            <div className="flex items-center gap-1 ml-2">
+              <button
+                type="button"
+                disabled={previewPage <= 1}
+                onClick={() => onChangePage(Math.max(1, previewPage - 1))}
+                aria-label={t('inspector.prevPageAria')}
+                className="inline-flex items-center justify-center min-h-[40px] min-w-[40px] sm:min-h-[32px] sm:min-w-[32px] rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40 text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                disabled={previewPage >= totalPages}
+                onClick={() => onChangePage(Math.min(totalPages, previewPage + 1))}
+                aria-label={t('inspector.nextPageAria')}
+                className="inline-flex items-center justify-center min-h-[40px] min-w-[40px] sm:min-h-[32px] sm:min-w-[32px] rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40 text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={onToggleZoom}
+                aria-label={lang === 'vi' ? 'Thu phóng trang xem trước' : 'Toggle preview zoom'}
+                className="inline-flex items-center justify-center gap-1 min-h-[40px] sm:min-h-[32px] px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-mono font-semibold text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              >
+                {previewZoom === 100 ? (
+                  <ZoomIn className="h-3.5 w-3.5" />
+                ) : (
+                  <ZoomOut className="h-3.5 w-3.5" />
+                )}
+                <span>{previewZoom}%</span>
+              </button>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[32px] px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          >
+            <X className="h-4 w-4" />
+            <span>{lang === 'vi' ? 'Đóng' : 'Close'}</span>
+          </button>
+        </div>
+        <div
+          className="flex-1 overflow-auto flex items-start justify-center"
+          onClick={onClose}
+        >
+          <img
+            src={previewUrl}
+            alt={t('inspector.pageOf', {
+              current: previewPage,
+              total: totalPages,
+            })}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: previewZoom === 150 ? '135%' : '100%',
+              maxWidth: previewZoom === 150 ? 'none' : '56rem',
+            }}
+            className="h-auto rounded-xl bg-white shadow-2xl"
+          />
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -406,7 +926,7 @@ function CitationPopup({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             aria-label={t('inspector.closeModalAria')}
           >
             <X className="h-4 w-4" />
@@ -418,9 +938,9 @@ function CitationPopup({
             <div className="flex items-center gap-2.5">
               {status.icon}
               <div>
-                <h3 id={titleId} className={`text-sm font-semibold ${status.text}`}>
+                <h2 id={titleId} className={`text-sm font-semibold ${status.text}`}>
                   {t('inspector.citationDetail')}
-                </h3>
+                </h2>
                 <p className={`text-xs font-mono ${status.text} opacity-85`}>{status.label}</p>
               </div>
             </div>
@@ -741,6 +1261,7 @@ function CitationPopup({
               </Link>
             )}
             <button
+              type="button"
               onClick={onClose}
               className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer"
             >
@@ -750,7 +1271,7 @@ function CitationPopup({
         </div>
       </div>
     </div>,
-    document.body
+    document.body,
   );
 }
 
@@ -768,10 +1289,14 @@ export function DocumentInspectorWorkspace({
   const { t, i18n } = useTranslation();
   const lang: 'vi' | 'en' = i18n.language?.startsWith('vi') ? 'vi' : 'en';
   const isDocx = isDocxFilename(report.filename);
+
+  const [activeCitationId, setActiveCitationId] = useState<string | null>(null);
   const [selectedCitation, setSelectedCitation] = useState<InlineCitation | null>(null);
   const [selectedVerdict, setSelectedVerdict] = useState<Verdict | null>(null);
   const [filterLabel, setFilterLabel] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [docViewMode, setDocViewMode] = useState<'stream' | 'pdf'>('stream');
+  const [mobilePane, setMobilePane] = useState<'document' | 'citations'>('document');
   const [previewPage, setPreviewPage] = useState<number>(1);
   const [previewHighlight, setPreviewHighlight] = useState<string>('');
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -779,21 +1304,107 @@ export function DocumentInspectorWorkspace({
   const [previewZoom, setPreviewZoom] = useState<100 | 150>(100);
   const [lightboxOpen, setLightboxOpen] = useState<boolean>(false);
 
+  const streamItemNodesRef = useRef<Map<string, HTMLElement>>(new Map());
+  const listItemNodesRef = useRef<Map<string, HTMLElement>>(new Map());
+
   const numericId = essayId ? parseInt(essayId, 10) : report.essay_id;
+  const totalPages = Math.max(1, report.num_pages || 1);
   const { containerRef: viewModePillRef, pillStyle: viewModePill } =
     useSlidingPill<HTMLDivElement>(`${docViewMode}-${i18n.language}`);
 
-  const inlineCitations = buildInlineCitations(
-    report.verdicts,
-    report.extracted_citations,
-    report.references,
+  const inlineCitations = useMemo(
+    () =>
+      buildInlineCitations(
+        report.verdicts,
+        report.extracted_citations,
+        report.references,
+      ),
+    [report.verdicts, report.extracted_citations, report.references],
   );
 
+  const referenceStartPage = useMemo(() => {
+    const pages = (report.references ?? [])
+      .map((r) => r.page_num)
+      .filter((p): p is number => typeof p === 'number' && p > 0);
+    return pages.length > 0 ? Math.min(...pages) : undefined;
+  }, [report.references]);
+
   // Single-definition buckets: NEVER merge resource into verified (BUG-02)
-  const filteredCitations =
-    filterLabel === 'all'
-      ? inlineCitations
-      : inlineCitations.filter((c) => c.label === filterLabel);
+  const filteredCitations = useMemo(() => {
+    return inlineCitations.filter((c) => {
+      if (filterLabel !== 'all' && c.label !== filterLabel) return false;
+      if (searchQuery.trim()) {
+        const matchRaw = matchesVietnameseSearch(c.raw, searchQuery);
+        const matchContext = matchesVietnameseSearch(c.context, searchQuery);
+        const matchMarker = matchesVietnameseSearch(c.markerLabel, searchQuery);
+        const matchInText = matchesVietnameseSearch(c.inTextMarker, searchQuery);
+        if (!matchRaw && !matchContext && !matchMarker && !matchInText) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [inlineCitations, filterLabel, searchQuery]);
+
+  const activeCitation = useMemo(
+    () => inlineCitations.find((c) => c.id === activeCitationId) ?? null,
+    [inlineCitations, activeCitationId],
+  );
+
+  const resetKey = `${filterLabel}|${searchQuery}`;
+
+  const streamWindow = useWindowedList<HTMLDivElement>({
+    count: filteredCitations.length,
+    estimateItemHeight: 118,
+    overscan: 4,
+    fallbackViewportHeight: 540,
+    virtualizeThreshold: 24,
+    resetKey,
+  });
+
+  const listWindow = useWindowedList<HTMLDivElement>({
+    count: filteredCitations.length,
+    estimateItemHeight: 108,
+    overscan: 4,
+    fallbackViewportHeight: 540,
+    virtualizeThreshold: 24,
+    resetKey,
+  });
+
+  const syncStreamToCitation = useCallback(
+    (citationId: string, filteredIdx: number) => {
+      streamWindow.scrollToIndex(filteredIdx, 'smooth');
+      const node = streamItemNodesRef.current.get(citationId);
+      if (node && typeof node.scrollIntoView === 'function') {
+        node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    },
+    [streamWindow],
+  );
+
+  const syncListToCitation = useCallback(
+    (citationId: string, filteredIdx: number) => {
+      listWindow.scrollToIndex(filteredIdx, 'smooth');
+      const node = listItemNodesRef.current.get(citationId);
+      if (node && typeof node.scrollIntoView === 'function') {
+        node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    },
+    [listWindow],
+  );
+
+  const handleChangePreviewPage = useCallback(
+    (nextPage: number) => {
+      const clamped = Math.max(1, Math.min(totalPages, nextPage));
+      setPreviewPage(clamped);
+      if (activeCitation) {
+        setPreviewHighlight(
+          resolvePdfHighlightQuery(activeCitation, clamped, referenceStartPage),
+        );
+      }
+    },
+    [totalPages, activeCitation, referenceStartPage],
+  );
 
   useEffect(() => {
     if (selectedCitation) {
@@ -801,12 +1412,14 @@ export function DocumentInspectorWorkspace({
         (v) => v.citation_id === selectedCitation.id,
       );
       setSelectedVerdict(verdict || null);
-      if (selectedCitation.page && selectedCitation.page > 0) {
-        setPreviewPage(selectedCitation.page);
-      }
-      setPreviewHighlight(selectedCitation.raw || '');
+      setActiveCitationId(selectedCitation.id);
+      const targetPage = selectedCitation.page > 0 ? selectedCitation.page : 1;
+      setPreviewPage(targetPage);
+      setPreviewHighlight(
+        resolvePdfHighlightQuery(selectedCitation, targetPage, referenceStartPage),
+      );
     }
-  }, [selectedCitation, report]);
+  }, [selectedCitation, report, referenceStartPage]);
 
   useEffect(() => {
     if (docViewMode !== 'pdf' || !numericId || Number.isNaN(numericId)) return;
@@ -819,7 +1432,7 @@ export function DocumentInspectorWorkspace({
         if (active) {
           currentObjUrl = url;
           setPreviewUrl(url);
-        } else {
+        } else if (typeof window.URL?.revokeObjectURL === 'function') {
           window.URL.revokeObjectURL(url);
         }
       })
@@ -831,21 +1444,34 @@ export function DocumentInspectorWorkspace({
       });
     return () => {
       active = false;
-      if (currentObjUrl) {
+      if (currentObjUrl && typeof window.URL?.revokeObjectURL === 'function') {
         window.URL.revokeObjectURL(currentObjUrl);
       }
     };
   }, [docViewMode, numericId, previewPage, previewHighlight]);
 
-  const statusCounts = {
-    verified: inlineCitations.filter((c) => c.label === 'verified').length,
-    metadata_error: inlineCitations.filter((c) => c.label === 'metadata_error').length,
-    suspected_hallucination: inlineCitations.filter((c) => c.label === 'suspected_hallucination').length,
-    unresolved: inlineCitations.filter((c) => c.label === 'unresolved').length,
-    ...(inlineCitations.some((c) => c.label === 'resource')
-      ? { resource: inlineCitations.filter((c) => c.label === 'resource').length }
-      : {}),
-  };
+  const statusCounts = useMemo(
+    () => ({
+      verified: inlineCitations.filter((c) => c.label === 'verified').length,
+      metadata_error: inlineCitations.filter((c) => c.label === 'metadata_error').length,
+      suspected_hallucination: inlineCitations.filter(
+        (c) => c.label === 'suspected_hallucination',
+      ).length,
+      unresolved: inlineCitations.filter((c) => c.label === 'unresolved').length,
+      ...(inlineCitations.some((c) => c.label === 'resource')
+        ? { resource: inlineCitations.filter((c) => c.label === 'resource').length }
+        : {}),
+    }),
+    [inlineCitations],
+  );
+
+  const visibleStatusEntries = useMemo(
+    () =>
+      Object.entries(statusCounts).filter(
+        ([label, count]) => count > 0 || filterLabel === label,
+      ),
+    [statusCounts, filterLabel],
+  );
 
   const statusLabelByKey: Record<string, string> = {
     verified: getVerdictDisplay('verified', lang).label,
@@ -856,19 +1482,24 @@ export function DocumentInspectorWorkspace({
   };
 
   return (
-    <div className={embedded ? 'space-y-4' : 'space-y-6'}>
+    <div
+      className={`${embedded ? 'space-y-4' : 'space-y-6'} scroll-mt-16`}
+      style={{ scrollPaddingTop: '4rem' }}
+    >
       {!embedded && (
-        <div className={`grid grid-cols-2 ${'resource' in statusCounts ? 'sm:grid-cols-5' : 'sm:grid-cols-4'} gap-4`}>
+        <div
+          className={`grid grid-cols-2 ${'resource' in statusCounts ? 'sm:grid-cols-5' : 'sm:grid-cols-4'} gap-4`}
+        >
           <Card className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-sm">
             <div className="flex items-center justify-between mb-1.5">
               <div className="flex items-center gap-2">
                 <div className="w-3 h-1 rounded-full bg-emerald-500" />
-                <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
                   {statusLabelByKey.verified}
                 </span>
               </div>
             </div>
-            <p className="text-2xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+            <p className="text-2xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
               {statusCounts.verified}
             </p>
           </Card>
@@ -877,12 +1508,12 @@ export function DocumentInspectorWorkspace({
             <div className="flex items-center justify-between mb-1.5">
               <div className="flex items-center gap-2">
                 <div className="w-3 h-1 rounded-full bg-amber-500" />
-                <span className="text-xs font-medium text-amber-600 dark:text-amber-400">
+                <span className="text-xs font-medium text-amber-800 dark:text-amber-400">
                   {statusLabelByKey.metadata_error}
                 </span>
               </div>
             </div>
-            <p className="text-2xl font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400">
+            <p className="text-2xl font-bold font-mono tabular-nums text-amber-800 dark:text-amber-400">
               {statusCounts.metadata_error}
             </p>
           </Card>
@@ -891,12 +1522,12 @@ export function DocumentInspectorWorkspace({
             <div className="flex items-center justify-between mb-1.5">
               <div className="flex items-center gap-2">
                 <div className="w-3 h-1 rounded-full bg-red-500" />
-                <span className="text-xs font-medium text-red-600 dark:text-red-400">
+                <span className="text-xs font-medium text-red-700 dark:text-red-400">
                   {statusLabelByKey.suspected_hallucination}
                 </span>
               </div>
             </div>
-            <p className="text-2xl font-bold font-mono tabular-nums text-red-600 dark:text-red-400">
+            <p className="text-2xl font-bold font-mono tabular-nums text-red-700 dark:text-red-400">
               {statusCounts.suspected_hallucination}
             </p>
           </Card>
@@ -905,7 +1536,7 @@ export function DocumentInspectorWorkspace({
             <div className="flex items-center justify-between mb-1.5">
               <div className="flex items-center gap-2">
                 <div className="w-3 h-1 rounded-full bg-slate-400" />
-                <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
                   {statusLabelByKey.unresolved}
                 </span>
               </div>
@@ -920,12 +1551,12 @@ export function DocumentInspectorWorkspace({
               <div className="flex items-center justify-between mb-1.5">
                 <div className="flex items-center gap-2">
                   <div className="w-3 h-1 rounded-full bg-violet-500" />
-                  <span className="text-xs font-medium text-violet-600 dark:text-violet-400">
+                  <span className="text-xs font-medium text-violet-700 dark:text-violet-400">
                     {statusLabelByKey.resource}
                   </span>
                 </div>
               </div>
-              <p className="text-2xl font-bold font-mono tabular-nums text-violet-600 dark:text-violet-400">
+              <p className="text-2xl font-bold font-mono tabular-nums text-violet-700 dark:text-violet-400">
                 {statusCounts.resource}
               </p>
             </Card>
@@ -935,63 +1566,145 @@ export function DocumentInspectorWorkspace({
 
       {/* Main Document Context Container */}
       <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
-        {/* Top Filter Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-slate-50/90 dark:bg-slate-900/90 border-b border-slate-200/80 dark:border-slate-800">
-          <div className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300">
-            <BookOpen className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-            <span>
-              {embedded
-                ? t('inspector.summaryBar', {
-                    pages: report.num_pages,
-                    citations: inlineCitations.length,
-                  })
-                : lang === 'vi'
-                  ? 'Trích dẫn trong ngữ cảnh văn bản'
-                  : 'Inline Citations in Context'}
-            </span>
+        {/* Top Search & Filter Bar */}
+        <div className="flex flex-col gap-3 px-4 py-3 bg-slate-50/90 dark:bg-slate-900/90 border-b border-slate-200/80 dark:border-slate-800">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300">
+              <BookOpen className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              <span>
+                {embedded
+                  ? t('inspector.summaryBar', {
+                      pages: report.num_pages,
+                      citations: inlineCitations.length,
+                    })
+                  : lang === 'vi'
+                    ? 'Trích dẫn trong ngữ cảnh văn bản'
+                    : 'Inline Citations in Context'}
+              </span>
+            </div>
+
+            {/* Instant Search Input ([SUBPAGE-13]) */}
+            <div className="relative w-full sm:w-72">
+              <Search
+                className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                data-testid="inspector-search-input"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                aria-label={
+                  lang === 'vi'
+                    ? 'Tìm kiếm trích dẫn trong tài liệu'
+                    : 'Search citations in document'
+                }
+                placeholder={
+                  lang === 'vi'
+                    ? 'Tìm tác giả, đoạn văn, [#]...'
+                    : 'Search author, passage, [#]...'
+                }
+                className="w-full h-9 pl-8 pr-8 rounded-xl text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label={lang === 'vi' ? 'Xóa tìm kiếm' : 'Clear search'}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
           </div>
 
-          {/* Filter controls */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Filter className="h-3.5 w-3.5 text-slate-400 mr-1" />
-            <button
-              type="button"
-              onClick={() => setFilterLabel('all')}
-              className={`px-2.5 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
-                filterLabel === 'all'
-                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-sm'
-                  : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-slate-300'
-              }`}
-            >
-              {t('inspector.filterAll')} ({inlineCitations.length})
-            </button>
-            {Object.entries(statusCounts).map(([label, count]) => (
+          {/* Filter controls — hide 0-count chips consistently ([SUBPAGE-14]) */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Filter className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400 mr-1" aria-hidden="true" />
               <button
-                key={label}
                 type="button"
-                onClick={() => setFilterLabel(label)}
-                className={`px-2.5 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
-                  filterLabel === label
+                aria-pressed={filterLabel === 'all'}
+                onClick={() => setFilterLabel('all')}
+                className={`px-2.5 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                  filterLabel === 'all'
                     ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-sm'
-                    : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-slate-300'
+                    : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-slate-300'
                 }`}
               >
-                {statusLabelByKey[label] ?? label.replace(/_/g, ' ')} ({count})
+                {t('inspector.filterAll')} ({inlineCitations.length})
               </button>
-            ))}
+              {visibleStatusEntries.map(([label, count]) => (
+                <button
+                  key={label}
+                  type="button"
+                  aria-pressed={filterLabel === label}
+                  onClick={() => setFilterLabel(label)}
+                  className={`px-2.5 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                    filterLabel === label
+                      ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-sm'
+                      : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-slate-300'
+                  }`}
+                >
+                  {statusLabelByKey[label] ?? label.replace(/_/g, ' ')} ({count})
+                </button>
+              ))}
+            </div>
+
+            {/* Mobile (< lg) Clean 2-Segment Switcher — Document / Citations (no sticky mini-PDF strip, per #68) */}
+            <div
+              data-testid="inspector-mobile-switcher"
+              role="group"
+              aria-label={lang === 'vi' ? 'Chuyển khung xem trên di động' : 'Switch mobile pane'}
+              className="lg:hidden inline-flex items-center p-0.5 rounded-xl bg-slate-200/80 dark:bg-slate-800 border border-slate-300/80 dark:border-slate-700 w-full sm:w-auto"
+            >
+              <button
+                type="button"
+                data-testid="mobile-pane-document"
+                aria-pressed={mobilePane === 'document'}
+                onClick={() => setMobilePane('document')}
+                className={`flex-1 sm:flex-initial min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  mobilePane === 'document'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                {lang === 'vi' ? 'Tài liệu' : 'Document'}
+              </button>
+              <button
+                type="button"
+                data-testid="mobile-pane-citations"
+                aria-pressed={mobilePane === 'citations'}
+                onClick={() => setMobilePane('citations')}
+                className={`flex-1 sm:flex-initial min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  mobilePane === 'citations'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                {lang === 'vi'
+                  ? `Trích dẫn (${filteredCitations.length})`
+                  : `Citations (${filteredCitations.length})`}
+              </button>
+            </div>
           </div>
         </div>
 
         {/* Dual-Pane Document & Citation List View */}
         <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-slate-200/80 dark:divide-slate-800">
           {/* Document panel */}
-          <div className="citra-cq-doc-left lg:col-span-7 min-w-0 p-4 sm:p-6">
+          <div
+            className={`citra-cq-doc-left lg:col-span-7 min-w-0 p-4 sm:p-6 scroll-mt-16 ${
+              mobilePane === 'document' ? 'block' : 'hidden lg:block'
+            }`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3 pb-3 border-b border-slate-100 dark:border-slate-800/80">
               <div className="flex items-center gap-2">
                 <FileText className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                <h3 className="font-sans text-base font-semibold text-slate-900 dark:text-slate-100">
+                <h2 className="font-sans text-base font-semibold text-slate-900 dark:text-slate-100">
                   {t('inspector.documentView')}
-                </h3>
+                </h2>
               </div>
 
               <div className="flex items-center gap-2">
@@ -1016,13 +1729,14 @@ export function DocumentInspectorWorkspace({
                     type="button"
                     data-testid="toggle-stream-view"
                     data-pill-active={docViewMode === 'stream' ? 'true' : 'false'}
+                    aria-pressed={docViewMode === 'stream'}
                     onClick={() => setDocViewMode('stream')}
-                    className={`t-tab px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                    className={`t-tab px-2.5 py-1.5 sm:py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
                       docViewMode === 'stream'
                         ? viewModePill.ready
                           ? 'text-indigo-600 dark:text-indigo-400'
                           : 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-sm'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     {lang === 'vi' ? 'Đoạn văn trích dẫn' : 'In-Text Citations'}
@@ -1031,13 +1745,14 @@ export function DocumentInspectorWorkspace({
                     type="button"
                     data-testid="toggle-pdf-page-preview"
                     data-pill-active={docViewMode === 'pdf' ? 'true' : 'false'}
+                    aria-pressed={docViewMode === 'pdf'}
                     onClick={() => setDocViewMode('pdf')}
-                    className={`t-tab inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                    className={`t-tab inline-flex items-center gap-1 px-2.5 py-1.5 sm:py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
                       docViewMode === 'pdf'
                         ? viewModePill.ready
                           ? 'text-indigo-600 dark:text-indigo-400'
                           : 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-sm'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     <Eye className="h-3 w-3 text-indigo-500" />
@@ -1082,50 +1797,48 @@ export function DocumentInspectorWorkspace({
             >
               {docViewMode === 'pdf' ? (
                 <div className="space-y-3" data-testid="pdf-page-preview-pane">
-                  {/* Page Switcher, Zoom & Lightbox Controls + Responsive Highlight Hint */}
+                  {/* Page Switcher, Zoom & Lightbox Controls with Mobile Touch Targets ([RESP-09]) */}
                   <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5 sm:gap-2">
                       <button
                         type="button"
+                        data-testid="pdf-prev-page-btn"
                         disabled={previewPage <= 1}
-                        onClick={() => setPreviewPage((p) => Math.max(1, p - 1))}
-                        className="p-1 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 disabled:opacity-40 hover:border-indigo-400 transition-colors cursor-pointer"
+                        onClick={() => handleChangePreviewPage(previewPage - 1)}
+                        className="inline-flex items-center justify-center min-h-[40px] min-w-[40px] sm:min-h-[32px] sm:min-w-[32px] p-1 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 disabled:opacity-40 hover:border-indigo-400 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                         aria-label={t('inspector.prevPageAria')}
                       >
-                        <ChevronLeft className="h-3.5 w-3.5" />
+                        <ChevronLeft className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                       </button>
-                      <span className="text-xs font-mono font-semibold text-slate-700 dark:text-slate-200">
+                      <span className="text-xs font-mono font-semibold text-slate-700 dark:text-slate-200 px-1">
                         {t('inspector.pageOf', {
                           current: previewPage,
-                          total: Math.max(1, report.num_pages || 1),
+                          total: totalPages,
                         })}
                       </span>
                       <button
                         type="button"
-                        disabled={previewPage >= Math.max(1, report.num_pages || 1)}
-                        onClick={() =>
-                          setPreviewPage((p) =>
-                            Math.min(Math.max(1, report.num_pages || 1), p + 1),
-                          )
-                        }
-                        className="p-1 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 disabled:opacity-40 hover:border-indigo-400 transition-colors cursor-pointer"
+                        data-testid="pdf-next-page-btn"
+                        disabled={previewPage >= totalPages}
+                        onClick={() => handleChangePreviewPage(previewPage + 1)}
+                        className="inline-flex items-center justify-center min-h-[40px] min-w-[40px] sm:min-h-[32px] sm:min-w-[32px] p-1 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 disabled:opacity-40 hover:border-indigo-400 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                         aria-label={t('inspector.nextPageAria')}
                       >
-                        <ChevronRight className="h-3.5 w-3.5" />
+                        <ChevronRight className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                       </button>
 
-                      {/* Zoom Toggle 100% / 150% + Lightbox Fullscreen (BUG-45) */}
+                      {/* Zoom Toggle 100% / 150% + Lightbox Fullscreen */}
                       <button
                         type="button"
                         data-testid="pdf-zoom-toggle"
                         onClick={() => setPreviewZoom((z) => (z === 100 ? 150 : 100))}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-mono font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-indigo-400 transition-colors cursor-pointer"
+                        className="inline-flex items-center justify-center gap-1 min-h-[40px] min-w-[40px] sm:min-h-[32px] sm:min-w-[32px] px-2.5 sm:px-2 py-1 rounded-md text-[11px] font-mono font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-indigo-400 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                         title={lang === 'vi' ? 'Thu phóng trang xem trước' : 'Toggle preview zoom'}
                       >
                         {previewZoom === 100 ? (
-                          <ZoomIn className="h-3 w-3" />
+                          <ZoomIn className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                         ) : (
-                          <ZoomOut className="h-3 w-3" />
+                          <ZoomOut className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                         )}
                         <span>{previewZoom}%</span>
                       </button>
@@ -1134,10 +1847,10 @@ export function DocumentInspectorWorkspace({
                           type="button"
                           data-testid="pdf-lightbox-btn"
                           onClick={() => setLightboxOpen(true)}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-indigo-400 transition-colors cursor-pointer"
+                          className="inline-flex items-center justify-center gap-1 min-h-[40px] min-w-[40px] sm:min-h-[32px] sm:min-w-[32px] px-2.5 sm:px-2 py-1 rounded-md text-[11px] font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-indigo-400 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                           aria-label={lang === 'vi' ? 'Xem toàn màn hình' : 'Open fullscreen preview'}
                         >
-                          <Maximize2 className="h-3 w-3" />
+                          <Maximize2 className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                           <span className="hidden sm:inline">
                             {lang === 'vi' ? 'Phóng to' : 'Expand'}
                           </span>
@@ -1146,7 +1859,10 @@ export function DocumentInspectorWorkspace({
                     </div>
 
                     {previewHighlight ? (
-                      <div className="flex items-center gap-1.5 text-[11px] font-mono text-indigo-700 dark:text-indigo-300 bg-indigo-50/90 dark:bg-indigo-950/70 px-2.5 py-1 rounded-lg border border-indigo-200/80 dark:border-indigo-800 max-w-xs truncate">
+                      <div
+                        data-testid="pdf-active-highlight-banner"
+                        className="flex items-center gap-1.5 text-[11px] font-mono text-indigo-700 dark:text-indigo-300 bg-indigo-50/90 dark:bg-indigo-950/70 px-2.5 py-1 rounded-lg border border-indigo-200/80 dark:border-indigo-800 max-w-xs truncate"
+                      >
                         <Sparkles className="h-3 w-3 shrink-0 text-amber-500" />
                         <span className="truncate">
                           {t('inspector.highlightPrefix', { text: previewHighlight })}
@@ -1156,8 +1872,8 @@ export function DocumentInspectorWorkspace({
                       <span className="text-[11px] text-slate-500 dark:text-slate-400">
                         <span className="lg:hidden">
                           {lang === 'vi'
-                            ? 'Chọn trích dẫn bên dưới để đánh dấu trên trang'
-                            : 'Select a citation below to highlight on page'}
+                            ? 'Chuyển sang tab Trích dẫn để đánh dấu trên trang'
+                            : 'Switch to Citations to highlight on page'}
                         </span>
                         <span className="hidden lg:inline">
                           {lang === 'vi'
@@ -1184,7 +1900,7 @@ export function DocumentInspectorWorkspace({
                         src={previewUrl}
                         alt={t('inspector.pageOf', {
                           current: previewPage,
-                          total: Math.max(1, report.num_pages || 1),
+                          total: totalPages,
                         })}
                         data-testid="pdf-page-preview-img"
                         style={{
@@ -1200,131 +1916,134 @@ export function DocumentInspectorWorkspace({
                     )}
                   </div>
 
-                  {lightboxOpen && previewUrl && createPortal(
-                    <div
-                      data-testid="pdf-lightbox-modal"
-                      role="dialog"
-                      aria-modal="true"
-                      className="fixed inset-0 z-[110] bg-slate-950/85 backdrop-blur-sm flex flex-col p-4"
-                      onClick={() => setLightboxOpen(false)}
-                    >
-                      <div
-                        className="flex items-center justify-between text-white pb-3"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <span className="text-sm font-semibold">
-                          {t('inspector.pageOf', {
-                            current: previewPage,
-                            total: Math.max(1, report.num_pages || 1),
-                          })}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setLightboxOpen(false)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold cursor-pointer"
-                        >
-                          <X className="h-4 w-4" />
-                          <span>{lang === 'vi' ? 'Đóng' : 'Close'}</span>
-                        </button>
-                      </div>
-                      <div
-                        className="flex-1 overflow-auto flex items-start justify-center"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <img
-                          src={previewUrl}
-                          alt={t('inspector.pageOf', {
-                            current: previewPage,
-                            total: Math.max(1, report.num_pages || 1),
-                          })}
-                          className="max-w-4xl w-full h-auto rounded-xl bg-white shadow-2xl"
-                        />
-                      </div>
-                    </div>,
-                    document.body,
+                  {lightboxOpen && previewUrl && (
+                    <PdfLightboxModal
+                      previewUrl={previewUrl}
+                      previewPage={previewPage}
+                      totalPages={totalPages}
+                      previewZoom={previewZoom}
+                      onChangePage={handleChangePreviewPage}
+                      onToggleZoom={() => setPreviewZoom((z) => (z === 100 ? 150 : 100))}
+                      onClose={() => setLightboxOpen(false)}
+                      lang={lang}
+                    />
                   )}
                 </div>
               ) : (
                 <div className="prose prose-slate dark:prose-invert max-w-none">
-                  <div className="space-y-4 text-sm leading-relaxed max-h-[540px] overflow-y-auto pr-2">
+                  <div
+                    ref={streamWindow.containerRef}
+                    onScroll={streamWindow.handleScroll}
+                    data-testid="inspector-stream-list"
+                    data-virtualized={streamWindow.isVirtualized ? 'true' : 'false'}
+                    className="text-sm leading-relaxed max-h-[540px] overflow-y-auto pr-2"
+                  >
                     {filteredCitations.length === 0 ? (
                       <p className="text-slate-500 dark:text-slate-400 italic py-8 text-center text-xs">
                         {t('inspector.noCitationsMatchFilter')}
                       </p>
                     ) : (
-                      filteredCitations.map((citation) => {
-                        const isFlaggedRed =
-                          citation.label === 'suspected_hallucination' ||
-                          citation.label === 'metadata_error';
-                        const jumpToPageLabel =
-                          lang === 'vi'
-                            ? 'Nhấn để xem vị trí trích dẫn trên trang tài liệu'
-                            : 'Click to jump to this citation on the document page';
-                        return (
-                          <div
-                            key={citation.id}
-                            data-verdict-label={citation.label}
-                            className={`group relative rounded-xl p-3.5 border transition-colors ${
-                              selectedCitation?.id === citation.id
-                                ? 'bg-indigo-50/60 dark:bg-indigo-950/30 border-indigo-300 dark:border-indigo-700'
-                                : 'bg-slate-50/60 dark:bg-slate-800/30 border-slate-200/70 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
-                            }`}
-                          >
-                            <div className="flex items-start gap-3">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setPreviewPage(citation.page || 1);
-                                  setPreviewHighlight(citation.raw || '');
-                                  setDocViewMode('pdf');
-                                }}
-                                aria-label={jumpToPageLabel}
-                                title={embedded ? undefined : jumpToPageLabel}
-                                className={`text-[11px] font-semibold tabular-nums hover:underline shrink-0 pt-0.5 select-none cursor-pointer whitespace-nowrap ${
-                                  isFlaggedRed
-                                    ? 'text-red-600 dark:text-red-400'
-                                    : 'text-indigo-600 dark:text-indigo-400'
-                                }`}
-                              >
-                                {(() => {
-                                  const inner = citation.markerLabel.replace(/^\[|\]$/g, '');
-                                  return lang === 'vi'
-                                    ? `Trang ${citation.page} · #${inner}`
-                                    : `Page ${citation.page} · #${inner}`;
-                                })()}
-                              </button>
-                              <p className="flex-1 min-w-0 text-slate-700 dark:text-slate-300 font-serif leading-relaxed break-words [overflow-wrap:anywhere]">
-                                {citation.context ? (
-                                  <>
-                                    <ContextWithHighlight
-                                      context={citation.context}
-                                      marker={citation.raw}
-                                      markerLabel={citation.markerLabel}
-                                      label={citation.label}
-                                    />{' '}
+                      <div
+                        className="space-y-4"
+                        style={{
+                          paddingTop: streamWindow.topSpacerHeight,
+                          paddingBottom: streamWindow.bottomSpacerHeight,
+                        }}
+                      >
+                        {streamWindow.visibleIndices.map((idx) => {
+                          const citation = filteredCitations[idx];
+                          const isFlaggedRed =
+                            citation.label === 'suspected_hallucination' ||
+                            citation.label === 'metadata_error';
+                          const isActive = activeCitationId === citation.id;
+                          const jumpToPageLabel =
+                            lang === 'vi'
+                              ? 'Nhấn để xem vị trí trích dẫn trên trang tài liệu'
+                              : 'Click to jump to this citation on the document page';
+                          return (
+                            <div
+                              key={citation.id}
+                              ref={(el) => {
+                                if (el) streamItemNodesRef.current.set(citation.id, el);
+                                else streamItemNodesRef.current.delete(citation.id);
+                              }}
+                              data-testid={`stream-citation-card-${idx}`}
+                              data-verdict-label={citation.label}
+                              data-active={isActive ? 'true' : 'false'}
+                              className={`group relative rounded-xl p-3.5 border transition-colors ${
+                                isActive
+                                  ? 'bg-indigo-50/70 dark:bg-indigo-950/35 border-indigo-400 dark:border-indigo-600 ring-1 ring-indigo-400/40'
+                                  : 'bg-slate-50/60 dark:bg-slate-800/30 border-slate-200/70 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                              }`}
+                            >
+                              <div className="flex items-start gap-3">
+                                <button
+                                  type="button"
+                                  data-testid={`stream-jump-pdf-${idx}`}
+                                  onClick={() => {
+                                    const targetPage = citation.page || 1;
+                                    setActiveCitationId(citation.id);
+                                    setPreviewPage(targetPage);
+                                    setPreviewHighlight(
+                                      resolvePdfHighlightQuery(
+                                        citation,
+                                        targetPage,
+                                        referenceStartPage,
+                                      ),
+                                    );
+                                    setDocViewMode('pdf');
+                                    syncListToCitation(citation.id, idx);
+                                  }}
+                                  aria-label={jumpToPageLabel}
+                                  title={embedded ? undefined : jumpToPageLabel}
+                                  className={`text-[11px] font-semibold tabular-nums hover:underline shrink-0 pt-0.5 select-none cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded ${
+                                    isFlaggedRed
+                                      ? 'text-red-700 dark:text-red-400'
+                                      : 'text-indigo-700 dark:text-indigo-400'
+                                  }`}
+                                >
+                                  {(() => {
+                                    const inner = citation.markerLabel.replace(/^\[|\]$/g, '');
+                                    return lang === 'vi'
+                                      ? `Trang ${citation.page} · #${inner}`
+                                      : `Page ${citation.page} · #${inner}`;
+                                  })()}
+                                </button>
+                                <div className="flex-1 min-w-0 space-y-2">
+                                  <p className="m-0 text-slate-700 dark:text-slate-300 font-serif leading-relaxed break-words [overflow-wrap:anywhere]">
+                                    {citation.context ? (
+                                      <ContextWithHighlight
+                                        context={citation.context}
+                                        citation={citation}
+                                        onClickHighlight={() => {
+                                          setActiveCitationId(citation.id);
+                                          syncListToCitation(citation.id, idx);
+                                        }}
+                                      />
+                                    ) : (
+                                      <span className="text-slate-500 dark:text-slate-400 italic font-sans text-xs">
+                                        {lang === 'vi'
+                                          ? 'Chưa tìm thấy câu văn chứa trích dẫn này trong phần nội dung.'
+                                          : 'No surrounding sentence found in the body text.'}
+                                      </span>
+                                    )}
+                                  </p>
+                                  <div className="flex items-center gap-2 flex-wrap">
                                     <InlineCitationMarker
                                       citation={citation}
-                                      onClick={() => setSelectedCitation(citation)}
+                                      onClick={() => {
+                                        setActiveCitationId(citation.id);
+                                        setSelectedCitation(citation);
+                                        syncListToCitation(citation.id, idx);
+                                      }}
                                     />
-                                  </>
-                                ) : (
-                                  <>
-                                    <span className="text-slate-500 dark:text-slate-400 italic font-sans text-xs">
-                                      {lang === 'vi'
-                                        ? 'Chưa tìm thấy câu văn chứa trích dẫn này trong phần nội dung.'
-                                        : 'No surrounding sentence found in the body text.'}
-                                    </span>{' '}
-                                    <InlineCitationMarker
-                                      citation={citation}
-                                      onClick={() => setSelectedCitation(citation)}
-                                    />
-                                  </>
-                                )}
-                              </p>
+                                  </div>
+                                </div>
+                              </div>
                             </div>
-                          </div>
-                        );
-                      })
+                          );
+                        })}
+                      </div>
                     )}
                   </div>
                 </div>
@@ -1333,116 +2052,157 @@ export function DocumentInspectorWorkspace({
           </div>
 
           {/* Citation list panel */}
-          <div className="citra-cq-doc-right lg:col-span-5 min-w-0 p-4 sm:p-6 bg-slate-50/30 dark:bg-slate-900/40">
+          <div
+            className={`citra-cq-doc-right lg:col-span-5 min-w-0 p-4 sm:p-6 bg-slate-50/30 dark:bg-slate-900/40 scroll-mt-16 ${
+              mobilePane === 'citations' ? 'block' : 'hidden lg:block'
+            }`}
+          >
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-100 dark:border-slate-800/80">
               <div className="flex items-center gap-2">
                 <Quote className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                <h3 className="font-sans text-base font-semibold text-slate-900 dark:text-slate-100">
+                <h2 className="font-sans text-base font-semibold text-slate-900 dark:text-slate-100">
                   {t('inspector.citationList')}
-                </h3>
+                </h2>
               </div>
-              <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+              <span className="text-xs font-mono text-slate-600 dark:text-slate-400">
                 {t('inspector.citationsCount', { count: filteredCitations.length })}
               </span>
             </div>
 
-            <div className="space-y-2.5 max-h-[540px] overflow-y-auto pr-1">
-              {filteredCitations.map((citation, index) => {
-                const status = getInlineStatusBadge(citation.label, lang);
-                const isFlaggedRed =
-                  citation.label === 'suspected_hallucination' ||
-                  citation.label === 'metadata_error';
-                const isSelected =
-                  selectedCitation?.id === citation.id ||
-                  (docViewMode === 'pdf' && previewHighlight === citation.raw);
-                return (
-                  <button
-                    key={citation.id}
-                    type="button"
-                    data-testid={`page-citation-item-${index}`}
-                    data-verdict-label={citation.label}
-                    onClick={() => {
-                      setPreviewPage(citation.page || 1);
-                      setPreviewHighlight(citation.raw || '');
-                      if (docViewMode !== 'pdf') {
-                        setSelectedCitation(citation);
-                      }
-                    }}
-                    className={`w-full text-left p-3.5 rounded-xl border transition-all cursor-pointer ${
-                      isSelected
-                        ? 'bg-indigo-50/90 dark:bg-indigo-950/60 border-indigo-300 dark:border-indigo-700 shadow-sm'
-                        : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-700'
-                    }`}
-                  >
-                    <div className="flex items-start gap-3">
-                      <span
-                        className={`text-xs font-mono font-bold shrink-0 pt-0.5 ${
-                          isFlaggedRed
-                            ? 'text-red-600 dark:text-red-400'
-                            : 'text-slate-400 dark:text-slate-500'
+            <div
+              ref={listWindow.containerRef}
+              onScroll={listWindow.handleScroll}
+              data-testid="inspector-citation-list"
+              data-virtualized={listWindow.isVirtualized ? 'true' : 'false'}
+              className="max-h-[540px] overflow-y-auto pr-1"
+            >
+              {filteredCitations.length === 0 ? (
+                <p className="text-slate-500 dark:text-slate-400 italic py-8 text-center text-xs">
+                  {t('inspector.noCitationsMatchFilter')}
+                </p>
+              ) : (
+                <div
+                  className="space-y-2.5"
+                  style={{
+                    paddingTop: listWindow.topSpacerHeight,
+                    paddingBottom: listWindow.bottomSpacerHeight,
+                  }}
+                >
+                  {listWindow.visibleIndices.map((index) => {
+                    const citation = filteredCitations[index];
+                    const status = getInlineStatusBadge(citation.label, lang);
+                    const isFlaggedRed =
+                      citation.label === 'suspected_hallucination' ||
+                      citation.label === 'metadata_error';
+                    const isSelected =
+                      activeCitationId === citation.id ||
+                      selectedCitation?.id === citation.id;
+                    return (
+                      <button
+                        key={citation.id}
+                        ref={(el) => {
+                          if (el) listItemNodesRef.current.set(citation.id, el);
+                          else listItemNodesRef.current.delete(citation.id);
+                        }}
+                        type="button"
+                        data-testid={`page-citation-item-${index}`}
+                        data-verdict-label={citation.label}
+                        data-selected={isSelected ? 'true' : 'false'}
+                        onClick={() => {
+                          const targetPage = citation.page || 1;
+                          setActiveCitationId(citation.id);
+                          setPreviewPage(targetPage);
+                          setPreviewHighlight(
+                            resolvePdfHighlightQuery(
+                              citation,
+                              targetPage,
+                              referenceStartPage,
+                            ),
+                          );
+                          if (docViewMode === 'pdf') {
+                            setMobilePane('document');
+                          } else {
+                            syncStreamToCitation(citation.id, index);
+                            setSelectedCitation(citation);
+                          }
+                        }}
+                        className={`w-full text-left p-3.5 rounded-xl border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                          isSelected
+                            ? 'bg-indigo-50/90 dark:bg-indigo-950/60 border-indigo-400 dark:border-indigo-600 shadow-sm'
+                            : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-700'
                         }`}
                       >
-                        {citation.markerLabel}
-                      </span>
-                      <div className="flex-1 min-w-0">
-                        <p
-                          className={`text-sm font-serif line-clamp-2 break-words [overflow-wrap:anywhere] ${
-                            isFlaggedRed
-                              ? 'text-red-600 dark:text-red-400 font-medium'
-                              : 'text-slate-800 dark:text-slate-200'
-                          }`}
-                        >
-                          {citation.raw
-                            .replace(/^\s*\[\s*\d+[a-z]?\s*\]\s*/i, '')
-                            .replace(/^\s*\([a-z]\)\s*/i, '')}
-                        </p>
-                        <div className="flex items-center gap-2 mt-2 flex-wrap">
+                        <div className="flex items-start gap-3">
                           <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium ${status.bg}`}
+                            className={`text-xs font-mono font-bold shrink-0 pt-0.5 ${
+                              isFlaggedRed
+                                ? 'text-red-700 dark:text-red-400'
+                                : 'text-slate-500 dark:text-slate-400'
+                            }`}
                           >
-                            {status.icon}
-                            {status.label}
+                            {citation.markerLabel}
                           </span>
-                          <MappingStatusBadge
-                            status={citation.mapping_status}
-                            size="sm"
-                          />
-                          {citation.isCrossLingual && (
-                            <span
-                              data-testid={`inspector-list-cross-lingual-${index}`}
-                              className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-teal-50 dark:bg-teal-950/70 text-teal-800 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800"
+                          <div className="flex-1 min-w-0">
+                            <p
+                              className={`text-sm font-serif line-clamp-2 break-words [overflow-wrap:anywhere] ${
+                                isFlaggedRed
+                                  ? 'text-red-700 dark:text-red-400 font-medium'
+                                  : 'text-slate-800 dark:text-slate-200'
+                              }`}
                             >
-                              {lang === 'vi' ? 'Khớp bản gốc tiếng Anh' : 'VI ↔ EN Match'}
-                              {citation.crossLingualSim && citation.crossLingualSim > 0
-                                ? ` · ${Math.round(citation.crossLingualSim * 100)}%`
-                                : ''}
-                            </span>
-                          )}
-                          {citation.alignmentScore !== undefined &&
-                            citation.alignmentScore > 0 && (
+                              {citation.raw
+                                .replace(/^\s*\[\s*\d+[a-z]?\s*\]\s*/i, '')
+                                .replace(/^\s*\([a-z]\)\s*/i, '')}
+                            </p>
+                            <div className="flex items-center gap-2 mt-2 flex-wrap">
                               <span
-                                title={
-                                  lang === 'vi'
-                                    ? 'Mức độ liên quan giữa câu trích dẫn trong bài và nội dung bài gốc'
-                                    : 'How closely the cited sentence matches the original source content'
-                                }
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800"
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium ${status.bg}`}
                               >
-                                <FileText className="h-2.5 w-2.5 shrink-0" />
-                                {lang === 'vi'
-                                  ? `Liên quan ngữ cảnh: ${Math.round(citation.alignmentScore * 100)}%`
-                                  : `Context match: ${Math.round(citation.alignmentScore * 100)}%`}
-                                {citation.citationIntent
-                                  ? ` · ${formatIntentLabel(citation.citationIntent, lang)}`
-                                  : ''}
+                                {status.icon}
+                                {status.label}
                               </span>
-                            )}
+                              <MappingStatusBadge
+                                status={citation.mapping_status}
+                                size="sm"
+                              />
+                              {citation.isCrossLingual && (
+                                <span
+                                  data-testid={`inspector-list-cross-lingual-${index}`}
+                                  className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-teal-50 dark:bg-teal-950/70 text-teal-800 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800"
+                                >
+                                  {lang === 'vi' ? 'Khớp bản gốc tiếng Anh' : 'VI ↔ EN Match'}
+                                  {citation.crossLingualSim && citation.crossLingualSim > 0
+                                    ? ` · ${Math.round(citation.crossLingualSim * 100)}%`
+                                    : ''}
+                                </span>
+                              )}
+                              {citation.alignmentScore !== undefined &&
+                                citation.alignmentScore > 0 && (
+                                  <span
+                                    title={
+                                      lang === 'vi'
+                                        ? 'Mức độ liên quan giữa câu trích dẫn trong bài và nội dung bài gốc'
+                                        : 'How closely the cited sentence matches the original source content'
+                                    }
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800"
+                                  >
+                                    <FileText className="h-2.5 w-2.5 shrink-0" />
+                                    {lang === 'vi'
+                                      ? `Liên quan ngữ cảnh: ${Math.round(citation.alignmentScore * 100)}%`
+                                      : `Context match: ${Math.round(citation.alignmentScore * 100)}%`}
+                                    {citation.citationIntent
+                                      ? ` · ${formatIntentLabel(citation.citationIntent, lang)}`
+                                      : ''}
+                                  </span>
+                                )}
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -1488,7 +2248,7 @@ export function DocumentInspectorPage() {
       >
         <div className="flex items-start gap-4">
           <div className="h-12 w-12 rounded-2xl bg-amber-50 dark:bg-amber-950/70 border border-amber-200 dark:border-amber-800 flex items-center justify-center shrink-0">
-            <AlertCircle className="h-6 w-6 text-amber-600 dark:text-amber-400" />
+            <AlertCircle className="h-6 w-6 text-amber-700 dark:text-amber-400" />
           </div>
           <div className="space-y-3 flex-1 min-w-0">
             <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
@@ -1500,7 +2260,7 @@ export function DocumentInspectorPage() {
             <div className="pt-1">
               <Link
                 to="/history"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white transition-colors"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-primary hover:bg-primary/90 text-primary-foreground transition-colors"
               >
                 <ArrowLeft className="h-4 w-4" />
                 {isVi ? 'Về lịch sử báo cáo' : 'Back to History'}
@@ -1566,7 +2326,7 @@ export function DocumentInspectorPage() {
               data-testid="ocr-recovery-diagnostic-pill"
               className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium bg-emerald-50/90 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200"
             >
-              <CheckCircle className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <CheckCircle className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
               <span>
                 {isVi
                   ? `Đã tự động nhận diện chữ từ trang ảnh chụp (trang ${report.document_diagnostics!.ocr_pages_recovered!.join(', ')})`
@@ -1580,7 +2340,7 @@ export function DocumentInspectorPage() {
       {/* Shared Multi-Tab Diagnostic Navigation + Compact Score (BUG-19) */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <EssayActionBar essayId={id ?? ''} filename={report.filename} />
-        <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-500 dark:text-slate-400">
+        <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-600 dark:text-slate-400">
           {report.cis && (
             <span
               data-testid="inspector-cis-pill"
