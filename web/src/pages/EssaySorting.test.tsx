@@ -195,7 +195,6 @@ describe('DashboardPage & HistoryPage document sorting', () => {
     const nameColBtn = screen.getByTestId('dashboard-sort-col-name');
     const cisColBtn = screen.getByTestId('dashboard-sort-col-cis');
     const dateColBtn = screen.getByTestId('dashboard-sort-col-date');
-    const pagesColBtn = screen.getByTestId('dashboard-sort-col-pages');
 
     expect(dateColBtn.closest('th')?.getAttribute('aria-sort')).toBe('descending');
     expect(nameColBtn.closest('th')?.getAttribute('aria-sort')).toBe('none');
@@ -225,10 +224,14 @@ describe('DashboardPage & HistoryPage document sorting', () => {
     expect(cisColBtn.closest('th')?.getAttribute('aria-sort')).toBe('ascending');
     expect(getDashboardRowFilenames(container)[0]).toBe('096_uit_vnuhcm_Capstone.pdf');
 
-    // Click PAGES header -> pages_desc
-    fireEvent.click(pagesColBtn);
-    expect(sortSelect.value).toBe('pages_desc');
-    expect(pagesColBtn.closest('th')?.getAttribute('aria-sort')).toBe('descending');
+    // Click UPLOADED header -> date_desc, click again -> date_asc
+    fireEvent.click(dateColBtn);
+    expect(sortSelect.value).toBe('date_desc');
+    expect(dateColBtn.closest('th')?.getAttribute('aria-sort')).toBe('descending');
+    expect(getDashboardRowFilenames(container)[0]).toBe('VietDepression_PLOS_ONE.pdf');
+    fireEvent.click(dateColBtn);
+    expect(sortSelect.value).toBe('date_asc');
+    expect(dateColBtn.closest('th')?.getAttribute('aria-sort')).toBe('ascending');
     expect(getDashboardRowFilenames(container)[0]).toBe('TranThanhPhuoc_523H0002.pdf');
   });
 
@@ -250,7 +253,7 @@ describe('DashboardPage & HistoryPage document sorting', () => {
 
     const sortSelect = screen.getByTestId('essay-sort-select') as HTMLSelectElement;
     expect(sortSelect.textContent).toContain('Mới nhất');
-    expect(sortSelect.textContent).toContain('Điểm CIS');
+    expect(sortSelect.textContent).toContain('Điểm trích dẫn');
     expect(sortSelect.textContent).not.toContain('dashboard.sort');
 
     // Sort by CIS Low -> High on HistoryPage
