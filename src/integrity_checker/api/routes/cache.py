@@ -7,11 +7,12 @@ clients still call ``/api/cache/stats``.  Expose the existing SQLAlchemy
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
 from integrity_checker.api.deps import get_db, require_admin
+from integrity_checker.api.routes.auth import is_demo_admin_restricted
 from integrity_checker.database.local_db import clear_local_query_cache
 from integrity_checker.db.models import User
 from integrity_checker.db.repository import Repository
@@ -75,6 +76,12 @@ def clear_cache(
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> CacheClearResponse:
+    if is_demo_admin_restricted(admin):
+        raise HTTPException(
+            status_code=403,
+            detail="DEMO_ACTION_RESTRICTED: Clearing system caches is disabled for the public demo admin account.",
+        )
+
     from integrity_checker.api import deps
     from integrity_checker.api.routes import essays
     from integrity_checker.retrieval import persistent_cache as persistent_cache_mod

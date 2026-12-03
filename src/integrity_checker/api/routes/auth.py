@@ -336,6 +336,53 @@ def _extract_client_ip(http_request: Request | None) -> str:
     return "unknown"
 
 
+def resolve_rate_limit_key(
+    prefix: str,
+    http_request: Request | None,
+    user: User | None = None,
+) -> str:
+    """Resolve a campus-NAT-safe rate limit key: prefer authenticated ``user:<id>`` over client IP.
+
+    Prevents 40 students/reviewers behind one shared university NAT IP from colliding on a
+    single IP rate-limit bucket while keeping anonymous traffic IP-keyed.
+    """
+    if user is not None and getattr(user, "id", None) is not None:
+        return f"{prefix}:user:{user.id}"
+
+    if http_request is not None and hasattr(http_request, "headers"):
+        raw_auth = (http_request.headers.get("authorization") or "").strip()
+        if raw_auth.startswith("Bearer "):
+            candidate_tok = raw_auth[7:].strip()
+            if candidate_tok and not candidate_tok.startswith(("citra_live_", "sha256:")):
+                try:
+                    settings = get_settings()
+                    claims = jwt.decode(
+                        candidate_tok,
+                        settings.auth.jwt_secret,
+                        algorithms=["HS256"],
+                    )
+                    sub = str(claims.get("sub") or "").strip()
+                    if sub:
+                        return f"{prefix}:user:{sub}"
+                except jwt.InvalidTokenError:
+                    pass
+
+    return f"{prefix}:ip:{_extract_client_ip(http_request)}"
+
+
+def is_demo_admin_restricted(user: User | None) -> bool:
+    """Return True when DEMO_USERS_ENABLED is explicitly active and caller is the demo admin account."""
+    if user is None:
+        return False
+    raw_flag = os.getenv("DEMO_USERS_ENABLED", "").strip().lower()
+    if raw_flag not in ("true", "1", "yes"):
+        return False
+    if not _is_demo_enabled():
+        return False
+    email = (getattr(user, "email", None) or "").strip().lower()
+    return email == HARDCODED_USER_EMAILS["admin"]
+
+
 def _is_demo_enabled() -> bool:
     """Check if demo users (admin/teacher/user) are enabled at runtime.
 
@@ -419,6 +466,16 @@ class GoogleLoginRequest(BaseModel):
 class GoogleConfigResponse(BaseModel):
     enabled: bool
     client_id: str | None = None
+
+
+class PublicAuthConfigResponse(BaseModel):
+    demo_mode: bool
+    google_enabled: bool
+    google_client_id: str | None = None
+
+
+class DemoStatusResponse(BaseModel):
+    demo_mode: bool
 
 
 class LoginResponse(BaseModel):
@@ -980,6 +1037,23 @@ def get_google_auth_config():
         enabled=bool(client_id),
         client_id=client_id or None,
     )
+
+
+@router.get("/config", response_model=PublicAuthConfigResponse)
+def get_public_auth_config():
+    """Return public auth configuration including Public Demo mode and Google OAuth flags."""
+    client_id, _ = _get_google_client_config()
+    return PublicAuthConfigResponse(
+        demo_mode=_is_demo_enabled(),
+        google_enabled=bool(client_id),
+        google_client_id=client_id or None,
+    )
+
+
+@router.get("/demo-status", response_model=DemoStatusResponse)
+def get_demo_status():
+    """Return whether public demo accounts are enabled on this deployment."""
+    return DemoStatusResponse(demo_mode=_is_demo_enabled())
 
 
 @router.post("/google", response_model=LoginResponse)

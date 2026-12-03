@@ -18,7 +18,7 @@ router = APIRouter()
 @router.get("/report")
 def get_system_report(
     limit: Annotated[int, Query(ge=1, le=2000)] = 500,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):

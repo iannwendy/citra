@@ -18,6 +18,7 @@ from fastapi import (
     File,
     Header,
     HTTPException,
+    Path,
     Query,
     Request,
     UploadFile,
@@ -58,6 +59,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 _sensitive_user_action_limiter = _SlidingWindowRateLimiter(max_attempts=10, window_seconds=60.0)
+_api_key_create_limiter = _SlidingWindowRateLimiter(max_attempts=30, window_seconds=60.0)
+_PositiveInt32Path = Annotated[int, Path(ge=1, le=2_147_483_647)]
 
 
 # ---------- Schemas ----------
@@ -216,7 +219,7 @@ def _to_response(user: User) -> UserResponse:
 @router.get("", response_model=list[UserResponse])
 def list_users(
     limit: Annotated[int, Query(ge=1, le=500)] = 200,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
     admin: User = Depends(require_admin),
     db=Depends(get_db),
 ):
@@ -305,7 +308,7 @@ def create_user(
 
 @router.put("/{user_id}", response_model=UserResponse)
 def update_user(
-    user_id: int,
+    user_id: _PositiveInt32Path,
     request: UserUpdate,
     admin: User = Depends(require_admin),
     db=Depends(get_db),
@@ -481,7 +484,7 @@ def delete_my_account(
 
 @router.delete("/{user_id}", response_model=MessageResponse)
 def delete_user(
-    user_id: int,
+    user_id: _PositiveInt32Path,
     admin: User = Depends(require_admin),
     db=Depends(get_db),
 ):
@@ -721,7 +724,19 @@ async def upload_my_avatar(
     try:
         avatar_url = await asyncio.to_thread(_validate_and_save)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        logger.warning("Avatar upload validation failed for user %s: %s", current_user.id, exc)
+        msg_lower = str(exc).lower()
+        if "empty" in msg_lower:
+            safe_detail = "Avatar file cannot be empty."
+        elif "too large" in msg_lower or "max size" in msg_lower:
+            safe_detail = f"Avatar file too large. Max size is {MAX_BYTES} bytes (2MB)."
+        elif "does not match" in msg_lower:
+            safe_detail = "Invalid avatar image: file content does not match declared image type."
+        elif "unsupported" in msg_lower or "type" in msg_lower or "mime" in msg_lower:
+            safe_detail = "Unsupported avatar file type. Allowed types: JPEG, PNG, WEBP."
+        else:
+            safe_detail = "Invalid or corrupted avatar image file."
+        raise HTTPException(status_code=400, detail=safe_detail) from exc
 
     repo = Repository(db)
     user = repo.update_user(current_user.id, avatar_path=avatar_url)
@@ -813,6 +828,7 @@ def send_my_password_setup_email(
     db=Depends(get_db),
 ):
     """Send a password setup / reset link to the current authenticated user's email address."""
+    _sensitive_user_action_limiter.hit(f"pw_setup_email:{current_user.id}")
     if not current_user.email:
         raise HTTPException(
             status_code=400,
@@ -900,6 +916,7 @@ def create_my_api_key(
     db=Depends(get_db),
 ) -> dict:
     """Create a personal API key (`citra_live_...`). Requires Pro, Ultra, Teacher, or Admin."""
+    _api_key_create_limiter.hit(f"api_key_create:{current_user.id}")
     sub = get_user_subscription_summary(current_user)
     effective_tier = str(sub.get("plan_tier") or "basic").lower()
     if current_user.role not in ("admin", "teacher") and effective_tier not in ("pro", "ultra"):
@@ -946,7 +963,7 @@ def create_my_api_key(
 
 @router.delete("/me/api-keys/{key_id}")
 def revoke_my_api_key(
-    key_id: int,
+    key_id: _PositiveInt32Path,
     current_user: User = Depends(get_current_user),
     db=Depends(get_db),
 ) -> dict:

@@ -15,7 +15,7 @@ router = APIRouter()
 @router.get("/log")
 def list_audit(
     limit: int = Query(50, ge=1, le=500),
-    offset: int = Query(0, ge=0),
+    offset: int = Query(0, ge=0, le=100_000),
     user: str | None = Query(None),
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
@@ -99,7 +99,7 @@ def get_audit_stats(
 @router.get("/security-events")
 def list_security_events(
     limit: int = Query(50, ge=1, le=500),
-    offset: int = Query(0, ge=0),
+    offset: int = Query(0, ge=0, le=100_000),
     event_type: str | None = Query(None, max_length=80),
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),

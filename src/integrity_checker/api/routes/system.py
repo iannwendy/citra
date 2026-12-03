@@ -38,6 +38,17 @@ def get_system_health(
     total_users = sum(role_counts.values())
     total_essays = int(db.query(func.count(EssayRecord.id)).scalar() or 0)
 
+    job_status_counts: dict[str, int] = {}
+    for jstatus, cnt in (
+        db.query(EssayRecord.job_status, func.count(EssayRecord.id))
+        .group_by(EssayRecord.job_status)
+        .all()
+    ):
+        if jstatus:
+            job_status_counts[str(jstatus).strip().lower()] = int(cnt or 0)
+    active_jobs = job_status_counts.get("processing", 0)
+    queued_jobs = job_status_counts.get("queued", 0)
+
     label_counts: dict[str, int] = {}
     for label, cnt in (
         db.query(VerdictRecord.label, func.count(VerdictRecord.id))
@@ -88,6 +99,8 @@ def get_system_health(
         "services": services,
         "parser_mode": grobid_health.parser_mode,
         "grobid_available": grobid_health.available,
+        "active_jobs": active_jobs,
+        "queued_jobs": queued_jobs,
         "totals": {
             "users": total_users,
             "admins": role_counts.get("admin", 0),

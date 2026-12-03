@@ -12,10 +12,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from integrity_checker.api.routes import (
@@ -43,6 +46,7 @@ from integrity_checker.db.session import init_db
 from integrity_checker.logging import (
     configure_logging,
     get_logger,
+    get_request_id,
     reset_request_id,
     set_request_id,
 )
@@ -50,6 +54,7 @@ from integrity_checker.logging import (
 logger = get_logger(__name__)
 
 _SAFE_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
+_ERROR_CODE_PREFIX_RE = re.compile(r"^([A-Z][A-Z0-9_]{2,63}):\s+")
 
 
 class SSEPassthroughGZipMiddleware:
@@ -113,6 +118,7 @@ class RequestIdMiddleware:
 
         req_id = self._resolve_request_id(scope)
         req_id_bytes = req_id.encode("ascii")
+        scope.setdefault("state", {})["request_id"] = req_id
         token = set_request_id(req_id)
 
         async def _send_with_request_id(message: Message) -> None:
@@ -139,6 +145,7 @@ class SecurityHeadersMiddleware:
         (b"referrer-policy", b"strict-origin-when-cross-origin"),
         (b"permissions-policy", b"camera=(), microphone=(), geolocation=()"),
         (b"cross-origin-resource-policy", b"same-site"),
+        (b"cross-origin-opener-policy", b"same-origin-allow-popups"),
     )
 
     def __init__(self, app: ASGIApp) -> None:
@@ -150,6 +157,7 @@ class SecurityHeadersMiddleware:
             return
 
         path = scope.get("path", "")
+        is_api_path = isinstance(path, str) and (path.startswith("/api/") or path == "/api")
         is_avatar_path = isinstance(path, str) and path.startswith("/api/avatars")
 
         async def _send_with_headers(message: Message) -> None:
@@ -159,6 +167,8 @@ class SecurityHeadersMiddleware:
                 for key_bytes, val_bytes in self._DEFAULT_HEADERS:
                     if key_bytes not in existing:
                         raw_headers.append((key_bytes, val_bytes))
+                if is_api_path and b"cache-control" not in existing:
+                    raw_headers.append((b"cache-control", b"no-store"))
                 if is_avatar_path and b"content-security-policy" not in existing:
                     raw_headers.append(
                         (b"content-security-policy", b"default-src 'none'; sandbox")
@@ -277,6 +287,54 @@ def _configured_uvicorn_workers() -> int:
     return workers
 
 
+def _current_request_id() -> str | None:
+    req_id = get_request_id()
+    if not req_id or req_id == "-":
+        return None
+    return req_id
+
+
+def _sanitize_validation_errors(errors: Any) -> list[dict[str, Any]]:
+    """Strip raw ``input`` payloads from FastAPI/Pydantic 422 validation errors (SEC-10/API-01)."""
+    sanitized: list[dict[str, Any]] = []
+    for err in errors or ():
+        if not isinstance(err, dict):
+            continue
+        item: dict[str, Any] = {}
+        for key, val in err.items():
+            if key == "input":
+                continue
+            if key == "ctx" and isinstance(val, dict):
+                item["ctx"] = {
+                    str(ck): (
+                        cv
+                        if isinstance(cv, (str, int, float, bool)) or cv is None
+                        else str(cv)
+                    )
+                    for ck, cv in val.items()
+                }
+            elif key == "loc" and isinstance(val, (list, tuple)):
+                item["loc"] = list(val)
+            elif isinstance(val, (str, int, float, bool)) or val is None:
+                item[str(key)] = val
+            else:
+                item[str(key)] = str(val)
+        sanitized.append(item)
+    return sanitized
+
+
+def _extract_http_error_code(status_code: int, detail: Any) -> str:
+    if isinstance(detail, dict):
+        raw_code = detail.get("error_code") or detail.get("code")
+        if isinstance(raw_code, str) and raw_code.strip():
+            return raw_code.strip()
+    elif isinstance(detail, str):
+        m = _ERROR_CODE_PREFIX_RE.match(detail.strip())
+        if m:
+            return m.group(1)
+    return f"HTTP_{status_code}"
+
+
 def create_app() -> FastAPI:
     """App factory — dễ test."""
     settings = get_settings()
@@ -335,6 +393,64 @@ def create_app() -> FastAPI:
     app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(RequestIdMiddleware)
     logger.info(f"CORS configured with origins: {origins}, credentials: {allow_credentials}")
+
+    def _request_id_from_request(request: Request) -> str | None:
+        state_req_id = getattr(getattr(request, "state", None), "request_id", None)
+        if isinstance(state_req_id, str) and state_req_id and state_req_id != "-":
+            return state_req_id
+        return _current_request_id()
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation_exception_handler(
+        request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": _sanitize_validation_errors(exc.errors()),
+                "error_code": "VALIDATION_ERROR",
+                "request_id": _request_id_from_request(request),
+            },
+        )
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http_exception_handler(
+        request: Request, exc: StarletteHTTPException
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={
+                "detail": exc.detail,
+                "error_code": _extract_http_error_code(exc.status_code, exc.detail),
+                "request_id": _request_id_from_request(request),
+            },
+            headers=exc.headers,
+        )
+
+    @app.exception_handler(Exception)
+    async def _unhandled_exception_handler(
+        request: Request, exc: Exception
+    ) -> JSONResponse:
+        req_id = _request_id_from_request(request)
+        logger.exception(
+            "Unhandled exception on {} {} [request_id={}]: {}",
+            request.method,
+            request.url.path,
+            req_id or "-",
+            exc,
+        )
+        headers: dict[str, str] = {"Cache-Control": "no-store"}
+        if req_id:
+            headers["X-Request-ID"] = req_id
+        return JSONResponse(
+            status_code=500,
+            content={
+                "detail": "Internal server error.",
+                "error_code": "INTERNAL_SERVER_ERROR",
+                "request_id": req_id,
+            },
+            headers=headers,
+        )
 
     # Idempotent init_db() so bare TestClient(app) callers without context manager still work
     init_db()

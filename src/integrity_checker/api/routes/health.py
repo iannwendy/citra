@@ -7,13 +7,14 @@ import threading
 import time
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.responses import JSONResponse
 from pydantic import Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from integrity_checker.api.deps import get_db, require_admin
+from integrity_checker.api.routes.auth import _is_demo_enabled, is_demo_admin_restricted
 from integrity_checker.config import get_settings, is_production_env, is_test_runtime
 from integrity_checker.db.models import User
 from integrity_checker.db.repository import Repository
@@ -119,9 +120,10 @@ async def _get_grobid_health_async() -> GrobidHealthStatus:
 
 
 class HealthCheckResponse(HealthResponse):
-    """Extended health response including SQLite/DB readiness probe."""
+    """Extended health response including SQLite/DB readiness probe and Public Demo flag."""
 
     database: dict[str, Any] = Field(default_factory=lambda: {"ok": True})
+    demo_mode: bool = False
 
 
 def _probe_database_health_sync() -> dict[str, Any]:
@@ -167,10 +169,18 @@ async def health() -> Any:
         disclaimer=settings.disclaimer.short,
         grobid=_sanitize_grobid_health_for_public(grobid_status),
         database=db_status,
+        demo_mode=_is_demo_enabled(),
     )
     if not overall_ok:
         return JSONResponse(status_code=503, content=payload.model_dump())
     return payload
+
+
+@router.head("/health", include_in_schema=False)
+async def health_head() -> Response:
+    """Lightweight liveness/readiness HEAD probe for load balancers & uptime monitors."""
+    db_status = await asyncio.to_thread(_probe_database_health_sync)
+    return Response(status_code=200 if db_status.get("ok") else 503)
 
 
 @router.get("/health/grobid")
@@ -226,7 +236,12 @@ def grobid_stop(
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict:
-    """Stop GROBID container. Requires admin authentication."""
+    """Stop GROBID container. Requires admin authentication (blocked for public demo admin)."""
+    if is_demo_admin_restricted(admin):
+        raise HTTPException(
+            status_code=403,
+            detail="DEMO_ACTION_RESTRICTED: Stopping GROBID is disabled for the public demo admin account.",
+        )
     repo = Repository(db)
     try:
         manager = get_grobid_manager()
