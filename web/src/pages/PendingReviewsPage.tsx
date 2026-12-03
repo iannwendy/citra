@@ -1,5 +1,5 @@
-import { useEffect, useState, useCallback, useMemo } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   ClipboardCheck,
@@ -18,6 +18,10 @@ import {
   Search,
   X,
   ArrowUpDown,
+  ChevronLeft,
+  ChevronRight,
+  ShieldAlert,
+  BookOpen,
 } from 'lucide-react';
 import {
   api,
@@ -67,9 +71,102 @@ import {
   TRANSITION_EXIT,
 } from '@/components/ui/motion-primitives';
 
+export const REVIEWS_PAGE_SIZE = 50;
+
 type SeverityFilter = 'all' | ReviewSeverityKey;
 type QueueViewMode = 'grouped' | 'flat';
 type ReviewSortMode = 'urgent' | 'newest' | 'paper';
+type ReviewStatusTab = 'pending' | 'resolved' | 'all';
+
+interface RationaleChipSpec {
+  id: string;
+  en: string;
+  vi: string;
+}
+
+const APPROVE_RATIONALE_CHIPS: RationaleChipSpec[] = [
+  {
+    id: 'verified_publisher_pdf',
+    en: 'Verified publisher PDF',
+    vi: 'Đã đối chiếu PDF gốc từ nhà xuất bản',
+  },
+  {
+    id: 'minor_typo',
+    en: 'Minor punctuation/title typo',
+    vi: 'Lỗi chính tả/dấu câu nhẹ ở tiêu đề',
+  },
+  {
+    id: 'print_archival',
+    en: 'Print / archival source',
+    vi: 'Nguồn bản in / tài liệu lưu trữ',
+  },
+];
+
+const FLAG_RATIONALE_CHIPS: RationaleChipSpec[] = [
+  {
+    id: 'confirmed_fabricated',
+    en: 'Confirmed fabricated source',
+    vi: 'Xác nhận nguồn không tồn tại / bịa đặt',
+  },
+  {
+    id: 'metadata_discrepancy',
+    en: 'Incorrect author, year, or venue',
+    vi: 'Sai thông tin tác giả, năm hoặc nơi xuất bản',
+  },
+  {
+    id: 'confirmed_retracted',
+    en: 'Confirmed retracted publication',
+    vi: 'Xác nhận bài báo gốc đã bị rút bỏ',
+  },
+  {
+    id: 'missing_bibliographic_info',
+    en: 'Missing required bibliographic details',
+    vi: 'Thiếu thông tin thư mục bắt buộc',
+  },
+];
+
+function isHighRiskDismissal(
+  item: PendingVerdict,
+  actionType: 'approve' | 'flag',
+  targetLabel: ValidationLabel,
+): boolean {
+  if (actionType !== 'approve') return false;
+  const isRetracted =
+    Boolean(item.is_retracted) ||
+    Boolean(item.triggered_rules?.includes('R-RETRACTED-PAPER'));
+  if (isRetracted) return true;
+  const origLabel = normalizeOriginalLabel(String(item.label));
+  return origLabel === 'suspected_hallucination' && targetLabel === 'verified';
+}
+
+function getDefaultRoutineChip(
+  item: PendingVerdict,
+  actionType: 'approve' | 'flag',
+): RationaleChipSpec {
+  const isRetracted =
+    Boolean(item.is_retracted) ||
+    Boolean(item.triggered_rules?.includes('R-RETRACTED-PAPER'));
+  const origLabel = normalizeOriginalLabel(String(item.label));
+  if (actionType === 'approve') {
+    if (origLabel === 'metadata_error') {
+      return APPROVE_RATIONALE_CHIPS[1]; // Minor punctuation/title typo
+    }
+    if (origLabel === 'unresolved') {
+      return APPROVE_RATIONALE_CHIPS[2]; // Print / archival source
+    }
+    return APPROVE_RATIONALE_CHIPS[0]; // Verified publisher PDF
+  }
+  if (isRetracted) {
+    return FLAG_RATIONALE_CHIPS[2]; // Confirmed retracted publication
+  }
+  if (origLabel === 'suspected_hallucination') {
+    return FLAG_RATIONALE_CHIPS[0]; // Confirmed fabricated source
+  }
+  if (item.triggered_rules?.includes('R-INCOMPLETE-METADATA')) {
+    return FLAG_RATIONALE_CHIPS[3]; // Missing required bibliographic details
+  }
+  return FLAG_RATIONALE_CHIPS[1]; // Incorrect author, year, or venue
+}
 
 interface EnrichedPendingItem {
   item: PendingVerdict;
@@ -90,6 +187,7 @@ interface PendingConfirmDraft {
   verdictId: number;
   actionType: 'approve' | 'flag';
   targetLabel: ValidationLabel;
+  selectedChipId: string | null;
   note: string;
 }
 
@@ -127,9 +225,9 @@ const FLAG_TARGET_OPTIONS: ValidationLabel[] = [
 
 function resolveStudentLabel(item: PendingVerdict): string | null {
   const full = item.student_name?.trim();
-  if (full && full.toLowerCase() !== 'user') return full;
+  if (full) return full;
   const uname = item.student_username?.trim();
-  if (uname && uname.toLowerCase() !== 'user') return uname;
+  if (uname) return uname;
   return null;
 }
 
@@ -256,11 +354,23 @@ function refineTeacherGuidance(
 export function PendingReviewsPage() {
   const { t, i18n } = useTranslation();
   const lang = resolveAcademicLang(i18n.resolvedLanguage || i18n.language);
-  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const toast = useToast();
 
+  const initialClassParam = useMemo(() => {
+    const raw = searchParams.get('class_id');
+    if (!raw) return null;
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  }, [searchParams]);
+
   const [classes, setClasses] = useState<Class[]>([]);
-  const [selectedClassId, setSelectedClassId] = useState<number | null>(null);
+  const [selectedClassId, setSelectedClassId] = useState<number | null>(
+    initialClassParam,
+  );
+  const [statusTab, setStatusTab] = useState<ReviewStatusTab>('pending');
+  const [offset, setOffset] = useState(0);
+  const [hasNext, setHasNext] = useState(false);
   const [reviews, setReviews] = useState<PendingVerdict[]>([]);
   const [loadingClasses, setLoadingClasses] = useState(true);
   const [loadingReviews, setLoadingReviews] = useState(false);
@@ -274,6 +384,19 @@ export function PendingReviewsPage() {
   const [inFlightIds, setInFlightIds] = useState<Record<number, boolean>>({});
   const [resolvedSessionCount, setResolvedSessionCount] = useState(0);
   const [confirmDraft, setConfirmDraft] = useState<PendingConfirmDraft | null>(null);
+  const [focusedVerdictId, setFocusedVerdictId] = useState<number | null>(null);
+  const cardRefs = useRef<Map<number, HTMLElement>>(new Map());
+
+  const reportReturnState = useMemo(
+    () => ({
+      returnTo:
+        selectedClassId !== null
+          ? `/teacher/reviews?class_id=${selectedClassId}`
+          : '/teacher/reviews',
+      returnLabel: lang === 'vi' ? 'Danh sách cần xem xét' : 'Review Queue',
+    }),
+    [lang, selectedClassId],
+  );
 
   const classNameById = useMemo(() => {
     const map = new Map<number, string>();
@@ -287,6 +410,10 @@ export function PendingReviewsPage() {
     try {
       const data = await api.listMyClasses();
       setClasses(data);
+      setSelectedClassId((prev) => {
+        if (prev === null) return null;
+        return data.some((c) => c.id === prev) ? prev : null;
+      });
     } catch (e) {
       setError(
         formatUserError(
@@ -301,46 +428,82 @@ export function PendingReviewsPage() {
   }, [lang]);
 
   const loadReviews = useCallback(
-    async (cid: number | null, classList: Class[]) => {
+    async (
+      cid: number | null,
+      classList: Class[],
+      status: ReviewStatusTab,
+      pageOffset: number,
+    ) => {
       if (classList.length === 0) {
         setReviews([]);
+        setHasNext(false);
         return;
       }
       setLoadingReviews(true);
       setError('');
       try {
         if (cid === null) {
-          const results = await Promise.all(
-            classList.map(async (c) => {
-              const list = await api.listPendingReviews(c.id);
-              return list.map((item) => ({
-                ...item,
-                class_id: item.class_id ?? c.id,
-                class_name: item.class_name ?? c.name,
-              }));
-            }),
-          );
-          const seen = new Set<number>();
-          const merged: PendingVerdict[] = [];
-          for (const list of results) {
-            for (const item of list) {
-              if (!seen.has(item.verdict_id)) {
-                seen.add(item.verdict_id);
-                merged.push(item);
+          if (classList.length === 1) {
+            const single = classList[0];
+            const data = await api.listPendingReviews(single.id, {
+              status,
+              limit: REVIEWS_PAGE_SIZE + 1,
+              offset: pageOffset,
+            });
+            const normalized = data.map((item) => ({
+              ...item,
+              class_id: item.class_id ?? single.id,
+              class_name: item.class_name ?? single.name,
+            }));
+            setHasNext(normalized.length > REVIEWS_PAGE_SIZE);
+            setReviews(normalized.slice(0, REVIEWS_PAGE_SIZE));
+          } else {
+            const perClassLimit = Math.min(500, pageOffset + REVIEWS_PAGE_SIZE + 1);
+            const results = await Promise.all(
+              classList.map(async (c) => {
+                const list = await api.listPendingReviews(c.id, {
+                  status,
+                  limit: perClassLimit,
+                  offset: 0,
+                });
+                return list.map((item) => ({
+                  ...item,
+                  class_id: item.class_id ?? c.id,
+                  class_name: item.class_name ?? c.name,
+                }));
+              }),
+            );
+            const seen = new Set<number>();
+            const merged: PendingVerdict[] = [];
+            for (const list of results) {
+              for (const item of list) {
+                if (!seen.has(item.verdict_id)) {
+                  seen.add(item.verdict_id);
+                  merged.push(item);
+                }
               }
             }
+            const pageSlice = merged.slice(
+              pageOffset,
+              pageOffset + REVIEWS_PAGE_SIZE + 1,
+            );
+            setHasNext(pageSlice.length > REVIEWS_PAGE_SIZE);
+            setReviews(pageSlice.slice(0, REVIEWS_PAGE_SIZE));
           }
-          setReviews(merged);
         } else {
           const selectedClass = classList.find((c) => c.id === cid);
-          const data = await api.listPendingReviews(cid);
-          setReviews(
-            data.map((item) => ({
-              ...item,
-              class_id: item.class_id ?? cid,
-              class_name: item.class_name ?? selectedClass?.name ?? null,
-            })),
-          );
+          const data = await api.listPendingReviews(cid, {
+            status,
+            limit: REVIEWS_PAGE_SIZE + 1,
+            offset: pageOffset,
+          });
+          const normalized = data.map((item) => ({
+            ...item,
+            class_id: item.class_id ?? cid,
+            class_name: item.class_name ?? selectedClass?.name ?? null,
+          }));
+          setHasNext(normalized.length > REVIEWS_PAGE_SIZE);
+          setReviews(normalized.slice(0, REVIEWS_PAGE_SIZE));
         }
       } catch (e) {
         setError(
@@ -365,9 +528,36 @@ export function PendingReviewsPage() {
 
   useEffect(() => {
     if (!loadingClasses && classes.length > 0) {
-      void loadReviews(selectedClassId, classes);
+      void loadReviews(selectedClassId, classes, statusTab, offset);
     }
-  }, [loadingClasses, classes, selectedClassId, loadReviews]);
+  }, [loadingClasses, classes, selectedClassId, statusTab, offset, loadReviews]);
+
+  const handleSelectClass = useCallback(
+    (nextCid: number | null) => {
+      setSelectedClassId(nextCid);
+      setOffset(0);
+      setConfirmDraft(null);
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (nextCid === null) {
+            next.delete('class_id');
+          } else {
+            next.set('class_id', String(nextCid));
+          }
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+
+  const handleChangeStatusTab = useCallback((nextStatus: ReviewStatusTab) => {
+    setStatusTab(nextStatus);
+    setOffset(0);
+    setConfirmDraft(null);
+  }, []);
 
   const enrichedReviews = useMemo<EnrichedPendingItem[]>(
     () =>
@@ -490,24 +680,107 @@ export function PendingReviewsPage() {
     [reviews],
   );
 
+  // Flat ordered verdict IDs matching visible render order for J/K keyboard triage
+  const orderedVisibleVerdictIds = useMemo(() => {
+    if (viewMode === 'grouped') {
+      const ids: number[] = [];
+      for (const group of submissionGroups) {
+        if (collapsedEssays[group.essayId]) continue;
+        for (const entry of group.items) {
+          ids.push(entry.item.verdict_id);
+        }
+      }
+      return ids;
+    }
+    return filteredReviews.map((entry) => entry.item.verdict_id);
+  }, [collapsedEssays, filteredReviews, submissionGroups, viewMode]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key !== 'j' && key !== 'k') return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (orderedVisibleVerdictIds.length === 0) return;
+      event.preventDefault();
+      setFocusedVerdictId((prev) => {
+        const currentIdx = prev !== null ? orderedVisibleVerdictIds.indexOf(prev) : -1;
+        let nextIdx: number;
+        if (key === 'j') {
+          nextIdx =
+            currentIdx < 0
+              ? 0
+              : Math.min(orderedVisibleVerdictIds.length - 1, currentIdx + 1);
+        } else {
+          nextIdx =
+            currentIdx < 0
+              ? orderedVisibleVerdictIds.length - 1
+              : Math.max(0, currentIdx - 1);
+        }
+        const nextId = orderedVisibleVerdictIds[nextIdx];
+        const el = cardRefs.current.get(nextId);
+        if (el) {
+          el.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+        }
+        return nextId;
+      });
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [orderedVisibleVerdictIds]);
+
   const handleUndoAdjudication = useCallback(
-    async (originalItem: PendingVerdict) => {
-      const revertLabel = normalizeOriginalLabel(String(originalItem.label));
+    async (originalItem: PendingVerdict, fromResolvedList = false) => {
+      const revertReason =
+        lang === 'vi'
+          ? 'Hoàn tác thao tác đánh giá từ danh sách cần xem xét'
+          : 'Reverted review decision from the review queue';
+      setInFlightIds((prev) => ({ ...prev, [originalItem.verdict_id]: true }));
       try {
-        await api.overrideVerdict(originalItem.essay_id, {
-          verdict_id: String(originalItem.verdict_id),
-          new_label: revertLabel,
-          reason:
-            lang === 'vi'
-              ? 'Hoàn tác thao tác đánh giá nhanh từ danh sách cần xem xét'
-              : 'Undid quick review decision from the review queue',
-        });
-        setReviews((prev) =>
-          prev.some((x) => x.verdict_id === originalItem.verdict_id)
-            ? prev
-            : [originalItem, ...prev],
+        const reverted = await api.revertVerdict(
+          originalItem.essay_id,
+          originalItem.verdict_id,
+          revertReason,
         );
-        setResolvedSessionCount((c) => Math.max(0, c - 1));
+        const restoredItem: PendingVerdict = {
+          ...originalItem,
+          label: reverted?.label ?? originalItem.label,
+          is_overridden: false,
+          override_note: null,
+          overridden_by: null,
+          overridden_at: null,
+        };
+        if (statusTab === 'resolved') {
+          setReviews((prev) =>
+            prev.filter((x) => x.verdict_id !== originalItem.verdict_id),
+          );
+        } else if (statusTab === 'all') {
+          setReviews((prev) =>
+            prev.map((x) =>
+              x.verdict_id === originalItem.verdict_id ? restoredItem : x,
+            ),
+          );
+        } else {
+          setReviews((prev) =>
+            prev.some((x) => x.verdict_id === originalItem.verdict_id)
+              ? prev.map((x) =>
+                  x.verdict_id === originalItem.verdict_id ? restoredItem : x,
+                )
+              : [restoredItem, ...prev],
+          );
+        }
+        if (!fromResolvedList) {
+          setResolvedSessionCount((c) => Math.max(0, c - 1));
+        }
         toast.info(
           lang === 'vi'
             ? 'Đã hoàn tác kết quả đánh giá'
@@ -521,9 +794,15 @@ export function PendingReviewsPage() {
             : 'Failed to undo review decision',
           formatUserError(e, lang),
         );
+      } finally {
+        setInFlightIds((prev) => {
+          const next = { ...prev };
+          delete next[originalItem.verdict_id];
+          return next;
+        });
       }
     },
-    [lang, toast],
+    [lang, statusTab, toast],
   );
 
   const handleAdjudicate = useCallback(
@@ -534,8 +813,11 @@ export function PendingReviewsPage() {
       customNote?: string,
     ) => {
       if (inFlightIds[r.verdict_id]) return;
-      setInFlightIds((prev) => ({ ...prev, [r.verdict_id]: true }));
       const trimmedNote = (customNote ?? '').trim();
+      if (isHighRiskDismissal(r, actionType, newLabel) && trimmedNote.length < 5) {
+        return;
+      }
+      setInFlightIds((prev) => ({ ...prev, [r.verdict_id]: true }));
       const isRetracted =
         Boolean(r.is_retracted) ||
         Boolean(r.triggered_rules?.includes('R-RETRACTED-PAPER'));
@@ -552,15 +834,33 @@ export function PendingReviewsPage() {
               ? `Giảng viên cập nhật kết quả (${getVerdictDisplay(newLabel, 'vi').label}) từ danh sách cần xem xét`
               : `Instructor updated review result (${getVerdictDisplay(newLabel, 'en').label}) from the review queue`;
 
+      const finalReason =
+        trimmedNote.length >= 5 ? trimmedNote : defaultReason;
+
       try {
         await api.overrideVerdict(r.essay_id, {
           verdict_id: String(r.verdict_id),
           new_label: newLabel,
-          reason: trimmedNote || defaultReason,
+          reason: finalReason,
         });
-        setReviews((prev) =>
-          prev.filter((item) => item.verdict_id !== r.verdict_id),
-        );
+        if (statusTab === 'pending') {
+          setReviews((prev) =>
+            prev.filter((item) => item.verdict_id !== r.verdict_id),
+          );
+        } else {
+          setReviews((prev) =>
+            prev.map((item) =>
+              item.verdict_id === r.verdict_id
+                ? {
+                    ...item,
+                    label: newLabel,
+                    is_overridden: true,
+                    override_note: finalReason,
+                  }
+                : item,
+            ),
+          );
+        }
         setConfirmDraft((prev) =>
           prev?.verdictId === r.verdict_id ? null : prev,
         );
@@ -584,7 +884,7 @@ export function PendingReviewsPage() {
             action: {
               label: lang === 'vi' ? 'Hoàn tác' : 'Undo',
               onClick: () => {
-                void handleUndoAdjudication(r);
+                void handleUndoAdjudication(r, false);
               },
             },
           },
@@ -604,7 +904,7 @@ export function PendingReviewsPage() {
         });
       }
     },
-    [handleUndoAdjudication, inFlightIds, lang, toast],
+    [handleUndoAdjudication, inFlightIds, lang, statusTab, toast],
   );
 
   const openConfirmBar = (
@@ -616,11 +916,23 @@ export function PendingReviewsPage() {
       if (prev && prev.verdictId === r.verdict_id && prev.actionType === actionType) {
         return null;
       }
+      const highRisk = isHighRiskDismissal(r, actionType, defaultTarget);
+      if (highRisk) {
+        return {
+          verdictId: r.verdict_id,
+          actionType,
+          targetLabel: defaultTarget,
+          selectedChipId: null,
+          note: '',
+        };
+      }
+      const defaultChip = getDefaultRoutineChip(r, actionType);
       return {
         verdictId: r.verdict_id,
         actionType,
         targetLabel: defaultTarget,
-        note: '',
+        selectedChipId: defaultChip.id,
+        note: lang === 'vi' ? defaultChip.vi : defaultChip.en,
       };
     });
   };
@@ -696,21 +1008,43 @@ export function PendingReviewsPage() {
     const activeDraft =
       confirmDraft?.verdictId === r.verdict_id ? confirmDraft : null;
     const reportHref = `/verification/report/${r.essay_id}?citation=${r.verdict_id}`;
-
-    const openReport = () => navigate(reportHref);
-    const handleCardClick = () => {
-      if (window.getSelection?.()?.toString().trim()) return;
-      openReport();
-    };
+    const isKeyboardFocused = focusedVerdictId === r.verdict_id;
+    const topMatch = r.matched_sources?.[0] ?? null;
+    const hasInlinePublishedRecord = Boolean(
+      topMatch &&
+        (topMatch.title ||
+          (topMatch.authors && topMatch.authors.length > 0) ||
+          topMatch.year ||
+          topMatch.venue ||
+          topMatch.doi),
+    );
+    const safePublishedHref = toSafeExternalHref(
+      topMatch?.doi
+        ? topMatch.doi.startsWith('http')
+          ? topMatch.doi
+          : `https://doi.org/${topMatch.doi}`
+        : topMatch?.url,
+    );
 
     return (
-      <m.div
+      <m.article
         key={r.verdict_id}
+        ref={(el) => {
+          if (el) {
+            cardRefs.current.set(r.verdict_id, el);
+          } else {
+            cardRefs.current.delete(r.verdict_id);
+          }
+        }}
         layout
         exit={{ opacity: 0, y: -6, transition: TRANSITION_EXIT }}
-        onClick={handleCardClick}
         data-testid={`pending-review-row-${r.verdict_id}`}
-        className="relative w-full text-left px-4 sm:px-5 py-4 hover:bg-slate-50/80 dark:hover:bg-slate-800/40 focus-within:bg-slate-50/90 dark:focus-within:bg-slate-800/40 focus-within:ring-1 focus-within:ring-inset focus-within:ring-indigo-300 dark:focus-within:ring-indigo-700 transition-colors group cursor-pointer"
+        data-keyboard-focused={isKeyboardFocused ? 'true' : 'false'}
+        className={`relative w-full text-left px-4 sm:px-5 py-4 hover:bg-slate-50/70 dark:hover:bg-slate-800/35 focus-within:bg-slate-50/80 dark:focus-within:bg-slate-800/40 transition-colors group ${
+          isKeyboardFocused
+            ? 'bg-sky-50/50 dark:bg-sky-950/20 ring-2 ring-inset ring-sky-500/60'
+            : ''
+        }`}
       >
         <span
           aria-hidden="true"
@@ -820,13 +1154,17 @@ export function PendingReviewsPage() {
             )}
           </div>
 
-          {/* Full Paper Filename in List view (no aggressive 28-char truncation) */}
+          {/* Full Paper Filename in List view (real <Link>, zero non-semantic wrapper click) */}
           {showPaperMeta && (
             <div className="flex items-start gap-2 text-xs text-slate-600 dark:text-slate-300">
               <FileFormatIcon filename={r.filename} size="xs" />
-              <span className="font-semibold text-slate-800 dark:text-slate-100 break-words leading-snug">
+              <Link
+                to={reportHref}
+                state={reportReturnState}
+                className="font-semibold text-slate-800 dark:text-slate-100 hover:text-indigo-600 dark:hover:text-indigo-400 hover:underline break-words leading-snug focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
+              >
                 {r.filename}
-              </span>
+              </Link>
             </div>
           )}
 
@@ -855,19 +1193,100 @@ export function PendingReviewsPage() {
             </div>
           )}
 
-          {/* Quoted citation — select-text enabled so lecturers can copy-paste to Google Scholar */}
-          {r.citation_raw && (
-            <p className="text-xs sm:text-[13px] font-serif text-slate-600 dark:text-slate-300 line-clamp-2 break-words [overflow-wrap:anywhere] pl-2.5 border-l-2 border-slate-200 dark:border-slate-700 select-text cursor-text">
-              &ldquo;{r.citation_raw}&rdquo;
-            </p>
+          {/* Zero-Bounce Inline Diff: Cited vs. Published Record ([TEACHER-04]) */}
+          {hasInlinePublishedRecord && topMatch ? (
+            <div
+              data-testid={`pending-inline-diff-${r.verdict_id}`}
+              className="grid grid-cols-1 md:grid-cols-2 gap-2.5 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/60 dark:bg-slate-900/50 p-3 text-xs"
+            >
+              <div className="space-y-1 min-w-0">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  {lang === 'vi' ? 'Trích dẫn trong bài' : 'Cited in Paper'}
+                </p>
+                <p className="font-serif text-slate-700 dark:text-slate-200 break-words [overflow-wrap:anywhere] select-text leading-relaxed">
+                  &ldquo;{r.citation_raw || '—'}&rdquo;
+                </p>
+              </div>
+              <div className="space-y-1 min-w-0 md:border-l md:border-slate-200/80 md:dark:border-slate-700/80 md:pl-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-sky-700 dark:text-sky-300 inline-flex items-center gap-1">
+                    <BookOpen className="h-3 w-3 shrink-0" />
+                    <span>
+                      {lang === 'vi' ? 'Bản ghi xuất bản' : 'Published Record'}
+                    </span>
+                  </p>
+                  {safePublishedHref && (
+                    <a
+                      href={safePublishedHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-700 dark:text-sky-300 hover:underline shrink-0"
+                    >
+                      <span>{topMatch.doi ? 'DOI' : lang === 'vi' ? 'Nguồn' : 'Link'}</span>
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
+                </div>
+                {topMatch.title && (
+                  <p className="font-medium text-slate-900 dark:text-slate-100 break-words leading-snug">
+                    {topMatch.title}
+                  </p>
+                )}
+                <p className="text-[11px] text-slate-600 dark:text-slate-300 break-words">
+                  {[
+                    topMatch.authors && topMatch.authors.length > 0
+                      ? topMatch.authors.slice(0, 4).join(', ') +
+                        (topMatch.authors.length > 4 ? ' et al.' : '')
+                      : null,
+                    topMatch.year ? `(${topMatch.year})` : null,
+                    topMatch.venue || null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ') || '—'}
+                </p>
+              </div>
+            </div>
+          ) : (
+            /* Quoted citation — select-text enabled so lecturers can copy-paste to Google Scholar */
+            r.citation_raw && (
+              <p className="text-xs sm:text-[13px] font-serif text-slate-600 dark:text-slate-300 line-clamp-2 break-words [overflow-wrap:anywhere] pl-2.5 border-l-2 border-slate-200 dark:border-slate-700 select-text cursor-text">
+                &ldquo;{r.citation_raw}&rdquo;
+              </p>
+            )
+          )}
+
+          {/* Resolved audit note banner when inspecting Resolved / All tabs */}
+          {r.is_overridden && (
+            <div
+              data-testid={`pending-resolved-banner-${r.verdict_id}`}
+              className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/35 border border-emerald-200/80 dark:border-emerald-800/70 text-xs text-emerald-900 dark:text-emerald-200"
+            >
+              <div className="min-w-0 space-y-0.5">
+                <p className="font-semibold">
+                  {lang === 'vi' ? 'Đã được giảng viên xem xét' : 'Reviewed by instructor'}
+                  {r.overridden_by ? ` · ${r.overridden_by}` : ''}
+                </p>
+                {r.override_note && (
+                  <p className="text-[11px] opacity-90 break-words">
+                    {r.override_note}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={isBusy}
+                data-testid={`pending-revert-btn-${r.verdict_id}`}
+                onClick={() => void handleUndoAdjudication(r, true)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[40px] md:min-h-0 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 text-xs font-medium text-emerald-800 dark:text-emerald-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>{lang === 'vi' ? 'Hoàn tác về chờ duyệt' : 'Revert to Pending'}</span>
+              </button>
+            </div>
           )}
 
           {/* Guarded Teacher Actions + Real <Link> to Report */}
-          <div
-            onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => e.stopPropagation()}
-            className="pt-1 space-y-2.5"
-          >
+          <div className="pt-1 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -876,10 +1295,10 @@ export function PendingReviewsPage() {
                   aria-expanded={activeDraft?.actionType === 'approve'}
                   data-testid={`pending-approve-btn-${r.verdict_id}`}
                   onClick={() => openConfirmBar(r, 'approve', 'verified')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold shadow-sm transition-colors disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 md:py-1.5 min-h-[40px] md:min-h-0 rounded-xl text-xs font-semibold shadow-sm transition-colors disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                     activeDraft?.actionType === 'approve'
-                      ? 'bg-emerald-700 text-white ring-2 ring-emerald-500/30'
-                      : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                      ? 'bg-emerald-800 text-white ring-2 ring-emerald-500/30'
+                      : 'bg-emerald-700 hover:bg-emerald-800 text-white'
                   }`}
                 >
                   {isBusy ? (
@@ -896,151 +1315,236 @@ export function PendingReviewsPage() {
                   aria-expanded={activeDraft?.actionType === 'flag'}
                   data-testid={`pending-confirm-issue-btn-${r.verdict_id}`}
                   onClick={() => openConfirmBar(r, 'flag', guidance.confirmNewLabel)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 md:py-1.5 min-h-[40px] md:min-h-0 rounded-xl border text-xs font-medium transition-colors disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                     activeDraft?.actionType === 'flag'
                       ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-400 dark:border-amber-600 text-amber-900 dark:text-amber-100 ring-2 ring-amber-500/20'
                       : 'bg-white dark:bg-slate-900 hover:bg-amber-50 dark:hover:bg-amber-950/40 border-slate-200 dark:border-slate-700 hover:border-amber-300 dark:hover:border-amber-700 text-slate-700 dark:text-slate-200 hover:text-amber-800 dark:hover:text-amber-200'
                   }`}
                 >
-                  <Flag className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                  <Flag className="h-3.5 w-3.5 text-amber-700 dark:text-amber-400" />
                   <span>{guidance.confirmButtonLabel}</span>
                 </button>
               </div>
 
               <Link
                 to={reportHref}
+                state={reportReturnState}
                 data-testid={`pending-open-report-link-${r.verdict_id}`}
-                onClick={(e) => e.stopPropagation()}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                className="inline-flex items-center gap-1 px-2.5 py-2 md:py-1.5 min-h-[40px] md:min-h-0 rounded-xl text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
               >
                 <span>{lang === 'vi' ? 'Xem vị trí trong bài' : 'View in Report'}</span>
                 <ExternalLink className="h-3.5 w-3.5" />
               </Link>
             </div>
 
-            {/* BUG-23: Inline confirmation bar with explicit target status selector, calm impact note & optional comment */}
-            {activeDraft && (
-              <div
-                data-testid={`pending-confirm-bar-${r.verdict_id}`}
-                className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2.5"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+            {/* Guarded inline confirmation bar with risk-tiered 1-click rationale chips (#60 consensus [TEACHER-05]) */}
+            {activeDraft && (() => {
+              const highRisk = isHighRiskDismissal(
+                r,
+                activeDraft.actionType,
+                activeDraft.targetLabel,
+              );
+              const chipList =
+                activeDraft.actionType === 'approve'
+                  ? APPROVE_RATIONALE_CHIPS
+                  : FLAG_RATIONALE_CHIPS;
+              const trimmedNoteLen = activeDraft.note.trim().length;
+              const rationaleSatisfied =
+                !highRisk ||
+                Boolean(activeDraft.selectedChipId) ||
+                trimmedNoteLen >= 5;
+
+              return (
+                <div
+                  data-testid={`pending-confirm-bar-${r.verdict_id}`}
+                  className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                      {activeDraft.actionType === 'approve'
+                        ? lang === 'vi'
+                          ? 'Lưu kết quả là:'
+                          : 'Save result as:'
+                        : isRetracted
+                          ? lang === 'vi'
+                            ? 'Giữ cảnh báo bài báo đã bị rút:'
+                            : 'Keep retraction warning as:'
+                          : lang === 'vi'
+                            ? 'Chọn mức cảnh báo giữ lại:'
+                            : 'Choose warning status to keep:'}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(activeDraft.actionType === 'approve'
+                        ? APPROVE_TARGET_OPTIONS
+                        : FLAG_TARGET_OPTIONS
+                      ).map((opt) => {
+                        const disp = getVerdictDisplay(opt, lang);
+                        const selected = activeDraft.targetLabel === opt;
+                        return (
+                          <button
+                            key={opt}
+                            type="button"
+                            aria-pressed={selected}
+                            data-testid={`pending-target-option-${r.verdict_id}-${opt}`}
+                            onClick={() =>
+                              setConfirmDraft((prev) =>
+                                prev ? { ...prev, targetLabel: opt } : prev,
+                              )
+                            }
+                            className={`px-2.5 py-1.5 md:py-1 min-h-[36px] md:min-h-0 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                              selected
+                                ? `${disp.badgeClass} ring-2 ring-indigo-500/25 font-semibold`
+                                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            {disp.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 1-Click Structured Academic Rationale Chips */}
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300 block">
+                      {lang === 'vi'
+                        ? 'Chọn nhanh lý do học thuật:'
+                        : 'Quick academic rationale:'}
+                    </span>
+                    <div
+                      className="flex flex-wrap items-center gap-1.5"
+                      data-testid={`pending-rationale-chips-${r.verdict_id}`}
+                    >
+                      {chipList.map((chip) => {
+                        const chipText = lang === 'vi' ? chip.vi : chip.en;
+                        const isSelected = activeDraft.selectedChipId === chip.id;
+                        return (
+                          <button
+                            key={chip.id}
+                            type="button"
+                            aria-pressed={isSelected}
+                            data-testid={`pending-rationale-chip-${r.verdict_id}-${chip.id}`}
+                            onClick={() =>
+                              setConfirmDraft((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      selectedChipId: chip.id,
+                                      note: chipText,
+                                    }
+                                  : prev,
+                              )
+                            }
+                            className={`px-2.5 py-1.5 md:py-1 min-h-[36px] md:min-h-0 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-primary text-primary-foreground border-primary shadow-sm'
+                                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            {chipText}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {highRisk && !rationaleSatisfied && (
+                    <div
+                      data-testid={`pending-high-risk-guard-${r.verdict_id}`}
+                      className="flex items-start gap-2 px-2.5 py-2 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/80 text-[11px] text-amber-900 dark:text-amber-200"
+                    >
+                      <ShieldAlert className="h-3.5 w-3.5 shrink-0 mt-0.5 text-amber-700 dark:text-amber-400" />
+                      <span>
+                        {lang === 'vi'
+                          ? 'Gỡ cảnh báo mức cao: vui lòng chọn một lý do mẫu phía trên hoặc nhập ghi chú tối thiểu 5 ký tự trước khi lưu.'
+                          : 'High-risk dismissal: please select a rationale chip above or enter at least 5 characters before saving.'}
+                      </span>
+                    </div>
+                  )}
+
+                  <p
+                    data-testid={`pending-confirm-impact-${r.verdict_id}`}
+                    className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed"
+                  >
                     {activeDraft.actionType === 'approve'
                       ? lang === 'vi'
-                        ? 'Lưu kết quả là:'
-                        : 'Save result as:'
-                      : isRetracted
-                        ? lang === 'vi'
-                          ? 'Giữ cảnh báo bài báo đã bị rút:'
-                          : 'Keep retraction warning as:'
-                        : lang === 'vi'
-                          ? 'Chọn mức cảnh báo giữ lại:'
-                          : 'Choose warning status to keep:'}
-                  </span>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {(activeDraft.actionType === 'approve'
-                      ? APPROVE_TARGET_OPTIONS
-                      : FLAG_TARGET_OPTIONS
-                    ).map((opt) => {
-                      const disp = getVerdictDisplay(opt, lang);
-                      const selected = activeDraft.targetLabel === opt;
-                      return (
-                        <button
-                          key={opt}
-                          type="button"
-                          aria-pressed={selected}
-                          data-testid={`pending-target-option-${r.verdict_id}-${opt}`}
-                          onClick={() =>
-                            setConfirmDraft((prev) =>
-                              prev ? { ...prev, targetLabel: opt } : prev,
-                            )
-                          }
-                          className={`px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
-                            selected
-                              ? `${disp.badgeClass} ring-2 ring-indigo-500/25 font-semibold`
-                              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                          }`}
-                        >
-                          {disp.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                        ? 'Đánh dấu mục này đã được giảng viên xem xét và gỡ cảnh báo trên báo cáo của sinh viên.'
+                        : 'Marks this item as reviewed by the instructor and clears the warning on the student’s report.'
+                      : lang === 'vi'
+                        ? 'Đánh dấu mục này đã được giảng viên xem xét và vẫn giữ cảnh báo hiển thị trên báo cáo của sinh viên.'
+                        : 'Marks this item as reviewed by the instructor while keeping the alert visible on the student’s report.'}
+                  </p>
 
-                <p
-                  data-testid={`pending-confirm-impact-${r.verdict_id}`}
-                  className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed"
-                >
-                  {activeDraft.actionType === 'approve'
-                    ? lang === 'vi'
-                      ? 'Đánh dấu mục này đã được giảng viên xem xét và gỡ cảnh báo trên báo cáo của sinh viên.'
-                      : 'Marks this item as reviewed by the instructor and clears the warning on the student’s report.'
-                    : lang === 'vi'
-                      ? 'Đánh dấu mục này đã được giảng viên xem xét và vẫn giữ cảnh báo hiển thị trên báo cáo của sinh viên.'
-                      : 'Marks this item as reviewed by the instructor while keeping the alert visible on the student’s report.'}
-                </p>
-
-                <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                  <Input
-                    type="text"
-                    value={activeDraft.note}
-                    onChange={(e) =>
-                      setConfirmDraft((prev) =>
-                        prev ? { ...prev, note: e.target.value } : prev,
-                      )
-                    }
-                    data-testid={`pending-confirm-note-${r.verdict_id}`}
-                    placeholder={
-                      lang === 'vi'
-                        ? 'Ghi chú ngắn cho lịch sử duyệt (tùy chọn, VD: Đã đối chiếu bản gốc)…'
-                        : 'Optional note for review history (e.g., Checked against original PDF)…'
-                    }
-                    aria-label={lang === 'vi' ? 'Ghi chú đánh giá' : 'Review note'}
-                    className="h-8 text-xs rounded-lg bg-white dark:bg-slate-900 flex-1"
-                  />
-                  <div className="flex items-center justify-end gap-1.5 shrink-0">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={isBusy}
-                      data-testid={`pending-confirm-cancel-${r.verdict_id}`}
-                      onClick={() => setConfirmDraft(null)}
-                      className="h-8 px-3 text-xs rounded-lg"
-                    >
-                      {t('common.cancel')}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={isBusy}
-                      data-testid={`pending-confirm-submit-${r.verdict_id}`}
-                      onClick={() =>
-                        void handleAdjudicate(
-                          r,
-                          activeDraft.targetLabel,
-                          activeDraft.actionType,
-                          activeDraft.note,
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                    <Input
+                      type="text"
+                      value={activeDraft.note}
+                      onChange={(e) =>
+                        setConfirmDraft((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                selectedChipId: null,
+                                note: e.target.value,
+                              }
+                            : prev,
                         )
                       }
-                      className={`h-8 px-3 text-xs rounded-lg gap-1.5 ${
-                        activeDraft.actionType === 'approve'
-                          ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                          : 'bg-amber-600 hover:bg-amber-700 text-white'
-                      }`}
-                    >
-                      {isBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                      <span>{lang === 'vi' ? 'Lưu kết quả' : 'Save Review'}</span>
-                    </Button>
+                      data-testid={`pending-confirm-note-${r.verdict_id}`}
+                      placeholder={
+                        highRisk
+                          ? lang === 'vi'
+                            ? 'Bắt buộc chọn lý do mẫu hoặc nhập tối thiểu 5 ký tự…'
+                            : 'Select a rationale chip or enter at least 5 characters…'
+                          : lang === 'vi'
+                            ? 'Ghi chú ngắn cho lịch sử duyệt (tùy chọn, VD: Đã đối chiếu bản gốc)…'
+                            : 'Optional note for review history (e.g., Checked against original PDF)…'
+                      }
+                      aria-label={lang === 'vi' ? 'Ghi chú đánh giá' : 'Review note'}
+                      className="h-9 md:h-8 text-xs rounded-lg bg-white dark:bg-slate-900 flex-1"
+                    />
+                    <div className="flex items-center justify-end gap-1.5 shrink-0">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={isBusy}
+                        data-testid={`pending-confirm-cancel-${r.verdict_id}`}
+                        onClick={() => setConfirmDraft(null)}
+                        className="h-10 md:h-8 px-3 text-xs rounded-lg"
+                      >
+                        {t('common.cancel')}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={isBusy || !rationaleSatisfied}
+                        data-testid={`pending-confirm-submit-${r.verdict_id}`}
+                        onClick={() =>
+                          void handleAdjudicate(
+                            r,
+                            activeDraft.targetLabel,
+                            activeDraft.actionType,
+                            activeDraft.note,
+                          )
+                        }
+                        className={`h-10 md:h-8 px-3 text-xs rounded-lg gap-1.5 ${
+                          activeDraft.actionType === 'approve'
+                            ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                            : 'bg-amber-800 hover:bg-amber-900 text-white'
+                        }`}
+                      >
+                        {isBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                        <span>{lang === 'vi' ? 'Lưu kết quả' : 'Save Review'}</span>
+                      </Button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
         </div>
-      </m.div>
+      </m.article>
     );
   };
 
@@ -1080,7 +1584,7 @@ export function PendingReviewsPage() {
       dotClass: 'bg-amber-500',
       activeClass:
         'border-amber-400 dark:border-amber-600 ring-2 ring-amber-500/15 bg-amber-50/40 dark:bg-amber-950/30',
-      valueClass: 'text-amber-600 dark:text-amber-400',
+      valueClass: 'text-amber-800 dark:text-amber-400',
       testId: 'pending-kpi-warning',
     },
     {
@@ -1090,7 +1594,7 @@ export function PendingReviewsPage() {
       dotClass: 'bg-orange-400',
       activeClass:
         'border-orange-400 dark:border-orange-600 ring-2 ring-orange-500/15 bg-orange-50/40 dark:bg-orange-950/30',
-      valueClass: 'text-orange-600 dark:text-orange-400',
+      valueClass: 'text-orange-700 dark:text-orange-400',
       testId: 'pending-kpi-incomplete',
     },
     {
@@ -1113,10 +1617,10 @@ export function PendingReviewsPage() {
       <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 p-5 sm:p-6 shadow-sm flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3.5 min-w-0">
           <div className="w-11 h-11 rounded-2xl bg-amber-50 dark:bg-amber-950/80 border border-amber-200/70 dark:border-amber-800/70 flex items-center justify-center shrink-0">
-            <ClipboardCheck className="h-5 w-5 text-amber-600 dark:text-amber-400" />
+            <ClipboardCheck className="h-5 w-5 text-amber-800 dark:text-amber-400" />
           </div>
           <div className="min-w-0">
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
+            <h1 className="font-display text-2xl sm:text-3xl font-normal text-slate-900 dark:text-white tracking-tight">
               {lang === 'vi' ? 'Danh sách cần xem xét' : 'Review Queue'}
             </h1>
             <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
@@ -1128,6 +1632,24 @@ export function PendingReviewsPage() {
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap shrink-0">
+          <span
+            className="hidden lg:inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700 text-[11px] font-mono text-slate-500 dark:text-slate-400"
+            title={
+              lang === 'vi'
+                ? 'Nhấn J / K để di chuyển nhanh giữa các trích dẫn'
+                : 'Press J / K to move between citations'
+            }
+          >
+            <kbd className="px-1 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10px]">
+              J
+            </kbd>
+            <kbd className="px-1 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10px]">
+              K
+            </kbd>
+            <span className="font-sans">
+              {lang === 'vi' ? 'di chuyển' : 'navigate'}
+            </span>
+          </span>
           {resolvedSessionCount > 0 && (
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200/80 dark:border-emerald-800/70 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
               <SuccessCheck size={14} />
@@ -1221,7 +1743,7 @@ export function PendingReviewsPage() {
                 }
               />
               <div className="min-w-0 flex-1 space-y-1">
-                <p className="text-sm font-display font-semibold text-slate-900 dark:text-slate-100">
+                <p className="text-sm font-sans font-semibold text-slate-900 dark:text-slate-100">
                   {counts.total > 0
                     ? lang === 'vi'
                       ? 'Phân loại mức độ ưu tiên'
@@ -1243,8 +1765,9 @@ export function PendingReviewsPage() {
             </Card>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
-              {filterCards.map((fc) => {
+              {filterCards.map((fc, idx) => {
                 const active = severityFilter === fc.key;
+                const isFifthOrphan = idx === 4;
                 return (
                   <button
                     key={fc.key}
@@ -1256,7 +1779,9 @@ export function PendingReviewsPage() {
                         prev === fc.key && fc.key !== 'all' ? 'all' : fc.key,
                       )
                     }
-                    className={`text-left p-3.5 rounded-2xl bg-white dark:bg-slate-900 border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 flex flex-col justify-between gap-2 ${
+                    className={`text-left p-3.5 rounded-2xl bg-white dark:bg-slate-900 border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 flex flex-col justify-between gap-2 ${
+                      isFifthOrphan ? 'col-span-2 sm:col-span-1' : ''
+                    } ${
                       active
                         ? fc.activeClass
                         : 'border-slate-200/90 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 shadow-sm'
@@ -1295,6 +1820,29 @@ export function PendingReviewsPage() {
               }
               rightSlot={
                 <div className="flex flex-wrap items-center gap-2">
+                  <SlidingFilterPills
+                    value={statusTab}
+                    onChange={handleChangeStatusTab}
+                    ariaLabel={lang === 'vi' ? 'Trạng thái duyệt' : 'Review status'}
+                    options={[
+                      {
+                        key: 'pending',
+                        testId: 'pending-status-tab-pending',
+                        label: lang === 'vi' ? 'Chờ duyệt' : 'Pending',
+                      },
+                      {
+                        key: 'resolved',
+                        testId: 'pending-status-tab-resolved',
+                        label: lang === 'vi' ? 'Đã duyệt' : 'Resolved',
+                      },
+                      {
+                        key: 'all',
+                        testId: 'pending-status-tab-all',
+                        label: lang === 'vi' ? 'Tất cả' : 'All',
+                      },
+                    ]}
+                  />
+
                   <div
                     role="group"
                     aria-label={t('teacher.filterByClass')}
@@ -1303,11 +1851,11 @@ export function PendingReviewsPage() {
                     <button
                       type="button"
                       data-testid="pending-filter-all-classes"
-                      onClick={() => setSelectedClassId(null)}
+                      onClick={() => handleSelectClass(null)}
                       aria-pressed={selectedClassId === null}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+                      className={`px-3 py-1.5 min-h-[36px] md:min-h-0 rounded-lg text-xs font-medium transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
                         selectedClassId === null
-                          ? 'bg-indigo-600 text-white shadow-sm'
+                          ? 'bg-primary text-primary-foreground shadow-sm'
                           : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                       }`}
                     >
@@ -1319,11 +1867,11 @@ export function PendingReviewsPage() {
                         <button
                           type="button"
                           key={c.id}
-                          onClick={() => setSelectedClassId(c.id)}
+                          onClick={() => handleSelectClass(c.id)}
                           aria-pressed={isActive}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+                          className={`px-3 py-1.5 min-h-[36px] md:min-h-0 rounded-lg text-xs font-medium transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
                             isActive
-                              ? 'bg-indigo-600 text-white shadow-sm'
+                              ? 'bg-primary text-primary-foreground shadow-sm'
                               : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                           }`}
                         >
@@ -1436,7 +1984,7 @@ export function PendingReviewsPage() {
               </div>
             ) : reviews.length === 0 ? (
               <div className="p-12 text-center space-y-2">
-                <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/70 dark:border-emerald-800/70 flex items-center justify-center mx-auto text-emerald-600 dark:text-emerald-400">
+                <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/70 dark:border-emerald-800/70 flex items-center justify-center mx-auto text-emerald-700 dark:text-emerald-400">
                   <SuccessCheck size={22} />
                 </div>
                 <p className="text-base font-semibold text-slate-900 dark:text-slate-100">
@@ -1497,7 +2045,7 @@ export function PendingReviewsPage() {
                             className="flex flex-wrap items-center gap-2 min-w-0 flex-1 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-lg"
                           >
                             <FileFormatIcon filename={group.filename} size="xs" />
-                            <span className="font-display font-semibold text-sm sm:text-base text-slate-900 dark:text-white break-words">
+                            <span className="font-sans font-semibold text-sm sm:text-base text-slate-900 dark:text-white break-words">
                               {group.filename}
                             </span>
                             {group.studentLabel && (
@@ -1528,8 +2076,9 @@ export function PendingReviewsPage() {
                           <div className="flex items-center gap-2 shrink-0">
                             <Link
                               to={`/verification/report/${group.essayId}`}
+                              state={reportReturnState}
                               data-testid={`pending-full-report-link-${group.essayId}`}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-white dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                              className="inline-flex items-center gap-1 px-2.5 py-2 md:py-1 min-h-[40px] md:min-h-0 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-white dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                             >
                               <span>
                                 {lang === 'vi' ? 'Mở toàn bộ bài' : 'Full Report'}
@@ -1548,7 +2097,7 @@ export function PendingReviewsPage() {
                                     ? 'Mở rộng bài nộp'
                                     : 'Expand paper'
                               }
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-white dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                              className="p-2 md:p-1.5 min-h-[40px] min-w-[40px] md:min-h-0 md:min-w-0 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-white dark:hover:bg-slate-800 transition-colors cursor-pointer"
                             >
                               <SymmetricChevron open={isOpen} size={15} />
                             </button>
@@ -1574,6 +2123,48 @@ export function PendingReviewsPage() {
                 <AnimatePresence initial={false}>
                   {filteredReviews.map((entry) => renderCitationCard(entry, true))}
                 </AnimatePresence>
+              </div>
+            )}
+
+            {/* Pagination Footer ([TEACHER-04]) */}
+            {(offset > 0 || hasNext) && (
+              <div
+                data-testid="pending-pagination"
+                className="px-4 py-3 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400"
+              >
+                <span className="font-medium text-slate-700 dark:text-slate-300">
+                  {lang === 'vi'
+                    ? `Trang ${Math.floor(offset / REVIEWS_PAGE_SIZE) + 1}`
+                    : `Page ${Math.floor(offset / REVIEWS_PAGE_SIZE) + 1}`}
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    data-testid="pending-prev-page"
+                    disabled={loadingReviews || offset === 0}
+                    onClick={() =>
+                      setOffset((o) => Math.max(0, o - REVIEWS_PAGE_SIZE))
+                    }
+                    className="min-h-[40px] md:min-h-0"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    {lang === 'vi' ? 'Trang trước' : 'Previous'}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    data-testid="pending-next-page"
+                    disabled={loadingReviews || !hasNext}
+                    onClick={() => setOffset((o) => o + REVIEWS_PAGE_SIZE)}
+                    className="min-h-[40px] md:min-h-0"
+                  >
+                    {lang === 'vi' ? 'Trang sau' : 'Next'}
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
               </div>
             )}
           </div>
