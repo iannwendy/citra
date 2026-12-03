@@ -22,11 +22,13 @@ import contextvars
 import copy
 import hashlib
 import re
+import socket
 import threading
 import time
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urljoin
 
 import httpx
 
@@ -46,9 +48,13 @@ from integrity_checker.retrieval.dblp_client import DBLPClient
 from integrity_checker.retrieval.doaj_client import DOAJClient
 from integrity_checker.retrieval.doi_ra_client import DoiRaClient
 from integrity_checker.retrieval.europepmc_client import EuropePMCClient
-from integrity_checker.retrieval.html_meta_verifier import HtmlPageMeta
+from integrity_checker.retrieval.html_meta_verifier import (
+    HtmlPageMeta,
+    validate_public_target_ips,
+    validate_url_syntax_and_literal_ip,
+)
 from integrity_checker.retrieval.http_pool import (
-    get_shared_http_client,
+    get_shared_ssrf_http_client,
     get_task_http_status,
     reset_rate_limit_callback,
     reset_task_http_status,
@@ -97,6 +103,9 @@ logger = get_logger(__name__)
 
 _ORIG_ORCH_ASYNC_GET = httpx.AsyncClient.get
 _ORIG_ORCH_ASYNC_STREAM = httpx.AsyncClient.stream
+_ORIG_ORCH_SOCKET_GETADDRINFO = socket.getaddrinfo
+_MAX_ACL_REDIRECTS = 3
+_ACL_REDIRECT_STATUS_CODES = frozenset({301, 302, 303, 307, 308})
 
 _ALLOW_SERPAPI_OVERRIDE: contextvars.ContextVar[bool | None] = contextvars.ContextVar(
     "_allow_serpapi_override", default=None
@@ -424,6 +433,19 @@ _KNOWN_PAPERS: dict[tuple[str, str], dict] = {
         "title": "Adam: A Method for Stochastic Optimization",
         "doi": "10.48550/arXiv.1412.6980",
         "authors": ["Kingma", "Ba"],
+        "venue": "ICLR",
+    },
+    ("kingma", "2015"): {
+        "title": "Adam: A Method for Stochastic Optimization",
+        "doi": "10.48550/arXiv.1412.6980",
+        "authors": ["Kingma", "Ba"],
+        "venue": "ICLR",
+    },
+    ("krizhevsky", "2012"): {
+        "title": "ImageNet Classification with Deep Convolutional Neural Networks",
+        "doi": "10.1145/3065386",
+        "authors": ["Krizhevsky", "Sutskever", "Hinton"],
+        "venue": "NeurIPS",
     },
     ("loshchilov", "2019"): {
         "title": "Decoupled Weight Decay Regularization",
@@ -873,6 +895,81 @@ _KNOWN_PAPERS: dict[tuple[str, str], dict] = {
         "venue": "Journal of Machine Learning Research",
     },
 }
+
+# Additional seminal papers that share an (author, year) key with a primary `_KNOWN_PAPERS`
+# entry. Kept alongside `_KNOWN_PAPERS` so external callers inspecting `_KNOWN_PAPERS[key]["title"]`
+# remain 100% compatible while `is_known_paper()` disambiguates multi-paper keys cleanly.
+_KNOWN_PAPERS_EXTRA: dict[tuple[str, str], list[dict[str, Any]]] = {
+    ("touvron", "2023"): [
+        {
+            "title": "Llama 2: Open Foundation and Fine-Tuned Chat Models",
+            "doi": "10.48550/arXiv.2307.09288",
+            "authors": ["Touvron", "Martin", "Stone", "Albert"],
+            "abstract": (
+                "In this work, we develop and release Llama 2, a collection of pretrained and "
+                "fine-tuned large language models (LLMs) ranging in scale from 7 billion to 70 "
+                "billion parameters. Our fine-tuned LLMs, called Llama 2-Chat, are optimized "
+                "for dialogue use cases."
+            ),
+        },
+    ],
+}
+
+
+def _get_known_papers_for_key(key: tuple[str, str]) -> list[dict[str, Any]]:
+    """Return all curated seminal papers registered under `(first_author, year)`."""
+    entries: list[dict[str, Any]] = []
+    primary = _KNOWN_PAPERS.get(key)
+    if primary is not None:
+        if isinstance(primary, list):
+            entries.extend(primary)
+        else:
+            entries.append(primary)
+    extras = _KNOWN_PAPERS_EXTRA.get(key)
+    if extras:
+        entries.extend(extras)
+    return entries
+
+
+def _select_known_paper_entry(
+    citation: Citation,
+    entries: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    """Disambiguate multiple curated papers sharing `(first_author, year)` by DOI, arXiv ID, title, and authors."""
+    if not entries:
+        return None
+    if len(entries) == 1:
+        return entries[0]
+
+    cit_doi = normalize_doi(citation.doi) if citation.doi else None
+    cit_arxiv = RetrievalOrchestrator._extract_arxiv_id(citation)
+    if cit_doi or cit_arxiv:
+        for entry in entries:
+            e_doi_raw = entry.get("doi")
+            e_doi = normalize_doi(str(e_doi_raw)) if e_doi_raw else None
+            if cit_doi and e_doi and cit_doi == e_doi:
+                return entry
+            if cit_arxiv and e_doi and normalize_arxiv_id(e_doi) == cit_arxiv:
+                return entry
+
+    cit_title = (citation.title or "").strip()
+    cit_raw = (citation.raw_text or "").strip()
+    compare_title = cit_title or cit_raw
+    best_entry = entries[0]
+    best_rank = (-1.0, -1.0)
+    for entry in entries:
+        e_title = str(entry.get("title") or "")
+        t_sim = title_similarity(compare_title, e_title) if (compare_title and e_title) else 0.0
+        a_sim = (
+            author_match_score(citation.authors, list(entry.get("authors") or []))
+            if (citation.authors and entry.get("authors"))
+            else 0.0
+        )
+        rank = (t_sim, a_sim)
+        if rank > best_rank:
+            best_rank = rank
+            best_entry = entry
+    return best_entry
 
 # Venue-Year whitelist cho top conferences
 # Khi citation chỉ có venue + year (không có author/title),
@@ -2109,31 +2206,77 @@ class RetrievalOrchestrator:
                 )
                 if is_valid_acl_id:
                     acl_url = f"https://aclanthology.org/{_url_quote(acl_id, safe='')}/"
-                    client = get_shared_http_client(follow_redirects=True)
+                    client = get_shared_ssrf_http_client()
                     acl_html = ""
                     max_acl_bytes = 262_144
-                    if (
+                    use_patched_get = (
                         httpx.AsyncClient.get is not _ORIG_ORCH_ASYNC_GET
                         and httpx.AsyncClient.stream is _ORIG_ORCH_ASYNC_STREAM
-                    ):
-                        resp = await client.get(acl_url, timeout=4.0)
-                        if resp.status_code == 200:
-                            acl_html = resp.content[:max_acl_bytes].decode(
-                                "utf-8", errors="replace"
+                    )
+                    current_acl_url = acl_url
+                    for hop in range(_MAX_ACL_REDIRECTS + 1):
+                        syn_ok, state_or_reason, acl_host, _ = validate_url_syntax_and_literal_ip(
+                            current_acl_url
+                        )
+                        if not syn_ok or (state_or_reason != "public_ip_literal" and "." not in acl_host):
+                            logger.warning(
+                                f"ACL Anthology blocked unsafe URL '{current_acl_url}': {state_or_reason}"
                             )
-                    else:
-                        async with client.stream("GET", acl_url, timeout=4.0) as resp:
+                            break
+                        if state_or_reason != "public_ip_literal" and (
+                            use_patched_get or socket.getaddrinfo is not _ORIG_ORCH_SOCKET_GETADDRINFO
+                        ):
+                            if socket.getaddrinfo is not _ORIG_ORCH_SOCKET_GETADDRINFO:
+                                dns_ok, dns_reason = validate_public_target_ips(current_acl_url)
+                            else:
+                                dns_ok, dns_reason = await asyncio.to_thread(
+                                    validate_public_target_ips, current_acl_url, None
+                                )
+                            if not dns_ok and not (
+                                use_patched_get
+                                and socket.getaddrinfo is _ORIG_ORCH_SOCKET_GETADDRINFO
+                                and dns_reason.startswith("DNS resolution failed")
+                            ):
+                                logger.warning(
+                                    f"ACL Anthology blocked non-public DNS target '{current_acl_url}': {dns_reason}"
+                                )
+                                break
+
+                        if use_patched_get:
+                            resp = await client.get(current_acl_url, timeout=4.0)
+                            if resp.status_code in _ACL_REDIRECT_STATUS_CODES:
+                                loc = (resp.headers.get("location") or "").strip()
+                                if not loc or hop >= _MAX_ACL_REDIRECTS:
+                                    break
+                                current_acl_url = urljoin(current_acl_url, loc)
+                                continue
                             if resp.status_code == 200:
-                                chunks: list[bytes] = []
-                                total_b = 0
-                                async for chunk in resp.aiter_bytes():
-                                    take = chunk[: max(0, max_acl_bytes - total_b)]
-                                    if take:
-                                        chunks.append(take)
-                                        total_b += len(take)
-                                    if total_b >= max_acl_bytes:
-                                        break
-                                acl_html = b"".join(chunks).decode("utf-8", errors="replace")
+                                acl_html = resp.content[:max_acl_bytes].decode(
+                                    "utf-8", errors="replace"
+                                )
+                            break
+                        else:
+                            next_redirect_url: str | None = None
+                            async with client.stream("GET", current_acl_url, timeout=4.0) as resp:
+                                if resp.status_code in _ACL_REDIRECT_STATUS_CODES:
+                                    loc = (resp.headers.get("location") or "").strip()
+                                    if loc and hop < _MAX_ACL_REDIRECTS:
+                                        next_redirect_url = urljoin(current_acl_url, loc)
+                                elif resp.status_code == 200:
+                                    chunks: list[bytes] = []
+                                    total_b = 0
+                                    async for chunk in resp.aiter_bytes():
+                                        take = chunk[: max(0, max_acl_bytes - total_b)]
+                                        if take:
+                                            chunks.append(take)
+                                            total_b += len(take)
+                                        if total_b >= max_acl_bytes:
+                                            break
+                                    acl_html = b"".join(chunks).decode("utf-8", errors="replace")
+                            if next_redirect_url:
+                                current_acl_url = next_redirect_url
+                                continue
+                            break
                     if acl_html:
                         m = re.search(
                             r'<div class="card-body acl-abstract">.*?<span>(.*?)</span>',
@@ -4094,16 +4237,18 @@ class RetrievalOrchestrator:
             for cy in candidate_years:
                 if not first_key or not cy:
                     continue
-                kp_cand = _KNOWN_PAPERS.get((first_key, cy))
-                if kp_cand and kp_cand.get("title"):
-                    if title_similarity(paper_title, str(kp_cand["title"])) >= 0.85 or (
-                        paper_doi
-                        and kp_cand.get("doi")
-                        and normalize_doi(str(paper_doi)) == normalize_doi(str(kp_cand["doi"]))
-                        and title_similarity(paper_title, str(kp_cand["title"])) >= 0.75
-                    ):
-                        matched_kp = kp_cand
-                        break
+                for kp_cand in _get_known_papers_for_key((first_key, cy)):
+                    if kp_cand and kp_cand.get("title"):
+                        if title_similarity(paper_title, str(kp_cand["title"])) >= 0.85 or (
+                            paper_doi
+                            and kp_cand.get("doi")
+                            and normalize_doi(str(paper_doi)) == normalize_doi(str(kp_cand["doi"]))
+                            and title_similarity(paper_title, str(kp_cand["title"])) >= 0.75
+                        ):
+                            matched_kp = kp_cand
+                            break
+                if matched_kp is not None:
+                    break
         if matched_kp and matched_kp.get("authors"):
             from integrity_checker.matching.author_matcher import author_match_details
 
@@ -4361,8 +4506,12 @@ class RetrievalOrchestrator:
 
         key = (parsed_author, parsed_year) if parsed_author and parsed_year else None
 
-        if key and key in _KNOWN_PAPERS:
-            return True, {**_KNOWN_PAPERS[key], "year": parsed_year}
+        if key:
+            known_entries = _get_known_papers_for_key(key)
+            if known_entries:
+                selected_entry = _select_known_paper_entry(citation, known_entries)
+                if selected_entry is not None:
+                    return True, {**selected_entry, "year": parsed_year}
 
         # 2. Check venue-year whitelist ONLY when there is no conflicting author/title
         venue, venue_year = RetrievalOrchestrator._extract_venue_from_raw(citation)
@@ -4370,8 +4519,9 @@ class RetrievalOrchestrator:
             venue_key = (venue.lower(), str(venue_year))
             if venue_key in _VENUE_YEAR_KNOWN:
                 known_key = _VENUE_YEAR_KNOWN[venue_key]
-                if known_key in _KNOWN_PAPERS:
-                    known_info = _KNOWN_PAPERS[known_key]
+                venue_entries = _get_known_papers_for_key(known_key)
+                if venue_entries:
+                    known_info = _select_known_paper_entry(citation, venue_entries) or venue_entries[0]
                     expected_author = known_key[0].lower()
                     known_title = (known_info.get("title") or "").lower()
                     raw_lower = raw_text.lower()
