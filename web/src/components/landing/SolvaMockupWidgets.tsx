@@ -336,7 +336,7 @@ export function HeroVerificationMockup({
       marker: '[3]',
       ref: 'Robertson & Walker (2024)',
       title: 'Quantum Hyper-Graphs in Zero-Shot Hallucination',
-      doi: '10.1038/s41586-024-99999-z',
+      doi: '10.1038/s42256-024-99812-x',
       l1: 'MATCHED',
       l2: 'SUSPECTED_HALLUCINATION',
       confNum: null,
@@ -367,7 +367,7 @@ export function HeroVerificationMockup({
         className="px-2.5 sm:px-3.5 py-2 border-b rounded-t-[10px] flex items-center justify-between gap-2 bg-[#FBFAF6]/90 dark:bg-[#1E1C17] min-h-[36px] min-w-0"
       >
         <div className="flex items-center gap-2 min-w-0">
-          <div className="flex items-center gap-1.5 shrink-0" aria-label="macOS window controls">
+          <div className="flex items-center gap-1.5 shrink-0" aria-hidden="true">
             <span className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-[#FF5F56] border border-[#E0443E]/60 shadow-sm" />
             <span className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-[#FFBD2E] border border-[#DEA123]/60 shadow-sm" />
             <span className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-[#27C93F] border border-[#1AAB29]/60 shadow-sm" />
@@ -511,7 +511,7 @@ export function HeroVerificationMockup({
         {/* Right Live Verdict Trace */}
         <div
           key={selected.marker}
-          className="sm:col-span-7 min-w-0 p-3 sm:p-3.5 xl:p-4 space-y-2.5 sm:space-y-3 animate-debugger-switch"
+          className="sm:col-span-7 min-w-0 min-h-[268px] p-3 sm:p-3.5 xl:p-4 space-y-2.5 sm:space-y-3 animate-debugger-switch flex flex-col justify-between"
         >
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0 flex-1">
@@ -659,7 +659,11 @@ export function HeroVerificationMockup({
                     href={href}
                     target="_blank"
                     rel="noopener noreferrer"
-                    aria-label={`${s.name} official website`}
+                    aria-label={
+                      lang === 'vi'
+                        ? `${s.name} — trang chính thức`
+                        : `${s.name} official website`
+                    }
                     style={{
                       backgroundColor: isPulsing
                         ? 'var(--solva-surface)'
@@ -894,7 +898,11 @@ export function FeatureCardWidget({
                 href={href}
                 target="_blank"
                 rel="noopener noreferrer"
-                aria-label={`${api.name} official website`}
+                aria-label={
+                  lang === 'vi'
+                    ? `${api.name} — trang chính thức`
+                    : `${api.name} official website`
+                }
                 style={{
                   ...getStaggerStyle(80 + idx * 45),
                   backgroundColor: 'var(--solva-surface)',
@@ -926,10 +934,10 @@ export function FeatureCardWidget({
             ...getStaggerStyle(310),
             borderColor: 'var(--solva-border)',
           }}
-          className="pt-2 border-t flex flex-wrap items-center justify-between gap-1.5 text-[11px]"
+          className="pt-2 border-t flex items-center justify-between gap-1.5 text-[10px] sm:text-[10.5px]"
         >
-          <span style={{ color: 'var(--solva-muted)' }}>
-            {lang === 'vi' ? '+ arXiv, DBLP, ORCID, Pháp luật VN' : '+ arXiv, DBLP, ORCID, VN Laws'}
+          <span style={{ color: 'var(--solva-muted)' }} className="whitespace-nowrap">
+            {lang === 'vi' ? '+ arXiv, DBLP, Pháp luật VN' : '+ arXiv, DBLP, ORCID, VN Laws'}
           </span>
           <span
             style={{ color: 'var(--solva-ink)' }}
@@ -1472,7 +1480,7 @@ export function StickyCardWidget({
               decimals={1}
               decimalSeparator={lang === 'vi' ? ',' : '.'}
               replaySeed={replaySeed}
-              durationMs={1350}
+              durationMs={1400}
             />{' '}
             <span
               style={{ color: 'var(--solva-muted)' }}
@@ -1504,7 +1512,7 @@ export function StickyCardWidget({
               decimals={1}
               decimalSeparator={lang === 'vi' ? ',' : '.'}
               replaySeed={replaySeed}
-              durationMs={1450}
+              durationMs={1400}
             />{' '}
             <span
               style={{ color: 'var(--solva-muted)' }}
@@ -1928,7 +1936,7 @@ export function BottomCTAMockup({ lang }: { lang: Lang }) {
             : 'Ready for Word / PDF export & advisor sign-off'}
         </span>
         <span className="font-mono text-emerald-700 dark:text-emerald-300 font-semibold shrink-0 ml-2">
-          {lang === 'vi' ? '100% Minh bạch' : '100% Clear'}
+          {lang === 'vi' ? '0 nguồn ảo' : '0 Fake Sources'}
         </span>
       </div>
     </div>
@@ -1965,12 +1973,12 @@ export function CohortBatchAuditWidget({ lang }: { lang: Lang }) {
       detail:
         lang === 'vi' ? (
           <>
-            Phát hiện mã DOI không có thật 10.1038/s42256-024-99812-x{' '}
+            Phát hiện mã DOI không có thật 10.1109/TIFS.2025.994021{' '}
             <span className="citra-nowrap-tail whitespace-nowrap">(Mục{'\u00A0'}[14])</span>
           </>
         ) : (
           <>
-            Caught non-existent DOI 10.1038/s42256-024-99812-x{' '}
+            Caught non-existent DOI 10.1109/TIFS.2025.994021{' '}
             <span className="citra-nowrap-tail whitespace-nowrap">(Ref{'\u00A0'}[14])</span>
           </>
         ),

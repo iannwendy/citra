@@ -627,11 +627,12 @@ export function SolvaTwoToneHeading({
 
   const sizeClass =
     size === 'h1'
-      ? `text-[36px] sm:text-[44px] lg:text-[44px] xl:text-[56px] ${leadingTrackingClass}`
+      ? `text-[36px] sm:text-[44px] lg:text-[44px] xl:text-[56px] [text-wrap:balance] ${leadingTrackingClass}`
       : `text-[34px] sm:text-[40px] xl:text-[48px] ${leadingTrackingClass}`;
 
-  const primaryWords = normalizedPrimary.trim().split(/\s+/);
-  const secondaryWords = normalizedSecondary ? normalizedSecondary.trim().split(/\s+/) : [];
+  // Split only on regular ASCII spaces so \u00A0 binds Vietnamese compound words intact
+  const primaryWords = normalizedPrimary.trim().split(/ +/);
+  const secondaryWords = normalizedSecondary ? normalizedSecondary.trim().split(/ +/) : [];
   const isVisible = phase === 'visible';
   const skipMotion = reduced || instant;
   const wordY = phase === 'below' ? 28 : phase === 'above' ? -14 : 0;
@@ -642,28 +643,29 @@ export function SolvaTwoToneHeading({
       setWordsSettled(false);
       return;
     }
+    if (wordsSettled) return;
     const totalWords = primaryWords.length + secondaryWords.length;
     const maxDelay = delayMs + Math.min(totalWords * 34, 420) + 660;
     const timer = window.setTimeout(() => {
       setWordsSettled(true);
     }, maxDelay);
     return () => window.clearTimeout(timer);
-  }, [isVisible, delayMs, primaryWords.length, secondaryWords.length, skipMotion]);
+  }, [isVisible, delayMs, primaryWords.length, secondaryWords.length, skipMotion, wordsSettled]);
 
   const renderAnimatedWords = (words: string[], startIndex: number) =>
     words.map((word, idx) => {
       const globalIdx = startIndex + idx;
-      const delay = skipMotion ? 0 : isVisible ? delayMs + Math.min(globalIdx * 34, 420) : 0;
+      const delay = skipMotion || wordsSettled ? 0 : isVisible ? delayMs + Math.min(globalIdx * 34, 420) : 0;
       return (
-        <Fragment key={`${word}-${idx}`}>
+        <Fragment key={`${startIndex}-${idx}`}>
           <span
             className="inline-block"
             style={{
               opacity: isVisible ? 1 : 0.001,
               transform: wordsSettled || skipMotion ? 'none' : `translate3d(0, ${wordY}px, 0)`,
               filter: isVisible ? 'none' : 'blur(4px)',
-              transitionProperty: skipMotion ? 'none' : 'opacity, transform, filter',
-              transitionDuration: skipMotion ? '0ms' : isVisible ? '640ms' : '360ms',
+              transitionProperty: skipMotion || wordsSettled ? 'none' : 'opacity, transform, filter',
+              transitionDuration: skipMotion || wordsSettled ? '0ms' : isVisible ? '640ms' : '360ms',
               transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
               transitionDelay: `${delay}ms`,
               willChange: wordsSettled || skipMotion ? 'auto' : 'transform, opacity, filter',
@@ -871,7 +873,7 @@ export function SolvaPainterlyFrame({
         ref={imgRef}
         src={paintingSrc}
         alt={alt}
-        loading="eager"
+        loading={priority ? 'eager' : 'lazy'}
         decoding="async"
         {...({ fetchpriority: priority ? 'high' : 'low' } as Record<string, string>)}
         style={{

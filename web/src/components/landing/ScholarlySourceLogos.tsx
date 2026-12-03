@@ -25,9 +25,10 @@ export function getScholarlySourceUrl(name: string): string | undefined {
   if (key.includes('retraction')) return 'https://retractionwatch.com';
   if (key.includes('wayback') || key.includes('archive')) return 'https://web.archive.org';
   if (key.includes('ietf') || key.includes('rfc')) return 'https://www.rfc-editor.org';
-  if (key.includes('vn legal') || key.includes('vbpl')) return 'https://vbpl.vn';
+  if (key.includes('vn legal') || key.includes('vietnam legal') || key.includes('vbpl')) return 'https://vbpl.vn';
   if (key.includes('wikidata')) return 'https://www.wikidata.org';
   if (key.includes('openaire')) return 'https://www.openaire.eu';
+  if (key === 'hal' || key.includes('hal ')) return 'https://hal.science';
   if (key.includes('hugging')) return 'https://huggingface.co';
   if (key.includes('openlibrary')) return 'https://openlibrary.org';
   if (key.includes('acl')) return 'https://aclanthology.org';
@@ -380,6 +381,116 @@ export function ScholarlySourceLogo({
           d="M18 18H138V138H18V18ZM27 51.73H68.71V59.5H52.1V103.36H43.1V59.5H27V51.73ZM74.33 51.73H106.05V59.5H83.1V73.28H104.31V80.8H83.1V95.6H107.27V103.36H74.33V51.73ZM112.1 51.73H121.1V103.37H112.1V51.73Z"
           fill="currentColor"
         />
+      </svg>
+    );
+  }
+
+  // 14. Retraction Watch — Alert shield with exclamation
+  if (key.includes('retraction')) {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className={`shrink-0 ${className}`}
+        aria-hidden="true"
+      >
+        <path d="M12 3 4 6v6c0 5 3.4 8.5 8 9.8 4.6-1.3 8-4.8 8-9.8V6l-8-3Z" />
+        <path d="M12 8.5v4.5" />
+        <circle cx="12" cy="16" r="0.8" fill="currentColor" stroke="none" />
+      </svg>
+    );
+  }
+
+  // 15. Wayback Machine (Internet Archive) — Classical colonnade temple mark
+  if (key.includes('wayback') || key.includes('archive')) {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className={`shrink-0 ${className}`}
+        aria-hidden="true"
+      >
+        <path d="M3 8.5 12 4l9 4.5" />
+        <path d="M4 19.5h16" />
+        <path d="M6.5 10.5v7M10.2 10.5v7M13.8 10.5v7M17.5 10.5v7" />
+      </svg>
+    );
+  }
+
+  // 16. Vietnam Legal Registry (VBPL) — Balance scales emblem
+  if (key.includes('vn legal') || key.includes('vietnam legal') || key.includes('vbpl')) {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className={`shrink-0 ${className}`}
+        aria-hidden="true"
+      >
+        <path d="M12 3v18M8 21h8M4 7h16" />
+        <path d="m6 7-2.5 5.5a3 3 0 0 0 5 0L6 7Z" />
+        <path d="m18 7-2.5 5.5a3 3 0 0 0 5 0L18 7Z" />
+      </svg>
+    );
+  }
+
+  // 17. OpenAIRE — Open research network nodes
+  if (key.includes('openaire')) {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className={`shrink-0 ${className}`}
+        aria-hidden="true"
+      >
+        <circle cx="12" cy="12" r="3" />
+        <circle cx="5" cy="7" r="2" />
+        <circle cx="19" cy="7" r="2" />
+        <circle cx="12" cy="20" r="2" />
+        <path d="M6.8 8.1 9.6 10.2M17.2 8.1 14.4 10.2M12 15v3" />
+      </svg>
+    );
+  }
+
+  // 18. Wikidata — Iconic barcode bars
+  if (key.includes('wikidata')) {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        fill="currentColor"
+        className={`shrink-0 ${className}`}
+        aria-hidden="true"
+      >
+        <rect x="2.5" y="5" width="2" height="14" rx="0.5" />
+        <rect x="6" y="5" width="3.2" height="14" rx="0.5" />
+        <rect x="11" y="5" width="1.6" height="14" rx="0.5" />
+        <rect x="14.2" y="5" width="3.2" height="14" rx="0.5" />
+        <rect x="19.2" y="5" width="2.2" height="14" rx="0.5" />
       </svg>
     );
   }

@@ -2,7 +2,16 @@ import { useState, useEffect, useLayoutEffect, useContext, useRef } from 'react'
 import { Link, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { AuthContext } from '@/contexts/AuthContext';
+import {
+  api,
+  type ApiError,
+  type SandboxInstantVerifyResponse,
+} from '@/api/client';
 import { SYMBOLIC_RULES_COUNT } from '@/lib/productFacts';
+import {
+  getVerdictDisplay,
+  normalizeVerdictKey,
+} from '@/lib/academicTaxonomy';
 import {
   getPlainVerdictLabel,
   getPlainMappingLabel,
@@ -38,6 +47,11 @@ import {
   Moon,
   Monitor,
   ArrowDown,
+  Loader2,
+  ExternalLink,
+  Mail,
+  Zap,
+  Clock,
 } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
@@ -501,11 +515,11 @@ const DEMO_CITATIONS: DemoCitation[] = [
   },
 ];
 
-function SourceLogicLogo({ size = 24 }: { size?: number }) {
+function SourceLogicLogo({ size = 24, lang = 'en' }: { size?: number; lang?: Lang }) {
   return (
     <img
       src="/citra-logo.png"
-      alt="CITRA Logo"
+      alt={lang === 'vi' ? 'Biểu trưng CITRA' : 'CITRA Logo'}
       width={size}
       height={size}
       loading="eager"
@@ -726,6 +740,7 @@ function SolvaHeader({
 }) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [isScrolled, setIsScrolled] = useState(false);
   const dropdownContainerRef = useRef<HTMLDivElement>(null);
   const dropdownTriggerRef = useRef<HTMLButtonElement>(null);
   const mobileToggleRef = useRef<HTMLButtonElement>(null);
@@ -733,6 +748,26 @@ function SolvaHeader({
   const mobileDrawerPresence = useExitPresence(mobileMenuOpen, 150);
   const [headerEntered, setHeaderEntered] = useState(false);
   const [headerSettled, setHeaderSettled] = useState(false);
+
+  // [MOTION-04] Track scroll elevation for translucent glass border on fixed header
+  useEffect(() => {
+    const syncScroll = () => {
+      setIsScrolled((window.scrollY || window.pageYOffset || 0) > 16);
+    };
+    syncScroll();
+    window.addEventListener('scroll', syncScroll, { passive: true });
+    return () => window.removeEventListener('scroll', syncScroll);
+  }, []);
+
+  // [RESP-05] Lock background scroll while mobile Landing drawer is open
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [mobileMenuOpen]);
 
   useEffect(() => {
     let raf1 = 0;
@@ -808,13 +843,13 @@ function SolvaHeader({
           },
           {
             title: 'Kiểm tra thử trực quan',
-            desc: 'So sánh chi tiết bài viết với bản ghi thư viện',
+            desc: 'Thử đối chiếu 1 trích dẫn thật ngay không cần đăng ký',
             href: '#interactive-demo',
             icon: FileSearch,
           },
           {
             title: 'Độ tin cậy thực tế',
-            desc: 'Chính xác 99,67% trên 120.000 bài báo',
+            desc: 'Chính xác 99,67% trên 120.000 trích dẫn',
             href: '#benchmark-120k',
             icon: Sparkles,
           },
@@ -840,13 +875,13 @@ function SolvaHeader({
           },
           {
             title: 'Live Citation Check',
-            desc: 'Compare cited details with library records',
+            desc: 'Verify a real citation immediately with zero signup',
             href: '#interactive-demo',
             icon: FileSearch,
           },
           {
             title: 'Proven Accuracy',
-            desc: '99.67% accuracy across 120,000 papers',
+            desc: '99.67% accuracy across 120,000 citations',
             href: '#benchmark-120k',
             icon: Sparkles,
           },
@@ -860,18 +895,26 @@ function SolvaHeader({
 
   return (
     <header
+      data-scrolled={isScrolled ? 'true' : 'false'}
       style={{
-        backgroundColor: 'var(--solva-bg)',
+        backgroundColor: isScrolled
+          ? 'color-mix(in srgb, var(--solva-bg) 88%, transparent)'
+          : 'var(--solva-bg)',
+        borderColor: isScrolled ? 'var(--solva-border)' : 'transparent',
         opacity: headerEntered ? 1 : 0.001,
         transform: headerEntered ? 'translate3d(0, 0, 0)' : 'translate3d(0, -12px, 0)',
         filter: headerEntered ? 'none' : 'blur(2.5px)',
         transition: headerSettled
-          ? 'background-color 200ms ease'
-          : 'opacity 620ms cubic-bezier(0.22, 1, 0.36, 1), transform 620ms cubic-bezier(0.22, 1, 0.36, 1), filter 520ms cubic-bezier(0.22, 1, 0.36, 1), background-color 200ms ease',
+          ? 'background-color 200ms ease, border-color 200ms ease, box-shadow 200ms ease'
+          : 'opacity 620ms cubic-bezier(0.22, 1, 0.36, 1), transform 620ms cubic-bezier(0.22, 1, 0.36, 1), filter 520ms cubic-bezier(0.22, 1, 0.36, 1), background-color 200ms ease, border-color 200ms ease',
         willChange: headerSettled ? 'transform' : 'transform, opacity, filter',
         backfaceVisibility: 'hidden',
       }}
-      className="fixed top-0 left-0 right-0 z-50"
+      className={`fixed top-0 left-0 right-0 z-50 border-b ${
+        isScrolled
+          ? 'backdrop-blur-md shadow-[0_2px_14px_rgba(28,26,21,0.06)] dark:shadow-[0_2px_16px_rgba(0,0,0,0.28)]'
+          : ''
+      }`}
     >
       <div className="max-w-[1280px] mx-auto px-5 sm:px-6 lg:px-5 xl:px-[40px] h-[64px] lg:h-[76px] flex items-center justify-between flex-nowrap gap-2 xl:gap-4">
         {/* Left: Brand Logo */}
@@ -882,7 +925,7 @@ function SolvaHeader({
             className="inline-flex items-center gap-[8px] rounded-[6px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C1A15] dark:focus-visible:ring-[#FBFAF6] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--solva-bg)]"
           >
             <span className="w-[28px] h-[28px] rounded-[7px] bg-white dark:bg-[#1E1C17] border border-[#E7E3D9] dark:border-[#332F26] shadow-sm flex items-center justify-center p-1 shrink-0 transition-colors">
-              <SourceLogicLogo size={18} />
+              <SourceLogicLogo size={18} lang={lang} />
             </span>
             <span
               style={{ color: 'var(--solva-ink)' }}
@@ -895,14 +938,14 @@ function SolvaHeader({
 
         {/* Center: Solva Navigation Links + Dropdown (Single-row from lg:1024px upward, matching /pricing) */}
         <nav
-          aria-label="Primary Navigation"
+          data-testid="landing-desktop-nav"
+          aria-label={lang === 'vi' ? 'Điều hướng chính' : 'Primary Navigation'}
           className="hidden lg:flex items-center justify-center flex-1 min-w-0 flex-nowrap gap-0.5 xl:gap-1"
         >
           {/* Dropdown Trigger (`Platform v` / `Nền tảng v`) */}
           <div
             ref={dropdownContainerRef}
             className="relative shrink-0"
-            onMouseLeave={() => setDropdownOpen(false)}
           >
             <button
               ref={dropdownTriggerRef}
@@ -1008,11 +1051,16 @@ function SolvaHeader({
           </Link>
         </nav>
 
-        {/* Right: Lang, Theme, Sign In, Primary Double-Slide CTA */}
+        {/* Right: Lang, Theme, Sign In / Dashboard, Primary Double-Slide CTA */}
         <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={onToggleLanguage}
+            aria-label={
+              lang === 'vi'
+                ? 'Ngôn ngữ hiện tại: Tiếng Việt. Chuyển sang Tiếng Anh.'
+                : 'Current language: English. Switch to Vietnamese.'
+            }
             style={{
               backgroundColor: 'var(--solva-surface)',
               color: 'var(--solva-ink)',
@@ -1020,7 +1068,7 @@ function SolvaHeader({
             className="inline-flex items-center gap-1 h-[36px] px-2.5 rounded-[8px] font-mono text-[12px] font-medium hover:opacity-85 transition-opacity cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C1A15] dark:focus-visible:ring-[#FBFAF6]"
             title={lang === 'vi' ? 'Switch to English' : 'Chuyển sang Tiếng Việt'}
           >
-            <Globe className="w-3.5 h-3.5" />
+            <Globe className="w-3.5 h-3.5" aria-hidden="true" />
             <span>{lang === 'vi' ? 'VI' : 'EN'}</span>
           </button>
 
@@ -1028,21 +1076,28 @@ function SolvaHeader({
 
           <Link
             to={isAuthenticated ? '/dashboard' : '/login'}
+            data-testid="landing-nav-auth-link"
             style={{ color: 'var(--solva-muted)' }}
             className="hidden sm:inline-flex items-center h-[44px] px-2 xl:px-[12px] rounded-[8px] font-solva-sans text-[13px] xl:text-[15px] font-normal whitespace-nowrap hover:opacity-80 transition-opacity"
           >
-            {lang === 'vi' ? 'Đăng nhập' : 'Sign in'}
+            {isAuthenticated
+              ? lang === 'vi'
+                ? 'Bảng điều khiển'
+                : 'Dashboard'
+              : lang === 'vi'
+                ? 'Đăng nhập'
+                : 'Sign in'}
           </Link>
 
           <SolvaButton
-            to={isAuthenticated ? '/dashboard' : '/register'}
+            to={isAuthenticated ? '/upload' : '/register'}
             variant="primary"
             className="hidden sm:inline-flex lg:px-3 xl:px-[16px] lg:text-[13px] xl:text-[14px]"
           >
             {isAuthenticated
               ? lang === 'vi'
-                ? 'Vào Không gian'
-                : 'Open Workspace'
+                ? 'Kiểm tra bài mới'
+                : 'New Check'
               : lang === 'vi'
                 ? 'Trải nghiệm miễn phí'
                 : 'Try CITRA Free'}
@@ -1052,14 +1107,17 @@ function SolvaHeader({
           <button
             ref={mobileToggleRef}
             type="button"
+            data-testid="landing-mobile-menu-toggle"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
-            aria-label="Toggle navigation menu"
+            aria-label={
+              lang === 'vi' ? 'Mở hoặc đóng trình đơn điều hướng' : 'Toggle navigation menu'
+            }
             aria-expanded={mobileMenuOpen}
             style={{
               backgroundColor: 'var(--solva-surface)',
               color: 'var(--solva-ink)',
             }}
-            className="lg:hidden inline-flex items-center justify-center w-[40px] h-[40px] rounded-[8px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C1A15] dark:focus-visible:ring-[#FBFAF6]"
+            className="lg:hidden inline-flex items-center justify-center w-[44px] h-[44px] rounded-[8px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C1A15] dark:focus-visible:ring-[#FBFAF6]"
           >
             <IconSwap
               active={mobileMenuOpen}
@@ -1070,101 +1128,122 @@ function SolvaHeader({
         </div>
       </div>
 
-      {/* Mobile Drawer */}
+      {/* Mobile Drawer + Backdrop Scrim ([RESP-05]) */}
       {mobileDrawerPresence.mounted && (
-        <nav
-          aria-label="Mobile Navigation"
-          style={{
-            backgroundColor: 'var(--solva-bg)',
-            borderColor: 'var(--solva-border)',
-          }}
-          className={`lg:hidden border-t border-b px-5 py-4 space-y-2 shadow-lg t-mobile-drawer ${
-            mobileDrawerPresence.phase === 'open' ? 'is-open' : 'is-closing'
-          }`}
-        >
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-            {[
-              {
-                label: lang === 'vi' ? 'Kiểm tra trích dẫn 2 bước' : 'Two-Step Citation Check',
-                href: '#architecture',
-              },
-              {
-                label: lang === 'vi' ? 'Cách hoạt động (4 bước)' : 'How It Works',
-                href: '#how-it-works',
-              },
-              {
-                label: lang === 'vi' ? 'Kiểm tra thử trực quan' : 'Live Citation Check',
-                href: '#interactive-demo',
-              },
-              {
-                label: lang === 'vi' ? 'Độ tin cậy (120.000 bài báo)' : 'Proven Accuracy (120K)',
-                href: '#benchmark-120k',
-              },
-              {
-                label: lang === 'vi' ? 'Dành cho ai' : 'For Students & Faculty',
-                href: '#workspaces',
-              },
-              {
-                label: lang === 'vi' ? 'Tóm tắt gói dịch vụ' : 'Plan Summary',
-                href: '#pricing-plans',
-              },
-              {
-                label: lang === 'vi' ? 'Giải đáp thắc mắc' : 'Common Questions',
-                href: '#faq',
-              },
-            ].map((item) => (
-              <a
-                key={item.href}
-                href={item.href}
+        <>
+          <div
+            data-testid="landing-mobile-drawer-backdrop"
+            aria-hidden="true"
+            onClick={() => setMobileMenuOpen(false)}
+            className="lg:hidden fixed inset-x-0 top-[64px] bottom-0 bg-[#1C1A15]/40 dark:bg-black/60 backdrop-blur-[2px] z-40"
+          />
+          <nav
+            data-testid="landing-mobile-drawer"
+            aria-label={lang === 'vi' ? 'Điều hướng di động' : 'Mobile Navigation'}
+            style={{
+              backgroundColor: 'var(--solva-bg)',
+              borderColor: 'var(--solva-border)',
+            }}
+            className={`lg:hidden relative z-50 border-t border-b px-5 py-4 space-y-2 shadow-lg max-h-[calc(100dvh-64px)] overflow-y-auto t-mobile-drawer ${
+              mobileDrawerPresence.phase === 'open' ? 'is-open' : 'is-closing'
+            }`}
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              {[
+                {
+                  label: lang === 'vi' ? 'Kiểm tra trích dẫn 2 bước' : 'Two-Step Citation Check',
+                  href: '#architecture',
+                },
+                {
+                  label: lang === 'vi' ? 'Cách hoạt động (4 bước)' : 'How It Works',
+                  href: '#how-it-works',
+                },
+                {
+                  label: lang === 'vi' ? 'Kiểm tra thử trực quan' : 'Live Citation Check',
+                  href: '#interactive-demo',
+                },
+                {
+                  label: lang === 'vi' ? 'Độ tin cậy (120.000 trích dẫn)' : 'Proven Accuracy (120K)',
+                  href: '#benchmark-120k',
+                },
+                {
+                  label: lang === 'vi' ? 'Dành cho ai' : 'For Students & Faculty',
+                  href: '#workspaces',
+                },
+                {
+                  label: lang === 'vi' ? 'Tóm tắt gói dịch vụ' : 'Plan Summary',
+                  href: '#pricing-plans',
+                },
+                {
+                  label: lang === 'vi' ? 'Giải đáp thắc mắc' : 'Common Questions',
+                  href: '#faq',
+                },
+              ].map((item) => (
+                <a
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setMobileMenuOpen(false)}
+                  style={{
+                    backgroundColor: 'var(--solva-surface)',
+                    color: 'var(--solva-ink)',
+                  }}
+                  className="flex items-center justify-between min-h-[44px] px-3.5 py-2.5 rounded-[10px] font-solva-sans text-[14px] font-medium"
+                >
+                  <span>{item.label}</span>
+                  <ChevronRight className="w-4 h-4 opacity-60 shrink-0" aria-hidden="true" />
+                </a>
+              ))}
+              <Link
+                to="/pricing"
+                data-testid="mobile-menu-pricing-link"
                 onClick={() => setMobileMenuOpen(false)}
                 style={{
                   backgroundColor: 'var(--solva-surface)',
+                  borderColor: 'var(--solva-ink)',
                   color: 'var(--solva-ink)',
                 }}
-                className="flex items-center justify-between min-h-[44px] px-3.5 py-2.5 rounded-[10px] font-solva-sans text-[14px] font-medium"
+                className="flex items-center justify-between min-h-[44px] px-3.5 py-2.5 rounded-[10px] border font-solva-sans text-[14px] font-semibold"
               >
-                <span>{item.label}</span>
-                <ChevronRight className="w-4 h-4 opacity-60 shrink-0" aria-hidden="true" />
-              </a>
-            ))}
-            <Link
-              to="/pricing"
-              data-testid="mobile-menu-pricing-link"
-              onClick={() => setMobileMenuOpen(false)}
-              style={{
-                backgroundColor: 'var(--solva-surface)',
-                borderColor: 'var(--solva-ink)',
-                color: 'var(--solva-ink)',
-              }}
-              className="flex items-center justify-between min-h-[44px] px-3.5 py-2.5 rounded-[10px] border font-solva-sans text-[14px] font-semibold"
-            >
-              <span className="inline-flex items-center gap-2">
-                <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>{lang === 'vi' ? 'Bảng giá' : 'Pricing'}</span>
-              </span>
-              <ChevronRight className="w-4 h-4 opacity-80 shrink-0" aria-hidden="true" />
-            </Link>
-          </div>
+                <span className="inline-flex items-center gap-2">
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{lang === 'vi' ? 'Bảng giá' : 'Pricing'}</span>
+                </span>
+                <ChevronRight className="w-4 h-4 opacity-80 shrink-0" aria-hidden="true" />
+              </Link>
+            </div>
 
-          <div className="pt-2 grid grid-cols-1 gap-2 sm:hidden">
-            <SolvaButton
-              to={isAuthenticated ? '/dashboard' : '/login'}
-              variant="outline"
-              fullWidth
-              onClick={() => setMobileMenuOpen(false)}
-            >
-              {lang === 'vi' ? 'Đăng nhập' : 'Sign in'}
-            </SolvaButton>
-            <SolvaButton
-              to={isAuthenticated ? '/dashboard' : '/register'}
-              variant="primary"
-              fullWidth
-              onClick={() => setMobileMenuOpen(false)}
-            >
-              {lang === 'vi' ? 'Trải nghiệm miễn phí' : 'Try CITRA Free'}
-            </SolvaButton>
-          </div>
-        </nav>
+            <div className="pt-2 grid grid-cols-1 gap-2 sm:hidden">
+              <SolvaButton
+                to={isAuthenticated ? '/dashboard' : '/login'}
+                variant="outline"
+                fullWidth
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                {isAuthenticated
+                  ? lang === 'vi'
+                    ? 'Bảng điều khiển'
+                    : 'Dashboard'
+                  : lang === 'vi'
+                    ? 'Đăng nhập'
+                    : 'Sign in'}
+              </SolvaButton>
+              <SolvaButton
+                to={isAuthenticated ? '/upload' : '/register'}
+                variant="primary"
+                fullWidth
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                {isAuthenticated
+                  ? lang === 'vi'
+                    ? 'Kiểm tra bài mới'
+                    : 'New Check'
+                  : lang === 'vi'
+                    ? 'Trải nghiệm miễn phí'
+                    : 'Try CITRA Free'}
+              </SolvaButton>
+            </div>
+          </nav>
+        </>
       )}
     </header>
   );
@@ -1182,14 +1261,24 @@ function SolvaHeroSection({
   isAuthenticated: boolean;
 }) {
   const [activeStep, setActiveStep] = useState(0);
+  const [heroAutoPaused, setHeroAutoPaused] = useState(false);
+  const [heroHoverPaused, setHeroHoverPaused] = useState(false);
 
+  // [LANDING-06] Pause Hero 3.2s auto-cycle on click, hover, or focus
   useEffect(() => {
+    if (heroAutoPaused || heroHoverPaused) return;
     const timer = window.setInterval(() => {
       setActiveStep((prev) => (prev + 1) % 3);
     }, 3200);
     return () => window.clearInterval(timer);
-  }, [activeStep]);
+  }, [activeStep, heroAutoPaused, heroHoverPaused]);
 
+  const handleSelectHeroStep = (idx: number) => {
+    setActiveStep(idx);
+    setHeroAutoPaused(true);
+  };
+
+  // [LANDING-03] 16 genuine scholarly sources matching the "15+ academic libraries" claim
   const scholarlyApis = [
     'Crossref',
     'OpenAlex',
@@ -1203,6 +1292,10 @@ function SolvaHeroSection({
     'Unpaywall',
     'DataCite',
     'OpenLibrary',
+    'Retraction Watch',
+    'Wayback Machine',
+    'OpenAIRE',
+    'Vietnam Legal Registry',
   ];
 
   return (
@@ -1216,7 +1309,7 @@ function SolvaHeroSection({
           {/* Left Column (520px on XL Desktop, wider 48% at 1024px so H1 never squeezes 1-word-per-line) */}
           <div className="w-full lg:w-[48%] xl:w-[520px] min-w-0 flex flex-col items-start gap-[22px] sm:gap-[28px] lg:gap-[32px] lg:pb-[24px]">
             <div className="flex flex-col items-start gap-[16px] sm:gap-[20px] lg:gap-[24px]">
-              {/* Announcement Badge (`PROVEN ACCURACY | Tested on 120,000 academic papers ->`) */}
+              {/* Announcement Badge (`PROVEN ACCURACY | Tested on 120,000 academic citations ->`) */}
               <SolvaScrollReveal delayMs={40} yOffset={20} blurPx={3}>
                 <a
                   href="#benchmark-120k"
@@ -1238,9 +1331,9 @@ function SolvaHeroSection({
                   >
                     {lang === 'vi' ? (
                       <>
-                        Kiểm định trên 120.000 bài báo · Chính xác 99,67% khi rà soát{' '}
+                        Kiểm định trên 120.000 trích dẫn · 0/6.480 kết luận{' '}
                         <span className="citra-nowrap-tail whitespace-nowrap">
-                          trích dẫn{'\u00A0'}
+                          oan{'\u00A0'}
                           <span
                             aria-hidden="true"
                             className="inline-block transition-transform duration-200 group-hover:translate-x-0.5"
@@ -1251,9 +1344,9 @@ function SolvaHeroSection({
                       </>
                     ) : (
                       <>
-                        Tested on 120,000 papers · 99.67% accuracy catching citation{' '}
+                        120,000 benchmark citations · 0/6,480 false{' '}
                         <span className="citra-nowrap-tail whitespace-nowrap">
-                          errors{'\u00A0'}
+                          accusations{'\u00A0'}
                           <span
                             aria-hidden="true"
                             className="inline-block transition-transform duration-200 group-hover:translate-x-0.5"
@@ -1267,29 +1360,23 @@ function SolvaHeroSection({
                 </a>
               </SolvaScrollReveal>
 
-              {/* H1 Two-Tone Editorial Split */}
-              {lang === 'vi' ? (
-                <SolvaScrollReveal delayMs={85} yOffset={24} blurPx={3.5}>
-                  <h1 className="font-solva-serif font-light text-[36px] sm:text-[44px] lg:text-[44px] xl:text-[56px] leading-[1.15] tracking-[-0.03em] text-balance">
-                    <span className="block" style={{ color: 'var(--solva-ink)' }}>
-                      Kiểm chứng mọi{' '}
-                      <span className="whitespace-nowrap">trích dẫn</span>
-                    </span>{' '}
-                    <span className="block" style={{ color: 'var(--solva-muted)' }}>
-                      trước khi nộp{' '}
-                      <span className="whitespace-nowrap">khóa luận</span> &amp; bài báo.
-                    </span>
-                  </h1>
-                </SolvaScrollReveal>
-              ) : (
-                <SolvaTwoToneHeading
-                  as="h1"
-                  size="h1"
-                  delayMs={85}
-                  primary="Submit your thesis or paper"
-                  secondary="with every citation verified."
-                />
-              )}
+              {/* [MOTION-03] Single unified H1 component so EN↔VI never unmounts/re-blurs Hero H1,
+                  with [text-wrap:balance] and \u00A0 non-breaking spaces on VI compounds */}
+              <SolvaTwoToneHeading
+                as="h1"
+                size="h1"
+                delayMs={85}
+                primary={
+                  lang === 'vi'
+                    ? 'Kiểm chứng mọi trích\u00A0dẫn'
+                    : 'Submit your thesis or paper'
+                }
+                secondary={
+                  lang === 'vi'
+                    ? 'trước khi nộp khóa\u00A0luận & bài\u00A0báo.'
+                    : 'with every citation verified.'
+                }
+              />
 
               {/* Subtitle (400px–450px max-width, Onest 18px Regular) */}
               <SolvaScrollReveal delayMs={190} yOffset={24} blurPx={3.5}>
@@ -1320,12 +1407,12 @@ function SolvaHeroSection({
                       : 'Try CITRA Free'}
                 </SolvaButton>
                 <SolvaButton href="#interactive-demo" variant="outline">
-                  {lang === 'vi' ? 'Xem kiểm tra mẫu' : 'See Live Check'}
+                  {lang === 'vi' ? 'Thử kiểm tra 1 trích dẫn' : 'Try 1-Citation Check'}
                 </SolvaButton>
               </div>
             </SolvaScrollReveal>
 
-            {/* Hero Verified 120K-Paper Benchmark Proof Strip */}
+            {/* Hero Verified 120K-Citation Benchmark Proof Strip ([LANDING-01]) */}
             <SolvaScrollReveal delayMs={310} yOffset={20} blurPx={2.5} className="w-full">
               <a
                 href="#benchmark-120k"
@@ -1344,8 +1431,8 @@ function SolvaHeroSection({
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
                     <span>
                       {lang === 'vi'
-                        ? 'ĐÃ KIỂM ĐỊNH TRÊN 120.000 BÀI BÁO KHOA HỌC'
-                        : 'TESTED ON 120,000 ACADEMIC PAPERS'}
+                        ? '120.000 TRÍCH DẪN · 18.000 MẪU ẨN · 120 BÀI TOÀN VĂN'
+                        : '120,000 CITATIONS · 18,000 UNSEEN TEST · 120 FULL PAPERS'}
                     </span>
                   </span>
                   <span
@@ -1368,7 +1455,7 @@ function SolvaHeroSection({
                       style={{ color: 'var(--solva-muted)' }}
                       className="font-mono text-[10px] leading-snug mt-1"
                     >
-                      {lang === 'vi' ? 'Bài báo kiểm định' : 'Papers tested'}
+                      {lang === 'vi' ? 'Trích dẫn kiểm định' : 'Citations tested'}
                     </div>
                   </div>
                   <div className="min-w-0">
@@ -1417,11 +1504,22 @@ function SolvaHeroSection({
           </div>
 
           {/* Right Column: Painterly Mockup Frame (`656px` on XL Desktop, fully framed with zero overhang or bottom clipping) */}
-          <div className="w-full lg:w-[52%] xl:w-[656px] min-w-0">
+          <div
+            className="w-full lg:w-[52%] xl:w-[656px] min-w-0"
+            onPointerEnter={() => setHeroHoverPaused(true)}
+            onPointerLeave={() => setHeroHoverPaused(false)}
+            onFocusCapture={() => setHeroHoverPaused(true)}
+            onBlurCapture={() => setHeroHoverPaused(false)}
+            data-hero-autopaused={heroAutoPaused || heroHoverPaused ? 'true' : 'false'}
+          >
             <SolvaPainterlyFrame
               paintingSrc="/solva/hero-bg.webp"
               priority
-              alt="Impressionist wildflower meadow oil painting backdrop"
+              alt={
+                lang === 'vi'
+                  ? 'Nền tranh sơn dầu đồng hoa dại trường phái Ấn tượng'
+                  : 'Impressionist wildflower meadow oil painting backdrop'
+              }
               className="w-full min-h-[440px] sm:min-h-[520px] lg:min-h-[540px] py-5 px-3.5 sm:py-7 sm:px-6 lg:p-5 xl:p-7 flex items-center justify-center"
             >
               <div className="w-full my-auto">
@@ -1444,7 +1542,7 @@ function SolvaHeroSection({
                   <HeroVerificationMockup
                     lang={lang}
                     activeStep={activeStep}
-                    onSelectStep={setActiveStep}
+                    onSelectStep={handleSelectHeroStep}
                   />
                 </UIGenerationReveal>
               </div>
@@ -1452,38 +1550,59 @@ function SolvaHeroSection({
           </div>
         </div>
 
-        {/* Bottom Infinite Edge-Masked Scholarly API Ticker (`1200x112px`) */}
+        {/* Bottom Infinite Edge-Masked Scholarly API Ticker ([LANDING-03]: cloned track silenced) */}
         <SolvaScrollReveal delayMs={320} yOffset={20} blurPx={2.5} triggerRatio={0.99}>
           <div
             data-testid="hero-scholarly-ticker"
             className="w-full py-[10px] sm:py-[16px] lg:py-[32px] overflow-hidden solva-ticker-mask"
           >
             <div className="animate-solva-marquee flex items-center gap-[44px] sm:gap-[64px] lg:gap-[72px]">
-              {[...scholarlyApis, ...scholarlyApis].map((apiName, idx) => {
-                const href = getScholarlySourceUrl(apiName) ?? '#';
-                const slug = apiName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+              {[0, 1].map((trackCopy) => {
+                const isClone = trackCopy === 1;
                 return (
-                  <a
-                    key={`${apiName}-${idx}`}
-                    href={href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={`${apiName} official website`}
-                    title={`${apiName} (${href.replace(/^https?:\/\//, '')})`}
-                    data-testid={`hero-ticker-logo-${slug}-${idx}`}
-                    onClick={(e) => e.currentTarget.blur()}
-                    style={{ color: 'var(--solva-ink)' }}
-                    className="group inline-flex items-center gap-2.5 px-2.5 py-2 -mx-2.5 -my-1.5 rounded-[8px] shrink-0 select-none cursor-pointer opacity-80 hover:opacity-100 active:opacity-100 focus-visible:opacity-100 hover:-translate-y-[1px] active:scale-[0.98] transition-[transform,opacity,background-color,color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C1A15]/30 dark:focus-visible:ring-[#FBFAF6]/30"
+                  <div
+                    key={trackCopy}
+                    aria-hidden={isClone ? 'true' : undefined}
+                    data-marquee-clone={isClone ? 'true' : 'false'}
+                    className="flex items-center gap-[44px] sm:gap-[64px] lg:gap-[72px] shrink-0"
                   >
-                    <ScholarlySourceLogo
-                      name={apiName}
-                      size={20}
-                      className="opacity-90 group-hover:opacity-100 transition-opacity"
-                    />
-                    <span className="font-solva-sans text-[17px] sm:text-[18px] font-medium tracking-[-0.03em] whitespace-nowrap group-hover:underline underline-offset-4 decoration-[#1C1A15]/35 dark:decoration-[#FBFAF6]/35">
-                      {apiName}
-                    </span>
-                  </a>
+                    {scholarlyApis.map((apiName, itemIdx) => {
+                      const idx = trackCopy * scholarlyApis.length + itemIdx;
+                      const href = getScholarlySourceUrl(apiName) ?? '#';
+                      const slug = apiName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+                      return (
+                        <a
+                          key={`${apiName}-${idx}`}
+                          href={href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          tabIndex={isClone ? -1 : undefined}
+                          aria-hidden={isClone ? 'true' : undefined}
+                          aria-label={
+                            isClone
+                              ? undefined
+                              : lang === 'vi'
+                                ? `${apiName} — trang chính thức`
+                                : `${apiName} official website`
+                          }
+                          title={`${apiName} (${href.replace(/^https?:\/\//, '')})`}
+                          data-testid={`hero-ticker-logo-${slug}-${idx}`}
+                          onClick={(e) => e.currentTarget.blur()}
+                          style={{ color: 'var(--solva-ink)' }}
+                          className="group inline-flex items-center gap-2.5 px-2.5 py-2 -mx-2.5 -my-1.5 rounded-[8px] shrink-0 select-none cursor-pointer opacity-80 hover:opacity-100 active:opacity-100 focus-visible:opacity-100 hover:-translate-y-[1px] active:scale-[0.98] transition-[transform,opacity,background-color,color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C1A15]/30 dark:focus-visible:ring-[#FBFAF6]/30"
+                        >
+                          <ScholarlySourceLogo
+                            name={apiName}
+                            size={20}
+                            className="opacity-90 group-hover:opacity-100 transition-opacity"
+                          />
+                          <span className="font-solva-sans text-[17px] sm:text-[18px] font-medium tracking-[-0.03em] whitespace-nowrap group-hover:underline underline-offset-4 decoration-[#1C1A15]/35 dark:decoration-[#FBFAF6]/35">
+                            {apiName}
+                          </span>
+                        </a>
+                      );
+                    })}
+                  </div>
                 );
               })}
             </div>
@@ -1760,13 +1879,13 @@ function SolvaBenchmark120KSection({ lang }: { lang: Lang }) {
       totalSamples: lang === 'vi' ? '36.000 (30%)' : '36,000 (30%)',
       testSupport: lang === 'vi' ? '5.400' : '5,400',
       precision: lang === 'vi' ? '99,9%' : '99.9%',
-      recall: lang === 'vi' ? '100,0%' : '100.0%',
+      recall: lang === 'vi' ? '99,96%' : '99.96%',
       f1: lang === 'vi' ? '99,9%' : '99.9%',
       tone: 'red' as const,
       desc:
         lang === 'vi'
-          ? 'Gồm tài liệu do AI tự tạo hoàn toàn, tiêu đề ghép từ khóa cùng ngành với tên tác giả thật, mã DOI không tồn tại hoặc liên kết hỏng. Phát hiện 5.398 / 5.400 trường hợp mà không báo oan bài thật.'
-          : 'Catches fully invented references, blended titles paired with real scholars, unregistered DOIs, and dead links — spotting 5,398 / 5,400 cases with zero false accusations on real papers.',
+          ? 'Gồm tài liệu do AI tự tạo hoàn toàn, tiêu đề ghép từ khóa cùng ngành với tên tác giả thật, mã DOI không tồn tại hoặc liên kết hỏng. Phát hiện 5.398 / 5.400 trường hợp (99,96%) mà không báo oan bài thật (0 / 6.480).'
+          : 'Catches fully invented references, blended titles paired with real scholars, unregistered DOIs, and dead links — spotting 5,398 / 5,400 cases (99.96%) with zero false accusations on real papers (0 / 6,480).',
     },
     {
       label: lang === 'vi' ? 'Sai lệch thông tin' : 'Details Mismatch',
@@ -1802,7 +1921,7 @@ function SolvaBenchmark120KSection({ lang }: { lang: Lang }) {
     <section
       id="benchmark-120k"
       data-testid="benchmark-120k-section"
-      className="scroll-mt-[84px] lg:scroll-mt-[108px] py-[36px] sm:py-[52px] lg:py-[96px] px-5 sm:px-6 lg:px-[40px]"
+      className="py-[36px] sm:py-[52px] lg:py-[96px] px-5 sm:px-6 lg:px-[40px]"
     >
       <div className="max-w-[1200px] mx-auto flex flex-col gap-[28px] sm:gap-[36px] lg:gap-[44px]">
         {/* Top Section Header + Plain-Language Trust Callout */}
@@ -1810,19 +1929,19 @@ function SolvaBenchmark120KSection({ lang }: { lang: Lang }) {
           <div className="flex flex-col items-start gap-[12px] sm:gap-[16px] max-w-[680px]">
             <SolvaEyebrow>
               {lang === 'vi'
-                ? 'Độ tin cậy thực tế · Kiểm định trên 120.000 bài báo khoa học'
-                : 'Proven Accuracy · Tested on 120,000 Academic Papers'}
+                ? 'Độ tin cậy thực tế · 120.000 trích dẫn học thuật · 120 bài báo toàn văn'
+                : 'Proven Accuracy · 120,000 Academic Citations · 120 End-to-End Papers'}
             </SolvaEyebrow>
             <SolvaTwoToneHeading
               primary={
                 lang === 'vi'
-                  ? 'Được kiểm chứng trên 120.000 bài báo.'
-                  : 'Tested across 120,000 papers.'
+                  ? 'Được kiểm chứng trên 120.000 trích\u00A0dẫn.'
+                  : 'Tested across 120,000 academic citations.'
               }
               secondary={
                 lang === 'vi'
-                  ? 'Chính xác, công tâm, không một lời kết luận oan.'
-                  : 'Accurate, fair, and zero false accusations.'
+                  ? '18.000 mẫu kiểm thử ẩn · 120 bài toàn văn · 0/6.480 kết luận oan.'
+                  : '18,000 unseen test citations · 120 end-to-end papers · 0/6,480 false accusations.'
               }
             />
           </div>
@@ -1848,7 +1967,7 @@ function SolvaBenchmark120KSection({ lang }: { lang: Lang }) {
                   </span>
                 </span>
                 <span style={{ color: 'var(--solva-muted)' }}>
-                  {lang === 'vi' ? '18.000 bài độc lập' : '18,000 Unseen Papers'}
+                  {lang === 'vi' ? '18.000 trích dẫn ẩn' : '18,000 Unseen Test Citations'}
                 </span>
               </div>
               <p
@@ -1856,8 +1975,8 @@ function SolvaBenchmark120KSection({ lang }: { lang: Lang }) {
                 className="font-solva-sans text-[13px] leading-[19.5px]"
               >
                 {lang === 'vi'
-                  ? 'Đánh giá khách quan trên 18.000 bài báo kiểm thử hoàn toàn độc lập trải rộng từ Kinh tế, Luật, Nhân văn đến Y sinh và Kỹ thuật — mọi cảnh báo đều đính kèm bằng chứng thư viện rõ ràng.'
-                  : 'Evaluated on 18,000 completely unseen academic papers across Economics, Law, Humanities, Medicine, and STEM — every flag links directly to verifiable library records.'}
+                  ? 'Đánh giá khách quan trên 18.000 trích dẫn kiểm thử hoàn toàn ẩn (cùng 120 bài báo toàn văn) trải rộng từ Kinh tế, Luật, Nhân văn đến Y sinh và Kỹ thuật — mọi cảnh báo đều đính kèm bằng chứng thư viện rõ ràng.'
+                  : 'Evaluated on 18,000 completely unseen test citations (plus 120 end-to-end papers) across Economics, Law, Humanities, Medicine, and STEM — every flag links directly to verifiable library records.'}
               </p>
             </div>
           </SolvaScrollReveal>
@@ -2013,8 +2132,8 @@ function SolvaBenchmark120KSection({ lang }: { lang: Lang }) {
                 role="tablist"
                 aria-label={
                   lang === 'vi'
-                    ? 'Các bảng kết quả kiểm thử trên 120.000 bài báo'
-                    : '120,000-paper evaluation views'
+                    ? 'Các bảng kết quả kiểm thử trên 120.000 trích dẫn'
+                    : '120,000-citation evaluation views'
                 }
                 className="relative grid grid-cols-1 sm:grid-cols-3 gap-1.5 w-full lg:w-auto"
               >
@@ -2053,16 +2172,37 @@ function SolvaBenchmark120KSection({ lang }: { lang: Lang }) {
                         ? '3. Độ tin cậy & Ổn định điểm số'
                         : '3. Score Reliability',
                   },
-                ].map((tab) => {
+                ].map((tab, tabIdx, arr) => {
                   const isActive = activeView === tab.id;
                   return (
                     <button
                       key={tab.id}
+                      id={`benchmark-tab-${tab.id}`}
                       type="button"
                       role="tab"
                       aria-selected={isActive}
+                      aria-controls={`benchmark-tabpanel-${tab.id}`}
+                      tabIndex={isActive ? 0 : -1}
                       data-pill-active={isActive ? 'true' : 'false'}
                       onClick={() => setActiveView(tab.id)}
+                      onKeyDown={(e) => {
+                        let nextIdx: number | null = null;
+                        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+                          nextIdx = (tabIdx + 1) % arr.length;
+                        } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+                          nextIdx = (tabIdx - 1 + arr.length) % arr.length;
+                        } else if (e.key === 'Home') {
+                          nextIdx = 0;
+                        } else if (e.key === 'End') {
+                          nextIdx = arr.length - 1;
+                        }
+                        if (nextIdx !== null) {
+                          e.preventDefault();
+                          const nextId = arr[nextIdx].id;
+                          setActiveView(nextId);
+                          document.getElementById(`benchmark-tab-${nextId}`)?.focus();
+                        }
+                      }}
                       style={{
                         backgroundColor: !benchPill.ready && isActive ? 'var(--solva-bg)' : 'transparent',
                         color: isActive ? 'var(--solva-ink)' : 'var(--solva-muted)',
@@ -2098,14 +2238,17 @@ function SolvaBenchmark120KSection({ lang }: { lang: Lang }) {
                 </span>
                 <span className="px-2.5 py-1 rounded-[6px] bg-emerald-500/[0.12] text-emerald-700 dark:text-emerald-300 font-semibold">
                   {lang === 'vi'
-                    ? 'Kiểm thử độc lập: 18.000 bài (15%)'
-                    : 'Unseen Test Set: 18,000 papers (15%)'}
+                    ? 'Kiểm thử ẩn: 18.000 trích dẫn (15%)'
+                    : 'Unseen Test Set: 18,000 test citations (15%)'}
                 </span>
               </div>
             </div>
 
-            {/* Inner Content Well (`#FBFAF6`) */}
+            {/* Inner Content Well (`#FBFAF6`, [LANDING-02] wired role="tabpanel") */}
             <div
+              role="tabpanel"
+              id={`benchmark-tabpanel-${activeView}`}
+              aria-labelledby={`benchmark-tab-${activeView}`}
               style={{
                 backgroundColor: 'var(--solva-bg)',
                 borderColor: 'var(--solva-border)',
@@ -2121,8 +2264,8 @@ function SolvaBenchmark120KSection({ lang }: { lang: Lang }) {
                         className="font-solva-serif font-light text-[22px] sm:text-[26px] leading-tight tracking-[-0.03em]"
                       >
                         {lang === 'vi'
-                          ? 'So sánh độ chính xác các phương pháp kiểm tra trên 18.000 bài độc lập'
-                          : 'Comparing Verification Methods on 18,000 Unseen Papers'}
+                          ? 'So sánh độ chính xác các phương pháp kiểm tra trên 18.000 trích dẫn ẩn'
+                          : 'Comparing Verification Methods on 18,000 Unseen Test Citations'}
                       </h4>
                       <p
                         style={{ color: 'var(--solva-muted)' }}
@@ -2442,11 +2585,11 @@ function SolvaBenchmark120KSection({ lang }: { lang: Lang }) {
                               : 'LIVE CITRA CALIBRATION'}
                           </div>
                           <div className="space-y-1 font-mono text-xs">
-                            <div className="flex justify-between">
+                            <div className="flex items-baseline justify-between gap-2">
                               <span style={{ color: 'var(--solva-muted)' }}>
                                 {lang === 'vi' ? 'Sai lệch điểm tin cậy:' : 'Score calibration error:'}
                               </span>
-                              <strong className="text-emerald-700 dark:text-emerald-300">
+                              <strong className="text-emerald-700 dark:text-emerald-300 whitespace-nowrap shrink-0">
                                 {lang === 'vi' ? '4,1% (giảm 6,1×)' : '4.1% (6.1× lower)'}
                               </strong>
                             </div>
@@ -2587,7 +2730,7 @@ function SolvaFeaturesSection({ lang }: { lang: Lang }) {
   return (
     <section
       id="architecture"
-      className="scroll-mt-[84px] lg:scroll-mt-[108px] py-[32px] sm:py-[48px] lg:py-[96px] px-5 sm:px-6 lg:px-[40px]"
+      className="py-[32px] sm:py-[48px] lg:py-[96px] px-5 sm:px-6 lg:px-[40px]"
     >
       <div className="max-w-[1200px] mx-auto flex flex-col gap-[28px] sm:gap-[36px] lg:gap-[64px]">
         {/* Section Headline */}
@@ -2820,6 +2963,71 @@ function SolvaInteractiveDebuggerSection({
   const detailPaneRef = useRef<HTMLDivElement>(null);
   const remainingTourMsRef = useRef<number>(4200);
   const tourStartedAtRef = useRef<number>(0);
+
+  // User Decision #2 ([LANDING-12]): Inline 1-citation live quick check backed by api.publicVerifySandbox
+  const [inlineInput, setInlineInput] = useState<string>(
+    'Vaswani, A., Shazeer, N., & Parmar, N. (2017). Attention Is All You Need. NeurIPS. https://doi.org/10.48550/arXiv.1706.03762',
+  );
+  const [inlineChecking, setInlineChecking] = useState<boolean>(false);
+  const [inlineResult, setInlineResult] = useState<SandboxInstantVerifyResponse | null>(null);
+  const [inlineError, setInlineError] = useState<string | null>(null);
+  const [inlineRateLimitSec, setInlineRateLimitSec] = useState<number>(0);
+
+  useEffect(() => {
+    if (inlineRateLimitSec <= 0) return;
+    const t = window.setInterval(() => {
+      setInlineRateLimitSec((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [inlineRateLimitSec]);
+
+  const handleInlineQuickCheck = async () => {
+    const trimmed = inlineInput.trim();
+    if (!trimmed || inlineChecking || inlineRateLimitSec > 0) return;
+    if (trimmed.length > 1500) {
+      setInlineError(
+        lang === 'vi'
+          ? 'Ô kiểm tra nhanh hỗ trợ tối đa 1.500 ký tự. Mở trang Kiểm tra nhanh hoặc đăng nhập để kiểm tra danh mục dài.'
+          : 'Inline check supports up to 1,500 characters. Open /sandbox or sign in for full bibliographies.',
+      );
+      return;
+    }
+    setInlineChecking(true);
+    setInlineError(null);
+    setInlineResult(null);
+    try {
+      const res = await api.publicVerifySandbox({
+        references_text: trimmed,
+        style: 'apa',
+        lang,
+      });
+      setInlineResult(res);
+    } catch (err) {
+      const apiErr = err as ApiError | null | undefined;
+      const rawMsg = err instanceof Error ? err.message : String(err ?? '');
+      const is429 =
+        apiErr?.status === 429 ||
+        /\b429\b|rate limit|too many requests|quá nhiều yêu cầu|giới hạn/i.test(rawMsg);
+      if (is429) {
+        const match = rawMsg.match(/(?:wait|đợi|retry[- ]after[:\s]*)\s*(\d+)/i);
+        const sec = match ? Math.min(300, Math.max(1, Number.parseInt(match[1], 10))) : 60;
+        setInlineRateLimitSec(sec);
+        setInlineError(
+          lang === 'vi'
+            ? `Mạng dùng chung tạm chạm giới hạn khách (6 lượt/phút). Vui lòng đợi ${sec} giây hoặc đăng nhập để dùng hạn mức cá nhân.`
+            : `Shared campus/office network rate limit reached (6 checks/min). Retry in ${sec}s or sign in for your personal quota.`,
+        );
+      } else {
+        setInlineError(
+          lang === 'vi'
+            ? 'Không thể đối chiếu trích dẫn lúc này. Vui lòng thử lại sau ít giây.'
+            : 'Unable to verify that citation right now. Please try again in a moment.',
+        );
+      }
+    } finally {
+      setInlineChecking(false);
+    }
+  };
   const {
     containerRef: debuggerRef,
     isVisible: debuggerVisible,
@@ -2973,7 +3181,7 @@ function SolvaInteractiveDebuggerSection({
   return (
     <section
       id="interactive-demo"
-      className="scroll-mt-[84px] lg:scroll-mt-[108px] py-[32px] sm:py-[48px] lg:py-[96px] px-5 sm:px-6 lg:px-[40px]"
+      className="py-[32px] sm:py-[48px] lg:py-[96px] px-5 sm:px-6 lg:px-[40px]"
     >
       <div className="max-w-[1200px] mx-auto flex flex-col gap-[28px] sm:gap-[36px] lg:gap-[64px]">
         {/* Section Headline */}
@@ -3040,7 +3248,7 @@ function SolvaInteractiveDebuggerSection({
                 className="px-4 sm:px-6 py-3.5 border-b flex flex-wrap items-center justify-between gap-4"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex items-center gap-1.5 shrink-0" aria-label="macOS window controls">
+                  <div className="flex items-center gap-1.5 shrink-0" aria-hidden="true">
                     <span className="w-3 h-3 rounded-full bg-[#FF5F56] border border-[#E0443E]/60 shadow-sm" />
                     <span className="w-3 h-3 rounded-full bg-[#FFBD2E] border border-[#DEA123]/60 shadow-sm" />
                     <span className="w-3 h-3 rounded-full bg-[#27C93F] border border-[#1AAB29]/60 shadow-sm" />
@@ -3133,7 +3341,11 @@ function SolvaInteractiveDebuggerSection({
                       </span>
                     </div>
 
-                    <div className="space-y-2.5" role="listbox" aria-label="Sample Citations">
+                    <div
+                      className="space-y-2.5"
+                      role="listbox"
+                      aria-label={lang === 'vi' ? 'Danh sách trích dẫn mẫu' : 'Sample Citations'}
+                    >
                       {DEMO_CITATIONS.map((cit, idx) => {
                         const isSelected = cit.id === activeCitation.id;
                         const plainV = getPlainVerdictLabel(cit.verdict, lang);
@@ -3630,7 +3842,11 @@ function SolvaInteractiveDebuggerSection({
                                   href={srcUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  aria-label={`${src.name} official website`}
+                                  aria-label={
+                                    lang === 'vi'
+                                      ? `${src.name} — trang chính thức`
+                                      : `${src.name} official website`
+                                  }
                                   style={{
                                     backgroundColor: 'var(--solva-surface)',
                                     borderColor: 'var(--solva-border)',
@@ -3779,36 +3995,223 @@ function SolvaInteractiveDebuggerSection({
                 </div>
               </div>
 
-              {/* Guest / Signed-in Quick Paste Sandbox Bridge */}
+              {/* Decision #2 ([LANDING-12]): Inline 1-Citation Live Try-It Widget (Zero Signup Friction) */}
               <div
+                data-testid="landing-inline-quick-check"
                 style={{
                   backgroundColor: 'var(--solva-surface)',
                   borderColor: 'var(--solva-border)',
                 }}
-                className="px-4 sm:px-6 py-3 border-t flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs"
+                className="px-4 sm:px-6 py-4 border-t space-y-3 text-xs"
               >
-                <p style={{ color: 'var(--solva-muted)' }} className="font-solva-sans leading-relaxed">
-                  {lang === 'vi'
-                    ? 'Bạn có thể khám phá ngay 4 thẻ trích dẫn mẫu tương tác ở trên mà không cần đăng nhập — hoặc đăng nhập để dán trực tiếp danh mục trích dẫn của riêng bạn.'
-                    : 'Explore all 4 interactive sample cards right here without signing in — or sign in to paste and check your own custom reference list.'}
-                </p>
-                <Link
-                  to={isAuthenticated ? '/sandbox' : '/login'}
-                  data-testid="interactive-demo-sandbox-link"
-                  style={{ color: 'var(--solva-ink)' }}
-                  className="inline-flex items-center gap-1.5 font-solva-sans font-medium whitespace-nowrap shrink-0 underline underline-offset-4 hover:opacity-80 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C1A15] dark:focus-visible:ring-[#FBFAF6] rounded"
-                >
-                  <span>
-                    {isAuthenticated
-                      ? lang === 'vi'
-                        ? 'Mở công cụ kiểm tra nhanh'
-                        : 'Open Quick Citation Check'
-                      : lang === 'vi'
-                        ? 'Đăng nhập để kiểm tra trích dẫn riêng'
-                        : 'Sign in for Custom Quick Paste'}
-                  </span>
-                  <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                </Link>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="space-y-0.5 min-w-0">
+                    <div
+                      style={{ color: 'var(--solva-ink)' }}
+                      className="font-solva-sans text-[13.5px] font-semibold"
+                    >
+                      {lang === 'vi'
+                        ? 'Thử đối chiếu 1 trích dẫn hoặc mã DOI thật ngay tại đây'
+                        : 'Try 1 real citation or DOI live right here'}
+                    </div>
+                    <p style={{ color: 'var(--solva-muted)' }} className="font-solva-sans leading-relaxed">
+                      {lang === 'vi'
+                        ? 'Dán bất kỳ trích dẫn APA, IEEE, BibTeX hoặc mã DOI nào để kiểm tra trực tiếp trên 15+ thư viện học thuật — không cần đăng nhập.'
+                        : 'Paste any APA, IEEE, BibTeX reference, or DOI to verify live across 15+ scholarly libraries — zero signup required.'}
+                    </p>
+                  </div>
+                  <Link
+                    to="/sandbox"
+                    data-testid="interactive-demo-sandbox-link"
+                    style={{ color: 'var(--solva-ink)' }}
+                    className="inline-flex items-center gap-1.5 font-solva-sans font-medium whitespace-nowrap shrink-0 underline underline-offset-4 hover:opacity-80 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C1A15] dark:focus-visible:ring-[#FBFAF6] rounded"
+                  >
+                    <span>
+                      {isAuthenticated
+                        ? lang === 'vi'
+                          ? 'Mở không gian kiểm tra đầy đủ'
+                          : 'Open Full Citation Sandbox'
+                        : lang === 'vi'
+                          ? 'Mở trang Kiểm tra nhanh'
+                          : 'Open Quick Sandbox'}
+                    </span>
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  </Link>
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  <label htmlFor="landing-inline-citation-input" className="sr-only">
+                    {lang === 'vi'
+                      ? 'Nhập 1 trích dẫn hoặc mã DOI để kiểm tra nhanh'
+                      : 'Enter 1 citation or DOI to verify live'}
+                  </label>
+                  <input
+                    id="landing-inline-citation-input"
+                    data-testid="landing-inline-citation-input"
+                    type="text"
+                    value={inlineInput}
+                    onChange={(e) => {
+                      setInlineInput(e.target.value);
+                      setInlineError(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleInlineQuickCheck();
+                      }
+                    }}
+                    placeholder={
+                      lang === 'vi'
+                        ? 'Ví dụ: Vaswani et al. (2017). Attention Is All You Need. https://doi.org/10.48550/arXiv.1706.03762'
+                        : 'Example: Vaswani et al. (2017). Attention Is All You Need. https://doi.org/10.48550/arXiv.1706.03762'
+                    }
+                    style={{
+                      backgroundColor: 'var(--solva-bg)',
+                      borderColor: 'var(--solva-border)',
+                      color: 'var(--solva-ink)',
+                    }}
+                    className="flex-1 min-w-0 h-[44px] px-3.5 rounded-[10px] border font-mono text-[12px] placeholder:text-[#56524A]/70 dark:placeholder:text-[#A8A296]/70 focus:outline-none focus:ring-2 focus:ring-[#1C1A15] dark:focus:ring-[#FBFAF6]"
+                  />
+                  <button
+                    type="button"
+                    data-testid="landing-inline-verify-btn"
+                    disabled={inlineChecking || !inlineInput.trim() || inlineRateLimitSec > 0}
+                    onClick={() => void handleInlineQuickCheck()}
+                    style={{
+                      backgroundColor: 'var(--solva-btn-bg)',
+                      color: 'var(--solva-btn-fg)',
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 h-[44px] px-4 rounded-[10px] font-solva-sans text-[13px] font-medium whitespace-nowrap shrink-0 cursor-pointer hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C1A15] dark:focus-visible:ring-[#FBFAF6] focus-visible:ring-offset-2"
+                  >
+                    {inlineChecking ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
+                    ) : inlineRateLimitSec > 0 ? (
+                      <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <Zap
+                        className="w-3.5 h-3.5 text-amber-300 dark:text-amber-700 shrink-0"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span>
+                      {inlineChecking
+                        ? lang === 'vi'
+                          ? 'Đang kiểm tra...'
+                          : 'Checking...'
+                        : inlineRateLimitSec > 0
+                          ? lang === 'vi'
+                            ? `Đợi ${inlineRateLimitSec}s`
+                            : `Retry in ${inlineRateLimitSec}s`
+                          : lang === 'vi'
+                            ? 'Kiểm tra ngay'
+                            : 'Verify Now'}
+                    </span>
+                  </button>
+                </div>
+
+                {inlineError && (
+                  <div
+                    role="alert"
+                    data-testid="landing-inline-error"
+                    className="px-3 py-2 rounded-[8px] border border-amber-300 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2"
+                  >
+                    <span>{inlineError}</span>
+                    {!isAuthenticated && (
+                      <Link
+                        to="/login?redirect=%2Fsandbox"
+                        className="font-semibold underline underline-offset-4 whitespace-nowrap shrink-0"
+                      >
+                        {lang === 'vi' ? 'Đăng nhập' : 'Sign in'}
+                      </Link>
+                    )}
+                  </div>
+                )}
+
+                {inlineResult && inlineResult.results?.[0] && (() => {
+                  const first = inlineResult.results[0];
+                  const canonical = normalizeVerdictKey(first.label);
+                  const display = getVerdictDisplay(first.label, lang);
+                  const isHalluc = canonical === 'suspected_hallucination';
+                  const src = !isHalluc
+                    ? first.matched_source ?? first.matched_sources?.[0] ?? null
+                    : null;
+                  const cleanDoi = src?.doi
+                    ? src.doi.replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '').trim()
+                    : null;
+                  const safeHref = cleanDoi
+                    ? `https://doi.org/${cleanDoi}`
+                    : src?.url && /^https?:\/\//i.test(src.url)
+                      ? src.url
+                      : null;
+                  const reasonText =
+                    (lang === 'vi' ? first.reasoning_vi : first.reasoning_en) || first.reasoning;
+                  return (
+                    <div
+                      data-testid="landing-inline-result"
+                      style={{
+                        backgroundColor: 'var(--solva-bg)',
+                        borderColor: 'var(--solva-border)',
+                      }}
+                      className="p-3 rounded-[10px] border space-y-1.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${display.pillClass}`}
+                          >
+                            {display.label}
+                          </span>
+                          {typeof first.confidence === 'number' && first.confidence > 0 && (
+                            <span
+                              style={{ color: 'var(--solva-muted)' }}
+                              className="font-mono text-[11px]"
+                            >
+                              {Math.round(first.confidence * 100)}%
+                            </span>
+                          )}
+                          <span
+                            style={{ color: 'var(--solva-muted)' }}
+                            className="font-mono text-[11px]"
+                          >
+                            ·{' '}
+                            {inlineResult.elapsed_seconds < 0.1
+                              ? '< 0.1s'
+                              : `${inlineResult.elapsed_seconds.toFixed(1)}s`}
+                          </span>
+                        </div>
+                        {safeHref && (
+                          <a
+                            href={safeHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ color: 'var(--solva-ink)' }}
+                            className="inline-flex items-center gap-1 font-mono text-[11px] underline underline-offset-4 hover:opacity-80"
+                          >
+                            <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            <span>{cleanDoi ? `doi.org/${cleanDoi}` : lang === 'vi' ? 'Nguồn gốc' : 'View Source'}</span>
+                          </a>
+                        )}
+                      </div>
+                      {src?.title && (
+                        <div
+                          style={{ color: 'var(--solva-ink)' }}
+                          className="font-solva-sans text-[12.5px] font-medium"
+                        >
+                          {src.title}
+                          {src.year ? ` (${src.year})` : ''}
+                        </div>
+                      )}
+                      {reasonText && (
+                        <p
+                          style={{ color: 'var(--solva-muted)' }}
+                          className="font-solva-sans text-[12px] leading-relaxed"
+                        >
+                          {reasonText}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           </div>
@@ -3857,9 +4260,9 @@ function SolvaUseCasesSection({
     };
   }, [autoCycleTabs, useCasesVisible, isHoverPaused, activeTab]);
 
-  // Pre-decode inactive tab WebP paintings during browser idle time so tab switching is instant
+  // Pre-decode inactive tab WebP paintings only once the section nears the viewport ([PERF-06])
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !useCasesVisible) return;
     const timer = window.setTimeout(() => {
       ['/solva/usecase-2-bg.webp', '/solva/usecase-3-bg.webp', '/solva/usecase-4-bg.webp'].forEach(
         (src) => {
@@ -3868,9 +4271,9 @@ function SolvaUseCasesSection({
           img.src = src;
         }
       );
-    }, 650);
+    }, 350);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [useCasesVisible]);
 
   const tabs = [
     {
@@ -4044,7 +4447,7 @@ function SolvaUseCasesSection({
   return (
     <section
       id="how-it-works"
-      className="scroll-mt-[84px] lg:scroll-mt-[108px] py-[32px] sm:py-[48px] lg:py-[96px] px-5 sm:px-6 lg:px-[40px]"
+      className="py-[32px] sm:py-[48px] lg:py-[96px] px-5 sm:px-6 lg:px-[40px]"
     >
       <div className="max-w-[1200px] mx-auto flex flex-col gap-[28px] sm:gap-[36px] lg:gap-[64px]">
         {/* Headline */}
@@ -4097,14 +4500,36 @@ function SolvaUseCasesSection({
                 return (
                   <button
                     key={tab.label}
+                    id={`how-it-works-tab-${idx}`}
                     type="button"
                     role="tab"
                     aria-selected={isActive}
+                    aria-controls={`how-it-works-panel-${idx}`}
+                    tabIndex={isActive ? 0 : -1}
                     data-pill-active={isActive ? 'true' : 'false'}
                     onClick={() => {
                       remainingStageMsRef.current = 6000;
                       setActiveTab(idx);
                       setAutoCycleTabs(false);
+                    }}
+                    onKeyDown={(e) => {
+                      let nextIdx: number | null = null;
+                      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+                        nextIdx = (idx + 1) % tabs.length;
+                      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+                        nextIdx = (idx - 1 + tabs.length) % tabs.length;
+                      } else if (e.key === 'Home') {
+                        nextIdx = 0;
+                      } else if (e.key === 'End') {
+                        nextIdx = tabs.length - 1;
+                      }
+                      if (nextIdx !== null) {
+                        e.preventDefault();
+                        remainingStageMsRef.current = 6000;
+                        setActiveTab(nextIdx);
+                        setAutoCycleTabs(false);
+                        document.getElementById(`how-it-works-tab-${nextIdx}`)?.focus();
+                      }
                     }}
                     style={{
                       backgroundColor:
@@ -4130,8 +4555,13 @@ function SolvaUseCasesSection({
               })}
             </div>
 
-            {/* Bottom Content Well (`#FBFAF6` inset with `12px` bezel) */}
-            <div className="px-[8px] pb-[8px] sm:px-[12px] sm:pb-[12px]">
+            {/* Bottom Content Well (`#FBFAF6` inset with `12px` bezel, [LANDING-02] wired role="tabpanel") */}
+            <div
+              role="tabpanel"
+              id={`how-it-works-panel-${activeTab}`}
+              aria-labelledby={`how-it-works-tab-${activeTab}`}
+              className="px-[8px] pb-[8px] sm:px-[12px] sm:pb-[12px]"
+            >
               <DirectionalStageSlide
                 stageKey={activeTab}
                 data-testid="pipeline-stage-slide"
@@ -4144,12 +4574,12 @@ function SolvaUseCasesSection({
                   {/* Left Column (`412px` equivalent on Desktop, `padding: 28px`) */}
                   <div className="lg:col-span-5 p-4 sm:p-[28px] flex flex-col justify-between gap-[32px]">
                     <div className="space-y-[28px]">
-                      <h4
+                      <h3
                         style={{ color: 'var(--solva-ink)' }}
                         className="font-solva-serif font-light text-[26px] sm:text-[30px] leading-[1.25]"
                       >
                         {current.headline}
-                      </h4>
+                      </h3>
 
                       <div className="space-y-[24px]">
                         {current.subFeatures.map((sf) => (
@@ -4159,12 +4589,12 @@ function SolvaUseCasesSection({
                               className="w-[18px] h-[18px] mt-1 shrink-0"
                             />
                             <div className="space-y-[4px]">
-                              <h6
+                              <h4
                                 style={{ color: 'var(--solva-ink)' }}
                                 className="font-solva-sans text-[17px] sm:text-[18px] font-normal leading-[25.2px]"
                               >
                                 {sf.title}
-                              </h6>
+                              </h4>
                               <p
                                 style={{ color: 'var(--solva-muted)' }}
                                 className="font-solva-sans text-[14px] font-normal leading-[21px]"
@@ -4220,7 +4650,7 @@ function SolvaSecuritySection({ lang }: { lang: Lang }) {
       icon: Shield,
       title:
         lang === 'vi'
-          ? 'Giảng viên & tác giả luôn quyết định cuối'
+          ? 'Giảng viên & tác giả luôn quyết\u00A0định cuối'
           : 'You and your advisor always decide',
       desc:
         lang === 'vi'
@@ -4231,7 +4661,7 @@ function SolvaSecuritySection({ lang }: { lang: Lang }) {
       icon: Lock,
       title:
         lang === 'vi'
-          ? 'Phân quyền riêng biệt theo vai trò'
+          ? 'Phân quyền riêng biệt theo vai\u00A0trò'
           : 'Role-based access control',
       desc:
         lang === 'vi'
@@ -4242,7 +4672,7 @@ function SolvaSecuritySection({ lang }: { lang: Lang }) {
       icon: Eye,
       title:
         lang === 'vi'
-          ? 'Lưu lịch sử duyệt bài minh bạch'
+          ? 'Lưu lịch sử duyệt bài minh\u00A0bạch'
           : 'Transparent review history',
       desc:
         lang === 'vi'
@@ -4253,7 +4683,7 @@ function SolvaSecuritySection({ lang }: { lang: Lang }) {
       icon: FileSearch,
       title:
         lang === 'vi'
-          ? 'Bảo mật tuyệt đối bài viết & khóa luận'
+          ? 'Bảo mật tuyệt đối bài viết & khóa\u00A0luận'
           : 'Paper privacy by default',
       desc:
         lang === 'vi'
@@ -4386,7 +4816,7 @@ function SolvaTaxonomyPricingSection({
           ? [
               '3 bài viết / tháng (tối đa 15 trang, 5 MB / tệp)',
               'Hỗ trợ PDF, Word (.docx) và file Zotero/Mendeley (.bib, .ris) — tối đa 30 trích dẫn / bài',
-              'Tự động đối chiếu trích dẫn trong bài & tài liệu tham khảo (APA, IEEE)',
+              'Tự động đối chiếu trích dẫn trong bài & tài liệu tham khảo (APA, IEEE, Vancouver)',
               'Xác thực trực tiếp qua Crossref, OpenAlex & Văn bản pháp luật VN',
               'Chấm điểm toàn vẹn trích dẫn & phân loại chi tiết từng lỗi sai lệch',
               'Bao gồm báo cáo trực tuyến đầy đủ (Xuất Word/PDF ở gói Pro)',
@@ -4523,17 +4953,17 @@ function SolvaTaxonomyPricingSection({
         lang === 'vi'
           ? [
               'Tối đa 1.000 bài viết / tháng (lên đến 500 trang, 100 MB / tệp)',
-              'Không giới hạn số trích dẫn / bài & rà soát đồng thời tới 50 bài nộp',
+              'Tối đa 2.000 trích dẫn / bài & tải đồng thời tới 50 tệp',
               'Tra cứu mở rộng qua Google Scholar cho sách chuyên khảo & ấn phẩm hiếm',
-              'Không gian quản lý lớp học, thu bài theo đợt & xác nhận thủ công cho giảng viên',
-              'Luồng xử lý ưu tiên, lưu trữ trọn đời & lịch sử duyệt bài minh bạch',
+              'Không gian lớp học, thu bài theo đợt & xác nhận thủ công (vai trò Giảng viên)',
+              'Hỗ trợ ưu tiên & nhật ký duyệt trích dẫn minh bạch (vai trò Quản trị)',
             ]
           : [
               'Up to 1,000 papers / month (up to 500 pages, 100 MB each)',
-              'Unlimited citations per paper & bulk cohort upload (up to 50 files)',
+              'Up to 2,000 citations / paper & bulk cohort upload (up to 50 files)',
               'Extended Google Scholar discovery for rare monographs & regional works',
-              'Faculty cohort workspace, student submissions & instructor review notes',
-              'Priority processing queue, lifetime history & institutional review log',
+              'Faculty cohort workspace, student submissions & review notes (Lecturer role)',
+              'Institutional support & tamper-evident review log (Admin role)',
             ],
       cta: lang === 'vi' ? 'Khám phá gói Ultra' : 'Explore Ultra plan',
       to: `/pricing?billing=${billingQuery}`,
@@ -4544,11 +4974,11 @@ function SolvaTaxonomyPricingSection({
   return (
     <section
       id="pricing-plans"
-      className="scroll-mt-[84px] lg:scroll-mt-[108px] py-[36px] sm:py-[48px] lg:py-[96px] px-5 sm:px-6 lg:px-[40px]"
+      className="py-[36px] sm:py-[48px] lg:py-[96px] px-5 sm:px-6 lg:px-[40px]"
     >
       <div
         id="taxonomy"
-        className="scroll-mt-[88px] max-w-[1200px] mx-auto flex flex-col items-center gap-[28px] sm:gap-[36px] lg:gap-[64px]"
+        className="max-w-[1200px] mx-auto flex flex-col items-center gap-[28px] sm:gap-[36px] lg:gap-[64px]"
       >
         {/* Centered Headline */}
         <div className="flex flex-col items-center text-center gap-[16px] max-w-[580px]">
@@ -4558,10 +4988,10 @@ function SolvaTaxonomyPricingSection({
           <SolvaTwoToneHeading
             centered
             primary={
-              lang === 'vi' ? 'Chi phí minh bạch.' : 'Simple pricing.'
+              lang === 'vi' ? 'Chi phí minh\u00A0bạch.' : 'Simple pricing.'
             }
             secondary={
-              lang === 'vi' ? 'Tối ưu cho mọi quy mô nghiên cứu.' : 'No surprises.'
+              lang === 'vi' ? 'Tối ưu cho mọi quy mô nghiên\u00A0cứu.' : 'No surprises.'
             }
           />
         </div>
@@ -4587,7 +5017,11 @@ function SolvaTaxonomyPricingSection({
               <TactileToggle
                 checked={annualBilling}
                 onChange={setAnnualBilling}
-                aria-label="Toggle billing cycle"
+                aria-label={
+                  lang === 'vi'
+                    ? 'Chuyển đổi chu kỳ thanh toán theo tháng hoặc năm'
+                    : 'Toggle billing cycle'
+                }
                 data-testid="landing-billing-toggle"
               />
               <span
@@ -4645,7 +5079,7 @@ function SolvaTaxonomyPricingSection({
                           <img
                             src="/solva/pricing-floral.webp"
                             alt=""
-                            loading="eager"
+                            loading="lazy"
                             decoding="async"
                             {...({ fetchpriority: 'low' } as Record<string, string>)}
                             className="w-full h-full object-cover object-center"
@@ -4896,18 +5330,21 @@ function SolvaTaxonomyPricingSection({
    ============================================================ */
 function SolvaClientResultsSection({ lang }: { lang: Lang }) {
   return (
-    <section className="py-[32px] sm:py-[48px] lg:py-[96px] px-5 sm:px-6 lg:px-[40px]">
+    <section
+      data-testid="illustrative-cohort-scenario"
+      className="py-[32px] sm:py-[48px] lg:py-[96px] px-5 sm:px-6 lg:px-[40px]"
+    >
       <div className="max-w-[1200px] mx-auto flex flex-col gap-[28px] sm:gap-[36px] lg:gap-[64px]">
-        {/* Headline */}
+        {/* Headline ([LANDING-07]: transparent illustrative workflow instead of undisclosed fictional quote) */}
         <div className="flex flex-col items-start gap-[12px]">
           <SolvaEyebrow>
-            {lang === 'vi' ? 'Hiệu quả thực tiễn' : 'Real results'}
+            {lang === 'vi' ? 'Kịch bản học thuật minh họa' : 'Illustrative Academic Scenario'}
           </SolvaEyebrow>
           <SolvaTwoToneHeading
             primary={
               lang === 'vi'
-                ? 'Khác biệt rõ nét, ngay từ bài viết đầu tiên.'
-                : 'Big results, from your very first paper.'
+                ? 'Khác biệt rõ nét, ngay từ bài\u00A0viết đầu tiên.'
+                : 'Built for real thesis review workflows.'
             }
           />
         </div>
@@ -4922,7 +5359,11 @@ function SolvaClientResultsSection({ lang }: { lang: Lang }) {
             <div className="lg:col-span-5">
               <SolvaPainterlyFrame
                 paintingSrc="/solva/usecase-4-bg.webp"
-                alt="Impressionist botanical painting backdrop for cohort thesis audit"
+                alt={
+                  lang === 'vi'
+                    ? 'Nền tranh thực vật trường phái Ấn tượng cho mô phỏng rà soát khóa luận'
+                    : 'Impressionist botanical painting backdrop for cohort thesis audit'
+                }
                 radiusClass="rounded-[10px]"
                 className="w-full min-h-[380px] sm:min-h-[420px] lg:min-h-[476px] h-full py-5 px-4 sm:p-6 flex items-center justify-center"
               >
@@ -4932,30 +5373,36 @@ function SolvaClientResultsSection({ lang }: { lang: Lang }) {
               </SolvaPainterlyFrame>
             </div>
 
-            {/* Right Quote + Metrics (`734x476px` equivalent, `padding: 28px 32px 28px 40px`) */}
+            {/* Right Illustrative Workflow Vignette + Verified Benchmark Metrics */}
             <div className="lg:col-span-7 p-4 sm:p-[28px] lg:pl-[40px] flex flex-col justify-between gap-[32px]">
-              {/* Top Two-Tone Quote + Attribution */}
+              {/* Top Two-Tone Workflow Narrative + Transparent Disclosure */}
               <div className="space-y-[24px]">
                 <div className="flex flex-col sm:flex-row items-start justify-between gap-4">
-                  <blockquote className="font-solva-serif font-light text-[24px] sm:text-[30px] leading-[1.25] max-w-[520px]">
+                  <div className="font-solva-serif font-light text-[24px] sm:text-[30px] leading-[1.25] max-w-[520px]">
                     <span style={{ color: 'var(--solva-ink)' }}>
                       {lang === 'vi'
-                        ? '“Đầu tuần vừa qua, chúng tôi đưa 120 quyển khóa luận tốt nghiệp vào rà soát trên CITRA. Chỉ trong một buổi sáng, hệ thống đã chỉ rõ từng mã DOI không tồn tại và năm xuất bản sai — '
-                        : '“We ran CITRA across 120 graduation theses on Monday morning. Within an hour, it highlighted every broken DOI and wrong publication year '}
+                        ? 'Trong đợt rà soát 120 quyển khóa luận tốt nghiệp, CITRA kiểm tra toàn bộ 4.380 trích dẫn song song và chỉ rõ từng mã DOI không tồn tại hay năm xuất bản lệch '
+                        : 'Across a 120-thesis graduation review batch (4,380 citations), CITRA cross-checks every reference in parallel and surfaces unregistered DOIs and year mismatches '}
                     </span>
                     <span style={{ color: 'var(--solva-muted)' }}>
                       {lang === 'vi'
-                        ? 'những sai sót mà trước đây cả hội đồng phải mất hàng tuần tra cứu thủ công.”'
-                        : 'that used to take our review committee weeks to check by hand.”'}
+                        ? '— giúp hội đồng tập trung vào chiều sâu học thuật thay vì tra cứu thủ công hàng tuần.'
+                        : '— helping thesis committees focus on research substance instead of weeks of manual lookup.'}
                     </span>
-                  </blockquote>
+                  </div>
 
                   <div
-                    style={{ color: 'var(--solva-ink)' }}
-                    className="font-solva-sans text-[15px] font-medium tracking-tight shrink-0 flex items-center gap-1.5"
+                    style={{
+                      color: 'var(--solva-ink)',
+                      backgroundColor: 'var(--solva-bg)',
+                      borderColor: 'var(--solva-border)',
+                    }}
+                    className="px-2.5 py-1 rounded-[7px] border font-mono text-[11px] font-medium tracking-tight shrink-0 flex items-center gap-1.5"
                   >
-                    <GraduationCap className="w-5 h-5" />
-                    <span>{lang === 'vi' ? 'Nghiên cứu tình huống' : 'Academic Case Study'}</span>
+                    <GraduationCap className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>
+                      {lang === 'vi' ? 'Ví dụ minh họa quy trình' : 'Illustrative Workflow'}
+                    </span>
                   </div>
                 </div>
 
@@ -4965,21 +5412,21 @@ function SolvaClientResultsSection({ lang }: { lang: Lang }) {
                     className="font-solva-sans text-[14px] font-medium leading-[21px]"
                   >
                     {lang === 'vi'
-                      ? 'PGS.TS. Nguyễn Minh Châu'
-                      : 'Prof. Minh-Chau Nguyen'}
+                      ? 'Kịch bản Hội đồng Bảo vệ Khóa luận (Minh họa quy trình)'
+                      : 'Graduate Thesis Committee Workflow (Illustrative Scenario)'}
                   </div>
                   <div
                     style={{ color: 'var(--solva-muted)' }}
-                    className="font-solva-sans text-[14px] leading-[21px]"
+                    className="font-solva-sans text-[13.5px] leading-[21px]"
                   >
                     {lang === 'vi'
-                      ? 'Chủ tịch Hội đồng Bảo vệ Khóa luận Tốt nghiệp'
-                      : 'Chair of Graduate Thesis Review Committee'}
+                      ? 'Các chỉ số kiểm định bên dưới đo trực tiếp trên bộ 120.000 trích dẫn, 18.000 mẫu kiểm thử ẩn và 120 bài báo toàn văn của CITRA.'
+                      : 'Benchmark metrics below are measured directly on CITRA’s 120,000-citation corpus, 18,000 unseen test citations, and 120 end-to-end papers.'}
                   </div>
                 </div>
               </div>
 
-              {/* Bottom 3 Count-Up Metrics (`Sentient` 40px Light) */}
+              {/* Bottom 3 Count-Up Metrics (`Sentient` 40px Light, unified with [LANDING-01]) */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 sm:gap-[40px] pt-4 border-t border-[#E7E3D9] dark:border-[#332F26]">
                 <SolvaAnimatedMetric
                   targetValue={120}
@@ -4987,8 +5434,8 @@ function SolvaClientResultsSection({ lang }: { lang: Lang }) {
                   decimals={0}
                   label={
                     lang === 'vi'
-                      ? 'Bài báo khoa học kiểm định thực tế'
-                      : 'Academic papers tested in benchmark'
+                      ? 'Trích dẫn học thuật trong bộ kiểm định'
+                      : 'Academic citations in benchmark corpus'
                   }
                 />
                 <SolvaAnimatedMetric
@@ -4998,19 +5445,19 @@ function SolvaClientResultsSection({ lang }: { lang: Lang }) {
                   decimalSeparator={lang === 'vi' ? ',' : '.'}
                   label={
                     lang === 'vi'
-                      ? 'Độ chính xác kiểm chứng trích dẫn'
-                      : 'Overall citation verification accuracy'
+                      ? 'Độ chính xác trên 18.000 trích dẫn ẩn'
+                      : 'Accuracy across 18,000 unseen test citations'
                   }
                 />
                 <SolvaAnimatedMetric
-                  targetValue={99.93}
+                  targetValue={99.96}
                   suffix="%"
                   decimals={2}
                   decimalSeparator={lang === 'vi' ? ',' : '.'}
                   label={
                     lang === 'vi'
-                      ? 'Độ chuẩn xác phát hiện nguồn ảo (0 kết luận oan)'
-                      : 'Precision catching fake sources (0 false flags)'
+                      ? 'Phát hiện 5.398/5.400 nguồn ảo (0/6.480 oan)'
+                      : 'Spotted 5,398/5,400 fake refs (0/6,480 false flags)'
                   }
                 />
               </div>
@@ -5412,122 +5859,141 @@ function SolvaRoleTestimonialsSection({
   onSelectRole: (role: WorkspaceRole) => void;
   isAuthenticated: boolean;
 }) {
+  // [LANDING-07] Transparent Illustrative Academic Scenarios (zero undisclosed fictional person names)
   const columns = [
     // Column 1 (padding-top: 0px)
     [
       {
-        roleBadge: lang === 'vi' ? 'SINH VIÊN & HỌC VIÊN' : 'STUDENT WORKSPACE',
+        id: 'scenario-thesis-year-audit',
+        roleBadge: lang === 'vi' ? 'SINH VIÊN · MINH HỌA' : 'STUDENT · ILLUSTRATIVE',
         quote:
           lang === 'vi'
-            ? '“Trước ngày nộp quyển khóa luận, mình đưa bản PDF lên CITRA rà soát lần cuối và phát hiện 3 tài liệu bị ghi nhầm năm bản nháp thay vì năm xuất bản chính thức trên tạp chí.”'
-            : '“Before submitting my thesis, I ran my PDF through CITRA and caught three draft-to-journal year mismatches in under two minutes.”',
-        author: lang === 'vi' ? 'Minh Quân' : 'Marcus Chen',
+            ? 'Trước ngày nộp quyển khóa luận, tác giả tải bản PDF lên CITRA để rà soát lần cuối và phát hiện các tài liệu bị ghi nhầm năm bản nháp đăng sớm thay vì năm xuất bản chính thức trên tạp chí.'
+            : 'Before thesis submission, an author uploads their final PDF to catch draft-to-journal publication year discrepancies across the bibliography in under two minutes.',
+        scenarioTitle:
+          lang === 'vi' ? 'Rà soát bản nộp cuối khóa luận' : 'Pre-Submission Thesis Audit',
         role:
           lang === 'vi'
-            ? 'Học viên Cao học · Tác giả Luận văn Tốt nghiệp'
-            : 'Graduate Thesis Author',
+            ? 'Kịch bản minh họa · Tác giả Luận văn & Khóa luận'
+            : 'Illustrative Scenario · Graduate Thesis Author',
       },
       {
-        roleBadge: lang === 'vi' ? 'KIỂM TRA NHANH KHI ĐANG VIẾT' : 'QUICK REFERENCE CHECK',
+        id: 'scenario-quick-paste',
+        roleBadge: lang === 'vi' ? 'KIỂM TRA NHANH · MINH HỌA' : 'QUICK CHECK · ILLUSTRATIVE',
         quote:
           lang === 'vi'
-            ? '“Tiện lợi nhất là chế độ dán văn bản nhanh: chỉ cần chép một đoạn tổng quan tài liệu kèm danh mục tham khảo vào là kiểm chứng được ngay khi đang viết chương 2.”'
-            : '“Being able to paste a single literature review section and check its references on the spot saves hours while drafting early chapters.”',
-        author: lang === 'vi' ? 'Thanh Thảo' : 'Sophia Nguyen',
+            ? 'Khi đang viết chương tổng quan tài liệu, người nghiên cứu dán nhanh 1–3 trích dẫn hoặc mã DOI để kiểm chứng ngay trên 15+ thư viện mà không cần xuất toàn bộ bản thảo.'
+            : 'While drafting a literature review chapter, a researcher pastes 1–3 references or DOIs into Quick Check to verify provenance on the spot without exporting a full manuscript.',
+        scenarioTitle:
+          lang === 'vi' ? 'Kiểm chứng tức thì khi đang viết' : 'In-Draft Reference Spot Check',
         role:
           lang === 'vi'
-            ? 'Nghiên cứu sinh Kinh tế & Chính sách công'
-            : 'Economics & Public Policy Researcher',
+            ? 'Kịch bản minh họa · Nghiên cứu Kinh tế & Chính sách công'
+            : 'Illustrative Scenario · Economics & Policy Research',
       },
       {
-        roleBadge: lang === 'vi' ? 'THEO DÕI TIẾN ĐỘ SỬA BÀI' : 'REVISION TRACKER',
+        id: 'scenario-revision-progress',
+        roleBadge: lang === 'vi' ? 'TIẾN ĐỘ SỬA BÀI · MINH HỌA' : 'REVISIONS · ILLUSTRATIVE',
         quote:
           lang === 'vi'
-            ? '“Biểu đồ theo dõi qua từng lần sửa bài giúp mình trình bày rõ ràng với cô hướng dẫn rằng Điểm Toàn vẹn Trích dẫn đã tăng từ 71/100 ở bản nháp đầu lên 98/100 ở bản nộp cuối.”'
-            : '“The revision progress view showed my advisor how my Citation Integrity Score improved from 71/100 in Draft 1 to 98/100 in my final submission.”',
-        author: lang === 'vi' ? 'Hoàng Nam' : 'David Alverez',
+            ? 'Biểu đồ theo dõi qua từng bản nộp giúp sinh viên trình bày minh bạch với giảng viên hướng dẫn mức cải thiện Điểm Toàn vẹn Trích dẫn từ bản nháp đầu tới bản hoàn thiện.'
+            : 'Revision history tracks how a student’s Citation Integrity Score improves from Draft 1 to the final submission, giving advisors clear proof of bibliographic cleanup.',
+        scenarioTitle:
+          lang === 'vi' ? 'Theo dõi cải thiện qua từng bản sửa' : 'Draft-to-Final Revision Tracking',
         role:
           lang === 'vi'
-            ? 'Sinh viên năm cuối · Khóa luận Tốt nghiệp'
-            : 'Undergraduate Honors Thesis Author',
+            ? 'Kịch bản minh họa · Khóa luận Tốt nghiệp Đại học'
+            : 'Illustrative Scenario · Undergraduate Honors Thesis',
       },
     ],
     // Column 2 (Staggered 48px lower on Desktop: `lg:pt-[48px]`)
     [
       {
-        roleBadge: lang === 'vi' ? 'KHÔNG GIAN GIẢNG VIÊN' : 'TEACHER CLASSROOM',
+        id: 'scenario-teacher-cohort',
+        roleBadge: lang === 'vi' ? 'GIẢNG VIÊN · MINH HỌA' : 'LECTURER · ILLUSTRATIVE',
         quote:
           lang === 'vi'
-            ? '“Thay vì phải tự tay gõ từng tiêu đề vào công cụ tìm kiếm cho cả lớp 40 sinh viên làm tiểu luận, giờ đây tôi nắm ngay các nguồn trích dẫn cần xem lại trên một bảng tổng hợp duy nhất.”'
-            : '“Instead of manually searching titles across 40 student essays, I can review every unverified citation across my entire class in one calm dashboard.”',
-        author: lang === 'vi' ? 'PGS.TS. Trần Hải' : 'Prof. Arthur Pendelton',
+            ? 'Thay vì tự tay gõ từng tiêu đề vào công cụ tìm kiếm cho cả lớp 40 sinh viên làm tiểu luận, giảng viên xem toàn bộ các nguồn cần kiểm tra lại trên một bảng tổng hợp thống nhất.'
+            : 'Instead of manually searching titles across 40 student essays, a lecturer reviews every flagged or unverified citation across the entire class in one unified queue.',
+        scenarioTitle:
+          lang === 'vi' ? 'Rà soát trích dẫn quy mô lớp học' : 'Cohort-Wide Citation Triage',
         role:
           lang === 'vi'
-            ? 'Giảng viên Hướng dẫn & Phản biện Luận văn'
-            : 'Thesis Advisor & Faculty Reviewer',
+            ? 'Kịch bản minh họa · Giảng viên Hướng dẫn & Phản biện'
+            : 'Illustrative Scenario · Thesis Advisor & Faculty',
       },
       {
-        roleBadge: lang === 'vi' ? 'GIẢNG VIÊN · DUYỆT MỘT CHẠM' : 'ADVISOR SIGN-OFF',
+        id: 'scenario-advisor-signoff',
+        roleBadge: lang === 'vi' ? 'DUYỆT 1 CHẠM · MINH HỌA' : 'SIGN-OFF · ILLUSTRATIVE',
         quote:
           lang === 'vi'
-            ? '“Khi sinh viên trích dẫn giáo trình hoặc sách chuyên khảo in trong nước chưa có mã DOI quốc tế, tôi có thể xác nhận hợp lệ chỉ bằng một cú nhấp kèm ghi chú hướng dẫn.”'
-            : '“When a student cites a printed domestic textbook or monograph, I can approve it with one click and attach my advisor note for the committee.”',
-        author: lang === 'vi' ? 'TS. Lê Thu Hà' : 'Dr. Hannah Lindqvist',
+            ? 'Khi sinh viên trích dẫn giáo trình hoặc sách chuyên khảo in trong nước chưa có mã DOI quốc tế, giảng viên xác nhận hợp lệ chỉ bằng một cú nhấp kèm ghi chú hướng dẫn cho hội đồng.'
+            : 'When a student cites a printed domestic textbook or regional monograph without a DOI, an advisor approves it in one click with an auditable review note.',
+        scenarioTitle:
+          lang === 'vi' ? 'Xác nhận giáo trình & sách in nội địa' : 'Print Monograph Advisor Approval',
         role:
           lang === 'vi'
-            ? 'Chủ tịch Hội đồng Chấm Khóa luận Tốt nghiệp'
-            : 'Senior Lecturer in Humanities & Social Sciences',
+            ? 'Kịch bản minh họa · Hội đồng Chấm Khóa luận'
+            : 'Illustrative Scenario · Humanities & Social Sciences',
       },
       {
-        roleBadge: lang === 'vi' ? 'ĐỐI CHIẾU NỘI DUNG BÀI GỐC' : 'ABSTRACT ALIGNMENT',
+        id: 'scenario-abstract-alignment',
+        roleBadge: lang === 'vi' ? 'ĐỐI CHIẾU NỘI DUNG · MINH HỌA' : 'ALIGNMENT · ILLUSTRATIVE',
         quote:
           lang === 'vi'
-            ? '“Tính năng đối chiếu nội dung thực sự hữu ích khi đọc phản biện: hệ thống chỉ ra ngay những chỗ bài báo được trích dẫn có thật nhưng tóm tắt bài gốc lại khác với nhận định của người viết.”'
-            : '“Abstract content matching is invaluable for peer review — it highlights cases where a real paper is cited, yet its abstract says something different from the student’s claim.”',
-        author: lang === 'vi' ? 'TS. Nguyễn Hoàng' : 'Dr. Liam O’Connor',
+            ? 'Đối chiếu câu trích dẫn với tóm tắt bài báo gốc giúp người phản biện nhanh chóng nhận ra trường hợp bài báo có thật nhưng kết luận gốc lại khác với nhận định của tác giả.'
+            : 'Comparing cited claims against source abstracts helps peer reviewers spot real papers whose actual findings diverge from the statement attached to them.',
+        scenarioTitle:
+          lang === 'vi' ? 'Đối chiếu nhận định với tóm tắt gốc' : 'Claim-to-Abstract Peer Review',
         role:
           lang === 'vi'
-            ? 'Giảng viên Phương pháp Nghiên cứu Khoa học'
-            : 'Research Methodology Lecturer',
+            ? 'Kịch bản minh họa · Giảng viên Phương pháp Nghiên cứu'
+            : 'Illustrative Scenario · Research Methodology Review',
       },
     ],
     // Column 3 (padding-top: 0px)
     [
       {
-        roleBadge: lang === 'vi' ? 'QUẢN TRỊ KHOA & BỘ MÔN' : 'DEPARTMENT GOVERNANCE',
+        id: 'scenario-faculty-governance',
+        roleBadge: lang === 'vi' ? 'QUẢN TRỊ KHOA · MINH HỌA' : 'FACULTY · ILLUSTRATIVE',
         quote:
           lang === 'vi'
-            ? '“Bảng quản trị cấp Khoa giúp chúng tôi theo dõi trực quan hạn mức kiểm tra của từng đợt nộp khóa luận, kết nối 15+ thư viện học thuật và lưu lịch sử duyệt bài minh bạch.”'
-            : '“The department dashboard gives our faculty clear visibility into cohort verification quotas, library coverage, and a complete advisor review history.”',
-        author: lang === 'vi' ? 'Văn phòng Quản lý Khoa học' : 'Victor K.',
+            ? 'Bảng quản trị cấp Khoa hỗ trợ theo dõi trực quan hạn mức kiểm tra của từng đợt nộp khóa luận, trạng thái kết nối 15+ thư viện học thuật và nhật ký duyệt bài không thể chỉnh sửa lùi ngày.'
+            : 'Department leads monitor cohort verification quotas, live status across 15+ scholarly registries, and a tamper-evident log of manual faculty review decisions.',
+        scenarioTitle:
+          lang === 'vi' ? 'Quản trị hạn mức & nhật ký minh bạch' : 'Faculty Quota & Audit Oversight',
         role:
           lang === 'vi'
-            ? 'Quản trị Học thuật & Đảm bảo Chất lượng'
-            : 'Academic Quality & Governance Lead',
+            ? 'Kịch bản minh họa · Đảm bảo Chất lượng Học thuật'
+            : 'Illustrative Scenario · Academic Quality & Governance',
       },
       {
-        roleBadge: lang === 'vi' ? 'BAO PHỦ 15+ THƯ VIỆN' : '15+ ACADEMIC LIBRARIES',
+        id: 'scenario-multidisciplinary-libraries',
+        roleBadge: lang === 'vi' ? '15+ THƯ VIỆN · MINH HỌA' : '15+ LIBRARIES · ILLUSTRATIVE',
         quote:
           lang === 'vi'
-            ? '“Việc kết hợp Crossref, OpenAlex, DOAJ, PubMed và OpenLibrary giúp bao phủ đồng đều tài liệu từ khối ngành Kinh tế, Luật, Nhân văn cho tới Kỹ thuật và Y sinh.”'
-            : '“Combining Crossref, OpenAlex, DOAJ, PubMed, and OpenLibrary gives us broad coverage across Economics, Law, Humanities, Biomedical, and STEM faculties.”',
-        author: lang === 'vi' ? 'ThS. Phạm Khôi' : 'Dr. Priya Nair',
+            ? 'Kết hợp Crossref, OpenAlex, DOAJ, PubMed, OpenLibrary và Cơ sở dữ liệu Văn bản Pháp luật VN giúp bao phủ đồng đều từ Kinh tế, Luật, Nhân văn tới Kỹ thuật và Y sinh.'
+            : 'Combining Crossref, OpenAlex, DOAJ, PubMed, OpenLibrary, and Vietnam Legal Registry delivers consistent coverage across Economics, Law, Humanities, Medicine, and STEM.',
+        scenarioTitle:
+          lang === 'vi' ? 'Bao phủ đa ngành học thuật & pháp lý' : 'Cross-Discipline Library Coverage',
         role:
           lang === 'vi'
-            ? 'Trưởng bộ phận Thư viện Đại học'
-            : 'University Library Systems Lead',
+            ? 'Kịch bản minh họa · Hệ thống Thư viện Đại học'
+            : 'Illustrative Scenario · University Library Systems',
       },
       {
-        roleBadge: lang === 'vi' ? 'PHẢN HỒI MANG TÍNH XÂY DỰNG' : 'CONSTRUCTIVE FEEDBACK',
+        id: 'scenario-constructive-feedback',
+        roleBadge: lang === 'vi' ? 'HỖ TRỢ QUYẾT ĐỊNH · MINH HỌA' : 'DECISION-SUPPORT · ILLUSTRATIVE',
         quote:
           lang === 'vi'
-            ? '“Nhờ tách rõ lỗi quên ghi nguồn cuối bài với lỗi nguồn không tồn tại, phản hồi gửi tới sinh viên rất dễ hiểu, mang tính hướng dẫn thay vì gây áp lực nặng nề.”'
-            : '“Separating simple formatting slips from unverified sources makes feedback constructive and reassuring for students rather than punitive.”',
-        author: lang === 'vi' ? 'TS. Vũ Đăng' : 'Prof. Claire Beaumont',
+            ? 'Tách bạch lỗi định dạng, trích dẫn thiếu mục cuối bài với nguồn không tìm thấy giúp phản hồi gửi sinh viên rõ ràng, mang tính hướng dẫn thay vì quy chụp tự động.'
+            : 'Separating formatting slips and missing bibliography entries from unfound sources keeps feedback constructive and educational rather than accusatory.',
+        scenarioTitle:
+          lang === 'vi' ? 'Phản hồi xây dựng — con người quyết định' : 'Constructive Academic Guidance',
         role:
           lang === 'vi'
-            ? 'Giám đốc Trung tâm Hỗ trợ Viết Học thuật'
-            : 'Director of Academic Writing Center',
+            ? 'Kịch bản minh họa · Trung tâm Hỗ trợ Viết Học thuật'
+            : 'Illustrative Scenario · Academic Writing Center',
       },
     ],
   ];
@@ -5535,18 +6001,18 @@ function SolvaRoleTestimonialsSection({
   return (
     <section
       id="workspaces"
-      className="scroll-mt-[84px] lg:scroll-mt-[108px] py-[32px] sm:py-[48px] lg:py-[96px] px-5 sm:px-6 lg:px-[40px]"
+      className="py-[32px] sm:py-[48px] lg:py-[96px] px-5 sm:px-6 lg:px-[40px]"
     >
-      <div id="workspaces-student" className="scroll-mt-[88px]" aria-hidden="true" />
-      <div id="workspaces-teacher" className="scroll-mt-[88px]" aria-hidden="true" />
-      <div id="workspaces-admin" className="scroll-mt-[88px]" aria-hidden="true" />
+      <div id="workspaces-student" aria-hidden="true" />
+      <div id="workspaces-teacher" aria-hidden="true" />
+      <div id="workspaces-admin" aria-hidden="true" />
       <div className="max-w-[1200px] mx-auto flex flex-col gap-[28px] sm:gap-[36px] lg:gap-[56px]">
         {/* Headline */}
         <div className="flex flex-col items-start gap-[12px] max-w-[540px]">
           <SolvaEyebrow>
             {lang === 'vi'
-              ? 'Được tin dùng bởi cộng đồng học thuật'
-              : 'Loved by academic teams'}
+              ? 'Kịch bản học thuật minh họa theo vai\u00A0trò'
+              : 'Illustrative Academic Scenarios'}
           </SolvaEyebrow>
           <SolvaTwoToneHeading
             primary={
@@ -5554,7 +6020,7 @@ function SolvaRoleTestimonialsSection({
             }
             secondary={
               lang === 'vi'
-                ? 'dành trọn tâm huyết cho chiều sâu học thuật.'
+                ? 'dành trọn tâm huyết cho chiều sâu học\u00A0thuật.'
                 : 'more breathing room.'
             }
           />
@@ -5568,8 +6034,11 @@ function SolvaRoleTestimonialsSection({
           isAuthenticated={isAuthenticated}
         />
 
-        {/* 3-Column Staggered Masonry Grid (`gap: 12px`, Middle Column `lg:pt-[48px]`) */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-[12px] items-start">
+        {/* 3-Column Staggered Illustrative Workflow Scenarios Grid ([LANDING-07]) */}
+        <div
+          data-testid="illustrative-academic-scenarios"
+          className="grid grid-cols-1 lg:grid-cols-3 gap-[12px] items-start"
+        >
           {columns.map((col, colIdx) => (
             <div
               key={colIdx}
@@ -5579,15 +6048,15 @@ function SolvaRoleTestimonialsSection({
             >
               {col.map((card, cardIdx) => (
                 <SolvaScrollReveal
-                  key={card.author}
+                  key={card.id}
                   delayMs={colIdx * 75 + cardIdx * 55}
                   yOffset={30}
                 >
                   <div
                     style={{ backgroundColor: 'var(--solva-surface)' }}
-                    className="rounded-[12px] p-[20px] sm:p-[24px] min-h-[200px] sm:min-h-[230px] lg:h-[280px] flex flex-col justify-between gap-[20px] sm:gap-[24px]"
+                    className="rounded-[12px] p-[20px] sm:p-[24px] min-h-[200px] sm:min-h-[230px] lg:min-h-[280px] flex flex-col justify-between gap-[20px] sm:gap-[24px]"
                   >
-                    <div className="space-y-[20px]">
+                    <div className="space-y-[18px]">
                       <div className="flex items-center justify-between">
                         <span
                           style={{
@@ -5601,7 +6070,7 @@ function SolvaRoleTestimonialsSection({
                       </div>
                       <p
                         style={{ color: 'var(--solva-ink)' }}
-                        className="font-solva-sans text-[17px] sm:text-[18px] font-normal leading-[25.2px]"
+                        className="font-solva-sans text-[16px] sm:text-[17px] font-normal leading-[24.5px]"
                       >
                         {card.quote}
                       </p>
@@ -5612,11 +6081,11 @@ function SolvaRoleTestimonialsSection({
                         style={{ color: 'var(--solva-ink)' }}
                         className="font-solva-sans text-[14px] font-medium leading-[21px]"
                       >
-                        {card.author}
+                        {card.scenarioTitle}
                       </div>
                       <div
                         style={{ color: 'var(--solva-muted)' }}
-                        className="font-solva-sans text-[14px] leading-[21px]"
+                        className="font-solva-sans text-[13px] leading-[20px]"
                       >
                         {card.role}
                       </div>
@@ -5807,7 +6276,7 @@ function SolvaFAQSection({ lang }: { lang: Lang }) {
   return (
     <section
       id="faq"
-      className="scroll-mt-[84px] lg:scroll-mt-[108px] py-[32px] sm:py-[48px] lg:py-[96px] px-5 sm:px-6 lg:px-[40px]"
+      className="py-[32px] sm:py-[48px] lg:py-[96px] px-5 sm:px-6 lg:px-[40px]"
     >
       <div className="max-w-[1200px] mx-auto flex flex-col gap-[28px] sm:gap-[36px] lg:gap-[64px]">
         {/* Headline */}
@@ -5815,10 +6284,10 @@ function SolvaFAQSection({ lang }: { lang: Lang }) {
           <SolvaEyebrow>{lang === 'vi' ? 'Giải đáp thắc mắc' : 'FAQ'}</SolvaEyebrow>
           <SolvaTwoToneHeading
             primary={
-              lang === 'vi' ? 'Mọi băn khoăn học thuật.' : 'You have questions.'
+              lang === 'vi' ? 'Mọi băn khoăn học\u00A0thuật.' : 'You have questions.'
             }
             secondary={
-              lang === 'vi' ? 'Đều được giải đáp tường tận.' : 'We have answers.'
+              lang === 'vi' ? 'Đều được giải đáp tường\u00A0tận.' : 'We have answers.'
             }
           />
         </div>
@@ -5899,7 +6368,11 @@ function SolvaBottomCTASection({
             <div className="lg:col-span-6">
               <SolvaPainterlyFrame
                 paintingSrc="/solva/hero-bg.webp"
-                alt="Impressionist floral painting backdrop"
+                alt={
+                  lang === 'vi'
+                    ? 'Nền tranh hoa trường phái Ấn tượng'
+                    : 'Impressionist floral painting backdrop'
+                }
                 radiusClass="rounded-[12px]"
                 className="w-full min-h-[320px] sm:min-h-[376px] h-full p-6 sm:p-8 flex items-center justify-center"
               >
@@ -5939,8 +6412,8 @@ function SolvaFooter({
       links: [
         { label: lang === 'vi' ? 'Cách hoạt động' : 'How It Works', href: '#how-it-works' },
         { label: lang === 'vi' ? 'Kiểm tra thử trích dẫn' : 'Live Citation Check', href: '#interactive-demo' },
-        { label: lang === 'vi' ? 'Kiểm tra 2 bước rõ ràng' : 'Two-Step Citation Check', href: '#architecture' },
-        { label: lang === 'vi' ? 'Độ tin cậy' : 'Accuracy', href: '#benchmark-120k' },
+        { label: lang === 'vi' ? 'Kiểm tra nhanh (Sandbox)' : 'Quick Sandbox', to: '/sandbox' },
+        { label: lang === 'vi' ? 'Phương pháp & Kiểm định 120K' : 'Methodology & 120K Benchmark', href: '#benchmark-120k' },
         { label: lang === 'vi' ? 'Bảng giá' : 'Pricing', href: '#pricing-plans' },
       ],
     },
@@ -5975,7 +6448,7 @@ function SolvaFooter({
       ],
     },
     {
-      header: lang === 'vi' ? 'Tài khoản' : 'Account',
+      header: lang === 'vi' ? 'Tài khoản & Liên hệ' : 'Account & Trust',
       links: [
         { label: lang === 'vi' ? 'Đăng nhập' : 'Sign in', to: '/login' },
         { label: lang === 'vi' ? 'Đăng ký tài khoản' : 'Create account', to: '/register' },
@@ -6003,14 +6476,14 @@ function SolvaFooter({
       <div className="max-w-[1200px] mx-auto flex flex-col gap-[28px] sm:gap-[36px] lg:gap-[48px]">
         {/* Top Row: Brand Info (389px) + 4 Columns (779px) */}
         <div className="flex flex-col lg:flex-row items-start justify-between gap-[28px] sm:gap-[36px] lg:gap-[32px]">
-          {/* Left Brand Info */}
+          {/* Left Brand Info + Verifiable Methodology & Contact ([LANDING-07]) */}
           <div className="w-full lg:w-[389px] flex flex-col items-start gap-[16px]">
             <Link
               to="/"
               className="inline-flex items-center gap-[10px] rounded-[6px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C1A15] dark:focus-visible:ring-[#FBFAF6] focus-visible:ring-offset-2"
             >
               <span className="w-[32px] h-[32px] rounded-[8px] bg-white dark:bg-[#1E1C17] border border-[#E7E3D9] dark:border-[#332F26] shadow-sm flex items-center justify-center p-1 shrink-0 transition-colors">
-                <SourceLogicLogo size={20} />
+                <SourceLogicLogo size={20} lang={lang} />
               </span>
               <span
                 style={{ color: 'var(--solva-ink)' }}
@@ -6028,18 +6501,39 @@ function SolvaFooter({
                 ? 'Không gian kiểm chứng trích dẫn học thuật giúp sinh viên, nhà nghiên cứu và giảng viên tự tin với mọi danh mục tài liệu tham khảo.'
                 : 'Academic citation verification workspace helping students, researchers, and faculty submit every paper with verified references.'}
             </p>
+
+            <div className="flex flex-wrap items-center gap-3 pt-1 font-mono text-[12.5px]">
+              <a
+                href="mailto:privacy@citra.io.vn"
+                data-testid="landing-footer-contact-link"
+                style={{ color: 'var(--solva-ink)' }}
+                className="inline-flex items-center gap-1.5 underline underline-offset-4 hover:opacity-75 transition-opacity"
+              >
+                <Mail className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>privacy@citra.io.vn</span>
+              </a>
+              <span style={{ color: 'var(--solva-muted)' }} aria-hidden="true">·</span>
+              <a
+                href="#benchmark-120k"
+                data-testid="landing-footer-methodology-link"
+                style={{ color: 'var(--solva-muted)' }}
+                className="hover:underline underline-offset-4 transition-opacity"
+              >
+                {lang === 'vi' ? 'Phương pháp kiểm định' : 'Evaluation Methodology'}
+              </a>
+            </div>
           </div>
 
-          {/* Right 4 Navigation Columns */}
+          {/* Right 4 Navigation Columns ([A11Y-11]: semantic h2 inside top-level footer landmark) */}
           <div className="w-full lg:w-[779px] grid grid-cols-2 sm:grid-cols-4 gap-[24px]">
             {columns.map((col) => (
               <div key={col.header} className="flex flex-col gap-[12px]">
-                <h4
+                <h2
                   style={{ color: 'var(--solva-ink)' }}
                   className="font-solva-sans text-[18px] font-normal leading-[25.2px]"
                 >
                   {col.header}
-                </h4>
+                </h2>
                 <ul className="flex flex-col gap-[10px]">
                   {col.links.map((lnk) => (
                     <li key={lnk.label}>

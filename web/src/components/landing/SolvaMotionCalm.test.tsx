@@ -350,7 +350,9 @@ describe('Task 1.6: Zero Clipping, Truncation & Orphan-Punctuation Guards (EN & 
 
         // Source chips and top/verdict badges use whitespace-nowrap + shrink-0 so they never break mid-chip
         const semanticLink = container.querySelector(
-          'a[aria-label="Semantic Scholar official website"]',
+          lang === 'vi'
+            ? 'a[aria-label="Semantic Scholar — trang chính thức"]'
+            : 'a[aria-label="Semantic Scholar official website"]',
         );
         expect(semanticLink).not.toBeNull();
         expect(semanticLink?.className).toContain('whitespace-nowrap');
@@ -591,7 +593,9 @@ describe('Task 1.6: Zero Clipping, Truncation & Orphan-Punctuation Guards (EN & 
       const { container, unmount } = renderLandingApp();
 
       const cohortBackdropImg = container.querySelector(
-        'img[alt="Impressionist botanical painting backdrop for cohort thesis audit"]',
+        lang === 'vi'
+          ? 'img[alt="Nền tranh thực vật trường phái Ấn tượng cho mô phỏng rà soát khóa luận"]'
+          : 'img[alt="Impressionist botanical painting backdrop for cohort thesis audit"]',
       );
       const cohortFrame = cohortBackdropImg?.parentElement;
       expect(cohortFrame).not.toBeNull();
@@ -602,7 +606,9 @@ describe('Task 1.6: Zero Clipping, Truncation & Orphan-Punctuation Guards (EN & 
       expect(cohortFrame?.className).not.toMatch(rigidPixelHeightPattern);
 
       const ctaBackdropImg = container.querySelector(
-        'img[alt="Impressionist floral painting backdrop"]',
+        lang === 'vi'
+          ? 'img[alt="Nền tranh hoa trường phái Ấn tượng"]'
+          : 'img[alt="Impressionist floral painting backdrop"]',
       );
       const ctaFrame = ctaBackdropImg?.parentElement;
       expect(ctaFrame).not.toBeNull();

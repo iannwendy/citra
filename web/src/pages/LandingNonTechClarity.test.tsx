@@ -100,7 +100,7 @@ describe('Task 2.1 — Human-First Copywriting & Collapsible Progressive Disclos
     const { container: viContainer, unmount: unmountVi } = renderLanding();
 
     const desktopNavVi = viContainer.querySelector(
-      'header nav[aria-label="Primary Navigation"]',
+      'header nav[aria-label="Điều hướng chính"]',
     ) as HTMLElement;
     const topItemsVi = Array.from(
       desktopNavVi.querySelectorAll(':scope > a, :scope > div > button'),
@@ -121,8 +121,8 @@ describe('Task 2.1 — Human-First Copywriting & Collapsible Progressive Disclos
     expect(desktopNavVi.textContent).not.toMatch(/GROBID|TEI|ONNX|INT8|OOD|ECE|Mapping/i);
 
     // Mobile drawer in VI is also jargon-free
-    fireEvent.click(screen.getByRole('button', { name: /toggle navigation menu/i }));
-    const mobileNavVi = screen.getByRole('navigation', { name: /mobile navigation/i });
+    fireEvent.click(screen.getByRole('button', { name: /mở hoặc đóng trình đơn điều hướng/i }));
+    const mobileNavVi = screen.getByRole('navigation', { name: /điều hướng di động/i });
     expect(mobileNavVi.textContent).not.toMatch(/GROBID|TEI|ONNX|INT8|OOD|ECE/i);
 
     unmountVi();
@@ -156,7 +156,7 @@ describe('Task 2.1 — Human-First Copywriting & Collapsible Progressive Disclos
 
     const h1Vi = heroVi.querySelector('h1');
     expect(h1Vi?.textContent).toMatch(/Kiểm chứng/i);
-    expect(h1Vi?.textContent).toMatch(/trích dẫn/i);
+    expect(h1Vi?.textContent).toMatch(/trích\s+dẫn/i);
     expect(screen.getAllByText(/Kiểm chứng/i).length).toBeGreaterThan(0);
 
     const heroViText = heroVi.textContent ?? '';
@@ -436,13 +436,15 @@ describe('Task 2.1 — Human-First Copywriting & Collapsible Progressive Disclos
 
       // Ensure desktop navbar shows single-row links from lg:1024px upward (matching /pricing) and hamburger/drawer hide at lg:
       const desktopNav = container.querySelector(
-        'header nav[aria-label="Primary Navigation"]',
+        lang === 'vi'
+          ? 'header nav[aria-label="Điều hướng chính"]'
+          : 'header nav[aria-label="Primary Navigation"]',
       ) as HTMLElement;
       expect(desktopNav.className).toContain('lg:flex');
       expect(desktopNav.className).not.toContain('xl:flex');
 
       const hamburgerBtn = screen.getByRole('button', {
-        name: /toggle navigation menu/i,
+        name: lang === 'vi' ? /mở hoặc đóng trình đơn điều hướng/i : /toggle navigation menu/i,
       });
       expect(hamburgerBtn.className).toContain('lg:hidden');
       expect(hamburgerBtn.className).not.toContain('xl:hidden');
@@ -570,8 +572,14 @@ describe('Task 2.1 — Human-First Copywriting & Collapsible Progressive Disclos
       }
 
       // BUG-52: Mobile drawer hides duplicate auth CTAs on sm+ (tablet 768px)
-      fireEvent.click(screen.getByRole('button', { name: /toggle navigation menu/i }));
-      const mobileDrawer = screen.getByRole('navigation', { name: /mobile navigation/i });
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: lang === 'vi' ? /mở hoặc đóng trình đơn điều hướng/i : /toggle navigation menu/i,
+        }),
+      );
+      const mobileDrawer = screen.getByRole('navigation', {
+        name: lang === 'vi' ? /điều hướng di động/i : /mobile navigation/i,
+      });
       const drawerAuthRow = mobileDrawer.querySelector('.sm\\:hidden');
       expect(drawerAuthRow).not.toBeNull();
 

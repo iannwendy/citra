@@ -85,7 +85,7 @@ describe('Task 1.5 — Public Routes, Clean IA Anchors, 3-Role Workspaces, /term
     });
 
     const desktopNavVi = container.querySelector(
-      'header nav[aria-label="Primary Navigation"]',
+      'header nav[aria-label="Điều hướng chính"]',
     ) as HTMLElement;
     expect(desktopNavVi).not.toBeNull();
     expect(desktopNavVi.className).toContain('flex-nowrap');
@@ -159,10 +159,10 @@ describe('Task 1.5 — Public Routes, Clean IA Anchors, 3-Role Workspaces, /term
     const showcase = within(workspacesSection).getByTestId('role-workspaces-showcase');
     expect(showcase.querySelectorAll('.truncate').length).toBe(0);
 
-    // Showcase appears in DOM order BEFORE the testimonials grid
-    const marcusQuote = within(workspacesSection).getByText(/Marcus Chen/);
+    // Showcase appears in DOM order BEFORE the illustrative scenarios grid
+    const scenariosGrid = within(workspacesSection).getByTestId('illustrative-academic-scenarios');
     expect(
-      showcase.compareDocumentPosition(marcusQuote) & Node.DOCUMENT_POSITION_FOLLOWING,
+      showcase.compareDocumentPosition(scenariosGrid) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
 
     const tablist = within(showcase).getByRole('tablist');

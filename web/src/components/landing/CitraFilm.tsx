@@ -249,7 +249,8 @@ function CitraFilmPlayer({ lang }: { lang: Lang }) {
           io.disconnect();
         }
       },
-      { rootMargin: '100% 0px' },
+      // [PERF-06] Defer offscreen poster & teaser video until within 200px of viewport
+      { rootMargin: '200px 0px' },
     );
     let cancelled = false;
     const arm = () => whenIdle(() => !cancelled && io.observe(el));
@@ -322,6 +323,8 @@ function CitraFilmPlayer({ lang }: { lang: Lang }) {
     const film = filmRef.current;
     if (!film) return;
     autoPausedRef.current = false;
+    // [A11Y-10] Move keyboard focus onto <video> when Play unmounts the overlay button
+    film.focus({ preventScroll: true });
     void film.play().catch(() => undefined);
   }, [mode]);
 
@@ -397,7 +400,7 @@ function CitraFilmPlayer({ lang }: { lang: Lang }) {
               muted
               loop
               playsInline
-              preload="auto"
+              preload="none"
               disablePictureInPicture
               disableRemotePlayback
               aria-hidden="true"
@@ -444,7 +447,7 @@ function CitraFilmPlayer({ lang }: { lang: Lang }) {
                       ? 'Xem lại'
                       : 'Watch again'
                     : lang === 'vi'
-                      ? 'Xem phim'
+                      ? 'Xem video giới thiệu'
                       : 'Watch the film'}
                 </span>
                 <span className="font-mono text-[10px] sm:text-[11px] tracking-[0.12em] text-[#FBFAF6]/60 uppercase">
@@ -461,6 +464,7 @@ function CitraFilmPlayer({ lang }: { lang: Lang }) {
           ref={filmRef}
           src={filmSrc}
           controls
+          tabIndex={0}
           playsInline
           preload="auto"
           aria-label={label}
@@ -469,7 +473,7 @@ function CitraFilmPlayer({ lang }: { lang: Lang }) {
             if (probedFilmSrcRef.current) setFilmSrc(probedFilmSrcRef.current);
             setMode('ended');
           }}
-          className="absolute inset-0 w-full h-full bg-[#FAF8F3] object-contain"
+          className="absolute inset-0 w-full h-full bg-[#FAF8F3] object-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C1A15] dark:focus-visible:ring-[#FBFAF6]"
         >
           <track
             key="vi"
@@ -508,13 +512,13 @@ export function SolvaFilmSection({ lang }: { lang: Lang }) {
     <section
       id="film"
       data-testid="citra-film-section"
-      className="scroll-mt-[84px] lg:scroll-mt-[108px] py-[32px] sm:py-[48px] lg:py-[96px] px-5 sm:px-6 lg:px-[40px]"
+      className="py-[32px] sm:py-[48px] lg:py-[96px] px-5 sm:px-6 lg:px-[40px]"
       style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 960px' }}
     >
       <div className="max-w-[1200px] mx-auto flex flex-col gap-[24px] sm:gap-[32px] lg:gap-[56px]">
         <div className="flex flex-col items-start gap-[12px] sm:gap-[16px] max-w-[720px]">
           <SolvaEyebrow>
-            {lang === 'vi' ? 'Phim giới thiệu · 90 giây' : 'The 90-second film'}
+            {lang === 'vi' ? 'Video giới thiệu · 90 giây' : 'The 90-second film'}
           </SolvaEyebrow>
           <SolvaTwoToneHeading
             primary={
@@ -524,7 +528,7 @@ export function SolvaFilmSection({ lang }: { lang: Lang }) {
             }
             secondary={
               lang === 'vi'
-                ? 'Từ lúc tải bài lên, kiểm tra trên hơn 15 thư viện học thuật đến báo cáo trích dẫn rõ ràng.'
+                ? 'Từ lúc tải bài lên, kiểm tra trên hơn 15 thư viện học\u00A0thuật đến báo cáo trích\u00A0dẫn rõ ràng.'
                 : 'From uploading your draft to checking 15+ academic libraries and getting a clear report.'
             }
           />

@@ -2256,7 +2256,7 @@ describe('Premium Subscription, Pricing, Stripe Checkout & Paywall UI/UX Flows',
         user: null,
         initialEntries: ['/'],
       });
-      const menuBtnVi = screen.getByRole('button', { name: /toggle navigation menu/i });
+      const menuBtnVi = screen.getByRole('button', { name: /mở hoặc đóng trình đơn điều hướng/i });
       fireEvent.click(menuBtnVi);
       const pricingLinkVi = screen.getByTestId('mobile-menu-pricing-link');
       expect(pricingLinkVi.getAttribute('href')).toBe('/pricing');
