@@ -77,6 +77,7 @@
     --border: 43 24% 88%;               /* #E7E3D9 */
     --input: 43 24% 88%;                /* #E7E3D9 */
     --ring: 43 15% 10%;                 /* #1C1A15 */
+    --focus-ring: 43 15% 10%;           /* #1C1A15 — >15:1 contrast on #FBFAF6 */
 
     /* Card & Popover */
     --card: 48 45% 97%;                 /* #FBFAF6 */
@@ -156,6 +157,8 @@
     --border: 42 15% 18%;               /* #332F26 */
     --input: 42 15% 18%;
     --ring: 48 45% 97%;
+    --focus-ring: 48 45% 97%;           /* #FBFAF6 — >15:1 contrast on #141310 / #1E1C17 */
+    --surface-elevated-bevel: inset 0 1px 0 rgba(251, 250, 246, 0.05);
 
     --card: 43 13% 11%;                 /* #1E1C17 */
     --card-foreground: 48 45% 97%;      /* #FBFAF6 */
@@ -187,10 +190,11 @@
     overflow-x: clip;
   }
 
-  /* Typography — Sentient Light Serif for headlines */
+  /* Typography — Sentient Light Serif for headlines (no synthetic faux-bold blur) */
   h1, h2, h3, h4, h5, h6 {
     font-family: 'Sentient', 'Source Serif 4', Georgia, serif;
     font-weight: 300;
+    font-synthesis-weight: none;
     letter-spacing: -0.03em;
     line-height: 1.15;
   }
@@ -198,6 +202,7 @@
   /* Document content */
   .document-content {
     font-family: 'Sentient', 'Source Serif 4', Georgia, serif;
+    font-synthesis-weight: none;
   }
 
   /* Selection */
@@ -275,6 +280,13 @@
     cursor: pointer;
     opacity: 0.65;
     flex-shrink: 0;
+  }
+
+  .dark input[type='date'],
+  .dark input[type='datetime-local'],
+  .dark input[type='month'],
+  .dark input[type='time'] {
+    color-scheme: dark;
   }
 }
 
@@ -403,16 +415,28 @@
      ============================================================ */
 
   .card {
-    @apply bg-card text-card-foreground rounded-2xl border border-slate-200 dark:border-slate-700 p-6;
+    @apply bg-card text-card-foreground rounded-2xl border border-slate-200 dark:border-[#332F26] p-6;
     box-shadow: var(--shadow-sm);
   }
 
+  .dark .card {
+    box-shadow: var(--shadow-sm), var(--surface-elevated-bevel);
+  }
+
   .card-elevated {
-    @apply bg-card text-card-foreground rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm transition-[box-shadow,border-color,background-color] duration-200;
+    @apply bg-card text-card-foreground rounded-2xl border border-slate-200 dark:border-[#332F26] shadow-sm transition-[box-shadow,border-color,background-color] duration-200;
+  }
+
+  .dark .card-elevated {
+    box-shadow: var(--shadow-sm), var(--surface-elevated-bevel);
   }
 
   .card-interactive {
-    @apply bg-card text-card-foreground rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm transition-[transform,box-shadow,border-color,background-color] duration-200 cursor-pointer;
+    @apply bg-card text-card-foreground rounded-2xl border border-slate-200 dark:border-[#332F26] shadow-sm transition-[transform,box-shadow,border-color,background-color] duration-200 cursor-pointer;
+  }
+
+  .dark .card-interactive {
+    box-shadow: var(--shadow-sm), var(--surface-elevated-bevel);
   }
 
   .card-interactive:hover {
@@ -431,8 +455,9 @@
 
   .btn-primary {
     @apply inline-flex items-center justify-center gap-2 rounded-xl font-semibold;
-    @apply bg-indigo-600 hover:bg-indigo-700 text-white;
+    @apply bg-primary hover:bg-primary-hover text-primary-foreground;
     @apply text-sm py-2 px-4 whitespace-nowrap select-none;
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background;
     transition:
       transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
       box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -483,9 +508,10 @@
 
   .btn-outline {
     @apply inline-flex items-center justify-center gap-2 rounded-xl font-semibold;
-    @apply bg-transparent text-indigo-600 dark:text-indigo-400;
-    @apply border-2 border-indigo-600 dark:border-indigo-400;
-    @apply hover:bg-indigo-600 hover:text-white dark:hover:bg-indigo-500 select-none;
+    @apply bg-transparent text-primary;
+    @apply border-2 border-primary;
+    @apply hover:bg-primary hover:text-primary-foreground select-none;
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background;
     transition:
       transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
       box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -556,9 +582,9 @@
      ============================================================ */
 
   .input {
-    @apply w-full px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700;
-    @apply bg-white dark:bg-slate-900 text-foreground;
-    @apply focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500;
+    @apply w-full px-4 py-3 rounded-xl border border-slate-200 dark:border-[#332F26];
+    @apply bg-white dark:bg-slate-900 text-foreground placeholder:text-[#6B665D] dark:placeholder:text-[#9E988C];
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring/80 focus-visible:ring-offset-1 focus-visible:ring-offset-background focus-visible:border-primary;
     @apply transition-[border-color,box-shadow,background-color,color] duration-200;
   }
 
@@ -996,6 +1022,7 @@
   /* Typography */
   .font-display {
     font-family: 'Sentient', 'Source Serif 4', Georgia, serif;
+    font-synthesis-weight: none;
   }
 
   .font-body {
@@ -1019,9 +1046,9 @@
     @apply bg-clip-text text-transparent bg-gradient-to-r from-indigo-600 to-indigo-400;
   }
 
-  /* Focus states */
+  /* Focus states — WCAG 2.4.7 AA/AAA (>15:1 Light & Dark via --focus-ring) */
   .focus-ring {
-    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50 focus-visible:ring-offset-2;
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background;
   }
 
   /* Animation delays */
@@ -1048,7 +1075,7 @@
 
   /* SourceLogic brand colors */
   .bg-sourcelogic {
-    @apply bg-indigo-600;
+    @apply bg-primary text-primary-foreground;
   }
 
   .text-sourcelogic {
@@ -1351,12 +1378,66 @@
 
 /* ============================================================
    PRINT STYLES — SourceLogic Design System
+   Force clean white paper & dark espresso ink even when html.dark is active ([SHARE-03])
    ============================================================ */
 
 @media print {
-  .no-print { display: none !important; }
-  body { @apply bg-white text-black; }
-  .card-elevated { @apply shadow-none border; }
+  html,
+  html.dark,
+  .dark {
+    color-scheme: light;
+    background-color: #ffffff !important;
+    color: #1c1a15 !important;
+    --background: 0 0% 100%;
+    --foreground: 43 15% 10%;
+    --bg: 0 0% 100%;
+    --text: 43 15% 10%;
+    --surface: 45 27% 96%;
+    --card: 0 0% 100%;
+    --card-foreground: 43 15% 10%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 43 15% 10%;
+    --muted: 45 27% 95%;
+    --muted-foreground: 40 8% 31%;
+    --border: 43 24% 85%;
+    --input: 43 24% 85%;
+    --primary: 43 15% 10%;
+    --primary-foreground: 0 0% 100%;
+    --slate-400: 94 90 82;
+    --slate-500: 88 84 76;
+  }
+
+  body,
+  html.dark body {
+    background-color: #ffffff !important;
+    color: #1c1a15 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  html.dark main,
+  html.dark section,
+  html.dark article,
+  html.dark header,
+  html.dark .card,
+  html.dark .card-elevated {
+    background-color: #ffffff !important;
+    color: #1c1a15 !important;
+    border-color: #d6d0c4 !important;
+    box-shadow: none !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .card,
+  .card-elevated,
+  .print-break-avoid {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    box-shadow: none !important;
+  }
 }
 
 /* ============================================================
@@ -1417,6 +1498,7 @@
 .font-solva-serif {
   font-family: 'Sentient', 'Source Serif 4', Georgia, serif;
   font-weight: 300;
+  font-synthesis-weight: none;
   letter-spacing: -0.05em;
 }
 
@@ -1468,7 +1550,8 @@ html[lang='vi'] .font-solva-serif,
   box-shadow:
     rgba(0, 0, 0, 0.25) 0px 2px 6px 0px,
     rgba(0, 0, 0, 0.35) 0px 8px 24px 0px,
-    rgba(255, 255, 255, 0.28) 0px 0px 0px 8px;
+    rgba(251, 250, 246, 0.06) 0px 0px 0px 8px,
+    inset 0 0 0 1px rgba(251, 250, 246, 0.12);
 }
 
 .solva-ticker-mask {
@@ -1526,8 +1609,10 @@ html[lang='vi'] .font-solva-serif,
 
 .dark .solva-pro-card-surface {
   background-color: rgba(22, 20, 16, 0.95);
-  border: 1px solid rgba(251, 250, 246, 0.1);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  border: 1px solid #332F26;
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(251, 250, 246, 0.05);
 }
 
 .citra-nowrap-tail {
@@ -1559,15 +1644,45 @@ html[lang='vi'] .font-solva-serif,
   }
 }
 
-/* Global Dark Mode High-Contrast Inversion for Solva Primary Buttons across all pages */
-.dark .bg-indigo-600 {
-  background-color: #FBFAF6 !important;
-  color: #1C1A15 !important;
+/* ============================================================================
+   RC-2 / [THEME-01/02/08] / [A11Y-02] — Clean Scoped Dark-Mode Primary CTAs
+   & High-Contrast Focus Rings (Zero !important hammer)
+   - Explicit dark:bg-* overrides & non-button chart bars are never crushed.
+   - Legacy interactive controls using bg-indigo-600 without dark:bg-* cleanly
+     map onto semantic --primary / --primary-foreground tokens.
+   - Active pill count badges inherit >11:1 dark espresso contrast on #FBFAF6.
+   - Warm amber CTA icons map to #B45309 (4.81:1) on inverted light CTAs.
+   - All dark-mode focus rings resolve via --focus-ring (#FBFAF6, >12:1 AA/AAA).
+   ============================================================================ */
+.dark :is(button, a, [role='button'], [role='tab']).bg-indigo-600:not([class*='dark:bg-']) {
+  background-color: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
 }
-.dark .hover\:bg-indigo-700:hover,
-.dark .hover\:bg-indigo-500:hover {
-  background-color: #ECE9E0 !important;
-  color: #1C1A15 !important;
+.dark :is(button, a, [role='button'], [role='tab']).bg-indigo-600:not([class*='dark:bg-']):hover {
+  background-color: hsl(var(--primary-hover));
+  color: hsl(var(--primary-foreground));
+}
+.dark
+  :is(button, a, [role='button'], [role='tab']):is(
+    .bg-primary,
+    .bg-indigo-600:not([class*='dark:bg-'])
+  )
+  :is(.text-indigo-100, .text-indigo-200):not([class*='dark:text-']) {
+  color: hsl(var(--primary-foreground) / 0.85);
+}
+.dark
+  :is(button, a, [role='button'], [role='tab']):is(
+    .bg-primary,
+    .bg-indigo-600:not([class*='dark:bg-'])
+  )
+  :is(.text-amber-300, .text-amber-200):not([class*='dark:text-']) {
+  color: #b45309;
+}
+.dark [class*='ring-indigo-500']:focus-visible,
+.dark [class*='focus:ring-indigo-500']:focus,
+.dark [class*='focus-within:ring-indigo-500']:focus-within {
+  --tw-ring-color: hsl(var(--focus-ring) / 0.9);
+  --tw-ring-offset-color: #141310;
 }
 
 /* ============================================================================

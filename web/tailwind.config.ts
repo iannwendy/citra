@@ -2,7 +2,14 @@ import type { Config } from 'tailwindcss';
 
 const config: Config = {
   darkMode: ['class'],
-  content: ['./index.html', './src/**/*.{ts,tsx}'],
+  content: [
+    './index.html',
+    './src/**/*.{ts,tsx}',
+    '!./src/**/*.test.{ts,tsx}',
+    '!./src/**/*.spec.{ts,tsx}',
+    '!./src/test-*.{ts,tsx}',
+    '!./src/__tests__/**/*.{ts,tsx}',
+  ],
   theme: {
     extend: {
       /* Verdict Colors & Solva Warm Editorial Palette */
@@ -80,7 +87,8 @@ const config: Config = {
         },
         border: 'hsl(var(--border))',
         input: 'hsl(var(--input))',
-        ring: 'hsl(var(--ring))',
+        ring: 'hsl(var(--ring) / <alpha-value>)',
+        'focus-ring': 'hsl(var(--focus-ring) / <alpha-value>)',
         background: 'hsl(var(--background))',
         foreground: 'hsl(var(--foreground))',
         card: {
@@ -124,6 +132,8 @@ const config: Config = {
         'slide-up': 'slideUp 340ms cubic-bezier(0.22, 1, 0.36, 1)',
         'slide-down': 'slideDown 240ms cubic-bezier(0.22, 1, 0.36, 1)',
         'scale-in': 'scaleIn 260ms cubic-bezier(0.22, 1, 0.36, 1)',
+        'modal-out':
+          'modalOut var(--modal-close-dur, 150ms) var(--modal-ease, cubic-bezier(0.22, 1, 0.36, 1)) forwards',
         'dialog-overlay-in':
           'dialogOverlayIn var(--modal-open-dur, 250ms) var(--modal-ease, cubic-bezier(0.22, 1, 0.36, 1)) forwards',
         'dialog-overlay-out':
@@ -132,6 +142,22 @@ const config: Config = {
           'dialogContentIn var(--modal-open-dur, 250ms) var(--modal-ease, cubic-bezier(0.22, 1, 0.36, 1)) forwards',
         'dialog-content-out':
           'dialogContentOut var(--modal-close-dur, 150ms) var(--modal-ease, cubic-bezier(0.22, 1, 0.36, 1)) forwards',
+        'sheet-in-right':
+          'sheetInRight var(--modal-open-dur, 250ms) var(--modal-ease, cubic-bezier(0.22, 1, 0.36, 1)) forwards',
+        'sheet-out-right':
+          'sheetOutRight var(--modal-close-dur, 150ms) var(--modal-ease, cubic-bezier(0.22, 1, 0.36, 1)) forwards',
+        'sheet-in-left':
+          'sheetInLeft var(--modal-open-dur, 250ms) var(--modal-ease, cubic-bezier(0.22, 1, 0.36, 1)) forwards',
+        'sheet-out-left':
+          'sheetOutLeft var(--modal-close-dur, 150ms) var(--modal-ease, cubic-bezier(0.22, 1, 0.36, 1)) forwards',
+        'sheet-in-top':
+          'sheetInTop var(--modal-open-dur, 250ms) var(--modal-ease, cubic-bezier(0.22, 1, 0.36, 1)) forwards',
+        'sheet-out-top':
+          'sheetOutTop var(--modal-close-dur, 150ms) var(--modal-ease, cubic-bezier(0.22, 1, 0.36, 1)) forwards',
+        'sheet-in-bottom':
+          'sheetInBottom var(--modal-open-dur, 250ms) var(--modal-ease, cubic-bezier(0.22, 1, 0.36, 1)) forwards',
+        'sheet-out-bottom':
+          'sheetOutBottom var(--modal-close-dur, 150ms) var(--modal-ease, cubic-bezier(0.22, 1, 0.36, 1)) forwards',
         'dropdown-in':
           'dropdownIn var(--dropdown-open-dur, 250ms) var(--dropdown-ease, cubic-bezier(0.22, 1, 0.36, 1)) forwards',
         'dropdown-out':
@@ -208,6 +234,42 @@ const config: Config = {
         scaleIn: {
           from: { transform: 'scale3d(0.95, 0.95, 1) translate3d(0, 6px, 0)', opacity: '0' },
           to: { transform: 'scale3d(1, 1, 1) translate3d(0, 0, 0)', opacity: '1' },
+        },
+        modalOut: {
+          from: { transform: 'scale3d(1, 1, 1) translate3d(0, 0, 0)', opacity: '1' },
+          to: { transform: 'scale3d(0.96, 0.96, 1) translate3d(0, 4px, 0)', opacity: '0' },
+        },
+        sheetInRight: {
+          from: { transform: 'translate3d(100%, 0, 0)', opacity: '0.85' },
+          to: { transform: 'translate3d(0, 0, 0)', opacity: '1' },
+        },
+        sheetOutRight: {
+          from: { transform: 'translate3d(0, 0, 0)', opacity: '1' },
+          to: { transform: 'translate3d(100%, 0, 0)', opacity: '0' },
+        },
+        sheetInLeft: {
+          from: { transform: 'translate3d(-100%, 0, 0)', opacity: '0.85' },
+          to: { transform: 'translate3d(0, 0, 0)', opacity: '1' },
+        },
+        sheetOutLeft: {
+          from: { transform: 'translate3d(0, 0, 0)', opacity: '1' },
+          to: { transform: 'translate3d(-100%, 0, 0)', opacity: '0' },
+        },
+        sheetInTop: {
+          from: { transform: 'translate3d(0, -100%, 0)', opacity: '0.85' },
+          to: { transform: 'translate3d(0, 0, 0)', opacity: '1' },
+        },
+        sheetOutTop: {
+          from: { transform: 'translate3d(0, 0, 0)', opacity: '1' },
+          to: { transform: 'translate3d(0, -100%, 0)', opacity: '0' },
+        },
+        sheetInBottom: {
+          from: { transform: 'translate3d(0, 100%, 0)', opacity: '0.85' },
+          to: { transform: 'translate3d(0, 0, 0)', opacity: '1' },
+        },
+        sheetOutBottom: {
+          from: { transform: 'translate3d(0, 0, 0)', opacity: '1' },
+          to: { transform: 'translate3d(0, 100%, 0)', opacity: '0' },
         },
         pulseSoft: {
           '0%, 100%': { opacity: '1', transform: 'scale3d(1, 1, 1)' },
