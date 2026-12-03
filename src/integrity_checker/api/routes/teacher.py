@@ -1072,7 +1072,12 @@ def list_pending_reviews(
             features.get("is_retracted", False) or ("R-RETRACTED-PAPER" in rules)
         )
 
-        overridden_at_raw = getattr(v, "overridden_at", None)
+        is_ovr = bool(getattr(v, "is_overridden", False))
+        overridden_at_raw = (
+            getattr(v, "overridden_at", None)
+            or features.get("overridden_at")
+            or (v.validated_at if is_ovr else None)
+        )
         overridden_at_iso = (
             overridden_at_raw.isoformat()
             if isinstance(overridden_at_raw, datetime)

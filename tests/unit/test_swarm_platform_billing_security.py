@@ -299,6 +299,41 @@ def test_vnpay_production_modes_disabled_sandbox_live_and_simulated(
         )
         assert sim_dis.status_code == 403
 
+        # Mode A2: Strong secret in prod WITHOUT external_redirect AND WITHOUT ALLOW_VNPAY_SANDBOX_IN_PROD
+        # Must report disabled (never advertise in-app flow that hits 403 on sandbox-authorize) and fail closed with 503
+        monkeypatch.setenv("VNPAY_TMN_CODE", "MERCHTEST")
+        monkeypatch.setenv("VNPAY_HASH_SECRET", "ProdStrongVNPaySandboxHmacSecret2026ABC")
+        monkeypatch.setenv("VNPAY_PAYMENT_URL", "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html")
+        monkeypatch.setenv("VNPAY_EXTERNAL_REDIRECT", "false")
+        monkeypatch.setenv("ALLOW_VNPAY_SANDBOX_IN_PROD", "false")
+
+        get_dis2 = client.get(f"/api/billing/checkout-session/{session_id}", headers=headers)
+        assert get_dis2.status_code == 200
+        dis2_data = get_dis2.json()
+        assert dis2_data["vnpay_enabled"] is False
+        assert dis2_data["vnpay_mode"] == "disabled"
+        assert "vnpay" not in dis2_data["supported_payment_methods"]
+        assert (
+            client.post(
+                "/api/billing/vnpay/create-payment-url",
+                json={"session_id": session_id, "bank_code": "NCB"},
+                headers=headers,
+            ).status_code
+            == 503
+        )
+
+        # Mode A3: Strong secret in prod with VNPAY_EXTERNAL_REDIRECT unset defaults to external redirect (no 403 dead-end)
+        monkeypatch.delenv("VNPAY_EXTERNAL_REDIRECT", raising=False)
+        url_unset_ext = client.post(
+            "/api/billing/vnpay/create-payment-url",
+            json={"session_id": session_id, "bank_code": "NCB"},
+            headers=headers,
+        )
+        assert url_unset_ext.status_code == 200
+        assert url_unset_ext.json()["external_redirect"] is True
+        assert url_unset_ext.json()["vnpay_mode"] == "sandbox"
+        assert url_unset_ext.json()["sandbox_test_cards"] == {}
+
         # Mode B: Real VNPay Sandbox (strong secret + sandbox URL + external redirect)
         monkeypatch.setenv("VNPAY_TMN_CODE", "MERCHTEST")
         monkeypatch.setenv("VNPAY_HASH_SECRET", "ProdStrongVNPaySandboxHmacSecret2026ABC")
@@ -725,6 +760,7 @@ def test_teacher_pending_reviews_status_pagination_and_bounds() -> None:
             is_overridden=0,
             validated_at=now - timedelta(minutes=2),
         )
+        override_ts = "2026-12-03T05:10:00+00:00"
         v_resolved = VerdictRecord(
             essay_id=essay.id,
             citation_raw="Resolved Ref 2",
@@ -733,9 +769,21 @@ def test_teacher_pending_reviews_status_pagination_and_bounds() -> None:
             is_overridden=1,
             override_note="Verified from library print copy",
             overridden_by="prof_rev",
+            features=json.dumps({"overridden_at": override_ts}),
             validated_at=now - timedelta(minutes=1),
         )
-        session.add_all([v_pending, v_resolved])
+        v_resolved_fallback = VerdictRecord(
+            essay_id=essay.id,
+            citation_raw="Resolved Ref 3 (no features timestamp)",
+            label="verified",
+            confidence=0.88,
+            is_overridden=1,
+            override_note="Confirmed via proceedings index",
+            overridden_by="prof_rev",
+            features=json.dumps({}),
+            validated_at=now - timedelta(seconds=30),
+        )
+        session.add_all([v_pending, v_resolved, v_resolved_fallback])
         session.commit()
         class_id = cls.id
     finally:
@@ -749,22 +797,27 @@ def test_teacher_pending_reviews_status_pagination_and_bounds() -> None:
     assert r_pend.status_code == 200
     assert len(r_pend.json()) == 1
     assert r_pend.json()[0]["is_overridden"] is False
+    assert r_pend.json()[0]["overridden_at"] is None
 
     r_res = client.get(
         f"/api/teacher/classes/{class_id}/pending-reviews?status=resolved",
         headers=_auth(teacher_token),
     )
     assert r_res.status_code == 200
-    assert len(r_res.json()) == 1
-    assert r_res.json()[0]["is_overridden"] is True
-    assert r_res.json()[0]["override_note"] == "Verified from library print copy"
+    resolved_rows = r_res.json()
+    assert len(resolved_rows) == 2
+    by_raw = {row["citation_raw"]: row for row in resolved_rows}
+    assert by_raw["Resolved Ref 2"]["is_overridden"] is True
+    assert by_raw["Resolved Ref 2"]["override_note"] == "Verified from library print copy"
+    assert by_raw["Resolved Ref 2"]["overridden_at"] == override_ts
+    assert by_raw["Resolved Ref 3 (no features timestamp)"]["overridden_at"] is not None
 
     r_all = client.get(
-        f"/api/teacher/classes/{class_id}/pending-reviews?status=all&offset=0&limit=1",
+        f"/api/teacher/classes/{class_id}/pending-reviews?status=all&offset=0&limit=2",
         headers=_auth(teacher_token),
     )
     assert r_all.status_code == 200
-    assert len(r_all.json()) == 1
+    assert len(r_all.json()) == 2
 
     # Invalid status, limit, offset, and int32 class_id bounds -> 422
     assert (

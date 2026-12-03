@@ -411,13 +411,16 @@ def get_vnpay_runtime_status(
         if has_strong_secret:
             if svc.external_redirect and not is_sandbox_url:
                 mode = "live"
+                enabled = True
             elif svc.external_redirect:
                 mode = "sandbox"
+                enabled = True
             elif sim_allowed_in_prod:
                 mode = "simulated_sandbox"
+                enabled = True
             else:
-                mode = "sandbox"
-            enabled = True
+                mode = "disabled"
+                enabled = False
         elif sim_allowed_in_prod and not svc.external_redirect:
             mode = "simulated_sandbox"
             enabled = True
@@ -526,17 +529,25 @@ class VNPayService:
             if hash_secret is not None
             else os.getenv("VNPAY_HASH_SECRET", "").strip()
         )
-        if external_redirect is not None:
-            self.external_redirect = external_redirect
-        else:
-            env_ext = os.getenv("VNPAY_EXTERNAL_REDIRECT", "").strip().lower()
-            self.external_redirect = env_ext in ("1", "true", "yes", "on")
-
         effective_is_prod = (
             is_prod_runtime
             if is_prod_runtime is not None
             else (is_production_env() and not is_test_runtime())
         )
+        if external_redirect is not None:
+            self.external_redirect = external_redirect
+        else:
+            env_ext = os.getenv("VNPAY_EXTERNAL_REDIRECT", "").strip().lower()
+            if env_ext in ("1", "true", "yes", "on"):
+                self.external_redirect = True
+            elif env_ext in ("0", "false", "no", "off"):
+                self.external_redirect = False
+            else:
+                self.external_redirect = bool(
+                    effective_is_prod
+                    and not is_insecure_vnpay_secret(self._explicit_hash_secret)
+                    and not is_simulated_sandbox_allowed_in_prod()
+                )
         if (
             effective_is_prod
             and is_insecure_vnpay_secret(self._explicit_hash_secret)

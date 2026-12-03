@@ -1433,6 +1433,11 @@ def create_vnpay_payment_url(
     is_prod_rt = _is_production_runtime()
     vnpay = VNPayService(is_prod_runtime=is_prod_rt)
     vnpay_status = get_vnpay_runtime_status(vnpay, is_prod_override=is_prod_rt)
+    if not vnpay_status["enabled"]:
+        raise HTTPException(
+            status_code=503,
+            detail="Payment gateway is not configured on the server.",
+        )
     policy = get_plan_policy(tx.plan_tier)
     amount_usd = float(tx.amount_usd)
     amount_vnd = vnpay.usd_to_vnd(amount_usd)
