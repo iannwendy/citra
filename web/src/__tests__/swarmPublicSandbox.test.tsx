@@ -110,7 +110,7 @@ describe('Stage B — Guest 1-Citation Sandbox, Scholarly Workbench, Landing, Pr
       expect(publicVerifySpy).toHaveBeenCalledTimes(1);
     });
     expect(authVerifySpy).not.toHaveBeenCalled();
-    expect(screen.getByTestId('sandbox-result-card-1')).toBeDefined();
+    expect(await screen.findByTestId('sandbox-result-card-1')).toBeDefined();
 
     // Exceeding 1,500 chars shows guest limit warning and disables submit
     const textarea = screen.getByTestId('sandbox-raw-textarea') as HTMLTextAreaElement;
@@ -313,7 +313,7 @@ describe('Stage B — Guest 1-Citation Sandbox, Scholarly Workbench, Landing, Pr
     });
 
     // [SANDBOX-09] Card 1: confidence %, field-level diff pill (2022 -> 2019), DOI link, stance + evidence, normalized NAACL acronym
-    const card1 = screen.getByTestId('sandbox-result-card-1');
+    const card1 = await screen.findByTestId('sandbox-result-card-1');
     expect(screen.getByTestId('sandbox-confidence-pill-1').textContent).toContain('94%');
     expect(screen.getByTestId('sandbox-diff-pills-1').textContent).toContain('2022');
     expect(screen.getByTestId('sandbox-diff-pills-1').textContent).toContain('2019');
@@ -433,7 +433,7 @@ describe('Stage B — Guest 1-Citation Sandbox, Scholarly Workbench, Landing, Pr
     await waitFor(() => {
       expect(publicVerifySpy).toHaveBeenCalledTimes(1);
     });
-    const inlineResultEl = screen.getByTestId('landing-inline-result');
+    const inlineResultEl = await screen.findByTestId('landing-inline-result');
     expect(inlineResultEl).toBeDefined();
     expect(inlineResultEl.textContent).not.toContain('[Neural:');
     expect(inlineResultEl.textContent).not.toMatch(/Suspected AI-hallucinated/i);

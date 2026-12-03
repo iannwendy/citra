@@ -543,8 +543,10 @@ describe('Stage B — Profile, Settings, VNPay Sandbox Checkout & Bilingual I18n
       fireEvent.click(screen.getByRole('button', { name: /Hủy/i }));
       fireEvent.click(screen.getByTestId('avatar-remove-btn'));
 
-      await waitFor(() => expect(deleteSpy).toHaveBeenCalledTimes(1));
-      expect(onSuccess).toHaveBeenCalledWith(updatedUser);
+      await waitFor(() => {
+        expect(deleteSpy).toHaveBeenCalledTimes(1);
+        expect(onSuccess).toHaveBeenCalledWith(updatedUser);
+      });
     });
   });
 
