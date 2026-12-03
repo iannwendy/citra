@@ -1,9 +1,12 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   api,
+  type ApiError,
+  type MatchedSource,
   type SandboxAclPaperItem,
+  type SandboxInstantVerdictItem,
   type SandboxInstantVerifyResponse,
   type ValidationLabel,
   type Verdict,
@@ -60,6 +63,11 @@ import {
   Check,
   ChevronDown,
   Clock,
+  ExternalLink,
+  Eraser,
+  LogIn,
+  MessageSquareQuote,
+  ArrowRight,
 } from 'lucide-react';
 
 interface LiveCitationSandboxProps {
@@ -67,7 +75,349 @@ interface LiveCitationSandboxProps {
   defaultMode?: 'raw_paste' | 'acl_studio';
 }
 
+const GUEST_MAX_CHARS = 1500;
+const GUEST_MAX_ENTRIES = 3;
+
+const GUEST_DEFAULT_SAMPLE =
+  'Vaswani, A., Shazeer, N., & Parmar, N. (2017). Attention Is All You Need. Advances in Neural Information Processing Systems (NeurIPS). https://doi.org/10.48550/arXiv.1706.03762';
+
 const DEFAULT_RAW_REFS_SAMPLE = `Vaswani, A., Shazeer, N., & Parmar, N. (2017). Attention Is All You Need. Advances in Neural Information Processing Systems (NeurIPS). https://doi.org/10.48550/arXiv.1706.03762\nDevlin, J., Chang, M., Lee, K., & Toutanova, K. (2022). BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding. NAACL-HLT. https://doi.org/10.18653/v1/N19-1423\nSmith, J., & Nguyen, T. (2024). Autonomous Quantum Hyper-Graph Transformers for Zero-Shot Reasoning. Journal of Imaginary AI Research. https://doi.org/10.9999/fake.hallucination.2024`;
+
+const CURATED_SANDBOX_EXAMPLES: ReadonlyArray<{
+  id: 'classic_doi' | 'hallucination' | 'metadata_error' | 'vn_legal';
+  labelEn: string;
+  labelVi: string;
+  descEn: string;
+  descVi: string;
+  text: string;
+}> = [
+  {
+    id: 'classic_doi',
+    labelEn: 'Classic DOI (Verified)',
+    labelVi: 'DOI kinh điển (Đã xác minh)',
+    descEn: 'Vaswani et al. (2017) · NeurIPS',
+    descVi: 'Vaswani et al. (2017) · NeurIPS',
+    text: 'Vaswani, A., Shazeer, N., & Parmar, N. (2017). Attention Is All You Need. Advances in Neural Information Processing Systems (NeurIPS). https://doi.org/10.48550/arXiv.1706.03762',
+  },
+  {
+    id: 'hallucination',
+    labelEn: 'Hallucination (Source Not Found)',
+    labelVi: 'Trích dẫn bịa đặt (Không tìm thấy)',
+    descEn: 'Fabricated study & unregistered 10.9999 DOI',
+    descVi: 'Bài báo hư cấu & mã DOI 10.9999 không tồn tại',
+    text: 'Smith, J., & Nguyen, T. (2024). Autonomous Quantum Hyper-Graph Transformers for Zero-Shot Reasoning. Journal of Imaginary AI Research. https://doi.org/10.9999/fake.hallucination.2024',
+  },
+  {
+    id: 'metadata_error',
+    labelEn: 'Metadata Error (Wrong Year)',
+    labelVi: 'Sai thông tin (Lệch năm 2022 → 2019)',
+    descEn: 'Devlin et al. BERT cited as 2022 instead of 2019',
+    descVi: 'Devlin et al. BERT ghi năm 2022 thay vì 2019',
+    text: 'Devlin, J., Chang, M., Lee, K., & Toutanova, K. (2022). BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding. NAACL-HLT. https://doi.org/10.18653/v1/N19-1423',
+  },
+  {
+    id: 'vn_legal',
+    labelEn: 'VN Legal Statute (Education Law)',
+    labelVi: 'Văn bản Pháp luật VN (Luật Giáo dục)',
+    descEn: 'National Assembly Law No. 43/2019/QH14',
+    descVi: 'Quốc hội (2019) · Luật Giáo dục 43/2019/QH14',
+    text: 'Quốc hội nước Cộng hòa xã hội chủ nghĩa Việt Nam (2019). Luật Giáo dục số 43/2019/QH14 ban hành ngày 14/06/2019.',
+  },
+];
+
+const VENUE_ACRONYM_MAP: ReadonlyArray<[RegExp, string]> = [
+  [/\bemnlp\b/gi, 'EMNLP'],
+  [/\bneurips\b/gi, 'NeurIPS'],
+  [/\bnips\b/gi, 'NeurIPS'],
+  [/\bnaacl\b/gi, 'NAACL'],
+  [/\biclr\b/gi, 'ICLR'],
+  [/\bicml\b/gi, 'ICML'],
+  [/\bcvpr\b/gi, 'CVPR'],
+  [/\biccv\b/gi, 'ICCV'],
+  [/\beccv\b/gi, 'ECCV'],
+  [/\baaai\b/gi, 'AAAI'],
+  [/\bacl\b/gi, 'ACL'],
+  [/\bieee\b/gi, 'IEEE'],
+  [/\bsigir\b/gi, 'SIGIR'],
+  [/\bkdd\b/gi, 'KDD'],
+  [/\bcoling\b/gi, 'COLING'],
+];
+
+function normalizeVenueDisplay(venue: string | null | undefined): string | null {
+  if (!venue || !venue.trim()) return null;
+  let normalized = venue.trim();
+  for (const [pattern, replacement] of VENUE_ACRONYM_MAP) {
+    normalized = normalized.replace(pattern, replacement);
+  }
+  return normalized;
+}
+
+function estimateGuestCitationCount(rawText: string): number {
+  const trimmed = rawText.trim();
+  if (!trimmed) return 0;
+  // BibTeX entries
+  const bibMatches = trimmed.match(/@[a-zA-Z]+\s*\{/g);
+  if (bibMatches && bibMatches.length > 0) {
+    return bibMatches.length;
+  }
+  // RIS entries
+  const risMatches = trimmed.match(/^TY\s+-/gm);
+  if (risMatches && risMatches.length > 0) {
+    return risMatches.length;
+  }
+  const paragraphs = trimmed
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const nonEmptyLines = trimmed
+    .split(/\r?\n/)
+    .map((ln) => ln.trim())
+    .filter(Boolean);
+  const numberedLines = nonEmptyLines.filter((ln) =>
+    /^(?:\[\d+[a-z]?\]|\d+[.)]\s+)/i.test(ln),
+  ).length;
+  const yearOrDoiLines = nonEmptyLines.filter((ln) =>
+    /(?:\(\s*(?:19|20)\d{2}[a-z]?\s*\)|10\.\d{4,9}\/|https?:\/\/|arXiv:\d{4}\.\d{4,5})/i.test(ln),
+  ).length;
+  return Math.max(1, paragraphs.length, numberedLines, yearOrDoiLines);
+}
+
+function extractRetryAfterSeconds(error: unknown): number | null {
+  const apiErr = error as (ApiError & { retryAfter?: number }) | null | undefined;
+  const msg = error instanceof Error ? error.message : String(error ?? '');
+  const is429 =
+    apiErr?.status === 429 ||
+    /\b429\b|rate limit|too many requests|quá nhiều yêu cầu|giới hạn/i.test(msg);
+  if (!is429) return null;
+  if (typeof apiErr?.retryAfter === 'number' && apiErr.retryAfter > 0) {
+    return Math.min(300, Math.max(1, Math.ceil(apiErr.retryAfter)));
+  }
+  const secMatch = msg.match(/(?:wait|đợi|retry[- ]after[:\s]*)\s*(\d+)\s*(?:s\b|sec|seconds|giây)?/i);
+  if (secMatch) {
+    const parsed = Number.parseInt(secMatch[1], 10);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Math.min(300, parsed);
+    }
+  }
+  return 60;
+}
+
+async function copyTextSafely(text: string): Promise<boolean> {
+  if (!text) return false;
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to execCommand fallback (e.g. Zalo WebView / NotAllowedError)
+    }
+  }
+  if (typeof document === 'undefined') return false;
+  let textarea: HTMLTextAreaElement | null = null;
+  try {
+    textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.top = '-9999px';
+    textarea.style.left = '-9999px';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    const ok = typeof document.execCommand === 'function' && document.execCommand('copy');
+    return Boolean(ok);
+  } catch {
+    return false;
+  } finally {
+    if (textarea && textarea.parentNode) {
+      textarea.parentNode.removeChild(textarea);
+    }
+  }
+}
+
+function resolveSafeExternalSourceUrl(source: MatchedSource | null | undefined): {
+  href: string;
+  label: string;
+} | null {
+  if (!source) return null;
+  const rawDoi = source.doi?.trim();
+  if (rawDoi) {
+    const cleanDoi = rawDoi.replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '').trim();
+    if (cleanDoi && /^10\.\d{4,9}\/\S+$/i.test(cleanDoi)) {
+      return {
+        href: `https://doi.org/${cleanDoi}`,
+        label: `doi.org/${cleanDoi}`,
+      };
+    }
+  }
+  const rawUrl = source.url?.trim();
+  if (rawUrl && /^https?:\/\//i.test(rawUrl)) {
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return {
+          href: parsed.toString(),
+          label: parsed.hostname.replace(/^www\./, ''),
+        };
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function buildFallbackApaFromSource(source: MatchedSource | null | undefined): string | null {
+  if (!source?.title) return null;
+  const authors = source.authors?.length
+    ? source.authors.slice(0, 6).join(', ') + (source.authors.length > 6 ? ', et al.' : '')
+    : null;
+  const year = source.year ? `(${source.year})` : '(n.d.)';
+  const venue = normalizeVenueDisplay(source.venue);
+  const doiLink = resolveSafeExternalSourceUrl(source);
+  const parts = [
+    authors ? `${authors} ${year}.` : `${year}.`,
+    `${source.title.replace(/\.$/, '')}.`,
+    venue ? `${venue.replace(/\.$/, '')}.` : null,
+    doiLink ? doiLink.href : null,
+  ].filter(Boolean);
+  return parts.join(' ');
+}
+
+function buildFallbackBibtexFromSource(
+  source: MatchedSource | null | undefined,
+  idx: number,
+): string | null {
+  if (!source?.title) return null;
+  const firstAuthor = (source.authors?.[0] || 'ref')
+    .split(/[\s,]+/)[0]
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .toLowerCase();
+  const yr = String(source.year || 'nd').replace(/[^0-9a-z]/gi, '');
+  const key = `${firstAuthor || 'ref'}${yr}_${idx}`;
+  const lines = [
+    `@article{${key},`,
+    `  title = {${source.title}},`,
+    source.authors?.length ? `  author = {${source.authors.join(' and ')}},` : null,
+    source.year ? `  year = {${source.year}},` : null,
+    source.venue ? `  journal = {${normalizeVenueDisplay(source.venue) ?? source.venue}},` : null,
+    source.doi
+      ? `  doi = {${source.doi.replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '')}},`
+      : null,
+    '}',
+  ].filter(Boolean);
+  return lines.join('\n');
+}
+
+function buildFieldDiffPills(
+  item: SandboxInstantVerdictItem,
+  primarySource: MatchedSource | null,
+  lang: 'vi' | 'en',
+): string[] {
+  const isVi = lang === 'vi';
+  const fields = item.mismatched_fields ?? [];
+  if (fields.length === 0) return [];
+  const pills: string[] = [];
+  const seen = new Set<string>();
+
+  for (const rawField of fields) {
+    const field = rawField.toLowerCase().trim();
+    if (!field || seen.has(field)) continue;
+    seen.add(field);
+
+    if (field === 'year') {
+      const citedYr = item.cited_year ? String(item.cited_year).trim() : '';
+      const canonYr = primarySource?.year ? String(primarySource.year).trim() : '';
+      if (citedYr && canonYr && citedYr !== canonYr) {
+        pills.push(`${isVi ? 'Năm' : 'Year'}: ${citedYr} → ${canonYr}`);
+      } else if (!citedYr && canonYr) {
+        pills.push(`${isVi ? 'Thiếu năm' : 'Missing year'} → ${canonYr}`);
+      } else {
+        pills.push(isVi ? 'Lệch năm xuất bản' : 'Year mismatch');
+      }
+    } else if (field === 'venue' || field === 'journal') {
+      const citedVenue = normalizeVenueDisplay(item.cited_venue);
+      const canonVenue = normalizeVenueDisplay(primarySource?.venue);
+      if (citedVenue && canonVenue && citedVenue.toLowerCase() !== canonVenue.toLowerCase()) {
+        const shortCited = citedVenue.length > 26 ? `${citedVenue.slice(0, 24)}…` : citedVenue;
+        const shortCanon = canonVenue.length > 26 ? `${canonVenue.slice(0, 24)}…` : canonVenue;
+        pills.push(`${isVi ? 'Nơi công bố' : 'Venue'}: ${shortCited} → ${shortCanon}`);
+      } else {
+        pills.push(isVi ? 'Lệch nơi công bố' : 'Venue mismatch');
+      }
+    } else if (field === 'author' || field === 'authors') {
+      const citedAuth = item.cited_authors?.[0]?.trim();
+      const canonAuth = primarySource?.authors?.[0]?.trim();
+      if (citedAuth && canonAuth && citedAuth.toLowerCase() !== canonAuth.toLowerCase()) {
+        pills.push(`${isVi ? 'Tác giả' : 'Author'}: ${citedAuth} → ${canonAuth}`);
+      } else {
+        pills.push(isVi ? 'Lệch tên tác giả' : 'Author mismatch');
+      }
+    } else if (field === 'title') {
+      const citedTitle = item.cited_title?.trim() ?? '';
+      const canonTitle = primarySource?.title?.trim() ?? '';
+      if (
+        citedTitle &&
+        canonTitle &&
+        canonTitle.toLowerCase().startsWith(citedTitle.toLowerCase()) &&
+        canonTitle.length > citedTitle.length + 3
+      ) {
+        pills.push(isVi ? 'Tiêu đề thiếu phần phụ đề' : 'Title missing subtitle');
+      } else {
+        pills.push(isVi ? 'Lệch tiêu đề' : 'Title mismatch');
+      }
+    } else if (field === 'doi') {
+      pills.push(isVi ? 'Lệch mã DOI' : 'DOI mismatch');
+    } else if (field === 'content') {
+      pills.push(isVi ? 'Nội dung trích dẫn chưa khớp' : 'Cited claim mismatch');
+    } else {
+      pills.push(`${isVi ? 'Kiểm tra' : 'Check'}: ${rawField}`);
+    }
+  }
+  return pills;
+}
+
+function localizeMappingNote(note: string | null | undefined, lang: 'vi' | 'en'): string {
+  const trimmed = (note ?? '').trim();
+  if (!trimmed || lang !== 'vi') return trimmed;
+  if (/^matched\b/i.test(trimmed)) return 'Khớp giữa trích dẫn trong bài và danh mục';
+  if (/uncited/i.test(trimmed)) return 'Có trong danh mục nhưng chưa trích dẫn trong bài';
+  if (/orphan|missing reference/i.test(trimmed)) return 'Có trong bài nhưng thiếu ở danh mục tham khảo';
+  if (/year mismatch/i.test(trimmed)) return 'Lệch năm giữa trích dẫn trong bài và danh mục';
+  return trimmed;
+}
+
+type SandboxVerdictWithStance = SandboxInstantVerdictItem & {
+  stance_label?: string | null;
+  best_evidence_sentence?: string | null;
+  abstract_context_sim?: number | null;
+};
+
+function getStanceDisplay(stanceRaw: string | null | undefined, lang: 'vi' | 'en') {
+  const key = (stanceRaw ?? '').toLowerCase().trim();
+  if (!key) return null;
+  const isVi = lang === 'vi';
+  if (key.includes('contradict') || key.includes('refute') || key.includes('oppose')) {
+    return {
+      label: isVi ? 'Mâu thuẫn với bài gốc' : 'Contradicts abstract',
+      className:
+        'bg-red-50 text-red-700 border-red-200 dark:bg-red-950/60 dark:text-red-300 dark:border-red-800',
+    };
+  }
+  if (key.includes('support') || key.includes('entail') || key.includes('align')) {
+    return {
+      label: isVi ? 'Hỗ trợ nhận định' : 'Supports claim',
+      className:
+        'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800',
+    };
+  }
+  return {
+    label: isVi ? 'Trung lập / liên quan ngữ cảnh' : 'Neutral / contextual',
+    className:
+      'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
+  };
+}
 
 const RAW_BACKEND_METRIC_RE =
   /\b(?:author_jaccard|fuzzy_title_sim|title_sim|author_sim|year_distance|provenance\s+penalty)\b|\[Neural:|Suspected\s+AI-hallucinated/i;
@@ -99,13 +449,18 @@ export function LiveCitationSandbox({
   const lang: 'vi' | 'en' = langProp ?? i18nLang;
   const isVi = lang === 'vi';
   const { user, refreshUser } = useAuth();
+  const isAuthenticated = Boolean(user);
   const { syncSingleCheckFromStatus } = useVerificationProgress();
   const navigate = useNavigate();
   const toast = useToast();
 
   const [upgradeOpen, setUpgradeOpen] = useState(false);
 
-  const [mode, setMode] = useState<'acl_studio' | 'raw_paste'>(defaultMode);
+  const [mode, setMode] = useState<'acl_studio' | 'raw_paste'>(
+    isAuthenticated ? defaultMode : 'raw_paste',
+  );
+  const effectiveMode: 'acl_studio' | 'raw_paste' = isAuthenticated ? mode : 'raw_paste';
+
   const [sampleCount, setSampleCount] = useState<number>(12);
   const [style, setStyle] = useState<'apa' | 'ieee'>('apa');
   const [manuscriptTitle, setManuscriptTitle] = useState<string>(
@@ -119,13 +474,63 @@ export function LiveCitationSandbox({
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [verifyingInstant, setVerifyingInstant] = useState(false);
   const [instantResult, setInstantResult] = useState<SandboxInstantVerifyResponse | null>(null);
-  const [rawRefsText, setRawRefsText] = useState<string>(DEFAULT_RAW_REFS_SAMPLE);
+  const [rawRefsText, setRawRefsText] = useState<string>(
+    isAuthenticated ? DEFAULT_RAW_REFS_SAMPLE : GUEST_DEFAULT_SAMPLE,
+  );
   const [lastVerifiedText, setLastVerifiedText] = useState<string | null>(null);
   const [isResultStale, setIsResultStale] = useState(false);
   const [expandedTechCards, setExpandedTechCards] = useState<Record<string, boolean>>({});
   const [copiedBibtex, setCopiedBibtex] = useState(false);
+  const [copiedCardKeys, setCopiedCardKeys] = useState<Record<string, 'apa' | 'bibtex' | null>>({});
+
+  // Collapsed optional "Check Claim vs. Abstract" toggle (authenticated only — #61 consensus)
+  const [showClaimContext, setShowClaimContext] = useState(false);
+  const [claimContext, setClaimContext] = useState('');
+
+  // Curated "Try example ▾" dropdown state (#61 consensus)
+  const [exampleMenuOpen, setExampleMenuOpen] = useState(false);
+  const exampleMenuRef = useRef<HTMLDivElement>(null);
+
+  // Campus-NAT-aware 429 countdown & retry banner (Decision #2)
+  const [rateLimitCountdown, setRateLimitCountdown] = useState<number>(0);
+  const [rateLimitBannerVisible, setRateLimitBannerVisible] = useState(false);
+
+  const guestCharCount = rawRefsText.length;
+  const guestEntryCount = estimateGuestCitationCount(rawRefsText);
+  const guestOverCharLimit = !isAuthenticated && guestCharCount > GUEST_MAX_CHARS;
+  const guestOverEntryLimit = !isAuthenticated && guestEntryCount > GUEST_MAX_ENTRIES;
+  const guestLimitExceeded = guestOverCharLimit || guestOverEntryLimit;
+
+  useEffect(() => {
+    if (rateLimitCountdown <= 0) return;
+    const timer = window.setInterval(() => {
+      setRateLimitCountdown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [rateLimitCountdown]);
+
+  useEffect(() => {
+    if (!exampleMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (exampleMenuRef.current && !exampleMenuRef.current.contains(e.target as Node)) {
+        setExampleMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setExampleMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [exampleMenuOpen]);
 
   const handleModeSwitch = (nextMode: 'acl_studio' | 'raw_paste') => {
+    if (!isAuthenticated && nextMode === 'acl_studio') return;
     if (nextMode === mode) return;
     setMode(nextMode);
     setInstantResult(null);
@@ -146,7 +551,15 @@ export function LiveCitationSandbox({
     }
   };
 
+  const handleClaimContextChange = (nextClaim: string) => {
+    setClaimContext(nextClaim);
+    if (instantResult) {
+      setIsResultStale(true);
+    }
+  };
+
   const handleSampleRandomAcl = async (customCount?: number) => {
+    if (!isAuthenticated) return;
     const targetCount = customCount ?? sampleCount;
     setLoadingSample(true);
     setInstantResult(null);
@@ -368,7 +781,7 @@ export function LiveCitationSandbox({
   };
 
   const handleGenerateAndVerifyPdf = async () => {
-    if (items.length === 0) return;
+    if (!isAuthenticated || items.length === 0) return;
     if (
       user?.quota &&
       user.quota.monthly_uploads_limit > 0 &&
@@ -433,7 +846,7 @@ export function LiveCitationSandbox({
   };
 
   const handleDownloadPdfOnly = async () => {
-    if (items.length === 0) return;
+    if (!isAuthenticated || items.length === 0) return;
     setDownloadingPdf(true);
     try {
       await api.downloadSandboxPdfManuscript({
@@ -462,34 +875,96 @@ export function LiveCitationSandbox({
   };
 
   const handleInstantVerify = async () => {
-    if (mode === 'raw_paste' && !rawRefsText.trim()) return;
+    if (effectiveMode === 'raw_paste' && !rawRefsText.trim()) return;
+    if (!isAuthenticated && guestLimitExceeded) return;
+    if (rateLimitCountdown > 0) return;
+
     setVerifyingInstant(true);
     setInstantResult(null);
     setIsResultStale(false);
     setExpandedTechCards({});
+    setRateLimitBannerVisible(false);
     const submittedText = rawRefsText;
     try {
-      const payload =
-        mode === 'acl_studio' && items.length > 0
-          ? { style, items, lang }
-          : { style, references_text: submittedText, lang };
-      const res = await api.verifySandboxCitationsInstant(payload);
+      let res: SandboxInstantVerifyResponse;
+      if (!isAuthenticated) {
+        // Decision #2: Unauthenticated guests strictly call public-verify (zero auth endpoints)
+        res = await api.publicVerifySandbox({
+          references_text: submittedText,
+          style,
+          lang,
+        });
+      } else {
+        const trimmedClaim = claimContext.trim();
+        const payload =
+          effectiveMode === 'acl_studio' && items.length > 0
+            ? { style, items, lang }
+            : {
+                style,
+                references_text: submittedText,
+                lang,
+                ...(trimmedClaim ? { claim_context: trimmedClaim } : {}),
+              };
+        res = await api.verifySandboxCitationsInstant(payload);
+      }
       setInstantResult(res);
-      if (mode === 'raw_paste') {
+      if (effectiveMode === 'raw_paste') {
         setLastVerifiedText(submittedText);
       }
     } catch (e) {
-      toast.error(
-        formatUserError(
-          e,
-          lang,
-          isVi
-            ? 'Không thể kiểm tra nhanh trích dẫn. Vui lòng thử lại.'
-            : 'Quick verification failed. Please try again.',
-        ),
-      );
+      const retryAfter = extractRetryAfterSeconds(e);
+      if (retryAfter !== null) {
+        setRateLimitCountdown(retryAfter);
+        setRateLimitBannerVisible(true);
+      } else {
+        toast.error(
+          formatUserError(
+            e,
+            lang,
+            isVi
+              ? 'Không thể kiểm tra nhanh trích dẫn. Vui lòng thử lại.'
+              : 'Quick verification failed. Please try again.',
+          ),
+        );
+      }
     } finally {
       setVerifyingInstant(false);
+    }
+  };
+
+  const handleCopyCombinedBibtex = async () => {
+    const text = instantResult?.remediation?.combined_bibtex || '';
+    if (!text) return;
+    const ok = await copyTextSafely(text);
+    if (ok) {
+      setCopiedBibtex(true);
+      window.setTimeout(() => setCopiedBibtex(false), 2000);
+    } else {
+      toast.error(
+        isVi
+          ? 'Trình duyệt không cho phép sao chép tự động. Vui lòng chọn và sao chép thủ công.'
+          : 'Clipboard access was blocked by the browser. Please copy manually.',
+      );
+    }
+  };
+
+  const handleCopyCardCitation = async (
+    cardKey: string,
+    kind: 'apa' | 'bibtex',
+    text: string,
+  ) => {
+    const ok = await copyTextSafely(text);
+    if (ok) {
+      setCopiedCardKeys((prev) => ({ ...prev, [cardKey]: kind }));
+      window.setTimeout(() => {
+        setCopiedCardKeys((prev) => (prev[cardKey] === kind ? { ...prev, [cardKey]: null } : prev));
+      }, 2000);
+    } else {
+      toast.error(
+        isVi
+          ? 'Không thể sao chép vào khay nhớ tạm trên trình duyệt này.'
+          : 'Unable to access clipboard in this browser context.',
+      );
     }
   };
 
@@ -630,15 +1105,19 @@ export function LiveCitationSandbox({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-base sm:text-lg font-display font-bold tracking-tight leading-snug text-slate-900 dark:text-slate-50">
-                {isVi
-                  ? 'Kiểm tra nhanh & Tạo bài mẫu thử nghiệm'
-                  : 'Quick Citation Check & Sample Paper Builder'}
+                {!isAuthenticated
+                  ? isVi
+                    ? 'Kiểm tra nhanh trích dẫn học thuật'
+                    : 'Instant Citation Quick Check'
+                  : isVi
+                    ? 'Kiểm tra nhanh & Tạo bài mẫu thử nghiệm'
+                    : 'Quick Citation Check & Sample Paper Builder'}
               </h1>
               <Badge
                 data-testid="sandbox-corpus-badge"
                 className="bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/80 dark:text-emerald-300 dark:border-emerald-800 font-mono text-[10px]"
               >
-                {mode === 'acl_studio'
+                {effectiveMode === 'acl_studio'
                   ? isVi
                     ? '128.000+ bài báo học thuật'
                     : '128K+ scholarly papers'
@@ -646,58 +1125,83 @@ export function LiveCitationSandbox({
                     ? '15+ thư viện học thuật'
                     : '15+ academic libraries'}
               </Badge>
+              {!isAuthenticated && (
+                <Badge
+                  data-testid="sandbox-guest-badge"
+                  className="bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/70 dark:text-amber-200 dark:border-amber-800 font-mono text-[10px]"
+                >
+                  {isVi ? 'Dùng thử 1–3 trích dẫn' : 'Guest · 1–3 citations'}
+                </Badge>
+              )}
             </div>
             <p
               data-testid="sandbox-studio-subtitle"
               className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed"
             >
-              {mode === 'acl_studio'
+              {!isAuthenticated
                 ? isVi
-                  ? 'Lấy ngẫu nhiên 10–20 bài báo thật từ thư viện 128.000+ bài báo học thuật, tùy chỉnh thông tin hoặc liên kết trích dẫn và tạo tệp PDF mẫu để chạy thử kiểm tra.'
-                  : 'Sample 10–20 real papers from 128K+ academic papers, edit citation details or linking live, and build a sample PDF paper to test verification.'
-                : isVi
-                  ? 'Dán trực tiếp danh sách tài liệu tham khảo (APA, IEEE, Vancouver hoặc file Zotero/BibTeX) để đối chiếu nhanh trên hơn 15 thư viện học thuật chỉ trong vài giây.'
-                  : 'Paste your reference list (APA, IEEE, Vancouver, or Zotero/BibTeX) to cross-check citations across 15+ academic libraries in seconds.'}
+                  ? 'Dán 1–3 trích dẫn (APA, IEEE, DOI hoặc BibTeX · tối đa 1.500 ký tự) để đối chiếu thật qua 15+ thư viện học thuật mà không cần đăng ký.'
+                  : 'Paste 1–3 citations (APA, IEEE, DOI, or BibTeX · up to 1,500 chars) to verify against 15+ academic libraries with zero signup friction.'
+                : effectiveMode === 'acl_studio'
+                  ? isVi
+                    ? 'Lấy ngẫu nhiên 10–20 bài báo thật từ thư viện 128.000+ bài báo học thuật, tùy chỉnh thông tin hoặc liên kết trích dẫn và tạo tệp PDF mẫu để chạy thử kiểm tra.'
+                    : 'Sample 10–20 real papers from 128K+ academic papers, edit citation details or linking live, and build a sample PDF paper to test verification.'
+                  : isVi
+                    ? 'Dán trực tiếp danh sách tài liệu tham khảo (APA, IEEE, Vancouver hoặc file Zotero/BibTeX) để đối chiếu nhanh trên hơn 15 thư viện học thuật chỉ trong vài giây.'
+                    : 'Paste your reference list (APA, IEEE, Vancouver, or Zotero/BibTeX) to cross-check citations across 15+ academic libraries in seconds.'}
             </p>
           </div>
         </div>
 
-        {/* Mode Switcher (Quick Check first as default student flow) */}
-        <div
-          data-testid="sandbox-mode-switcher"
-          className="flex sm:inline-flex w-full md:w-auto items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200/90 dark:border-slate-700 gap-1 shrink-0 self-start md:self-auto"
-        >
-          <button
-            type="button"
-            data-testid="sandbox-mode-raw-btn"
-            aria-pressed={mode === 'raw_paste'}
-            onClick={() => handleModeSwitch('raw_paste')}
-            className={`min-w-0 flex-1 sm:flex-initial text-center px-2.5 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap truncate transition-all cursor-pointer ${
-              mode === 'raw_paste'
-                ? 'bg-indigo-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
-            }`}
+        {/* Mode Switcher (Authenticated) or Guest Sign-in CTA for Sample PDF Studio */}
+        {isAuthenticated ? (
+          <div
+            data-testid="sandbox-mode-switcher"
+            className="flex sm:inline-flex w-full md:w-auto items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200/90 dark:border-slate-700 gap-1 shrink-0 self-start md:self-auto"
           >
-            {isVi ? 'Kiểm tra nhanh' : 'Quick Check'}
-          </button>
-          <button
-            type="button"
-            data-testid="sandbox-mode-acl-btn"
-            aria-pressed={mode === 'acl_studio'}
-            onClick={() => handleModeSwitch('acl_studio')}
-            className={`min-w-0 flex-1 sm:flex-initial text-center px-2.5 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap truncate transition-all cursor-pointer ${
-              mode === 'acl_studio'
-                ? 'bg-indigo-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
-            }`}
+            <button
+              type="button"
+              data-testid="sandbox-mode-raw-btn"
+              aria-pressed={effectiveMode === 'raw_paste'}
+              onClick={() => handleModeSwitch('raw_paste')}
+              className={`min-w-0 flex-1 sm:flex-initial text-center px-2.5 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap truncate transition-all cursor-pointer ${
+                effectiveMode === 'raw_paste'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+              }`}
+            >
+              {isVi ? 'Kiểm tra nhanh' : 'Quick Check'}
+            </button>
+            <button
+              type="button"
+              data-testid="sandbox-mode-acl-btn"
+              aria-pressed={effectiveMode === 'acl_studio'}
+              onClick={() => handleModeSwitch('acl_studio')}
+              className={`min-w-0 flex-1 sm:flex-initial text-center px-2.5 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap truncate transition-all cursor-pointer ${
+                effectiveMode === 'acl_studio'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+              }`}
+            >
+              {isVi ? 'Tạo bài mẫu PDF' : 'Sample PDF'}
+            </button>
+          </div>
+        ) : (
+          <Link
+            to="/login?redirect=%2Fsandbox"
+            data-testid="sandbox-guest-signin-cta"
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/90 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors shrink-0 self-start md:self-auto whitespace-nowrap"
           >
-            {isVi ? 'Tạo bài mẫu PDF' : 'Sample PDF'}
-          </button>
-        </div>
+            <LogIn className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              {isVi ? 'Đăng nhập để mở Studio PDF' : 'Sign in for Sample PDF Studio'}
+            </span>
+          </Link>
+        )}
       </div>
 
       <div className="p-3.5 sm:p-6 space-y-4 sm:space-y-5">
-        {mode === 'acl_studio' ? (
+        {effectiveMode === 'acl_studio' ? (
           <>
             {/* Control Bar: Count, Style, Random Sample Button & Common Mistakes Injector */}
             <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/90 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -1112,20 +1616,50 @@ export function LiveCitationSandbox({
             )}
           </>
         ) : (
-          /* Mode B: Raw Text / BibTeX Quick Paste Check */
+          /* Mode B: Raw Text / BibTeX Quick Paste Check (Guest & Authenticated) */
           <div className="space-y-3">
-            <label
-              htmlFor="sandbox-raw-textarea-input"
-              className="block text-xs font-mono font-semibold text-slate-700 dark:text-slate-300"
-            >
-              {isVi
-                ? 'Dán danh sách Tài liệu tham khảo (APA, IEEE, Vancouver) hoặc BibTeX để kiểm tra nhanh:'
-                : 'Paste reference entries (APA, IEEE, Vancouver) or BibTeX for quick verification:'}
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="sandbox-raw-textarea-input"
+                className="block text-xs font-mono font-semibold text-slate-700 dark:text-slate-300"
+              >
+                {!isAuthenticated
+                  ? isVi
+                    ? 'Dán 1–3 trích dẫn (APA, IEEE, DOI hoặc BibTeX) để kiểm tra ngay:'
+                    : 'Paste 1–3 citations (APA, IEEE, DOI, or BibTeX) to verify instantly:'
+                  : isVi
+                    ? 'Dán danh sách Tài liệu tham khảo (APA, IEEE, Vancouver) hoặc BibTeX để kiểm tra nhanh:'
+                    : 'Paste reference entries (APA, IEEE, Vancouver) or BibTeX for quick verification:'}
+              </label>
+
+              {!isAuthenticated && (
+                <div
+                  data-testid="sandbox-guest-limits-bar"
+                  className={`inline-flex items-center gap-2 font-mono text-[11px] px-2.5 py-1 rounded-lg border ${
+                    guestLimitExceeded
+                      ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-950/60 dark:text-red-300 dark:border-red-800'
+                      : 'bg-slate-50 text-slate-600 border-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:border-slate-700'
+                  }`}
+                >
+                  <span>
+                    {isVi
+                      ? `${guestCharCount.toLocaleString('vi-VN')} / 1.500 ký tự`
+                      : `${guestCharCount.toLocaleString('en-US')} / 1,500 chars`}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    {isVi
+                      ? `${guestEntryCount} / ${GUEST_MAX_ENTRIES} trích dẫn`
+                      : `${guestEntryCount} / ${GUEST_MAX_ENTRIES} citations`}
+                  </span>
+                </div>
+              )}
+            </div>
+
             <textarea
               id="sandbox-raw-textarea-input"
               data-testid="sandbox-raw-textarea"
-              rows={5}
+              rows={isAuthenticated ? 5 : 4}
               value={rawRefsText}
               onChange={(e) => handleRawTextChange(e.target.value)}
               placeholder={
@@ -1133,8 +1667,9 @@ export function LiveCitationSandbox({
                   ? 'Ví dụ: Vaswani, A., et al. (2017). Attention Is All You Need. NeurIPS. https://doi.org/10.48550/arXiv.1706.03762'
                   : 'Example: Vaswani, A., et al. (2017). Attention Is All You Need. NeurIPS. https://doi.org/10.48550/arXiv.1706.03762'
               }
-              className="w-full p-3.5 rounded-xl font-mono text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+              className="w-full p-3.5 rounded-xl font-mono text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-focus-ring/50"
             />
+
             {!rawRefsText.trim() && (
               <p
                 data-testid="sandbox-raw-empty-hint"
@@ -1145,41 +1680,258 @@ export function LiveCitationSandbox({
                   : 'Paste at least one academic citation (APA, IEEE, Vancouver, or BibTeX) to start checking.'}
               </p>
             )}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              {rawRefsText !== DEFAULT_RAW_REFS_SAMPLE ? (
+
+            {guestLimitExceeded && (
+              <div
+                role="alert"
+                data-testid="sandbox-guest-limit-warning"
+                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/50 text-xs text-amber-900 dark:text-amber-200"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {guestOverCharLimit
+                      ? isVi
+                        ? 'Chế độ dùng thử hỗ trợ tối đa 1.500 ký tự. Đăng nhập miễn phí để kiểm tra toàn bộ bài viết PDF/Word.'
+                        : 'Guest preview supports up to 1,500 characters. Sign in free to verify full PDF or Word manuscripts.'
+                      : isVi
+                        ? 'Chế độ dùng thử hỗ trợ tối đa 3 trích dẫn mỗi lần. Đăng nhập miễn phí để kiểm tra danh mục dài.'
+                        : 'Guest preview supports up to 3 citations per run. Sign in free to check full bibliographies.'}
+                  </span>
+                </span>
+                <Link
+                  to="/register?redirect=%2Fsandbox"
+                  className="font-semibold underline underline-offset-4 whitespace-nowrap"
+                >
+                  {isVi ? 'Tạo tài khoản miễn phí →' : 'Create free account →'}
+                </Link>
+              </div>
+            )}
+
+            {/* Optional Collapsed "Check Claim vs. Abstract" Toggle (Authenticated only — #61 consensus) */}
+            {isAuthenticated && (
+              <div className="space-y-2">
                 <button
                   type="button"
-                  onClick={() => handleRawTextChange(DEFAULT_RAW_REFS_SAMPLE)}
-                  className="text-xs font-mono text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 underline underline-offset-4 cursor-pointer"
+                  data-testid="sandbox-claim-toggle"
+                  aria-expanded={showClaimContext}
+                  aria-controls="sandbox-claim-panel"
+                  onClick={() => setShowClaimContext((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 text-xs font-mono font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
                 >
-                  {isVi ? 'Dùng lại 3 trích dẫn mẫu' : 'Restore 3 sample citations'}
+                  <MessageSquareQuote className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {isVi
+                      ? 'Kiểm tra nhận định với tóm tắt gốc (tùy chọn)'
+                      : 'Check Claim vs. Abstract (optional)'}
+                  </span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                      showClaimContext ? 'rotate-180' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
                 </button>
-              ) : (
-                <span />
-              )}
+
+                {showClaimContext && (
+                  <div
+                    id="sandbox-claim-panel"
+                    data-testid="sandbox-claim-panel"
+                    className="p-3 rounded-xl bg-slate-50/80 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 space-y-1.5"
+                  >
+                    <label
+                      htmlFor="sandbox-claim-context-input"
+                      className="block text-[11px] font-mono text-slate-600 dark:text-slate-300"
+                    >
+                      {isVi
+                        ? 'Dán câu văn trong bài viết đang trích dẫn nguồn này để đối chiếu mức độ hỗ trợ/mâu thuẫn với tóm tắt bài gốc:'
+                        : 'Paste the sentence from your paper citing this source to check whether the source abstract supports or contradicts your claim:'}
+                    </label>
+                    <textarea
+                      id="sandbox-claim-context-input"
+                      data-testid="sandbox-claim-textarea"
+                      rows={2}
+                      value={claimContext}
+                      onChange={(e) => handleClaimContextChange(e.target.value)}
+                      placeholder={
+                        isVi
+                          ? 'Ví dụ: Vaswani et al. (2017) chứng minh kiến trúc Transformer loại bỏ hoàn toàn mạng hồi quy RNN.'
+                          : 'Example: Vaswani et al. (2017) showed that the Transformer dispenses with recurrence entirely.'
+                      }
+                      className="w-full p-2.5 rounded-lg font-mono text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-focus-ring/50"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Campus-NAT-Aware 429 Rate Limit Countdown Banner */}
+            {rateLimitBannerVisible && (
+              <div
+                role="alert"
+                data-testid="sandbox-rate-limit-banner"
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-3.5 py-3 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/50 text-xs text-amber-950 dark:text-amber-100"
+              >
+                <div className="space-y-0.5 min-w-0">
+                  <div className="font-semibold flex items-center gap-1.5">
+                    <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      {rateLimitCountdown > 0
+                        ? isVi
+                          ? `Mạng dùng chung tạm chạm giới hạn — thử lại sau ${rateLimitCountdown} giây`
+                          : `Shared network rate limit reached — retry unlocks in ${rateLimitCountdown}s`
+                        : isVi
+                          ? 'Đã hết thời gian chờ — bạn có thể kiểm tra lại ngay.'
+                          : 'Cooldown finished — you can retry your check now.'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-amber-800 dark:text-amber-200/90 leading-relaxed">
+                    {isVi
+                      ? 'Wi-Fi trường học / phòng học dùng chung địa chỉ IP chia sẻ hạn mức dùng thử (6 lượt/phút). Đăng nhập để sử dụng hạn mức cá nhân riêng biệt.'
+                      : 'Campus Wi-Fi and shared lab networks share the public preview rate limit (6 checks/min per IP). Sign in to get your own personal quota.'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {rateLimitCountdown === 0 && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      data-testid="sandbox-rate-limit-retry-btn"
+                      onClick={() => void handleInstantVerify()}
+                      className="h-8 text-xs font-semibold border-amber-400 dark:border-amber-700"
+                    >
+                      {isVi ? 'Thử lại ngay' : 'Retry Now'}
+                    </Button>
+                  )}
+                  {!isAuthenticated && (
+                    <Link
+                      to="/login?redirect=%2Fsandbox"
+                      className="inline-flex items-center gap-1 h-8 px-3 rounded-lg bg-[#1C1A15] text-[#FBFAF6] dark:bg-[#FBFAF6] dark:text-[#1C1A15] text-xs font-semibold hover:opacity-90 transition-opacity whitespace-nowrap"
+                    >
+                      <span>{isVi ? 'Đăng nhập' : 'Sign in'}</span>
+                      <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                    </Link>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Action Bar: Curated "Try example ▾" dropdown + "Clear" + Primary Verify CTA */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <div ref={exampleMenuRef} className="relative">
+                  <button
+                    type="button"
+                    data-testid="sandbox-example-menu-btn"
+                    aria-haspopup="menu"
+                    aria-expanded={exampleMenuOpen}
+                    onClick={() => setExampleMenuOpen((open) => !open)}
+                    className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-xs font-mono font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                  >
+                    <span>{isVi ? 'Thử ví dụ' : 'Try example'}</span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                        exampleMenuOpen ? 'rotate-180' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </button>
+
+                  {exampleMenuOpen && (
+                    <div
+                      role="menu"
+                      data-testid="sandbox-example-menu"
+                      className="absolute left-0 mt-1.5 z-30 w-72 sm:w-80 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg p-1.5 space-y-0.5"
+                    >
+                      {CURATED_SANDBOX_EXAMPLES.map((example) => (
+                        <button
+                          key={example.id}
+                          type="button"
+                          role="menuitem"
+                          data-testid={`sandbox-example-option-${example.id}`}
+                          onClick={() => {
+                            handleRawTextChange(example.text);
+                            setExampleMenuOpen(false);
+                          }}
+                          className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                        >
+                          <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                            {isVi ? example.labelVi : example.labelEn}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {isVi ? example.descVi : example.descEn}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  data-testid="sandbox-clear-btn"
+                  disabled={!rawRefsText.trim()}
+                  onClick={() => handleRawTextChange('')}
+                  className="inline-flex items-center gap-1 h-9 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                >
+                  <Eraser className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{isVi ? 'Xóa' : 'Clear'}</span>
+                </button>
+              </div>
+
               <Button
                 type="button"
                 data-testid="sandbox-verify-submit-btn"
-                disabled={verifyingInstant || !rawRefsText.trim()}
+                disabled={
+                  verifyingInstant ||
+                  !rawRefsText.trim() ||
+                  guestLimitExceeded ||
+                  rateLimitCountdown > 0
+                }
                 onClick={() => void handleInstantVerify()}
                 className="h-10 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold"
               >
                 {verifyingInstant ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
-                  <Zap className="h-4 w-4 text-amber-300" />
+                  <Zap className="h-4 w-4 text-amber-300 dark:text-amber-700" aria-hidden="true" />
                 )}
                 <span>
                   {verifyingInstant
                     ? isVi
                       ? 'Đang kiểm tra...'
                       : 'Checking...'
-                    : isVi
-                      ? 'Kiểm tra trích dẫn ngay'
-                      : 'Check Citations Now'}
+                    : rateLimitCountdown > 0
+                      ? isVi
+                        ? `Đợi ${rateLimitCountdown}s...`
+                        : `Retry in ${rateLimitCountdown}s`
+                      : isVi
+                        ? 'Kiểm tra trích dẫn ngay'
+                        : 'Check Citations Now'}
                 </span>
               </Button>
             </div>
+
+            {!isAuthenticated && (
+              <div
+                data-testid="sandbox-guest-upgrade-strip"
+                className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-200/80 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300"
+              >
+                <span>
+                  {isVi
+                    ? 'Cần kiểm tra toàn bộ khóa luận PDF/DOCX hoặc tạo bài mẫu 20 trích dẫn?'
+                    : 'Need full PDF/Word manuscript verification or the 20-citation Sample PDF Studio?'}
+                </span>
+                <Link
+                  to="/register?redirect=%2Fsandbox"
+                  className="inline-flex items-center gap-1 font-semibold text-slate-900 dark:text-slate-100 underline underline-offset-4 hover:opacity-80 whitespace-nowrap"
+                >
+                  <span>{isVi ? 'Đăng ký miễn phí' : 'Sign in / Create free account'}</span>
+                  <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                </Link>
+              </div>
+            )}
           </div>
         )}
 
@@ -1404,13 +2156,7 @@ export function LiveCitationSandbox({
                             <button
                               type="button"
                               data-testid="sandbox-copy-bibtex-btn"
-                              onClick={() => {
-                                void navigator.clipboard.writeText(
-                                  instantResult.remediation?.combined_bibtex || '',
-                                );
-                                setCopiedBibtex(true);
-                                setTimeout(() => setCopiedBibtex(false), 2000);
-                              }}
+                              onClick={() => void handleCopyCombinedBibtex()}
                               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-semibold border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-[#FBFAF6] hover:bg-indigo-50 dark:hover:bg-slate-700 transition-colors cursor-pointer"
                             >
                               <IconSwap
@@ -1437,349 +2183,556 @@ export function LiveCitationSandbox({
                           )}
                         </div>
 
-                        <div
-                          className={
-                            resultsList.length > 5
-                              ? 'grid grid-cols-1 gap-2.5 max-h-[720px] overflow-y-auto pr-1 pb-6'
-                              : 'grid grid-cols-1 gap-2.5 pb-2'
-                          }
-                        >
-                          {resultsList.map((r, rIdx) => {
-                            const cardKey = `${r.index}-${rIdx}`;
-                            const isInvalid = Boolean(r.is_invalid_input);
-                            const isVer = !isInvalid && r.label === 'verified';
-                            const isRes = !isInvalid && r.label === 'resource';
-                            const isHalluc = !isInvalid && r.label === 'suspected_hallucination';
-                            const isRetracted =
-                              !isInvalid &&
-                              (Boolean(r.is_retracted || r.features?.is_retracted) ||
-                                (r.triggered_rules ?? []).includes('R-RETRACTED-PAPER'));
-                            const isUrlMismatch =
-                              !isInvalid &&
-                              (r.triggered_rules ?? []).includes('R-URL-CONTENT-MISMATCH');
+                        <div className="relative">
+                          <div
+                            className={
+                              resultsList.length > 5
+                                ? 'grid grid-cols-1 gap-2.5 max-h-[720px] overflow-y-auto pr-1 pb-10'
+                                : 'grid grid-cols-1 gap-2.5 pb-2'
+                            }
+                          >
+                            {resultsList.map((r, rIdx) => {
+                              const rWithStance = r as SandboxVerdictWithStance;
+                              const cardKey = `${r.index}-${rIdx}`;
+                              const isInvalid = Boolean(r.is_invalid_input);
+                              const isVer = !isInvalid && r.label === 'verified';
+                              const isRes = !isInvalid && r.label === 'resource';
+                              const isHalluc = !isInvalid && r.label === 'suspected_hallucination';
+                              const isRetracted =
+                                !isInvalid &&
+                                (Boolean(r.is_retracted || r.features?.is_retracted) ||
+                                  (r.triggered_rules ?? []).includes('R-RETRACTED-PAPER'));
+                              const isUrlMismatch =
+                                !isInvalid &&
+                                (r.triggered_rules ?? []).includes('R-URL-CONTENT-MISMATCH');
 
-                            const mappingKey = normalizeMappingStatusKey(r.mapping_status);
-                            const isLayer1Applicable =
-                              !isInvalid && mappingKey !== 'not_applicable';
-                            const hasL1Issue = isLayer1Applicable && mappingKey !== 'matched';
-                            const mappingDisplay = getMappingStatusDisplay(r.mapping_status, lang);
+                              const mappingKey = normalizeMappingStatusKey(r.mapping_status);
+                              const isLayer1Applicable =
+                                !isInvalid && mappingKey !== 'not_applicable';
+                              const hasL1Issue = isLayer1Applicable && mappingKey !== 'matched';
+                              const mappingDisplay = getMappingStatusDisplay(r.mapping_status, lang);
 
-                            const rawHtmlMeta = (r.html_meta ?? r.features?.html_meta ?? null) as
-                              | Record<string, unknown>
-                              | null;
-                            const fallbackHtmlTitle =
-                              [
-                                rawHtmlMeta?.page_title,
-                                rawHtmlMeta?.citation_title,
-                                rawHtmlMeta?.og_title,
-                                rawHtmlMeta?.dc_title,
-                                rawHtmlMeta?.title,
-                                rawHtmlMeta?.observed_title,
-                              ]
-                                .find(
-                                  (val): val is string =>
-                                    typeof val === 'string' && val.trim().length > 0,
-                                )
-                                ?.trim() ?? null;
-                            const extractedWeb = extractObservedWebMeta(r);
-                            const observedWeb = extractedWeb?.title
-                              ? extractedWeb
-                              : fallbackHtmlTitle
-                                ? {
-                                    title: fallbackHtmlTitle,
-                                    venue:
-                                      extractedWeb?.venue ??
-                                      (typeof rawHtmlMeta?.site_name === 'string'
-                                        ? rawHtmlMeta.site_name
-                                        : null),
-                                    authors: extractedWeb?.authors ?? [],
-                                    year: extractedWeb?.year ?? null,
-                                    isArchived:
-                                      extractedWeb?.isArchived ??
-                                      r.url_status === 'archived_alive',
-                                  }
-                                : extractedWeb;
-                            const nonWebSources = (r.matched_sources ?? []).filter(
-                              (s) =>
-                                s.source !== 'web_html_meta' && s.source !== 'wayback_html_meta',
-                            );
-                            const primarySource =
-                              (r.matched_source &&
-                              r.matched_source.source !== 'web_html_meta' &&
-                              r.matched_source.source !== 'wayback_html_meta'
-                                ? r.matched_source
-                                : null) ??
-                              (nonWebSources.length > 0 ? nonWebSources[0] : null);
-                            const rawUrlStatus = r.url_status ?? r.features?.url_status;
-                            const hasArchiveFallback =
-                              Boolean(r.archive_url || r.features?.archive_url) ||
-                              (r.triggered_rules ?? []).includes('R-WAYBACK-ARCHIVED');
-                            const urlStatus =
-                              rawUrlStatus === 'archived_alive' ||
-                              (hasArchiveFallback &&
-                                rawUrlStatus !== 'alive' &&
-                                rawUrlStatus !== 'restricted_alive')
-                                ? 'archived_alive'
-                                : rawUrlStatus === 'alive' ||
-                                    rawUrlStatus === 'restricted_alive' ||
-                                    rawUrlStatus === 'dead_link' ||
-                                    rawUrlStatus === 'fake_domain' ||
-                                    rawUrlStatus === 'unchecked'
-                                  ? rawUrlStatus
+                              const rawHtmlMeta = (r.html_meta ?? r.features?.html_meta ?? null) as
+                                | Record<string, unknown>
+                                | null;
+                              const fallbackHtmlTitle =
+                                [
+                                  rawHtmlMeta?.page_title,
+                                  rawHtmlMeta?.citation_title,
+                                  rawHtmlMeta?.og_title,
+                                  rawHtmlMeta?.dc_title,
+                                  rawHtmlMeta?.title,
+                                  rawHtmlMeta?.observed_title,
+                                ]
+                                  .find(
+                                    (val): val is string =>
+                                      typeof val === 'string' && val.trim().length > 0,
+                                  )
+                                  ?.trim() ?? null;
+                              const extractedWeb = extractObservedWebMeta(r);
+                              const observedWeb = extractedWeb?.title
+                                ? extractedWeb
+                                : fallbackHtmlTitle
+                                  ? {
+                                      title: fallbackHtmlTitle,
+                                      venue:
+                                        extractedWeb?.venue ??
+                                        (typeof rawHtmlMeta?.site_name === 'string'
+                                          ? rawHtmlMeta.site_name
+                                          : null),
+                                      authors: extractedWeb?.authors ?? [],
+                                      year: extractedWeb?.year ?? null,
+                                      isArchived:
+                                        extractedWeb?.isArchived ??
+                                        r.url_status === 'archived_alive',
+                                    }
+                                  : extractedWeb;
+                              const nonWebSources = (r.matched_sources ?? []).filter(
+                                (s) =>
+                                  s.source !== 'web_html_meta' && s.source !== 'wayback_html_meta',
+                              );
+                              const primarySource =
+                                (r.matched_source &&
+                                r.matched_source.source !== 'web_html_meta' &&
+                                r.matched_source.source !== 'wayback_html_meta'
+                                  ? r.matched_source
+                                  : null) ??
+                                (nonWebSources.length > 0 ? nonWebSources[0] : null);
+                              const rawUrlStatus = r.url_status ?? r.features?.url_status;
+                              const hasArchiveFallback =
+                                Boolean(r.archive_url || r.features?.archive_url) ||
+                                (r.triggered_rules ?? []).includes('R-WAYBACK-ARCHIVED');
+                              const urlStatus =
+                                rawUrlStatus === 'archived_alive' ||
+                                (hasArchiveFallback &&
+                                  rawUrlStatus !== 'alive' &&
+                                  rawUrlStatus !== 'restricted_alive')
+                                  ? 'archived_alive'
+                                  : rawUrlStatus === 'alive' ||
+                                      rawUrlStatus === 'restricted_alive' ||
+                                      rawUrlStatus === 'dead_link' ||
+                                      rawUrlStatus === 'fake_domain' ||
+                                      rawUrlStatus === 'unchecked'
+                                    ? rawUrlStatus
+                                    : null;
+                              const markerDisplay =
+                                r.composite_label || r.sub_index || r.numeric_index != null
+                                  ? getCitationMarkerLabel(r, r.index ? r.index - 1 : rIdx)
+                                  : `#${r.index}`;
+
+                              const verdictForExplain: Verdict = {
+                                citation_id: `sandbox-${r.index}`,
+                                citation_raw: r.citation_raw,
+                                mapping_status: (r.mapping_status ||
+                                  'matched') as Verdict['mapping_status'],
+                                mapping_confidence: 1,
+                                label: r.label as ValidationLabel,
+                                confidence: r.confidence ?? 1,
+                                reasoning: r.reasoning || '',
+                                triggered_rules: r.triggered_rules ?? [],
+                                mismatched_fields: r.mismatched_fields ?? [],
+                                matched_sources:
+                                  r.matched_sources ?? (r.matched_source ? [r.matched_source] : []),
+                                url_status: r.url_status ?? r.features?.url_status ?? null,
+                                url_status_code:
+                                  r.url_status_code ?? r.features?.url_status_code ?? null,
+                                archive_url: r.archive_url ?? r.features?.archive_url ?? null,
+                                cited_url: r.cited_url ?? null,
+                                html_meta: r.html_meta ?? r.features?.html_meta ?? null,
+                                is_retracted: isRetracted,
+                                composite_label: r.composite_label ?? null,
+                                numeric_index: r.numeric_index ?? null,
+                                sub_index: r.sub_index ?? null,
+                                features: r.features,
+                                is_overridden: false,
+                              };
+
+                              const rawExplanation = isVi
+                                ? r.reasoning_vi || r.reasoning
+                                : r.reasoning_en || r.reasoning;
+                              const explanationText = formatSandboxExplanation(
+                                rawExplanation,
+                                verdictForExplain,
+                                lang,
+                              );
+
+                              const rulesList = r.triggered_rules ?? [];
+                              const isTechExpanded = Boolean(expandedTechCards[cardKey]);
+
+                              // [SANDBOX-05] NEVER show "Official source found" on suspected_hallucination cards
+                              const showObservedMeta =
+                                !isInvalid &&
+                                ((!isHalluc && Boolean(observedWeb || primarySource)) ||
+                                  (isHalluc && isUrlMismatch && Boolean(observedWeb?.title)));
+
+                              // [SANDBOX-09] Confidence %, field-level diff pills, clickable DOI/source link, Copy Fixed APA / BibTeX
+                              const confidencePct =
+                                !isInvalid && typeof r.confidence === 'number' && r.confidence > 0
+                                  ? Math.round(r.confidence * 100)
                                   : null;
-                            const markerDisplay =
-                              r.composite_label || r.sub_index || r.numeric_index != null
-                                ? getCitationMarkerLabel(r, r.index ? r.index - 1 : rIdx)
-                                : `#${r.index}`;
+                              const diffPills =
+                                !isInvalid && !isHalluc
+                                  ? buildFieldDiffPills(r, primarySource, lang)
+                                  : [];
+                              const externalSourceLink =
+                                !isInvalid && !isHalluc
+                                  ? resolveSafeExternalSourceUrl(primarySource)
+                                  : null;
+                              const remediationEntry =
+                                instantResult.remediation?.entries?.find(
+                                  (entry) => entry.index === r.index,
+                                ) ?? instantResult.remediation?.entries?.[rIdx];
+                              const fixedApaText =
+                                !isInvalid && !isHalluc
+                                  ? r.remediated_apa?.trim() ||
+                                    remediationEntry?.apa?.trim() ||
+                                    remediationEntry?.remediated_text?.trim() ||
+                                    buildFallbackApaFromSource(primarySource)
+                                  : null;
+                              const cardBibtexText =
+                                !isInvalid && !isHalluc
+                                  ? remediationEntry?.bibtex?.trim() ||
+                                    buildFallbackBibtexFromSource(primarySource, r.index)
+                                  : null;
 
-                            const verdictForExplain: Verdict = {
-                              citation_id: `sandbox-${r.index}`,
-                              citation_raw: r.citation_raw,
-                              mapping_status: (r.mapping_status ||
-                                'matched') as Verdict['mapping_status'],
-                              mapping_confidence: 1,
-                              label: r.label as ValidationLabel,
-                              confidence: r.confidence ?? 1,
-                              reasoning: r.reasoning || '',
-                              triggered_rules: r.triggered_rules ?? [],
-                              mismatched_fields: r.mismatched_fields ?? [],
-                              matched_sources:
-                                r.matched_sources ?? (r.matched_source ? [r.matched_source] : []),
-                              url_status: r.url_status ?? r.features?.url_status ?? null,
-                              url_status_code:
-                                r.url_status_code ?? r.features?.url_status_code ?? null,
-                              archive_url: r.archive_url ?? r.features?.archive_url ?? null,
-                              cited_url: r.cited_url ?? null,
-                              html_meta: r.html_meta ?? r.features?.html_meta ?? null,
-                              is_retracted: isRetracted,
-                              composite_label: r.composite_label ?? null,
-                              numeric_index: r.numeric_index ?? null,
-                              sub_index: r.sub_index ?? null,
-                              features: r.features,
-                              is_overridden: false,
-                            };
+                              // [SANDBOX-08] Stance & Best Evidence Sentence from claim_context
+                              const stanceLabelRaw =
+                                rWithStance.stance_label ?? r.features?.stance_label ?? null;
+                              const bestEvidenceSentence =
+                                rWithStance.best_evidence_sentence ??
+                                r.features?.best_evidence_sentence ??
+                                null;
+                              const stanceDisplay = !isInvalid
+                                ? getStanceDisplay(stanceLabelRaw, lang)
+                                : null;
 
-                            const rawExplanation = isVi
-                              ? r.reasoning_vi || r.reasoning
-                              : r.reasoning_en || r.reasoning;
-                            const explanationText = formatSandboxExplanation(
-                              rawExplanation,
-                              verdictForExplain,
-                              lang,
-                            );
+                              const localizedMappingNote = localizeMappingNote(r.mapping_note, lang);
+                              const normalizedVenue = normalizeVenueDisplay(
+                                observedWeb?.venue || primarySource?.venue,
+                              );
 
-                            const rulesList = r.triggered_rules ?? [];
-                            const isTechExpanded = Boolean(expandedTechCards[cardKey]);
-
-                            return (
-                              <div
-                                key={cardKey}
-                                data-testid={`sandbox-result-card-${r.index}`}
-                                data-verdict-label={isInvalid ? 'invalid_input' : r.label}
-                                className={`p-3 rounded-xl border text-xs space-y-1.5 ${
-                                  isInvalid
-                                    ? 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800'
-                                    : isHalluc || isRetracted
-                                      ? 'bg-red-50/70 dark:bg-red-950/30 border-red-200 dark:border-red-800'
-                                      : isRes && !hasL1Issue
-                                        ? 'bg-sky-50/60 dark:bg-sky-950/25 border-sky-200 dark:border-sky-800'
-                                        : !isVer || hasL1Issue
-                                          ? 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800'
-                                          : 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800'
-                                }`}
-                              >
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <div className="flex flex-wrap items-center gap-2 font-mono font-bold">
-                                    <span>{markerDisplay}</span>
-                                    {renderVerdictPill(r.label, r.triggered_rules, isInvalid)}
-                                    {isRetracted && (
-                                      <span
-                                        data-testid={`sandbox-retracted-pill-${r.index}`}
-                                        className="px-2 py-0.5 rounded text-[10px] font-bold bg-red-600 text-white border border-red-700"
-                                      >
-                                        {isVi ? 'ĐÃ RÚT BÀI' : 'RETRACTED'}
-                                      </span>
-                                    )}
-                                    {!isInvalid && urlStatus && (
-                                      <span
-                                        data-testid={`sandbox-url-status-${r.index}`}
-                                        className={`px-2 py-0.5 rounded text-[10px] border ${
-                                          isUrlMismatch
-                                            ? 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950 dark:text-amber-300 dark:border-amber-800'
-                                            : urlStatus === 'unchecked'
-                                              ? 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
-                                              : urlStatus === 'alive'
-                                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800'
-                                                : urlStatus === 'restricted_alive' ||
-                                                    urlStatus === 'archived_alive'
-                                                  ? 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950 dark:text-amber-300 dark:border-amber-800'
-                                                  : 'bg-red-50 text-red-700 border-red-200 dark:bg-red-950 dark:text-red-300 dark:border-red-800'
-                                        }`}
-                                      >
-                                        {isUrlMismatch
-                                          ? isVi
-                                            ? 'Nội dung trang không khớp'
-                                            : 'Page content mismatch'
-                                          : urlStatus === 'unchecked'
+                              return (
+                                <div
+                                  key={cardKey}
+                                  data-testid={`sandbox-result-card-${r.index}`}
+                                  data-verdict-label={isInvalid ? 'invalid_input' : r.label}
+                                  className={`p-3 rounded-xl border text-xs space-y-1.5 ${
+                                    isInvalid
+                                      ? 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800'
+                                      : isHalluc || isRetracted
+                                        ? 'bg-red-50/70 dark:bg-red-950/30 border-red-200 dark:border-red-800'
+                                        : isRes && !hasL1Issue
+                                          ? 'bg-sky-50/60 dark:bg-sky-950/25 border-sky-200 dark:border-sky-800'
+                                          : !isVer || hasL1Issue
+                                            ? 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800'
+                                            : 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800'
+                                  }`}
+                                >
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex flex-wrap items-center gap-2 font-mono font-bold">
+                                      <span>{markerDisplay}</span>
+                                      {renderVerdictPill(r.label, r.triggered_rules, isInvalid)}
+                                      {confidencePct !== null && (
+                                        <span
+                                          data-testid={`sandbox-confidence-pill-${r.index}`}
+                                          className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-white/80 dark:bg-slate-900/80 text-slate-700 dark:text-slate-300 border border-slate-200/90 dark:border-slate-700"
+                                        >
+                                          {isVi
+                                            ? `Tin cậy ${confidencePct}%`
+                                            : `${confidencePct}% confidence`}
+                                        </span>
+                                      )}
+                                      {isRetracted && (
+                                        <span
+                                          data-testid={`sandbox-retracted-pill-${r.index}`}
+                                          className="px-2 py-0.5 rounded text-[10px] font-bold bg-red-600 text-white border border-red-700"
+                                        >
+                                          {isVi ? 'ĐÃ RÚT BÀI' : 'RETRACTED'}
+                                        </span>
+                                      )}
+                                      {!isInvalid && urlStatus && (
+                                        <span
+                                          data-testid={`sandbox-url-status-${r.index}`}
+                                          className={`px-2 py-0.5 rounded text-[10px] border ${
+                                            isUrlMismatch
+                                              ? 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950 dark:text-amber-300 dark:border-amber-800'
+                                              : urlStatus === 'unchecked'
+                                                ? 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
+                                                : urlStatus === 'alive'
+                                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800'
+                                                  : urlStatus === 'restricted_alive' ||
+                                                      urlStatus === 'archived_alive'
+                                                    ? 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950 dark:text-amber-300 dark:border-amber-800'
+                                                    : 'bg-red-50 text-red-700 border-red-200 dark:bg-red-950 dark:text-red-300 dark:border-red-800'
+                                          }`}
+                                        >
+                                          {isUrlMismatch
                                             ? isVi
-                                              ? 'Đã khớp học thuật'
-                                              : 'Academic Match'
-                                            : urlStatus === 'alive'
+                                              ? 'Nội dung trang không khớp'
+                                              : 'Page content mismatch'
+                                            : urlStatus === 'unchecked'
                                               ? isVi
-                                                ? 'Đường dẫn hoạt động'
-                                                : 'Link works'
-                                              : urlStatus === 'restricted_alive'
+                                                ? 'Đã khớp học thuật'
+                                                : 'Academic Match'
+                                              : urlStatus === 'alive'
                                                 ? isVi
-                                                  ? 'Trang web hạn chế truy cập tự động'
-                                                  : 'Site restricts automated checks'
-                                                : urlStatus === 'archived_alive'
+                                                  ? 'Đường dẫn hoạt động'
+                                                  : 'Link works'
+                                                : urlStatus === 'restricted_alive'
                                                   ? isVi
-                                                    ? 'Bản lưu trữ web'
-                                                    : 'Web archive copy'
-                                                  : urlStatus === 'dead_link'
+                                                    ? 'Trang web hạn chế truy cập tự động'
+                                                    : 'Site restricts automated checks'
+                                                  : urlStatus === 'archived_alive'
                                                     ? isVi
-                                                      ? 'Liên kết không truy cập được'
-                                                      : 'Link unreachable'
-                                                    : isVi
-                                                      ? 'Liên kết không hợp lệ'
-                                                      : 'Invalid link'}
-                                      </span>
-                                    )}
-                                    {isLayer1Applicable && (
-                                      <span
-                                        data-testid={`sandbox-layer1-badge-${r.index}`}
-                                        className={`px-2 py-0.5 rounded text-[10px] font-medium ${
-                                          hasL1Issue
-                                            ? 'bg-violet-600 text-white'
-                                            : 'bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                                        }`}
+                                                      ? 'Bản lưu trữ web'
+                                                      : 'Web archive copy'
+                                                    : urlStatus === 'dead_link'
+                                                      ? isVi
+                                                        ? 'Liên kết không truy cập được'
+                                                        : 'Link unreachable'
+                                                      : isVi
+                                                        ? 'Liên kết không hợp lệ'
+                                                        : 'Invalid link'}
+                                        </span>
+                                      )}
+                                      {isLayer1Applicable && (
+                                        <span
+                                          data-testid={`sandbox-layer1-badge-${r.index}`}
+                                          className={`px-2 py-0.5 rounded text-[10px] font-medium ${
+                                            hasL1Issue
+                                              ? 'bg-violet-600 text-white'
+                                              : 'bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                                          }`}
+                                        >
+                                          {isVi ? 'Liên kết' : 'Link'}: {mappingDisplay.label}
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    {!isInvalid && rulesList.length > 0 && (
+                                      <button
+                                        type="button"
+                                        data-testid={`sandbox-tech-toggle-${r.index}`}
+                                        aria-expanded={isTechExpanded}
+                                        onClick={() => toggleTechCard(cardKey)}
+                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono text-[11px] text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                                       >
-                                        {isVi ? 'Liên kết' : 'Link'}: {mappingDisplay.label}
-                                      </span>
+                                        <span>
+                                          {isVi ? 'Chi tiết kỹ thuật' : 'Technical details'}
+                                        </span>
+                                        <ChevronDown
+                                          className={`h-3 w-3 transition-transform duration-200 ${
+                                            isTechExpanded ? 'rotate-180' : ''
+                                          }`}
+                                          aria-hidden="true"
+                                        />
+                                      </button>
                                     )}
                                   </div>
 
-                                  {!isInvalid && rulesList.length > 0 && (
-                                    <button
-                                      type="button"
-                                      data-testid={`sandbox-tech-toggle-${r.index}`}
-                                      aria-expanded={isTechExpanded}
-                                      onClick={() => toggleTechCard(cardKey)}
-                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono text-[11px] text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                                  <p className="font-mono text-[11px] text-slate-800 dark:text-slate-200 break-words [overflow-wrap:anywhere]">
+                                    {r.citation_raw}
+                                  </p>
+
+                                  {/* Inline Field-Level Diff Pills ([SANDBOX-09]) */}
+                                  {diffPills.length > 0 && (
+                                    <div
+                                      data-testid={`sandbox-diff-pills-${r.index}`}
+                                      className="flex flex-wrap items-center gap-1.5"
                                     >
-                                      <span>
-                                        {isVi ? 'Chi tiết kỹ thuật' : 'Technical details'}
-                                      </span>
-                                      <ChevronDown
-                                        className={`h-3 w-3 transition-transform duration-200 ${
-                                          isTechExpanded ? 'rotate-180' : ''
-                                        }`}
-                                        aria-hidden="true"
-                                      />
-                                    </button>
+                                      {diffPills.map((pill) => (
+                                        <span
+                                          key={pill}
+                                          className="inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[10.5px] font-semibold bg-amber-100/90 text-amber-900 border border-amber-300/90 dark:bg-amber-950/70 dark:text-amber-200 dark:border-amber-800"
+                                        >
+                                          {pill}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+
+                                  {showObservedMeta && (
+                                    <div
+                                      data-testid={`sandbox-observed-meta-${r.index}`}
+                                      className={`px-2.5 py-1.5 rounded-lg border font-mono text-[11px] space-y-0.5 ${
+                                        isUrlMismatch
+                                          ? 'bg-amber-100/70 dark:bg-amber-950/50 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+                                          : 'bg-white/80 dark:bg-slate-900/70 border-sky-200/80 dark:border-sky-800/70 text-slate-700 dark:text-slate-200'
+                                      }`}
+                                    >
+                                      {isUrlMismatch && observedWeb?.title ? (
+                                        <div className="font-semibold">
+                                          {isVi
+                                            ? `Tiêu đề trang đích thực tế: "${observedWeb.title}"`
+                                            : `Observed web page title: "${observedWeb.title}"`}
+                                        </div>
+                                      ) : !isHalluc && (observedWeb?.title || primarySource?.title) ? (
+                                        <div className="font-semibold">
+                                          {observedWeb?.title
+                                            ? isVi
+                                              ? 'Thông tin trên trang web: '
+                                              : 'Found on web page: '
+                                            : isVi
+                                              ? 'Thông tin bài báo gốc: '
+                                              : 'Official source found: '}
+                                          {observedWeb?.title || primarySource?.title}
+                                        </div>
+                                      ) : null}
+                                      {!isHalluc && (
+                                        <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                                          {[
+                                            (observedWeb?.authors?.length
+                                              ? observedWeb.authors.join(', ')
+                                              : primarySource?.authors?.join(', ')) || null,
+                                            observedWeb?.year || primarySource?.year || null,
+                                            normalizedVenue,
+                                            primarySource?.source
+                                              ? getSourceDisplayName(primarySource.source, lang, {
+                                                  triggered_rules: r.triggered_rules,
+                                                  external_ids: primarySource.external_ids,
+                                                  venue: primarySource.venue,
+                                                  title: primarySource.title,
+                                                })
+                                              : observedWeb
+                                                ? getSourceDisplayName(
+                                                    observedWeb.isArchived
+                                                      ? 'wayback_html_meta'
+                                                      : 'web_html_meta',
+                                                    lang,
+                                                  )
+                                                : null,
+                                          ]
+                                            .filter(Boolean)
+                                            .join(' · ')}
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  {/* Claim vs. Abstract Stance & Best Evidence Strip ([SANDBOX-08]) */}
+                                  {(stanceDisplay || bestEvidenceSentence) && (
+                                    <div
+                                      data-testid={`sandbox-stance-evidence-${r.index}`}
+                                      className="px-2.5 py-2 rounded-lg border border-slate-200/90 dark:border-slate-700/90 bg-white/80 dark:bg-slate-900/70 space-y-1"
+                                    >
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <span className="text-[10px] font-mono font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                                          {isVi ? 'Đối chiếu nhận định' : 'Claim vs. Abstract'}
+                                        </span>
+                                        {stanceDisplay && (
+                                          <span
+                                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${stanceDisplay.className}`}
+                                          >
+                                            {stanceDisplay.label}
+                                          </span>
+                                        )}
+                                      </div>
+                                      {bestEvidenceSentence && (
+                                        <p className="text-[11px] italic text-slate-700 dark:text-slate-200 leading-relaxed">
+                                          “{bestEvidenceSentence}”
+                                        </p>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  <p className="text-[11px] text-slate-600 dark:text-slate-300 break-words [overflow-wrap:anywhere] leading-relaxed">
+                                    {explanationText}
+                                    {isLayer1Applicable && localizedMappingNote
+                                      ? ` · ${localizedMappingNote}`
+                                      : ''}
+                                  </p>
+
+                                  {/* Scholarly Action Row: Clickable DOI/Source + Copy Fixed APA + Copy BibTeX ([SANDBOX-09/12]) */}
+                                  {(externalSourceLink || fixedApaText || cardBibtexText) && (
+                                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                                      {externalSourceLink && (
+                                        <a
+                                          href={externalSourceLink.href}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          data-testid={`sandbox-source-link-${r.index}`}
+                                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white/90 dark:bg-slate-900 text-[10.5px] font-mono font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                                        >
+                                          <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                          <span className="max-w-[200px] truncate">
+                                            {externalSourceLink.label}
+                                          </span>
+                                        </a>
+                                      )}
+                                      {fixedApaText && (
+                                        <button
+                                          type="button"
+                                          data-testid={`sandbox-copy-apa-${r.index}`}
+                                          onClick={() =>
+                                            void handleCopyCardCitation(cardKey, 'apa', fixedApaText)
+                                          }
+                                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white/90 dark:bg-slate-900 text-[10.5px] font-mono font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                                        >
+                                          {copiedCardKeys[cardKey] === 'apa' ? (
+                                            <Check
+                                              className="h-3 w-3 text-emerald-600 dark:text-emerald-300 shrink-0"
+                                              aria-hidden="true"
+                                            />
+                                          ) : (
+                                            <Copy className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                          )}
+                                          <span>
+                                            {copiedCardKeys[cardKey] === 'apa'
+                                              ? isVi
+                                                ? 'Đã chép APA!'
+                                                : 'Copied APA!'
+                                              : isVi
+                                                ? 'Chép APA chuẩn'
+                                                : 'Copy Fixed APA'}
+                                          </span>
+                                        </button>
+                                      )}
+                                      {cardBibtexText && (
+                                        <button
+                                          type="button"
+                                          data-testid={`sandbox-copy-card-bibtex-${r.index}`}
+                                          onClick={() =>
+                                            void handleCopyCardCitation(
+                                              cardKey,
+                                              'bibtex',
+                                              cardBibtexText,
+                                            )
+                                          }
+                                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white/90 dark:bg-slate-900 text-[10.5px] font-mono font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                                        >
+                                          {copiedCardKeys[cardKey] === 'bibtex' ? (
+                                            <Check
+                                              className="h-3 w-3 text-emerald-600 dark:text-emerald-300 shrink-0"
+                                              aria-hidden="true"
+                                            />
+                                          ) : (
+                                            <Copy className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                          )}
+                                          <span>
+                                            {copiedCardKeys[cardKey] === 'bibtex'
+                                              ? isVi
+                                                ? 'Đã chép BibTeX!'
+                                                : 'Copied BibTeX!'
+                                              : isVi
+                                                ? 'Chép BibTeX'
+                                                : 'Copy BibTeX'}
+                                          </span>
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  {!isInvalid && isTechExpanded && rulesList.length > 0 && (
+                                    <div
+                                      data-testid={`sandbox-tech-panel-${r.index}`}
+                                      className="mt-1.5 pt-2 border-t border-slate-200/80 dark:border-slate-800 space-y-1.5 text-[11px]"
+                                    >
+                                      <div className="font-semibold text-[10.5px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                        {isVi ? 'Chi tiết các bước đối chiếu' : 'Verification Checks Applied'}
+                                      </div>
+                                      <ul className="space-y-1">
+                                        {Array.from(
+                                          new Set(
+                                            rulesList
+                                              .map((rule) => getRuleDisplayName(rule, lang))
+                                              .filter(Boolean),
+                                          ),
+                                        ).map((ruleLabel) => (
+                                          <li
+                                            key={ruleLabel}
+                                            className="flex items-start gap-2 text-slate-600 dark:text-slate-300 leading-relaxed"
+                                          >
+                                            <span
+                                              aria-hidden="true"
+                                              className="mt-1.5 h-1.5 w-1.5 rounded-full bg-indigo-500/80 dark:bg-indigo-400/80 shrink-0"
+                                            />
+                                            <span>{ruleLabel}</span>
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    </div>
                                   )}
                                 </div>
+                              );
+                            })}
+                          </div>
 
-                                <p className="font-mono text-[11px] text-slate-800 dark:text-slate-200 break-words [overflow-wrap:anywhere]">
-                                  {r.citation_raw}
-                                </p>
-
-                                {!isInvalid && (observedWeb || primarySource) && (
-                                  <div
-                                    data-testid={`sandbox-observed-meta-${r.index}`}
-                                    className={`px-2.5 py-1.5 rounded-lg border font-mono text-[11px] space-y-0.5 ${
-                                      isUrlMismatch
-                                        ? 'bg-amber-100/70 dark:bg-amber-950/50 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200'
-                                        : 'bg-white/80 dark:bg-slate-900/70 border-sky-200/80 dark:border-sky-800/70 text-slate-700 dark:text-slate-200'
-                                    }`}
-                                  >
-                                    {isUrlMismatch && observedWeb?.title ? (
-                                      <div className="font-semibold">
-                                        {isVi
-                                          ? `Tiêu đề trang đích thực tế: "${observedWeb.title}"`
-                                          : `Observed web page title: "${observedWeb.title}"`}
-                                      </div>
-                                    ) : observedWeb?.title || primarySource?.title ? (
-                                      <div className="font-semibold">
-                                        {observedWeb?.title
-                                          ? isVi
-                                            ? 'Thông tin trên trang web: '
-                                            : 'Found on web page: '
-                                          : isVi
-                                            ? 'Thông tin bài báo gốc: '
-                                            : 'Official source found: '}
-                                        {observedWeb?.title || primarySource?.title}
-                                      </div>
-                                    ) : null}
-                                    <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                                      {[
-                                        (observedWeb?.authors?.length
-                                          ? observedWeb.authors.join(', ')
-                                          : primarySource?.authors?.join(', ')) || null,
-                                        observedWeb?.year || primarySource?.year || null,
-                                        observedWeb?.venue || primarySource?.venue || null,
-                                        primarySource?.source
-                                          ? getSourceDisplayName(primarySource.source, lang, {
-                                              triggered_rules: r.triggered_rules,
-                                              external_ids: primarySource.external_ids,
-                                              venue: primarySource.venue,
-                                              title: primarySource.title,
-                                            })
-                                          : observedWeb
-                                            ? getSourceDisplayName(
-                                                observedWeb.isArchived
-                                                  ? 'wayback_html_meta'
-                                                  : 'web_html_meta',
-                                                lang,
-                                              )
-                                            : null,
-                                      ]
-                                        .filter(Boolean)
-                                        .join(' · ')}
-                                    </div>
-                                  </div>
-                                )}
-
-                                <p className="text-[11px] text-slate-600 dark:text-slate-300 break-words [overflow-wrap:anywhere] leading-relaxed">
-                                  {explanationText}
-                                  {isLayer1Applicable && r.mapping_note
-                                    ? ` · ${r.mapping_note}`
-                                    : ''}
-                                </p>
-
-                                {!isInvalid && isTechExpanded && rulesList.length > 0 && (
-                                  <div
-                                    data-testid={`sandbox-tech-panel-${r.index}`}
-                                    className="mt-1.5 pt-2 border-t border-slate-200/80 dark:border-slate-800 space-y-1.5 text-[11px]"
-                                  >
-                                    <div className="font-semibold text-[10.5px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                                      {isVi ? 'Chi tiết các bước đối chiếu' : 'Verification Checks Applied'}
-                                    </div>
-                                    <ul className="space-y-1">
-                                      {Array.from(
-                                        new Set(
-                                          rulesList
-                                            .map((rule) => getRuleDisplayName(rule, lang))
-                                            .filter(Boolean),
-                                        ),
-                                      ).map((ruleLabel) => (
-                                        <li
-                                          key={ruleLabel}
-                                          className="flex items-start gap-2 text-slate-600 dark:text-slate-300 leading-relaxed"
-                                        >
-                                          <span
-                                            aria-hidden="true"
-                                            className="mt-1.5 h-1.5 w-1.5 rounded-full bg-indigo-500/80 dark:bg-indigo-400/80 shrink-0"
-                                          />
-                                          <span>{ruleLabel}</span>
-                                        </li>
-                                      ))}
-                                    </ul>
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })}
+                          {resultsList.length > 5 && (
+                            <div
+                              data-testid="sandbox-results-scroll-hint"
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-white via-white/85 to-transparent dark:from-slate-900 dark:via-slate-900/85 flex items-end justify-center pb-1.5"
+                            >
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-100/95 dark:bg-slate-800/95 border border-slate-200 dark:border-slate-700 font-mono text-[10px] text-slate-600 dark:text-slate-300 shadow-sm">
+                                <ChevronDown className="h-3 w-3" />
+                                <span>
+                                  {isVi
+                                    ? `Cuộn để xem đủ ${resultsList.length} kết quả`
+                                    : `Scroll to see all ${resultsList.length} results`}
+                                </span>
+                              </span>
+                            </div>
+                          )}
                         </div>
 
                         <DecisionSupportBanner variant="compact" lang={lang} />
