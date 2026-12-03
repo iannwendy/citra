@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Link,
   Navigate,
@@ -55,6 +55,8 @@ const ACCEPTED_MIME = {
   'application/x-research-info-systems': ['.ris'],
 };
 
+type FileValidationIssue = 'empty' | 'oversized' | null;
+
 function formatUploadFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) {
@@ -80,9 +82,20 @@ function formatFriendlyDocumentType(
   return lang === 'vi' ? 'Tài liệu PDF (.pdf)' : 'PDF Document (.pdf)';
 }
 
+function persistEssayFilename(essayId: number, filename: string): void {
+  if (typeof window === 'undefined' || !filename) return;
+  try {
+    sessionStorage.setItem(`citra_essay_filename_${essayId}`, filename);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function UploadPage() {
   const { t, i18n } = useTranslation();
   const isMountedRef = useRef(true);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const dragDepthRef = useRef(0);
   const {
     activeSingleCheck,
     isSingleCheckInFlight,
@@ -91,7 +104,7 @@ export function UploadPage() {
     registerUploadPageMount,
   } = useVerificationProgress();
   const toast = useToast();
-  const { isUser, isAdmin, planTier, isBasic, quota, canBatchUpload } =
+  const { isUser, isAdmin, planTier, isBasic, isUltra, quota, canBatchUpload } =
     useRole();
   const [dragActive, setDragActive] = useState(false);
   const [file, setFile] = useState<File | null>(null);
@@ -120,8 +133,10 @@ export function UploadPage() {
 
   const lang = resolveAcademicLang(i18n.resolvedLanguage || i18n.language);
   const quotaView = getQuotaView(quota, lang, { isAdmin });
-  const sizeUnlimited = isUnlimitedValue(quota.max_file_size_mb);
+  const sizeUnlimited = isAdmin || isUnlimitedValue(quota.max_file_size_mb);
   const pagesUnlimited = isAdmin || isUnlimitedValue(quota.max_pages_per_pdf);
+  const maxBytes = quota.max_file_size_mb * 1024 * 1024;
+
   const fileAndPageLimitSummary =
     sizeUnlimited && pagesUnlimited
       ? lang === 'vi'
@@ -139,6 +154,66 @@ export function UploadPage() {
             ? `Tối đa ${quotaView.fileSize} · ${quotaView.pages} trang`
             : `Up to ${quotaView.fileSize} · ${quotaView.pages} pages`;
 
+  const getEmptyFileError = useCallback(
+    () =>
+      lang === 'vi'
+        ? 'Tệp tài liệu rỗng (0 byte). Vui lòng chọn một tệp hợp lệ.'
+        : 'The selected document file is empty (0 bytes). Please choose a valid file.',
+    [lang],
+  );
+
+  // Plan-accurate file size error copy ([UPLOAD-02]: NEVER suggest upgrading to Ultra for Ultra users!)
+  const getOversizedFileError = useCallback(
+    (bytes: number) => {
+      const sizeStr = formatUploadFileSize(bytes);
+      if (isUltra || planTier === 'ultra') {
+        return lang === 'vi'
+          ? `Tệp (${sizeStr}) vượt quá dung lượng tối đa (${quota.max_file_size_mb} MB trên gói Ultra). Vui lòng nén hoặc chia nhỏ tài liệu rồi thử lại.`
+          : `File (${sizeStr}) exceeds maximum file size (${quota.max_file_size_mb} MB on Ultra). Please compress or split the document and try again.`;
+      }
+      if (planTier === 'pro') {
+        return lang === 'vi'
+          ? `Tệp (${sizeStr}) vượt quá giới hạn dung lượng gói PRO (${quota.max_file_size_mb} MB). Nâng cấp lên gói Ultra (100 MB) để tải tài liệu lớn hơn.`
+          : `File (${sizeStr}) exceeds the PRO plan size limit (${quota.max_file_size_mb} MB). Upgrade to Ultra (100 MB) for larger documents.`;
+      }
+      return lang === 'vi'
+        ? `Tệp (${sizeStr}) vượt quá giới hạn dung lượng gói ${planTier.toUpperCase()} (${quota.max_file_size_mb} MB). Vui lòng nâng cấp lên gói Pro (25 MB) hoặc Ultra (100 MB).`
+        : `File (${sizeStr}) exceeds the ${planTier.toUpperCase()} plan size limit (${quota.max_file_size_mb} MB). Upgrade to Pro (25 MB) or Ultra (100 MB).`;
+    },
+    [isUltra, lang, planTier, quota.max_file_size_mb],
+  );
+
+  const fileValidationIssue: FileValidationIssue = useMemo(() => {
+    if (!file) return null;
+    if (file.size <= 0) return 'empty';
+    if (!sizeUnlimited && file.size > maxBytes) return 'oversized';
+    return null;
+  }, [file, maxBytes, sizeUnlimited]);
+
+  const selectValidatedFile = useCallback(
+    (picked: File) => {
+      const dotIdx = picked.name.lastIndexOf('.');
+      const ext =
+        dotIdx >= 0 ? picked.name.substring(dotIdx).toLowerCase() : '';
+      if (!ACCEPTED_EXTENSIONS.includes(ext)) {
+        setFile(null);
+        setError(t('upload.onlyPdfSupported'));
+        return;
+      }
+      setFile(picked);
+      if (picked.size <= 0) {
+        setError(getEmptyFileError());
+        return;
+      }
+      if (!sizeUnlimited && picked.size > maxBytes) {
+        setError(getOversizedFileError(picked.size));
+        return;
+      }
+      setError(null);
+    },
+    [getEmptyFileError, getOversizedFileError, maxBytes, sizeUnlimited, t],
+  );
+
   useEffect(() => {
     isMountedRef.current = true;
     const unregister = registerUploadPageMount();
@@ -154,6 +229,18 @@ export function UploadPage() {
       .then((list) => setEnrolledClasses(list))
       .catch(() => setEnrolledClasses([]));
   }, []);
+
+  // Accept file handed off from Dashboard drag-over overlay / empty-state drop (#62)
+  useEffect(() => {
+    const state = location.state as { droppedFile?: unknown } | null;
+    if (state?.droppedFile instanceof File) {
+      selectValidatedFile(state.droppedFile);
+      navigate(`${location.pathname}${location.search}`, {
+        replace: true,
+        state: null,
+      });
+    }
+  }, [location.pathname, location.search, location.state, navigate, selectValidatedFile]);
 
   const handleJoinClass = async () => {
     const code = joinCodeInput.trim().toUpperCase();
@@ -188,100 +275,108 @@ export function UploadPage() {
     }
   };
 
+  // Drag-depth tracking eliminates child-element dragleave flicker ([UPLOAD-06])
   const handleDrag = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (e.type === 'dragenter' || e.type === 'dragover') setDragActive(true);
-    else if (e.type === 'dragleave') setDragActive(false);
+    if (e.type === 'dragenter') {
+      dragDepthRef.current += 1;
+      setDragActive(true);
+    } else if (e.type === 'dragover') {
+      setDragActive(true);
+    } else if (e.type === 'dragleave') {
+      dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+      if (dragDepthRef.current === 0) {
+        setDragActive(false);
+      }
+    }
   }, []);
 
   const handleDrop = useCallback(
     (e: React.DragEvent) => {
       e.preventDefault();
       e.stopPropagation();
+      dragDepthRef.current = 0;
       setDragActive(false);
       if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-        const droppedFile = e.dataTransfer.files[0];
-        const dotIdx = droppedFile.name.lastIndexOf('.');
-        const ext =
-          dotIdx >= 0 ? droppedFile.name.substring(dotIdx).toLowerCase() : '';
-        if (!ACCEPTED_EXTENSIONS.includes(ext)) {
-          setError(t('upload.onlyPdfSupported'));
-          return;
-        }
-        setError(null);
-        setFile(droppedFile);
+        selectValidatedFile(e.dataTransfer.files[0]);
       }
     },
-    [t],
+    [selectValidatedFile],
   );
 
+  // [UPLOAD-01]: Reset native input value immediately on selection so re-selecting same file works
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      const picked = e.target.files[0];
-      const dotIdx = picked.name.lastIndexOf('.');
-      const ext =
-        dotIdx >= 0 ? picked.name.substring(dotIdx).toLowerCase() : '';
-      if (!ACCEPTED_EXTENSIONS.includes(ext)) {
-        setError(t('upload.onlyPdfSupported'));
-        return;
-      }
-      setError(null);
-      setFile(picked);
+    const picked = e.target.files?.[0];
+    e.target.value = '';
+    if (picked) {
+      selectValidatedFile(picked);
     }
+  };
+
+  const handleClearSelectedFile = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+    setFile(null);
+    setError(null);
   };
 
   const handleUpload = async () => {
     if (!file) return;
 
-    // Client-side monthly upload quota pre-check
-    if (!quotaView.uploadsUnlimited && quota.monthly_uploads_remaining <= 0) {
-      const msg =
-        lang === 'vi'
-          ? `Bạn đã sử dụng hết hạn mức ${quota.monthly_uploads_limit} lượt kiểm tra/tháng của gói ${planTier.toUpperCase()}. Vui lòng nâng cấp lên gói Pro (50 bài/tháng) hoặc Ultra (1.000 bài/tháng).`
-          : `You have reached the monthly limit of ${quota.monthly_uploads_limit} checks on the ${planTier.toUpperCase()} plan. Upgrade to Pro (50 checks/mo) or Ultra (1,000 checks/mo).`;
-      setError(msg);
-      setUpgradeReason({
-        title:
-          lang === 'vi'
-            ? 'Đã hết lượt kiểm tra trong tháng'
-            : 'Monthly Check Limit Reached',
-        description: msg,
-        feature:
-          lang === 'vi'
-            ? '50–1.000 lượt kiểm tra mỗi tháng'
-            : '50–1,000 Monthly Checks',
-      });
-      setUpgradeModalOpen(true);
+    // Client-side empty-file pre-check
+    if (file.size <= 0) {
+      setError(getEmptyFileError());
       return;
     }
 
-    // Client-side empty-file & file size pre-check against current plan quota
-    if (file.size <= 0) {
-      setError(
-        lang === 'vi'
-          ? 'Tệp tài liệu rỗng (0 byte). Vui lòng chọn một tệp hợp lệ.'
-          : 'The selected document file is empty (0 bytes). Please choose a valid file.',
-      );
+    // Client-side file size pre-check against current plan quota
+    if (!sizeUnlimited && file.size > maxBytes) {
+      const msg = getOversizedFileError(file.size);
+      setError(msg);
+      // [UPLOAD-02]: Only open UpgradeModal when a higher plan tier exists (never for Ultra!)
+      if (!isUltra && planTier !== 'ultra') {
+        setUpgradeReason({
+          title:
+            lang === 'vi'
+              ? `Tài liệu vượt quá dung lượng gói ${planTier.toUpperCase()} (${quota.max_file_size_mb} MB)`
+              : 'File Exceeds Plan Size Limit',
+          description: msg,
+          feature:
+            lang === 'vi' ? 'Tải tệp lớn đến 100 MB' : 'Files Up to 100 MB',
+        });
+        setUpgradeModalOpen(true);
+      }
       return;
     }
-    const maxBytes = quota.max_file_size_mb * 1024 * 1024;
-    if (!sizeUnlimited && file.size > maxBytes) {
+
+    // Client-side monthly upload quota pre-check
+    if (!quotaView.uploadsUnlimited && quota.monthly_uploads_remaining <= 0) {
       const msg =
-        lang === 'vi'
-          ? `Tệp vượt quá giới hạn dung lượng gói ${planTier.toUpperCase()} (${quota.max_file_size_mb} MB). Vui lòng nâng cấp lên gói Pro (25 MB) hoặc Ultra (100 MB).`
-          : `File exceeds the ${planTier.toUpperCase()} plan size limit (${quota.max_file_size_mb} MB). Upgrade to Pro (25 MB) or Ultra (100 MB).`;
+        isUltra || planTier === 'ultra'
+          ? lang === 'vi'
+            ? `Bạn đã sử dụng hết hạn mức ${quota.monthly_uploads_limit} lượt kiểm tra/tháng của gói Ultra trong chu kỳ này.`
+            : `You have reached the monthly limit of ${quota.monthly_uploads_limit} checks on the Ultra plan for this billing cycle.`
+          : lang === 'vi'
+            ? `Bạn đã sử dụng hết hạn mức ${quota.monthly_uploads_limit} lượt kiểm tra/tháng của gói ${planTier.toUpperCase()}. Vui lòng nâng cấp lên gói Pro (50 bài/tháng) hoặc Ultra (1.000 bài/tháng).`
+            : `You have reached the monthly limit of ${quota.monthly_uploads_limit} checks on the ${planTier.toUpperCase()} plan. Upgrade to Pro (50 checks/mo) or Ultra (1,000 checks/mo).`;
       setError(msg);
-      setUpgradeReason({
-        title:
-          lang === 'vi'
-            ? `Tài liệu vượt quá dung lượng gói ${planTier.toUpperCase()} (${quota.max_file_size_mb} MB)`
-            : 'File Exceeds Plan Size Limit',
-        description: msg,
-        feature:
-          lang === 'vi' ? 'Tải tệp lớn đến 100 MB' : 'Files Up to 100 MB',
-      });
-      setUpgradeModalOpen(true);
+      if (!isUltra && planTier !== 'ultra') {
+        setUpgradeReason({
+          title:
+            lang === 'vi'
+              ? 'Đã hết lượt kiểm tra trong tháng'
+              : 'Monthly Check Limit Reached',
+          description: msg,
+          feature:
+            lang === 'vi'
+              ? '50–1.000 lượt kiểm tra mỗi tháng'
+              : '50–1,000 Monthly Checks',
+        });
+        setUpgradeModalOpen(true);
+      }
       return;
     }
 
@@ -289,6 +384,7 @@ export function UploadPage() {
     setError(null);
     try {
       const response = await startSingleUpload(file, selectedClassId);
+      persistEssayFilename(response.essay_id, file.name);
       if (isMountedRef.current) {
         navigate(`/verification/processing/${response.essay_id}`);
       }
@@ -299,11 +395,13 @@ export function UploadPage() {
       setError(friendlyErr);
       setUploading(false);
       if (
-        rawErrMsg.includes('402') ||
-        rawErrMsg.includes('413') ||
-        rawErrMsg.toLowerCase().includes('quota') ||
-        rawErrMsg.toLowerCase().includes('limit') ||
-        rawErrMsg.toLowerCase().includes('upgrade')
+        !isUltra &&
+        planTier !== 'ultra' &&
+        (rawErrMsg.includes('402') ||
+          rawErrMsg.includes('413') ||
+          rawErrMsg.toLowerCase().includes('quota') ||
+          rawErrMsg.toLowerCase().includes('limit') ||
+          rawErrMsg.toLowerCase().includes('upgrade'))
       ) {
         setUpgradeReason({
           title:
@@ -343,6 +441,9 @@ export function UploadPage() {
     activeSingleCheck?.status === 'uploading' &&
     activeSingleCheck.essayId == null;
   const effectiveUploading = uploading || isUploadingInBackground;
+  const isBlockedWithoutUpgrade =
+    fileValidationIssue === 'empty' ||
+    (fileValidationIssue === 'oversized' && (isUltra || planTier === 'ultra'));
 
   return (
     <div className="citra-cq-page-narrow w-full max-w-4xl mx-auto space-y-6 pb-8 transition-[max-width] duration-300">
@@ -350,9 +451,9 @@ export function UploadPage() {
       {isUploadingInBackground && activeSingleCheck && (
         <div
           data-testid="uploading-in-background-banner"
-          className="rounded-2xl border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/85 dark:bg-indigo-950/45 p-4 flex items-center gap-3 text-xs text-indigo-900 dark:text-indigo-200 shadow-sm"
+          className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/70 p-4 flex items-center gap-3 text-xs text-slate-900 dark:text-slate-200 shadow-sm"
         >
-          <Loader2 className="h-5 w-5 text-indigo-600 dark:text-indigo-400 animate-spin shrink-0" />
+          <Loader2 className="h-5 w-5 text-slate-700 dark:text-slate-300 animate-spin shrink-0" />
           <div className="min-w-0 flex-1">
             <p className="font-semibold truncate">
               {t('upload.uploadingInBackground', {
@@ -369,13 +470,13 @@ export function UploadPage() {
         activeSingleCheck?.essayId != null && (
           <div
             data-testid="active-single-check-banner"
-            className="rounded-2xl border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/85 dark:bg-indigo-950/45 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-indigo-900 dark:text-indigo-200 shadow-sm"
+            className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-900 dark:text-slate-200 shadow-sm"
           >
             <div className="flex items-start gap-3 min-w-0">
-              <Loader2 className="h-5 w-5 text-indigo-600 dark:text-indigo-400 animate-spin shrink-0 mt-0.5" />
+              <Loader2 className="h-5 w-5 text-slate-700 dark:text-slate-300 animate-spin shrink-0 mt-0.5" />
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <p className="font-bold font-display text-sm">
+                  <p className="font-sans font-semibold text-sm">
                     {t('upload.activeBackgroundTitle')}
                   </p>
                   <Badge variant="secondary" className="font-mono text-[10px]">
@@ -395,7 +496,7 @@ export function UploadPage() {
                     </Badge>
                   )}
                 </div>
-                <p className="mt-0.5 text-indigo-800/90 dark:text-indigo-300/90 break-words [overflow-wrap:anywhere]">
+                <p className="mt-0.5 text-slate-600 dark:text-slate-300 break-words [overflow-wrap:anywhere]">
                   {t('upload.activeBackgroundDesc', {
                     filename: activeSingleCheck.filename,
                   })}
@@ -406,7 +507,7 @@ export function UploadPage() {
             <Button
               asChild
               size="sm"
-              className="h-9 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold shrink-0 w-full sm:w-auto"
+              className="h-9 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground font-semibold shrink-0 w-full sm:w-auto"
             >
               <Link
                 to={`/verification/processing/${activeSingleCheck.essayId}`}
@@ -434,13 +535,13 @@ export function UploadPage() {
           >
             <div className="flex items-start gap-3 min-w-0">
               {activeSingleCheck.status === 'completed' ? (
-                <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                <CheckCircle2 className="h-5 w-5 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
               ) : (
                 <AlertCircle className="h-5 w-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
               )}
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <p className="font-bold font-display text-sm break-words [overflow-wrap:anywhere]">
+                  <p className="font-sans font-semibold text-sm break-words [overflow-wrap:anywhere]">
                     {activeSingleCheck.status === 'completed'
                       ? t('upload.recentCompletedTitle', {
                           filename: activeSingleCheck.filename,
@@ -478,7 +579,7 @@ export function UploadPage() {
                   size="sm"
                   className={`h-9 rounded-xl font-semibold flex-1 sm:flex-initial ${
                     activeSingleCheck.status === 'completed'
-                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                      ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
                       : 'bg-red-600 hover:bg-red-700 text-white'
                   }`}
                 >
@@ -509,7 +610,7 @@ export function UploadPage() {
                 type="button"
                 aria-label={t('upload.dismissNotice')}
                 onClick={() => acknowledgeSingleCheck()}
-                className="p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors shrink-0 cursor-pointer"
+                className="p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -520,13 +621,13 @@ export function UploadPage() {
       {/* Page Header Banner */}
       <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1.5 min-w-0">
-          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
+          <h1 className="font-solva-serif text-2xl sm:text-3xl font-light tracking-tight text-slate-900 dark:text-slate-100">
             {t('upload.title')}
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400">
             {lang === 'vi'
-              ? 'Tải lên bài viết PDF hoặc Word (.docx) để kiểm tra trích dẫn và tài liệu tham khảo.'
-              : 'Upload your PDF or Word (.docx) document to check citations and references.'}
+              ? 'Tải lên bài viết PDF, Word (.docx) hoặc tệp danh mục (.bib, .ris) để kiểm tra trích dẫn.'
+              : 'Upload your PDF, Word (.docx), or reference file (.bib, .ris) to check citations and references.'}
           </p>
         </div>
 
@@ -538,7 +639,7 @@ export function UploadPage() {
             className="h-10 rounded-xl font-medium whitespace-nowrap"
           >
             <Link to="/sandbox" data-testid="upload-open-sandbox-link">
-              <Sparkles className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+              <Sparkles className="h-4 w-4 text-slate-700 dark:text-slate-300" />
               <span>{t('nav.liveSandbox')}</span>
             </Link>
           </Button>
@@ -550,7 +651,7 @@ export function UploadPage() {
               className="h-10 rounded-xl font-medium whitespace-nowrap"
             >
               <Link to="/batch-upload" data-testid="batch-check-link">
-                <Layers className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                <Layers className="h-4 w-4 text-slate-700 dark:text-slate-300" />
                 <span>{t('nav.batchCheck')}</span>
               </Link>
             </Button>
@@ -560,7 +661,7 @@ export function UploadPage() {
 
       {/* Subscription Plan Quota & Limits Strip (mobile-safe without dangling dot) */}
       <div
-        className="rounded-2xl bg-gradient-to-r from-slate-50 via-white to-indigo-50/40 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/30 border border-slate-200/90 dark:border-slate-800 px-4 py-3.5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        className="rounded-2xl bg-gradient-to-r from-slate-50 via-white to-slate-50/70 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900 border border-slate-200/90 dark:border-slate-800 px-4 py-3.5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         data-testid="upload-quota-banner"
       >
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs">
@@ -569,7 +670,7 @@ export function UploadPage() {
               planTier === 'ultra'
                 ? 'bg-violet-600 text-white font-mono uppercase'
                 : planTier === 'pro'
-                  ? 'bg-indigo-600 text-white font-mono uppercase'
+                  ? 'bg-primary text-primary-foreground font-mono uppercase'
                   : 'bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-mono uppercase'
             }`}
           >
@@ -606,7 +707,7 @@ export function UploadPage() {
               });
               setUpgradeModalOpen(true);
             }}
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors shrink-0 cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-semibold transition-colors shrink-0 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <Sparkles className="h-3.5 w-3.5" />
             <span>
@@ -622,7 +723,7 @@ export function UploadPage() {
       <Card className="p-0 overflow-hidden rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm">
         {/* Clean Card Header Bar */}
         <div className="px-4 sm:px-6 py-3.5 bg-slate-50/80 dark:bg-slate-900/90 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
-          <h2 className="font-display text-sm font-bold text-slate-800 dark:text-slate-200">
+          <h2 className="font-sans text-sm font-semibold text-slate-800 dark:text-slate-200">
             {lang === 'vi'
               ? 'Tải lên tài liệu cần kiểm tra'
               : 'Upload Document to Check'}
@@ -630,7 +731,7 @@ export function UploadPage() {
           <div className="flex flex-wrap items-center gap-2">
             <Badge
               variant="outline"
-              className="font-mono text-[10px] whitespace-nowrap shrink-0 bg-indigo-50/80 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800"
+              className="font-mono text-[10px] whitespace-nowrap shrink-0 bg-slate-100/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700"
             >
               PDF · DOCX · BIB · RIS
             </Badge>
@@ -654,7 +755,7 @@ export function UploadPage() {
           {(enrolledClasses.length > 0 || isUser) && (
             <div className="mb-5 p-3.5 rounded-2xl bg-slate-50/90 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="p-2 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 shrink-0">
+                <div className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 shrink-0">
                   <GraduationCap className="h-4 w-4" />
                 </div>
                 <div className="min-w-0">
@@ -684,7 +785,7 @@ export function UploadPage() {
                         e.target.value ? Number(e.target.value) : null,
                       )
                     }
-                    className="h-9 px-3 rounded-xl text-xs font-mono w-full sm:w-auto max-w-full truncate bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200"
+                    className="h-9 px-3 rounded-xl text-xs font-mono w-full sm:w-auto max-w-full truncate bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <option value="">
                       {lang === 'vi'
@@ -709,7 +810,8 @@ export function UploadPage() {
                         {lang === 'vi' ? 'Mã tham gia lớp học' : 'Class join code'}
                       </label>
                       <KeyRound
-                        className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                        data-testid="join-class-key-icon"
+                        className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 z-10 pointer-events-none"
                         aria-hidden="true"
                       />
                       <input
@@ -724,10 +826,18 @@ export function UploadPage() {
                           setJoinCodeInput(e.target.value.toUpperCase());
                           if (joinCodeError) clearJoinCodeError();
                         }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            if (joinCodeInput.trim() && !joiningClass) {
+                              void handleJoinClass();
+                            }
+                          }
+                        }}
                         placeholder="CITRA-XXXX"
                         maxLength={16}
-                        className={`t-input h-9 w-full sm:w-32 pl-8 pr-2.5 rounded-xl text-xs font-mono uppercase bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
-                          joinCodeError ? 'is-error' : ''
+                        className={`relative z-0 h-9 w-full sm:w-32 pl-8 pr-2.5 rounded-xl text-xs font-mono uppercase bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                          joinCodeError ? 'border-rose-500 is-error' : ''
                         } ${joinCodeShaking ? 'is-shaking' : ''}`}
                       />
                     </div>
@@ -756,18 +866,22 @@ export function UploadPage() {
 
           {/* Interactive Dropzone */}
           <div
+            data-testid="upload-dropzone"
+            data-drag-active={dragActive ? 'true' : 'false'}
             onDragEnter={handleDrag}
             onDragLeave={handleDrag}
             onDragOver={handleDrag}
             onDrop={handleDrop}
             className={`
-              relative border-2 border-dashed rounded-2xl p-6 sm:p-12 text-center transition-all duration-200 cursor-pointer focus-within:ring-2 focus-within:ring-indigo-500/40
+              relative border-2 border-dashed rounded-2xl p-6 sm:p-12 text-center transition-[background-color,border-color,transform] duration-200 cursor-pointer focus-within:ring-2 focus-within:ring-focus-ring
               ${
                 dragActive
-                  ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/50 scale-[1.01] shadow-inner'
-                  : file
-                    ? 'border-emerald-500/80 bg-emerald-50/40 dark:bg-emerald-950/25'
-                    : 'border-slate-300 dark:border-slate-700 hover:border-indigo-400 dark:hover:border-indigo-500 bg-slate-50/60 dark:bg-slate-950/60 hover:bg-indigo-50/30 dark:hover:bg-slate-900'
+                  ? 'border-primary bg-slate-100/80 dark:bg-slate-800/60 scale-[1.01] shadow-inner'
+                  : file && fileValidationIssue
+                    ? 'border-rose-400/90 bg-rose-50/40 dark:bg-rose-950/20'
+                    : file
+                      ? 'border-emerald-500/80 bg-emerald-50/40 dark:bg-emerald-950/25'
+                      : 'border-slate-300 dark:border-slate-700 hover:border-slate-500 dark:hover:border-slate-500 bg-slate-50/60 dark:bg-slate-950/60 hover:bg-slate-100/50 dark:hover:bg-slate-900'
               }
             `}
           >
@@ -777,6 +891,7 @@ export function UploadPage() {
                 : 'Choose a PDF, Word (.docx), BibTeX (.bib), or RIS (.ris) file to verify'}
             </label>
             <input
+              ref={fileInputRef}
               id="upload-file-input"
               type="file"
               accept={Object.values(ACCEPTED_MIME).flat().join(',')}
@@ -791,22 +906,49 @@ export function UploadPage() {
 
             <CardResize>
               {file ? (
-                /* File selected state */
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4 max-w-xl w-full mx-auto bg-white dark:bg-slate-900 p-3.5 sm:p-4 rounded-2xl border border-emerald-200 dark:border-emerald-800/80 shadow-sm overflow-hidden">
+                /* File selected state — shows immediate error badge when empty or oversized ([UPLOAD-06]) */
+                <div
+                  className={`flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4 max-w-xl w-full mx-auto bg-white dark:bg-slate-900 p-3.5 sm:p-4 rounded-2xl border shadow-sm overflow-hidden ${
+                    fileValidationIssue
+                      ? 'border-rose-300 dark:border-rose-800/80'
+                      : 'border-emerald-200 dark:border-emerald-800/80'
+                  }`}
+                >
                   <div className="flex items-center gap-3 min-w-0 w-full sm:w-auto sm:flex-1">
                     <FileFormatIcon filename={file.name} size="lg" />
                     <div className="text-left min-w-0 flex-1">
                       <div className="flex items-center gap-2 min-w-0">
                         <p
-                          className="font-semibold text-sm sm:text-base text-slate-900 dark:text-white truncate min-w-0 flex-1"
+                          className="font-sans font-semibold text-sm sm:text-base text-slate-900 dark:text-white truncate min-w-0 flex-1"
                           title={file.name}
                         >
                           {file.name}
                         </p>
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 shrink-0 whitespace-nowrap">
-                          <SuccessCheck size={12} strokeWidth={2.5} />
-                          <span>{lang === 'vi' ? 'Sẵn sàng' : 'Ready'}</span>
-                        </span>
+                        {fileValidationIssue ? (
+                          <span
+                            data-testid="upload-file-invalid-badge"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 dark:bg-rose-950 dark:text-rose-300 border border-rose-200 dark:border-rose-800 shrink-0 whitespace-nowrap"
+                          >
+                            <AlertCircle className="h-3 w-3" />
+                            <span>
+                              {fileValidationIssue === 'empty'
+                                ? lang === 'vi'
+                                  ? 'Tệp rỗng'
+                                  : 'Empty file'
+                                : lang === 'vi'
+                                  ? 'Vượt dung lượng'
+                                  : 'File too large'}
+                            </span>
+                          </span>
+                        ) : (
+                          <span
+                            data-testid="upload-file-ready-badge"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 shrink-0 whitespace-nowrap"
+                          >
+                            <SuccessCheck size={12} strokeWidth={2.5} />
+                            <span>{lang === 'vi' ? 'Sẵn sàng' : 'Ready'}</span>
+                          </span>
+                        )}
                       </div>
                       <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
                         {formatUploadFileSize(file.size)} ·{' '}
@@ -816,15 +958,12 @@ export function UploadPage() {
                   </div>
                   <button
                     type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setFile(null);
-                      setError(null);
-                    }}
+                    data-testid="upload-remove-file-btn"
+                    onClick={handleClearSelectedFile}
                     aria-label={
                       lang === 'vi' ? 'Bỏ chọn tệp' : 'Remove selected file'
                     }
-                    className="relative z-10 shrink-0 p-2 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/50 transition-colors"
+                    className="relative z-10 shrink-0 p-2 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <X className="h-5 w-5" />
                   </button>
@@ -835,13 +974,13 @@ export function UploadPage() {
                   <AvatarGroupHover className="flex items-center justify-center gap-2.5 mb-4">
                     <FileFormatIcon format="pdf" size="md" />
                     <FileFormatIcon format="docx" size="md" />
-                    <div className="w-14 h-14 rounded-2xl bg-indigo-50 dark:bg-indigo-950/80 border border-indigo-200/70 dark:border-indigo-800/70 flex items-center justify-center shadow-sm">
-                      <Upload className="h-6 w-6 text-indigo-600 dark:text-indigo-400" />
+                    <div className="w-14 h-14 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 flex items-center justify-center shadow-sm">
+                      <Upload className="h-6 w-6 text-slate-800 dark:text-slate-200" />
                     </div>
                     <FileFormatIcon format="bib" size="md" />
                     <FileFormatIcon format="ris" size="md" />
                   </AvatarGroupHover>
-                  <p className="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-white mb-1.5">
+                  <p className="font-sans text-lg sm:text-xl font-semibold text-slate-900 dark:text-white mb-1.5">
                     {lang === 'vi'
                       ? 'Kéo thả tệp PDF hoặc Word (.docx) vào đây'
                       : 'Drop your PDF or Word (.docx) file here'}
@@ -851,7 +990,7 @@ export function UploadPage() {
                       ? 'Hỗ trợ .pdf, .docx, danh mục .bib/.ris và các chuẩn trích dẫn APA, IEEE, MLA, Harvard…'
                       : 'Supports .pdf, .docx, .bib/.ris reference files and APA, IEEE, MLA, Harvard styles'}
                   </p>
-                  <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-indigo-600 dark:text-indigo-400 shadow-sm">
+                  <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 shadow-sm">
                     {t('upload.orBrowse')}
                   </span>
                 </div>
@@ -861,7 +1000,11 @@ export function UploadPage() {
 
           {/* Error message */}
           {error && (
-            <Alert variant="destructive" className="mt-4 rounded-xl">
+            <Alert
+              variant="destructive"
+              data-testid="upload-error-alert"
+              className="mt-4 rounded-xl"
+            >
               <AlertCircle className="h-4 w-4" />
               <AlertDescription>{error}</AlertDescription>
             </Alert>
@@ -872,7 +1015,7 @@ export function UploadPage() {
             data-testid="upload-privacy-notice"
             className="mt-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed"
           >
-            <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <ShieldCheck className="h-4 w-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
             <p className="min-w-0">
               {lang === 'vi'
                 ? 'CITRA chỉ đối chiếu thông tin tài liệu tham khảo qua các thư viện học thuật uy tín (như Crossref, OpenAlex) và bảo mật nội dung bài viết của bạn. '
@@ -892,8 +1035,8 @@ export function UploadPage() {
             <Button
               size="lg"
               onClick={handleUpload}
-              disabled={!file || effectiveUploading}
-              className="w-full sm:w-auto shrink-0 whitespace-nowrap h-11 px-7 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold shadow-md shadow-indigo-600/20 disabled:opacity-50 btn-shimmer"
+              disabled={!file || effectiveUploading || isBlockedWithoutUpgrade}
+              className="w-full sm:w-auto shrink-0 whitespace-nowrap h-11 px-7 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground font-semibold shadow-md disabled:opacity-50 btn-shimmer"
             >
               {effectiveUploading ? (
                 <>
