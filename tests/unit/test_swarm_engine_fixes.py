@@ -1280,3 +1280,254 @@ class TestBlankLineDoiUrlYearSubSplit:
             assert any(marker in r.raw_text for r in refs), f"Dropped {marker!r}: {[r.raw_text for r in refs]}"
 
 
+
+
+# ============================================================================
+# 10. Hot-path regex hoisting & zero-cache-thrash parity tests
+# ============================================================================
+
+
+class TestHotPathRegexOptimizationsParity:
+    def test_known_academic_author_pattern_parity(self) -> None:
+        rules = SymbolicRules()
+
+        class _AuthorObj:
+            def __init__(self, last_name: str, first_name: str = "") -> None:
+                self.last_name = last_name
+                self.first_name = first_name
+
+        # Positive: seminal authors (including hyphenated surnames) before year
+        assert rules._is_known_academic_author_pattern(
+            None, "2017", "Vaswani, A., & Shazeer, N. (2017). Attention Is All You Need."
+        )
+        assert rules._is_known_academic_author_pattern(
+            None, "2014", "Goodfellow, I., Pouget-Abadie, J., Mirza, M. (2014). GANs."
+        )
+        assert rules._is_known_academic_author_pattern(
+            None, "2014", "Warde-Farley, D. (2014). Generative adversarial nets."
+        )
+        # Positive: matched via structured/string citation_authors list
+        assert rules._is_known_academic_author_pattern(
+            ["Ashish Vaswani"], "2017", "Anonymous (2017). Title."
+        )
+        assert rules._is_known_academic_author_pattern(
+            [_AuthorObj(last_name="Bengio")], "2015", "Anonymous (2015). Title."
+        )
+        # Negative: surname only appears AFTER publication year (in title)
+        assert not rules._is_known_academic_author_pattern(
+            ["John Smith"], "2022", "Smith, J. (2022). Extending Vaswani and Devlin transformers."
+        )
+        # Negative: partial-word match & generic surnames
+        assert not rules._is_known_academic_author_pattern(
+            ["John Kingman"], "2020", "Kingman, J., & Notvaswani, X. (2020). Study."
+        )
+        assert not rules._is_known_academic_author_pattern(
+            ["Nguyen, T."], "2021", "Nguyen, T., & Smith, J. (2021). Generic paper."
+        )
+
+    def test_extract_venue_from_raw_parity(self) -> None:
+        def _cit(raw: str) -> Citation:
+            return Citation(
+                raw_text=raw,
+                citation_type=CitationType.REFERENCE_LIST,
+                style=CitationStyle.APA,
+            )
+
+        assert RetrievalOrchestrator._extract_venue_from_raw(
+            _cit("Vaswani et al.\n  (NIPS   2017) Attention is all you need.")
+        ) == ("nips", "2017")
+        assert RetrievalOrchestrator._extract_venue_from_raw(
+            _cit("Brown et al. NeurIPS 2020. Language Models are Few-Shot Learners.")
+        ) == ("neurips", "2020")
+        assert RetrievalOrchestrator._extract_venue_from_raw(
+            _cit("LeCun et al. Deep learning. Nature, 2015.")
+        ) == ("nature", "2015")
+        assert RetrievalOrchestrator._extract_venue_from_raw(
+            _cit("He et al. Deep residual learning. CVPR 2016.")
+        ) == ("cvpr", "2016")
+        # Workshop entries are skipped, but later valid conference patterns still match
+        assert RetrievalOrchestrator._extract_venue_from_raw(
+            _cit("Smith et al. NIPS Workshop on Optimization.")
+        ) == (None, None)
+        assert RetrievalOrchestrator._extract_venue_from_raw(
+            _cit("Smith et al. NeurIPS workshop extended abstract.")
+        ) == (None, None)
+        assert RetrievalOrchestrator._extract_venue_from_raw(
+            _cit("Smith et al. NIPS Workshop; later in ICML 2021.")
+        ) == ("icml", "2021")
+        # Order priority (NeurIPS checked before ICML) & year bounds [1990, 2030]
+        assert RetrievalOrchestrator._extract_venue_from_raw(
+            _cit("Cited in NeurIPS 2022 and ICML 2021.")
+        ) == ("neurips", "2022")
+        assert RetrievalOrchestrator._extract_venue_from_raw(
+            _cit("Old paper in ICML 1985.")
+        ) == (None, None)
+        assert RetrievalOrchestrator._extract_venue_from_raw(_cit("")) == (None, None)
+
+    def test_cross_lingual_concept_overlap_hyphenated_and_word_boundary_parity(self) -> None:
+        import re
+
+        from integrity_checker.matching.vn_en_academic_bridge import (
+            _contains_word_prefix,
+            compute_cross_lingual_concept_overlap,
+        )
+
+        # Leading \b parity on plain, hyphenated, and substring-only tokens
+        prefix_cases = [
+            ("self-attention mechanism in transformers", "self-attention", True),
+            ("cross-lingual transfer learning for vietnamese", "cross-lingual", True),
+            ("cross-lingual transfer learning", "lingual", True),
+            ("nonattention mechanism", "attention", False),
+            ("attention-based encoder", "attention", True),
+            ("pretraining and fine-tuning", "fine-tuning", True),
+            ("re-fine-tuning", "fine-tuning", True),
+            ("myfine-tuning", "fine-tuning", False),
+        ]
+        for text, prefix, expected in prefix_cases:
+            regex_expected = bool(re.search(rf"\b{re.escape(prefix)}", text))
+            assert regex_expected is expected
+            assert _contains_word_prefix(text, prefix) is regex_expected
+
+        # VI -> EN overlap with hyphenated/multi-word concepts
+        score_vi_en, pairs_vi_en = compute_cross_lingual_concept_overlap(
+            "Nghiên cứu sử dụng mô hình học sâu và cơ chế tự chú ý để phát hiện ngôn từ thù ghét.",
+            "Deep learning with self-attention mechanisms for hate speech detection.",
+        )
+        assert score_vi_en >= 0.55
+        assert any("học sâu" in p for p in pairs_vi_en)
+
+        # EN -> VI reverse direction overlap
+        score_en_vi, pairs_en_vi = compute_cross_lingual_concept_overlap(
+            "This study applies deep learning and neural network architectures to sentiment analysis.",
+            "Nghiên cứu áp dụng học sâu và mạng nơ-ron cho bài toán phân tích cảm xúc.",
+        )
+        assert score_en_vi >= 0.55
+        assert pairs_en_vi
+
+    def test_find_text_span_exact_regex_parity_and_zero_compiles(self) -> None:
+        import re
+        import re._compiler
+
+        from integrity_checker.pipeline.integrity_pipeline import IntegrityPipeline
+
+        cases: list[tuple[str, list[str]]] = [
+            ("Hello world", [""]),
+            ("Hello world", ["   "]),
+            ("Intro [1] and [2] end.", ["[2]"]),
+            ("Case sensitive BERT vs bert.", ["bert"]),
+            ("Case sensitive BERT vs bert.", ["MISSING", "BERT"]),
+            ("Multi\n  line\t citation  Vaswani\n  et   al., 2017 here.", ["Vaswani et al., 2017"]),
+            (
+                "Smith wrote early. Later Smith\n  et al. (2020) confirmed it.",
+                ["Smith et al. (2020)"],
+            ),
+            ("Leading spaces   alpha   beta   gamma.", ["  alpha  beta  "]),
+            ("Repeated a  b and a b here.", ["a b"]),
+            ("Special regex chars [12] (a+b)* $100.", ["[12] (a+b)* $100."]),
+            ("Only start token present: alpha only.", ["alpha omega"]),
+            ("End before start: omega ... alpha.", ["alpha omega"]),
+        ]
+
+        orig_compile = re._compiler.compile
+        compile_calls = 0
+
+        def _counting_compile(p: object, flags: int = 0) -> object:
+            nonlocal compile_calls
+            compile_calls += 1
+            return orig_compile(p, flags)  # type: ignore[arg-type]
+
+        for page_text, needles in cases:
+            expected: tuple[int, int] | None = None
+            for needle in needles:
+                pat = re.compile(r"\s+".join(re.escape(part) for part in needle.split()))
+                m = pat.search(page_text)
+                if m:
+                    expected = (m.start(), m.end() - m.start())
+                    break
+
+            re._compiler.compile = _counting_compile  # type: ignore[assignment]
+            try:
+                actual = IntegrityPipeline._find_text_span(page_text, needles)
+            finally:
+                re._compiler.compile = orig_compile
+
+            assert actual == expected, f"Mismatch for needles={needles!r} on {page_text!r}"
+
+        assert compile_calls == 0
+
+    def test_contains_whole_word_and_vn_footnote_extraction_parity(self) -> None:
+        import re
+
+        from integrity_checker.extraction.base import Document, Page
+        from integrity_checker.extraction.document_parser import _contains_whole_word
+        from integrity_checker.extraction.section_segmenter import (
+            DocumentSection,
+            SectionType,
+        )
+
+        # Unicode/Vietnamese + ASCII whole-word parity vs re.search(rf"\b{re.escape(term)}\b", text)
+        word_cases = [
+            ("theo nguyễn văn an (2020), pháp luật dân sự", "nguyễn văn an"),
+            ("theo nguyễn văn an (2020), pháp luật dân sự", "nguyễ"),
+            ("theo nguyễnthanh và nguyễn (2020)", "nguyễn"),
+            ("ban an quy định rõ (2021)", "an"),
+            ("banan không khớp từ đơn", "an"),
+            ("trần_minh không khớp trần", "trần"),
+            ("nghiên cứu của phạm, 2019 về đất đai", "phạm"),
+            ("chuẩn u.s. trong báo cáo", "u.s."),
+            ("ngôn ngữ c++ phổ biến", "c++"),
+            ("không tồn tại trong văn bản", "đặng"),
+        ]
+        for text, term in word_cases:
+            expected = bool(re.search(rf"\b{re.escape(term)}\b", text))
+            assert _contains_whole_word(text, term) is expected, (
+                f"Parity mismatch for term={term!r} in {text!r}"
+            )
+
+        # End-to-end _extract_vn_legal_and_footnote_citations check
+        dp = DocumentParser()
+        doc = Document(
+            file_path="vn_law_sample.pdf",
+            num_pages=2,
+            pages=[
+                Page(
+                    page_num=1,
+                    text="Theo Nguyễn Văn An,\nquyền sở hữu trí tuệ được bảo hộ chặt chẽ.",
+                ),
+                Page(
+                    page_num=2,
+                    text="Tài liệu tham khảo\n1. Nguyễn Văn An (2020), Quyền sở hữu trí tuệ, Nxb. Chính trị quốc gia.",
+                ),
+            ],
+        )
+        sections = [
+            DocumentSection(
+                section_type=SectionType.BODY,
+                start_page=1,
+                end_page=1,
+                text=doc.pages[0].text,
+            ),
+            DocumentSection(
+                section_type=SectionType.BIBLIOGRAPHY,
+                start_page=2,
+                end_page=2,
+                text=doc.pages[1].text,
+            ),
+        ]
+        refs = [
+            Citation(
+                raw_text="1. Nguyễn Văn An (2020), Quyền sở hữu trí tuệ, Nxb. Chính trị quốc gia.",
+                citation_type=CitationType.REFERENCE_LIST,
+                style=CitationStyle.APA,
+                authors=["Nguyễn Văn An"],
+                year="2020",
+                title="Quyền sở hữu trí tuệ",
+                matched_pattern="vn_traditional_entry",
+            )
+        ]
+        body_cits = dp._extract_vn_legal_and_footnote_citations(sections, doc, [], refs)
+        assert len(body_cits) == 1
+        assert body_cits[0].raw_text == "(Nguyễn Văn An, 2020)"
+        assert body_cits[0].matched_pattern == "vn_footnote_guided"
+
+

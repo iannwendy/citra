@@ -401,6 +401,51 @@ def _get_sorted_bridge() -> tuple[tuple[str, str], ...]:
     return tuple(sorted(VN_EN_ACADEMIC_BRIDGE, key=lambda pair: len(pair[0]), reverse=True))
 
 
+_EN_KW_TOKEN_RE = re.compile(r"[A-Za-z0-9-]{3,}")
+_EN_OVERLAP_STOPWORDS: frozenset[str] = frozenset({"and", "for", "the", "with"})
+_ACRONYM_TOKEN_RE = re.compile(r"\b[A-Za-z][A-Za-z0-9-]{2,15}\b")
+_ROMAN_OR_CORP_STOPWORDS: frozenset[str] = frozenset(
+    {"ii", "iii", "iv", "vi", "vii", "viii", "ix", "xi", "xii", "plc", "inc", "ltd", "llc", "corp"}
+)
+
+
+def _contains_word_prefix(text: str, prefix: str) -> bool:
+    """Return True iff ``prefix`` occurs at a leading ``\\b`` word boundary in ``text``.
+
+    Matches ``re.search(rf"\\b{re.escape(prefix)}", text)`` without dynamic regex
+    compilation or ``re._cache`` pressure.
+    """
+    if not prefix:
+        return True
+    pos = text.find(prefix)
+    if pos == -1:
+        return False
+    if not (prefix[0].isalnum() or prefix[0] == "_"):
+        return bool(re.search(rf"\b{re.escape(prefix)}", text))
+    while pos != -1:
+        if pos == 0:
+            return True
+        prev = text[pos - 1]
+        if not (prev.isalnum() or prev == "_"):
+            return True
+        pos = text.find(prefix, pos + 1)
+    return False
+
+
+@lru_cache(maxsize=1)
+def _get_overlap_bridge_entries() -> tuple[tuple[str, str, str, tuple[str, ...]], ...]:
+    """Pre-tokenize English keywords and primary display labels once for overlap scoring."""
+    entries: list[tuple[str, str, str, tuple[str, ...]]] = []
+    for vn_phrase, en_equiv in _get_sorted_bridge():
+        en_keywords = tuple(
+            w.lower()
+            for w in _EN_KW_TOKEN_RE.findall(en_equiv)
+            if w.lower() not in _EN_OVERLAP_STOPWORDS
+        )
+        entries.append((vn_phrase, en_equiv, _format_primary_en(en_equiv), en_keywords))
+    return tuple(entries)
+
+
 @lru_cache(maxsize=1)
 def _get_indexed_en_bridge() -> tuple[tuple[str, frozenset[str], tuple[str, ...]], ...]:
     """Pre-index English keywords for each Vietnamese concept phrase to avoid repeated regex compilation."""
@@ -725,20 +770,11 @@ def compute_cross_lingual_concept_overlap(
     total_vn_concepts = 0
     matched_count = 0
 
-    for vn_phrase, en_equiv in _get_sorted_bridge():
+    for vn_phrase, _en_equiv, primary_en, en_keywords in _get_overlap_bridge_entries():
         if vn_phrase in norm_vn:
             total_vn_concepts += 1
-            en_keywords = [
-                w.lower()
-                for w in re.findall(r"[A-Za-z0-9-]{3,}", en_equiv)
-                if w.lower() not in {"and", "for", "the", "with"}
-            ]
-            hit_words = [
-                ew for ew in en_keywords if re.search(rf"\b{re.escape(ew)}", norm_en)
-            ]
-            if hit_words:
+            if en_keywords and any(_contains_word_prefix(norm_en, ew) for ew in en_keywords):
                 matched_count += 1
-                primary_en = _format_primary_en(en_equiv)
                 pair_label = (
                     f"{primary_en} → {vn_phrase}"
                     if is_en_to_vi
@@ -750,13 +786,12 @@ def compute_cross_lingual_concept_overlap(
     # Also check shared technical acronyms / model names present in both texts (e.g., BERT, SMOTE, IoT, FDI, ESG, Qwen3)
     vn_no_url = _URL_STRIP_RE.sub(" ", actual_vn)
     en_no_url = _URL_STRIP_RE.sub(" ", norm_en)
-    _roman_or_corp = {"ii", "iii", "iv", "vi", "vii", "viii", "ix", "xi", "xii", "plc", "inc", "ltd", "llc", "corp"}
     vn_en_acronyms = {
         w.lower()
-        for w in re.findall(r"\b[A-Za-z][A-Za-z0-9-]{2,15}\b", vn_no_url)
+        for w in _ACRONYM_TOKEN_RE.findall(vn_no_url)
         if not VN_DIACRITIC_RE.search(w)
         and w.lower() not in _ACRONYM_STOPWORDS
-        and w.lower() not in _roman_or_corp
+        and w.lower() not in _ROMAN_OR_CORP_STOPWORDS
         and (
             (w.isupper() and len(w) >= 3)
             or any(c.isdigit() for c in w)
@@ -765,7 +800,7 @@ def compute_cross_lingual_concept_overlap(
     }
     en_tokens = {
         w.lower()
-        for w in re.findall(r"\b[A-Za-z][A-Za-z0-9-]{2,15}\b", en_no_url)
+        for w in _ACRONYM_TOKEN_RE.findall(en_no_url)
         if w.lower() not in _ACRONYM_STOPWORDS
     }
     shared_tech = vn_en_acronyms & en_tokens

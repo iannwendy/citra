@@ -139,6 +139,46 @@ _INITIALISM_SKIP_WORDS: frozenset[str] = frozenset(
     {"of", "the", "and", "for", "in", "on", "to", "a", "an", "with", "by"}
 )
 
+# Specific seminal ML/NLP scholar surnames (curated, excluding generic surnames)
+# Precompiled once at module load to avoid 47+ dynamic regex searches per call.
+_KNOWN_ACADEMIC_AUTHORS: frozenset[str] = frozenset(
+    {
+        "vaswani", "shazeer", "parmar", "uszkoreit", "gomez", "kaiser", "polosukhin",
+        "devlin", "toutanova",
+        "goodfellow", "pouget-abadie", "mirza", "warde-farley",
+        "lecun", "bottou", "bengio", "hinton",
+        "hochreiter", "schmidhuber",
+        "bahdanau",
+        "sutskever", "vinyals",
+        "mikolov", "corrado",
+        "radford", "narasimhan",
+        "raffel",
+        "dosovitskiy", "kolesnikov",
+        "kingma",
+        "loshchilov", "hutter",
+        "sennrich", "haddow", "birch",
+        "manning",
+        "karpukhin",
+        "kojima",
+        "finn",
+        "snell",
+        "velickovic",
+        "socher",
+        "mnih", "kavukcuoglu",
+        "bojanowski", "joulin",
+        "bowman",
+    }
+)
+_KNOWN_ACADEMIC_AUTHORS_RE = re.compile(
+    r"\b(?:"
+    + "|".join(
+        re.escape(author)
+        for author in sorted(_KNOWN_ACADEMIC_AUTHORS, key=len, reverse=True)
+    )
+    + r")\b"
+)
+_AUTHOR_YEAR_SPLIT_RE = re.compile(r"\b(?:19|20)\d{2}\b")
+
 
 def _is_ordered_subseq(needle: str, haystack: str) -> bool:
     it = iter(haystack)
@@ -2058,40 +2098,11 @@ class SymbolicRules:
         are intentionally excluded so fabricated citations using common surnames
         are not misclassified as METADATA_ERROR.
         """
-        # Specific seminal ML/NLP scholar surnames (curated, excluding generic surnames)
-        known_authors = {
-            "vaswani", "shazeer", "parmar", "uszkoreit", "gomez", "kaiser", "polosukhin",
-            "devlin", "toutanova",
-            "goodfellow", "pouget-abadie", "mirza", "warde-farley",
-            "lecun", "bottou", "bengio", "hinton",
-            "hochreiter", "schmidhuber",
-            "bahdanau",
-            "sutskever", "vinyals",
-            "mikolov", "corrado",
-            "radford", "narasimhan",
-            "raffel",
-            "dosovitskiy", "kolesnikov",
-            "kingma",
-            "loshchilov", "hutter",
-            "sennrich", "haddow", "birch",
-            "manning",
-            "karpukhin",
-            "kojima",
-            "finn",
-            "snell",
-            "velickovic",
-            "socher",
-            "mnih", "kavukcuoglu",
-            "bojanowski", "joulin",
-            "bowman",
-        }
-
         raw_lower = (citation_raw or "").lower()
-        author_prefix = re.split(r"\b(?:19|20)\d{2}\b", raw_lower, maxsplit=1)[0]
+        author_prefix = _AUTHOR_YEAR_SPLIT_RE.split(raw_lower, maxsplit=1)[0]
 
-        for pattern in known_authors:
-            if re.search(r"\b" + re.escape(pattern) + r"\b", author_prefix):
-                return True
+        if author_prefix and _KNOWN_ACADEMIC_AUTHORS_RE.search(author_prefix):
+            return True
 
         # Check individual authors
         if citation_authors:
@@ -2109,7 +2120,7 @@ class SymbolicRules:
                     author_str = str(author)
                 author_lower = author_str.lower()
                 last_name = author_lower.split()[-1] if author_lower else ""
-                if last_name in known_authors:
+                if last_name in _KNOWN_ACADEMIC_AUTHORS:
                     return True
 
         return False

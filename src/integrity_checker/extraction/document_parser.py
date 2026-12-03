@@ -51,6 +51,56 @@ from integrity_checker.models.citation import Citation, CitationStyle, CitationT
 
 logger = logging.getLogger(__name__)
 
+_WS_COLLAPSE_RE = re.compile(r"\s+")
+_LEADING_REF_NUM_RE = re.compile(r"^\s*(?:\[\s*\d+\s*\]|\d+[\.\)])\s*")
+_VN_FOOTNOTE_LINE_RE = re.compile(
+    r"^\d{1,2}\s+[A-ZÀ-Ý].*(?:\bp\.|\btr\.)\s*\d+",
+    re.IGNORECASE,
+)
+_GENERIC_VN_AGENCY_RE = re.compile(
+    r"^(?:quốc\s+hội|chính\s+phủ|thủ\s+tướng(?:\s+chính\s+phủ)?|bộ\s+chính\s+trị"
+    r"|ban\s+chấp\s+hành\s+trung\s+ương|đảng\s+cộng\s+sản\s+việt\s+nam"
+    r"|tòa\s+án\s+nhân\s+dân(?:\s+tối\s+cao|\s+cấp\s+cao)?|viện\s+kiểm\s+sát\s+nhân\s+dân(?:\s+tối\s+cao)?"
+    r"|thanh\s+tra\s+chính\s+phủ|văn\s+phòng\s+quốc\s+hội|ủy\s+ban\s+thường\s+vụ\s+quốc\s+hội"
+    r"|bộ\s+[\wà-ỹ\s]+|ủy\s+ban\s+[\wà-ỹ\s]+|tổng\s+cục\s+[\wà-ỹ\s]+|ngân\s+hàng\s+nhà\s+nước(?:\s+việt\s+nam)?)$",
+    re.IGNORECASE,
+)
+_VN_FOOTNOTE_IGNORED_AUTHORS: frozenset[str] = frozenset(
+    {
+        "wikipedia", "viblo", "geeksforgeeks", "medium", "github",
+        "kaggle", "google", "microsoft", "opencv", "unity", "python",
+        "nodejs", "fastapi", "docker", "undefined", "tác giả: chưa xác định",
+    }
+)
+
+
+def _contains_whole_word(text: str, term: str) -> bool:
+    """Return True iff ``term`` appears in ``text`` bounded by ``\\b...\\b``.
+
+    Avoids compiling per-reference dynamic regexes into ``re._cache`` while
+    preserving exact Python ``\\b`` semantics across ASCII and Unicode/Vietnamese text.
+    """
+    if not term:
+        return False
+    idx = text.find(term)
+    if idx == -1:
+        return False
+    start_is_word = term[0].isalnum() or term[0] == "_"
+    end_is_word = term[-1].isalnum() or term[-1] == "_"
+    if not (start_is_word and end_is_word):
+        return bool(re.search(rf"\b{re.escape(term)}\b", text))
+    text_len = len(text)
+    term_len = len(term)
+    pos = idx
+    while pos != -1:
+        left_ok = pos == 0 or not (text[pos - 1].isalnum() or text[pos - 1] == "_")
+        end = pos + term_len
+        right_ok = end == text_len or not (text[end].isalnum() or text[end] == "_")
+        if left_ok and right_ok:
+            return True
+        pos = text.find(term, pos + 1)
+    return False
+
 
 def _set_fallback_warning(
     grobid_manager, grobid_status: str, warnings: list[str]
@@ -1540,7 +1590,7 @@ class DocumentParser:
                         fn_lines = [
                             ln.strip()
                             for ln in by_page[n].text.splitlines()
-                            if re.match(r"^\d{1,2}\s+[A-ZÀ-Ý].*(?:\bp\.|\btr\.)\s*\d+", ln.strip(), re.I)
+                            if _VN_FOOTNOTE_LINE_RE.match(ln.strip())
                         ]
                         if fn_lines:
                             body_page_texts[n] = (body_page_texts.get(n, "") + "\n" + "\n".join(fn_lines)).strip()
@@ -1548,19 +1598,24 @@ class DocumentParser:
         if not body_page_texts:
             return existing_body
 
-        _GENERIC_VN_AGENCY_RE = re.compile(
-            r"^(?:quốc\s+hội|chính\s+phủ|thủ\s+tướng(?:\s+chính\s+phủ)?|bộ\s+chính\s+trị"
-            r"|ban\s+chấp\s+hành\s+trung\s+ương|đảng\s+cộng\s+sản\s+việt\s+nam"
-            r"|tòa\s+án\s+nhân\s+dân(?:\s+tối\s+cao|\s+cấp\s+cao)?|viện\s+kiểm\s+sát\s+nhân\s+dân(?:\s+tối\s+cao)?"
-            r"|thanh\s+tra\s+chính\s+phủ|văn\s+phòng\s+quốc\s+hội|ủy\s+ban\s+thường\s+vụ\s+quốc\s+hội"
-            r"|bộ\s+[\wà-ỹ\s]+|ủy\s+ban\s+[\wà-ỹ\s]+|tổng\s+cục\s+[\wà-ỹ\s]+|ngân\s+hàng\s+nhà\s+nước(?:\s+việt\s+nam)?)$",
-            re.IGNORECASE,
-        )
-
         existing_raw_by_page: dict[int, set[str]] = {}
         for c in existing_body:
             p = c.page_num or 0
             existing_raw_by_page.setdefault(p, set()).add((c.raw_text or "").strip().lower())
+
+        sorted_body_pages: list[tuple[int, str, str]] = [
+            (p_num, p_flat, p_flat.lower())
+            for p_num, p_text in sorted(body_page_texts.items())
+            for p_flat in (_WS_COLLAPSE_RE.sub(" ", p_text),)
+        ]
+        allow_vn_footnote = (
+            not self._is_non_footnote_student_or_tech_report(source_doc, references)
+            and (
+                has_vn_trad
+                or len(existing_body) <= 4
+                or (has_vn_bib and len(source_doc.pages or []) >= 4 and len(existing_body) <= 28)
+            )
+        )
 
         added: list[Citation] = []
 
@@ -1579,9 +1634,7 @@ class DocumentParser:
                 if not legal_terms:
                     continue
 
-                for p_num, p_text in sorted(body_page_texts.items()):
-                    p_flat = re.sub(r"\s+", " ", p_text)
-                    p_low = p_flat.lower()
+                for p_num, p_flat, _p_low in sorted_body_pages:
                     page_existing = existing_raw_by_page.setdefault(p_num, set())
                     # Skip if an existing citation on this page already mentions one of the legal_terms
                     if any(
@@ -1647,47 +1700,34 @@ class DocumentParser:
                             )
                             page_existing.add(raw_cit.lower())
 
-            elif (
-                not self._is_non_footnote_student_or_tech_report(source_doc, references)
-                and (
-                    has_vn_trad
-                    or len(existing_body) <= 4
-                    or (has_vn_bib and len(source_doc.pages or []) >= 4 and len(existing_body) <= 28)
-                )
-            ):
+            elif allow_vn_footnote:
                 # For Vietnamese footnote-style articles, match bibliography author/title in page text/footnotes
                 first_raw = ""
                 if ref.authors:
                     a0 = ref.authors[0]
                     first_raw = (getattr(a0, "raw", None) or getattr(a0, "last_name", None) or str(a0)).strip()
+                auth_cand_low = ""
+                if first_raw and len(first_raw) >= 3:
+                    auth_cand = first_raw.split(",")[0].strip() if "," in first_raw else first_raw
+                    cand_low = auth_cand.lower()
+                    if len(auth_cand) >= 3 and cand_low not in _VN_FOOTNOTE_IGNORED_AUTHORS:
+                        auth_cand_low = cand_low
                 title_snip = (
                     ref.title
-                    or re.sub(r"^\s*(?:\[\s*\d+\s*\]|\d+[\.\)])\s*", "", ref.raw_text or "")
+                    or _LEADING_REF_NUM_RE.sub("", ref.raw_text or "")
                 ).strip()
                 title_prefix = title_snip[:min(len(title_snip), 32)].strip().lower() if len(title_snip) >= 6 else ""
                 url_snip = (ref.url or "").strip().lower()[:35] if ref.url and len(ref.url) >= 18 else ""
 
-                for p_num, p_text in sorted(body_page_texts.items()):
-                    p_flat = re.sub(r"\s+", " ", p_text)
-                    p_low = p_flat.lower()
+                for p_num, _p_flat, p_low in sorted_body_pages:
                     page_existing = existing_raw_by_page.setdefault(p_num, set())
-                    auth_hit = False
-                    if first_raw and len(first_raw) >= 3:
-                        auth_cand = first_raw.split(",")[0].strip() if "," in first_raw else first_raw
-                        if (
-                            len(auth_cand) >= 3
-                            and auth_cand.lower() not in {
-                                "wikipedia", "viblo", "geeksforgeeks", "medium", "github",
-                                "kaggle", "google", "microsoft", "opencv", "unity", "python",
-                                "nodejs", "fastapi", "docker", "undefined", "tác giả: chưa xác định",
-                            }
-                            and re.search(rf"\b{re.escape(auth_cand.lower())}\b", p_low)
-                        ):
-                            auth_hit = True
+                    auth_hit = bool(auth_cand_low and _contains_whole_word(p_low, auth_cand_low))
                     title_hit = bool(
                         title_prefix
                         and (
-                            title_prefix in p_low if len(title_prefix) >= 14 else re.search(rf"\b{re.escape(title_prefix)}\b", p_low)
+                            title_prefix in p_low
+                            if len(title_prefix) >= 14
+                            else _contains_whole_word(p_low, title_prefix)
                         )
                     )
                     url_hit = bool(url_snip and url_snip in p_low)

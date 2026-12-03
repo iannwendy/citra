@@ -107,6 +107,52 @@ _ORIG_ORCH_SOCKET_GETADDRINFO = socket.getaddrinfo
 _MAX_ACL_REDIRECTS = 3
 _ACL_REDIRECT_STATUS_CODES = frozenset({301, 302, 303, 307, 308})
 
+# Precompiled venue/year patterns for `_extract_venue_from_raw()` (order matters).
+_VENUE_RAW_NEWLINE_RE = re.compile(r"[\r\n]+")
+_VENUE_RAW_SPACE_RE = re.compile(r"\s+")
+_VENUE_RAW_YEAR_PATTERNS: tuple[tuple[re.Pattern[str], str | None], ...] = (
+    # NeurIPS / NIPS (Neural Information Processing Systems)
+    (re.compile(r"\bNeurIPS\s+(\d{4})\b", re.IGNORECASE), "neurips"),
+    (re.compile(r"\bNIPS\s+(\d{4})\b", re.IGNORECASE), "nips"),
+    (re.compile(r"\bNIPS\s+([Ww]orkshop)\b", re.IGNORECASE), None),  # Skip workshops
+    # ICML (International Conference on Machine Learning)
+    (re.compile(r"\bICML\s+(\d{4})\b", re.IGNORECASE), "icml"),
+    # ICLR (International Conference on Learning Representations)
+    (re.compile(r"\bICLR\s+(\d{4})\b", re.IGNORECASE), "iclr"),
+    # ACL (Association for Computational Linguistics)
+    (re.compile(r"\bACL\s+(\d{4})\b", re.IGNORECASE), "acl"),
+    # EMNLP (Empirical Methods in Natural Language Processing)
+    (re.compile(r"\bEMNLP\s+(\d{4})\b", re.IGNORECASE), "emnlp"),
+    # NAACL (North American Chapter of the ACL)
+    (re.compile(r"\bNAACL\s+(\d{4})\b", re.IGNORECASE), "naacl"),
+    # COLING (International Conference on Computational Linguistics)
+    (re.compile(r"\bCOLING\s+(\d{4})\b", re.IGNORECASE), "coling"),
+    # CoNLL (Conference on Computational Natural Language Learning)
+    (re.compile(r"\bCoNLL\s+(\d{4})\b", re.IGNORECASE), "conll"),
+    # TREC (Text REtrieval Conference)
+    (re.compile(r"\bTREC\s+(\d{4})\b", re.IGNORECASE), "trec"),
+    # AAAI (Association for the Advancement of Artificial Intelligence)
+    (re.compile(r"\bAAAI\s+(\d{4})\b", re.IGNORECASE), "aaai"),
+    # IJCAI (International Joint Conference on AI)
+    (re.compile(r"\bIJCAI\s+(\d{4})\b", re.IGNORECASE), "ijcai"),
+    # CVPR (Computer Vision and Pattern Recognition)
+    (re.compile(r"\bCVPR\s+(\d{4})\b", re.IGNORECASE), "cvpr"),
+    # ICCV (International Conference on Computer Vision)
+    (re.compile(r"\bICCV\s+(\d{4})\b", re.IGNORECASE), "iccv"),
+    # ECCV (European Conference on Computer Vision)
+    (re.compile(r"\bECCV\s+(\d{4})\b", re.IGNORECASE), "eccv"),
+    # KDD (Knowledge Discovery and Data Mining)
+    (re.compile(r"\bKDD\s+(\d{4})\b", re.IGNORECASE), "kdd"),
+    # Nature / Science
+    (re.compile(r"\bNature[\s,]+(\d{4})\b", re.IGNORECASE), "nature"),
+    (re.compile(r"\bScience[\s,]+(\d{4})\b", re.IGNORECASE), "science"),
+    # Other common ML/AI venues
+    (re.compile(r"\bAISTATS\s+(\d{4})\b", re.IGNORECASE), "aistats"),
+    (re.compile(r"\bUAI\s+(\d{4})\b", re.IGNORECASE), "uai"),
+    (re.compile(r"\bALT\s+(\d{4})\b", re.IGNORECASE), "alt"),
+    (re.compile(r"\bNeurIPS\s+([Ww]orkshop)\b", re.IGNORECASE), None),  # Skip
+)
+
 _ALLOW_SERPAPI_OVERRIDE: contextvars.ContextVar[bool | None] = contextvars.ContextVar(
     "_allow_serpapi_override", default=None
 )
@@ -4573,72 +4619,12 @@ class RetrievalOrchestrator:
             return None, None
 
         # Normalize whitespace
-        raw_text = re.sub(r'[\r\n]+', ' ', raw_text)
-        raw_text = re.sub(r'\s+', ' ', raw_text)
+        raw_text = _VENUE_RAW_NEWLINE_RE.sub(" ", raw_text)
+        raw_text = _VENUE_RAW_SPACE_RE.sub(" ", raw_text)
         raw_text = raw_text.strip()
 
-        # Top conference venue patterns (order matters - more specific first)
-        venue_patterns = [
-            # NeurIPS / NIPS (Neural Information Processing Systems)
-            (r'\bNeurIPS\s+(\d{4})\b', 'neurips'),
-            (r'\bNIPS\s+(\d{4})\b', 'nips'),
-            (r'\bNIPS\s+([Ww]orkshop)\b', None),  # Skip workshops
-
-            # ICML (International Conference on Machine Learning)
-            (r'\bICML\s+(\d{4})\b', 'icml'),
-
-            # ICLR (International Conference on Learning Representations)
-            (r'\bICLR\s+(\d{4})\b', 'iclr'),
-
-            # ACL (Association for Computational Linguistics)
-            (r'\bACL\s+(\d{4})\b', 'acl'),
-
-            # EMNLP (Empirical Methods in Natural Language Processing)
-            (r'\bEMNLP\s+(\d{4})\b', 'emnlp'),
-
-            # NAACL (North American Chapter of the ACL)
-            (r'\bNAACL\s+(\d{4})\b', 'naacl'),
-
-            # COLING (International Conference on Computational Linguistics)
-            (r'\bCOLING\s+(\d{4})\b', 'coling'),
-
-            # CoNLL (Conference on Computational Natural Language Learning)
-            (r'\bCoNLL\s+(\d{4})\b', 'conll'),
-
-            # TREC (Text REtrieval Conference)
-            (r'\bTREC\s+(\d{4})\b', 'trec'),
-
-            # AAAI (Association for the Advancement of Artificial Intelligence)
-            (r'\bAAAI\s+(\d{4})\b', 'aaai'),
-
-            # IJCAI (International Joint Conference on AI)
-            (r'\bIJCAI\s+(\d{4})\b', 'ijcai'),
-
-            # CVPR (Computer Vision and Pattern Recognition)
-            (r'\bCVPR\s+(\d{4})\b', 'cvpr'),
-
-            # ICCV (International Conference on Computer Vision)
-            (r'\bICCV\s+(\d{4})\b', 'iccv'),
-
-            # ECCV (European Conference on Computer Vision)
-            (r'\bECCV\s+(\d{4})\b', 'eccv'),
-
-            # KDD (Knowledge Discovery and Data Mining)
-            (r'\bKDD\s+(\d{4})\b', 'kdd'),
-
-            # Nature / Science
-            (r'\bNature[\s,]+(\d{4})\b', 'nature'),
-            (r'\bScience[\s,]+(\d{4})\b', 'science'),
-
-            # Other common ML/AI venues
-            (r'\bAISTATS\s+(\d{4})\b', 'aistats'),
-            (r'\bUAI\s+(\d{4})\b', 'uai'),
-            (r'\bALT\s+(\d{4})\b', 'alt'),
-            (r'\bNeurIPS\s+([Ww]orkshop)\b', None),  # Skip
-        ]
-
-        for pattern, venue_name in venue_patterns:
-            match = re.search(pattern, raw_text, re.IGNORECASE)
+        for pattern, venue_name in _VENUE_RAW_YEAR_PATTERNS:
+            match = pattern.search(raw_text)
             if match:
                 year = match.group(1) if match.lastindex and match.lastindex >= 1 else None
                 if venue_name and year and 1990 <= int(year) <= 2030:

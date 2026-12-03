@@ -1769,15 +1769,51 @@ class IntegrityPipeline:
         """Locate the first of ``needles`` in ``page_text``.
 
         Whitespace in the needle matches any run of whitespace in the page, so
-        a citation broken across lines is still found. The match is
-        case-insensitive, but the returned span points into the ORIGINAL text,
-        preserving its casing for display.
+        a citation broken across lines is still found. Preserves exact semantics
+        of ``re.compile(r"\\s+".join(re.escape(p) for p in needle.split())).search(page_text)``
+        without compiling per-needle dynamic regexes into ``re._cache``.
         """
+        text_len = len(page_text)
         for needle in needles:
-            pattern = re.compile(r"\s+".join(re.escape(part) for part in needle.split()))
-            match = pattern.search(page_text)
-            if match:
-                return match.start(), match.end() - match.start()
+            parts = needle.split()
+            if not parts:
+                return 0, 0
+            first_part = parts[0]
+            first_len = len(first_part)
+            if len(parts) == 1:
+                idx = page_text.find(first_part)
+                if idx != -1:
+                    return idx, first_len
+                continue
+
+            first_p0 = page_text.find(first_part)
+            if first_p0 == -1:
+                continue
+            if page_text.find(parts[-1], first_p0 + first_len) == -1:
+                continue
+
+            joined = " ".join(parts)
+            if page_text.startswith(joined, first_p0):
+                return first_p0, len(joined)
+
+            # Exact whitespace-tolerant scan (every part is non-whitespace, so each
+            # inter-part `\s+` greedily consumes one maximal run of `str.isspace()`).
+            pos = first_p0
+            tail_parts = parts[1:]
+            while pos != -1:
+                cur = pos + first_len
+                matched = True
+                for part in tail_parts:
+                    ws_start = cur
+                    while cur < text_len and page_text[cur].isspace():
+                        cur += 1
+                    if cur == ws_start or not page_text.startswith(part, cur):
+                        matched = False
+                        break
+                    cur += len(part)
+                if matched:
+                    return pos, cur - pos
+                pos = page_text.find(first_part, pos + 1)
         return None
 
     @staticmethod
