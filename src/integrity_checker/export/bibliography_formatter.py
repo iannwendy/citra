@@ -109,9 +109,10 @@ _SURNAME_PARTICLES = frozenset({
 })
 
 _CONF_PROCEEDINGS_KEYWORDS_RE = re.compile(
-    r"\b(?:proceedings|proc\.?|conference|conf\.?|symposium|workshop|colloquium|"
+    r"\b(?:proceedings|conference|symposium|workshop|colloquium|"
     r"congress|annual\s+meeting|findings\s+of|"
-    r"advances\s+in\s+neural\s+information\s+processing\s+systems|ieee/cvf)\b",
+    r"advances\s+in\s+neural\s+information\s+processing\s+systems|ieee/cvf)\b"
+    r"|\b(?:proc|conf)\.",
     re.IGNORECASE,
 )
 _JOURNAL_VENUE_KEYWORDS_RE = re.compile(
@@ -194,8 +195,9 @@ def _split_raw_authors_str(raw_auth: str) -> list[str]:
             continue
         # Case 1: Multiple "Surname, Initials" pairs separated by commas:
         # e.g. "Vaswani, A., Shazeer, N., Parmar, N." or "Devlin, J., Chang, M.-W."
+        # Require each initial to end with '.' or a boundary (never match full given names like "Ashish").
         pair_splits = re.split(
-            r",\s*(?=[A-ZÀ-ÝĂÂĐÊÔƠƯ][a-zà-ỹA-ZÀ-Ỹ'\u2019\-]+\s*,\s*(?:[A-ZÀ-ÝĂÂĐÊÔƠƯ]\.?[\-\s]*)+)",
+            r",\s*(?=[A-ZÀ-ÝĂÂĐÊÔƠƯ][a-zà-ỹA-ZÀ-Ỹ'\u2019\-]+\s*,\s*(?:[A-ZÀ-ÝĂÂĐÊÔƠƯ](?:\.|(?=\s|$|,))[\-\s]*)+(?=$|,))",
             chunk,
         )
         if len(pair_splits) > 1:
