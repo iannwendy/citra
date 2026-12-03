@@ -150,16 +150,6 @@
   --revert-hold: 3000ms;
   --revert-dur: 280ms;
 
-  /* #13 Input clear with dissolve */
-  --clear-dur: 400ms;
-  --clear-out-dur: 250ms;
-  --clear-in-dur: 250ms;
-  --clear-out-fly: 10px;
-  --clear-in-fly: 10px;
-  --clear-out-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --clear-in-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --clear-blur: 2px;
-
   /* #14 Skeleton loader and reveal */
   --pulse-dur: 1000ms;
   --pulse-count: infinite;
@@ -344,32 +334,39 @@
 
 /* ==========================================================================
    #02 Number pop-in (.t-digit-group)
+   white-space: pre preserves intentional spaces (e.g. "89.6 / 100") ([MOTION-07])
    ========================================================================== */
 .t-digit-group {
   position: relative;
   display: inline-flex;
   align-items: baseline;
   font-variant-numeric: tabular-nums;
+  white-space: pre;
 }
 .t-digit-slot {
   position: relative;
   display: inline-block;
+  white-space: pre;
 }
 .t-digit-old {
   position: absolute;
   inset: 0;
   text-align: center;
+  white-space: pre;
   pointer-events: none;
 }
 .t-digit-old::before {
   content: attr(data-char);
+  white-space: pre;
 }
 .t-digit {
   display: inline-block;
+  white-space: pre;
   will-change: transform, opacity, filter;
 }
 .t-digit::before {
   content: attr(data-char);
+  white-space: pre;
 }
 .t-digit-group.is-animating .t-digit {
   animation: t-digit-in var(--digit-dur) linear both;
@@ -735,21 +732,6 @@
 }
 
 /* ==========================================================================
-   #13 Input clear with dissolve (.t-clear-input)
-   ========================================================================== */
-.t-clear-input {
-  transition:
-    transform var(--clear-out-dur) var(--clear-out-ease),
-    opacity   var(--clear-out-dur) var(--clear-out-ease),
-    filter    var(--clear-out-dur) var(--clear-out-ease);
-}
-.t-clear-input.is-clearing {
-  transform: translateX(var(--clear-out-fly));
-  opacity: 0;
-  filter: blur(var(--clear-blur));
-}
-
-/* ==========================================================================
    #14 Skeleton loader and reveal (.t-skel)
    ========================================================================== */
 .t-skel-reveal {
@@ -1037,9 +1019,12 @@
   background-color: #ffffff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), 0 1px 1px rgba(0, 0, 0, 0.08);
   transform: translate3d(0, 0, 0);
-  transition: none;
+  transition: transform var(--toggle-dur) var(--toggle-ease);
   will-change: transform;
   pointer-events: none;
+}
+.t-toggle:not(.is-init) .t-toggle-thumb {
+  transition: none;
 }
 .t-toggle.is-init .t-toggle-thumb {
   transition: transform var(--toggle-dur) var(--toggle-ease);
@@ -1629,7 +1614,6 @@ html[data-theme-switching="true"] div:not(.t-mobile-drawer):not(.t-dropdown):not
   .t-success-check svg path,
   .t-avatar,
   .t-input,
-  .t-clear-input,
   .t-skel-reveal,
   .t-shimmer::before,
   .t-tabs-pill,

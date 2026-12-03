@@ -7,7 +7,7 @@ const buttonVariants = cva(
   [
     'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-semibold select-none',
     'transform-gpu transition-[transform,box-shadow,background-color,border-color,color,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
-    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50 focus-visible:ring-offset-2',
+    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
     'disabled:pointer-events-none disabled:opacity-50',
     'active:translate-y-0 active:scale-[0.968] active:duration-75',
     '[&_svg]:transition-transform [&_svg]:duration-200 [&_svg]:ease-[cubic-bezier(0.22,1,0.36,1)]',
@@ -18,7 +18,7 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          'bg-indigo-600 text-white hover:-translate-y-[1px] hover:bg-indigo-700 dark:bg-indigo-600 dark:hover:bg-indigo-500 shadow-[0_1px_2px_rgba(28,26,21,0.08),0_4px_12px_-2px_rgba(28,26,21,0.16),inset_0_1px_0_rgba(255,255,255,0.22)] hover:shadow-[0_2px_5px_rgba(28,26,21,0.12),0_8px_20px_-4px_rgba(28,26,21,0.24),inset_0_1px_0_rgba(255,255,255,0.32)]',
+          'bg-primary text-primary-foreground hover:-translate-y-[1px] hover:bg-primary-hover shadow-[0_1px_2px_rgba(28,26,21,0.08),0_4px_12px_-2px_rgba(28,26,21,0.16),inset_0_1px_0_rgba(255,255,255,0.22)] dark:shadow-[0_1px_2px_rgba(0,0,0,0.25),0_4px_12px_-2px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.25)] hover:shadow-[0_2px_5px_rgba(28,26,21,0.12),0_8px_20px_-4px_rgba(28,26,21,0.24),inset_0_1px_0_rgba(255,255,255,0.32)]',
         destructive:
           'bg-red-600 text-white hover:-translate-y-[1px] hover:bg-red-700 dark:bg-red-600 dark:hover:bg-red-500 shadow-[0_1px_2px_rgba(220,38,38,0.15),0_4px_12px_-2px_rgba(220,38,38,0.22),inset_0_1px_0_rgba(255,255,255,0.22)] hover:shadow-[0_6px_18px_-3px_rgba(220,38,38,0.34),inset_0_1px_0_rgba(255,255,255,0.3)]',
         outline:

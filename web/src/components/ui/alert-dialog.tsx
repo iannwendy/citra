@@ -2,44 +2,104 @@ import * as React from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { cn } from '../../lib/utils';
 import { buttonVariants } from './button';
+import { useExitPresence, type ExitPresencePhase } from '@/hooks/useExitPresence';
 
-const AlertDialog = DialogPrimitive.Root;
+const AlertDialogPresenceContext = React.createContext<{ phase: ExitPresencePhase }>({
+  phase: 'open',
+});
+
+function AlertDialog({
+  open,
+  ...props
+}: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Root>) {
+  const isControlled = open !== undefined;
+  const { mounted, phase } = useExitPresence(Boolean(open), 150);
+
+  return (
+    <AlertDialogPresenceContext.Provider
+      value={{ phase: isControlled ? phase : 'open' }}
+    >
+      <DialogPrimitive.Root
+        open={isControlled ? mounted : undefined}
+        {...props}
+      />
+    </AlertDialogPresenceContext.Provider>
+  );
+}
+
 const AlertDialogTrigger = DialogPrimitive.Trigger;
 const AlertDialogPortal = DialogPrimitive.Portal;
 
 const AlertDialogOverlay = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Overlay>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>
->(({ className, ...props }, ref) => (
-  <DialogPrimitive.Overlay
-    className={cn(
-      'fixed inset-0 z-50 bg-black/50 backdrop-blur-sm data-[state=open]:animate-fade-in',
-      className
-    )}
-    {...props}
-    ref={ref}
-  />
-));
-AlertDialogOverlay.displayName = 'AlertDialogOverlay';
+>(({ className, ...props }, ref) => {
+  const { phase } = React.useContext(AlertDialogPresenceContext);
+  const isClosing = phase === 'closing';
+  return (
+    <DialogPrimitive.Overlay
+      data-phase={phase}
+      className={cn(
+        'fixed inset-0 z-50 bg-black/50 backdrop-blur-sm data-[state=open]:animate-dialog-overlay-in data-[state=closed]:animate-dialog-overlay-out motion-reduce:animate-none',
+        isClosing && 'animate-dialog-overlay-out pointer-events-none',
+        className
+      )}
+      {...props}
+      ref={ref}
+    />
+  );
+});
+AlertDialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
 const AlertDialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, ...props }, ref) => (
-  <AlertDialogPortal>
-    <AlertDialogOverlay />
-    <DialogPrimitive.Content
-      ref={ref}
-      role="alertdialog"
-      className={cn(
-        'fixed left-[50%] top-[50%] z-50 grid w-full max-w-md translate-x-[-50%] translate-y-[-50%] gap-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-6 shadow-xl duration-200 data-[state=open]:animate-scale-in',
-        className
-      )}
-      {...props}
-    />
-  </AlertDialogPortal>
-));
-AlertDialogContent.displayName = 'AlertDialogContent';
+>(({ className, 'aria-modal': ariaModal, onCloseAutoFocus, ...props }, ref) => {
+  const { phase } = React.useContext(AlertDialogPresenceContext);
+  const isClosing = phase === 'closing';
+
+  const previouslyFocusedRef = React.useRef<HTMLElement | null>(null);
+  if (previouslyFocusedRef.current === null && typeof document !== 'undefined') {
+    const active = document.activeElement as HTMLElement | null;
+    if (
+      active &&
+      active !== document.body &&
+      active !== document.documentElement
+    ) {
+      previouslyFocusedRef.current = active;
+    }
+  }
+
+  const handleCloseAutoFocus = (event: Event) => {
+    onCloseAutoFocus?.(event);
+    if (event.defaultPrevented) return;
+    const target = previouslyFocusedRef.current;
+    if (target && target.isConnected && typeof target.focus === 'function') {
+      event.preventDefault();
+      target.focus({ preventScroll: true });
+    }
+  };
+
+  return (
+    <AlertDialogPortal>
+      <AlertDialogOverlay />
+      <DialogPrimitive.Content
+        ref={ref}
+        role="alertdialog"
+        aria-modal={ariaModal ?? true}
+        data-phase={phase}
+        onCloseAutoFocus={handleCloseAutoFocus}
+        className={cn(
+          'fixed left-[50%] top-[50%] z-50 grid w-[calc(100vw-2rem)] sm:w-full max-w-md translate-x-[-50%] translate-y-[-50%] gap-4 rounded-2xl border border-slate-200 dark:border-[#332F26] bg-white dark:bg-slate-900 p-6 shadow-xl data-[state=open]:animate-dialog-content-in data-[state=closed]:animate-dialog-content-out motion-reduce:animate-none',
+          isClosing && 'animate-dialog-content-out pointer-events-none',
+          className
+        )}
+        {...props}
+      />
+    </AlertDialogPortal>
+  );
+});
+AlertDialogContent.displayName = DialogPrimitive.Content.displayName;
 
 const AlertDialogHeader = ({
   className,
@@ -72,7 +132,7 @@ const AlertDialogTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Title
     ref={ref}
-    className={cn('font-display text-lg font-semibold text-slate-900 dark:text-slate-100', className)}
+    className={cn('font-display text-lg font-semibold leading-snug text-slate-900 dark:text-slate-100', className)}
     {...props}
   />
 ));

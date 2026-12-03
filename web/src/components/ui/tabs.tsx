@@ -161,7 +161,7 @@ const TabsTrigger = React.forwardRef<HTMLButtonElement, TabsTriggerProps>(
           onClick?.(e);
         }}
         className={cn(
-          't-tab relative z-[1] inline-flex max-w-full overflow-hidden text-ellipsis items-center justify-center whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40 disabled:pointer-events-none disabled:opacity-50',
+          't-tab relative z-[1] inline-flex max-w-full overflow-hidden text-ellipsis items-center justify-center whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50',
           isActive
             ? cn(
                 'text-indigo-600 dark:text-indigo-400',
@@ -191,7 +191,7 @@ const TabsContent = React.forwardRef<HTMLDivElement, TabsContentProps>(
         ref={ref}
         role="tabpanel"
         className={cn(
-          't-skel-reveal mt-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40',
+          't-skel-reveal mt-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background',
           className
         )}
         {...props}

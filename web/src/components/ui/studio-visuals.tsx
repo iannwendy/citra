@@ -28,11 +28,10 @@ export function StudioWindowHeader({
       )}
     >
       <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-wrap">
-        <div className="flex items-center gap-1.5 shrink-0" aria-hidden="true">
-          <span className="w-2.5 h-2.5 rounded-full bg-red-400/80 inline-block" />
-          <span className="w-2.5 h-2.5 rounded-full bg-amber-400/80 inline-block" />
-          <span className="w-2.5 h-2.5 rounded-full bg-emerald-400/80 inline-block" />
-        </div>
+        <span
+          aria-hidden="true"
+          className="h-2 w-2 rounded-full bg-primary/70 shrink-0"
+        />
         <Separator orientation="vertical" className="h-4 shrink-0" />
         <span className="font-mono text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300">
           {title}
@@ -103,7 +102,7 @@ export function SlidingFilterPills<K extends string>({
             aria-pressed={active}
             onClick={() => onChange(opt.key)}
             className={cn(
-              'relative z-10 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500',
+              'relative z-10 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background',
               active
                 ? 'text-indigo-700 dark:text-indigo-300 font-semibold'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200',
@@ -227,7 +226,7 @@ export function PipelineStageFlow({
                     <p className="text-[10px] font-mono font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                       {stage.stepLabel}
                     </p>
-                    <h3 className="text-sm font-display font-semibold text-slate-900 dark:text-slate-100 truncate">
+                    <h3 className="text-sm font-sans font-semibold text-slate-900 dark:text-slate-100 truncate">
                       {stage.title}
                     </h3>
                   </div>

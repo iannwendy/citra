@@ -7,6 +7,7 @@ import React, {
 } from 'react';
 import { cn } from '@/lib/utils';
 import { runUIGeneration } from '@/lib/uiGenerationEngine';
+import { useExitPresence } from '@/hooks/useExitPresence';
 import {
   m,
   AnimatePresence,
@@ -242,29 +243,34 @@ export function NumberPopIn({
       className={cn('t-digit-group', animating && 'is-animating', className)}
     >
       <span className="sr-only">{str}</span>
-      {slots.map((slot, idx) => (
-        <span
-          key={slot.isSame ? `same-${idx}` : `${activeRunId}-${idx}`}
-          className="t-digit-slot"
-          aria-hidden="true"
-        >
-          {slot.oldCh !== null && !slot.isSame && (
+      {slots.map((slot, idx) => {
+        const displayNewCh = slot.newCh === ' ' ? '\u00A0' : slot.newCh;
+        const displayOldCh =
+          slot.oldCh === ' ' ? '\u00A0' : slot.oldCh;
+        return (
+          <span
+            key={slot.isSame ? `same-${idx}` : `${activeRunId}-${idx}`}
+            className="t-digit-slot"
+            aria-hidden="true"
+          >
+            {displayOldCh !== null && !slot.isSame && (
+              <span
+                className="t-digit-old"
+                data-char={displayOldCh}
+                data-stagger={slot.stagger}
+                aria-hidden="true"
+              />
+            )}
             <span
-              className="t-digit-old"
-              data-char={slot.oldCh}
-              data-stagger={slot.stagger}
+              className="t-digit"
+              data-char={displayNewCh}
+              data-same={slot.isSame ? '' : undefined}
+              data-stagger={!slot.isSame ? slot.stagger : undefined}
               aria-hidden="true"
             />
-          )}
-          <span
-            className="t-digit"
-            data-char={slot.newCh}
-            data-same={slot.isSame ? '' : undefined}
-            data-stagger={!slot.isSame ? slot.stagger : undefined}
-            aria-hidden="true"
-          />
-        </span>
-      ))}
+          </span>
+        );
+      })}
     </span>
   );
 }
@@ -1363,52 +1369,9 @@ export function useErrorShake(revertHoldMs = 3000) {
 }
 
 /* ==========================================================================
-   #05/#06 Exit presence hook (useExitPresence)
-   Retains mounted=true with phase="closing" for closeDurationMs (default 150ms)
-   so CSS .is-closing exit animations complete before unmount
+   #05/#06 Exit presence hook (re-exported from @/hooks/useExitPresence)
    ========================================================================== */
-export function useExitPresence(open: boolean, closeDurationMs = 150) {
-  const [mounted, setMounted] = useState(open);
-  const [phase, setPhase] = useState<'open' | 'closing' | 'closed'>(
-    open ? 'open' : 'closed',
-  );
-
-  if (open && (!mounted || phase !== 'open')) {
-    setMounted(true);
-    setPhase('open');
-  }
-
-  useEffect(() => {
-    if (open) {
-      setMounted(true);
-      setPhase('open');
-      return;
-    }
-    if (!mounted) return;
-    if (prefersReducedMotion()) {
-      setMounted(false);
-      setPhase('closed');
-      return;
-    }
-    setPhase('closing');
-    const timer = setTimeout(() => {
-      setMounted(false);
-      setPhase('closed');
-    }, closeDurationMs);
-    return () => clearTimeout(timer);
-  }, [open, mounted, closeDurationMs]);
-
-  if (open) {
-    return { mounted: true, phase: 'open' as const };
-  }
-  if (prefersReducedMotion() || !mounted) {
-    return { mounted: false, phase: 'closed' as const };
-  }
-  return {
-    mounted: true,
-    phase: phase === 'open' ? ('closing' as const) : phase,
-  };
-}
+export { useExitPresence };
 
 /* ==========================================================================
    #16 Sliding pill hook (useSlidingPill)
