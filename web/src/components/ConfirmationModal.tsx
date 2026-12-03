@@ -105,8 +105,8 @@ export function ConfirmationModal({
           <Button
             type="button"
             variant="outline"
-            onClick={onCancel}
-            disabled={submitting}
+            onClick={handleCancel}
+            disabled={submitting || isClosing}
             data-testid="confirmation-cancel-btn"
             className="w-full sm:w-auto"
           >
@@ -116,7 +116,7 @@ export function ConfirmationModal({
             type="button"
             variant={variant === 'danger' ? 'destructive' : 'default'}
             onClick={handleConfirm}
-            disabled={submitting}
+            disabled={submitting || isClosing}
             data-testid="confirmation-confirm-btn"
             className="w-full sm:w-auto"
           >

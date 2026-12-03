@@ -24,17 +24,25 @@ const DialogOverlay = React.forwardRef<
 ));
 DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
-const DialogContent = React.forwardRef<
+type DialogContentProps = React.ComponentPropsWithoutRef<
+  typeof DialogPrimitive.Content
+> & {
+  hideCloseButton?: boolean;
+  overlayClassName?: string;
+};
+
+/**
+ * Inner content mounted strictly inside `<DialogPortal>` so trigger focus is
+ * captured freshly on every open cycle and restored cleanly on every close
+ * cycle (including controlled `open={false}` -> `true` -> `false` toggles) ([A11Y-03]).
+ */
+const DialogContentBody = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
-    hideCloseButton?: boolean;
-    overlayClassName?: string;
-  }
+  Omit<DialogContentProps, 'overlayClassName'>
 >(
   (
     {
       className,
-      overlayClassName,
       children,
       hideCloseButton = false,
       onCloseAutoFocus,
@@ -49,16 +57,20 @@ const DialogContent = React.forwardRef<
     );
     const closeLabel = t('common.close', isVi ? 'Đóng' : 'Close');
 
-    // Capture trigger focus synchronously before Radix moves focus into the dialog ([A11Y-03])
+    // Capture trigger focus once when the portal opens, before Radix shifts focus inside ([A11Y-03])
+    const hasCapturedFocusRef = React.useRef(false);
     const previouslyFocusedRef = React.useRef<HTMLElement | null>(null);
-    if (previouslyFocusedRef.current === null && typeof document !== 'undefined') {
-      const active = document.activeElement as HTMLElement | null;
-      if (
-        active &&
-        active !== document.body &&
-        active !== document.documentElement
-      ) {
-        previouslyFocusedRef.current = active;
+    if (!hasCapturedFocusRef.current) {
+      hasCapturedFocusRef.current = true;
+      if (typeof document !== 'undefined') {
+        const active = document.activeElement as HTMLElement | null;
+        if (
+          active &&
+          active !== document.body &&
+          active !== document.documentElement
+        ) {
+          previouslyFocusedRef.current = active;
+        }
       }
     }
 
@@ -89,30 +101,38 @@ const DialogContent = React.forwardRef<
     };
 
     return (
-      <DialogPortal>
-        <DialogOverlay className={overlayClassName} />
-        <DialogPrimitive.Content
-          ref={ref}
-          aria-modal={ariaModal ?? true}
-          onCloseAutoFocus={handleCloseAutoFocus}
-          className={cn(
-            'fixed left-[50%] top-[50%] z-50 grid w-[calc(100vw-2rem)] sm:w-full max-w-lg max-h-[90dvh] overflow-y-auto translate-x-[-50%] translate-y-[-50%] gap-4 rounded-2xl border border-slate-200 dark:border-[#332F26] bg-white dark:bg-slate-900 p-4 sm:p-6 shadow-xl data-[state=open]:animate-dialog-content-in data-[state=closed]:animate-dialog-content-out motion-reduce:animate-none',
-            className
-          )}
-          {...props}
-        >
-          {children}
-          {!hideCloseButton && (
-            <DialogPrimitive.Close className="absolute right-4 top-4 rounded-lg p-1.5 text-slate-400 opacity-75 transition-opacity hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 dark:hover:text-slate-200 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none">
-              <X className="h-4 w-4" />
-              <span className="sr-only">{closeLabel}</span>
-            </DialogPrimitive.Close>
-          )}
-        </DialogPrimitive.Content>
-      </DialogPortal>
+      <DialogPrimitive.Content
+        ref={ref}
+        aria-modal={ariaModal ?? true}
+        onCloseAutoFocus={handleCloseAutoFocus}
+        className={cn(
+          'fixed left-[50%] top-[50%] z-50 grid w-[calc(100vw-2rem)] sm:w-full max-w-lg max-h-[90dvh] overflow-y-auto translate-x-[-50%] translate-y-[-50%] gap-4 rounded-2xl border border-slate-200 dark:border-[#332F26] bg-white dark:bg-slate-900 p-4 sm:p-6 shadow-xl data-[state=open]:animate-dialog-content-in data-[state=closed]:animate-dialog-content-out motion-reduce:animate-none',
+          className
+        )}
+        {...props}
+      >
+        {children}
+        {!hideCloseButton && (
+          <DialogPrimitive.Close className="absolute right-4 top-4 rounded-lg p-1.5 text-slate-400 opacity-75 transition-opacity hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 dark:hover:text-slate-200 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none">
+            <X className="h-4 w-4" />
+            <span className="sr-only">{closeLabel}</span>
+          </DialogPrimitive.Close>
+        )}
+      </DialogPrimitive.Content>
     );
   },
 );
+DialogContentBody.displayName = 'DialogContentBody';
+
+const DialogContent = React.forwardRef<
+  React.ElementRef<typeof DialogPrimitive.Content>,
+  DialogContentProps
+>(({ overlayClassName, ...props }, ref) => (
+  <DialogPortal>
+    <DialogOverlay className={overlayClassName} />
+    <DialogContentBody ref={ref} {...props} />
+  </DialogPortal>
+));
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 
 const DialogHeader = ({

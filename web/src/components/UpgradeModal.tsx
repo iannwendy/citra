@@ -154,30 +154,38 @@ export function UpgradeModal({
                     ? lang === 'vi'
                       ? `TÍNH NĂNG PREMIUM · ${localizeFeatureName(featureName, lang).toUpperCase()}`
                       : `PREMIUM FEATURE · ${localizeFeatureName(featureName, lang).toUpperCase()}`
-                    : t(
-                        'upgradeModal.badgeDefault',
-                        lang === 'vi'
-                          ? 'NÂNG CẤP TÀI KHOẢN CITRA PREMIUM'
-                          : 'UPGRADE TO CITRA PREMIUM',
-                      )}
+                    : isUltra
+                      ? lang === 'vi'
+                        ? 'HẠN MỨC GÓI CITRA ULTRA HIỆN TẠI'
+                        : 'CURRENT CITRA ULTRA PLAN LIMITS'
+                      : t(
+                          'upgradeModal.badgeDefault',
+                          lang === 'vi'
+                            ? 'NÂNG CẤP TÀI KHOẢN CITRA PREMIUM'
+                            : 'UPGRADE TO CITRA PREMIUM',
+                        )}
                 </span>
               </div>
               <DialogHeader className="text-left">
                 <DialogTitle className="font-display text-xl sm:text-2xl font-bold text-white">
                   {reasonTitle ||
-                    (highlightUltra
-                      ? t(
-                          'upgradeModal.titleUltra',
-                          lang === 'vi'
-                            ? 'Nâng cấp lên CITRA Ultra cho Nhóm nghiên cứu & Khoa'
-                            : 'Upgrade to CITRA Ultra for Research Groups & Departments',
-                        )
-                      : t(
-                          'upgradeModal.titlePro',
-                          lang === 'vi'
-                            ? 'Mở khóa trọn bộ công cụ kiểm chứng trích dẫn học thuật'
-                            : 'Verify Every Citation with Complete Confidence',
-                        ))}
+                    (isUltra
+                      ? lang === 'vi'
+                        ? 'Bạn đang sử dụng gói cao nhất (CITRA Ultra)'
+                        : 'You Are on Our Highest Plan (CITRA Ultra)'
+                      : highlightUltra
+                        ? t(
+                            'upgradeModal.titleUltra',
+                            lang === 'vi'
+                              ? 'Nâng cấp lên CITRA Ultra cho Nhóm nghiên cứu & Khoa'
+                              : 'Upgrade to CITRA Ultra for Research Groups & Departments',
+                          )
+                        : t(
+                            'upgradeModal.titlePro',
+                            lang === 'vi'
+                              ? 'Mở khóa trọn bộ công cụ kiểm chứng trích dẫn học thuật'
+                              : 'Verify Every Citation with Complete Confidence',
+                          ))}
                 </DialogTitle>
                 <DialogDescription className="text-indigo-100/90 text-sm">
                   {reasonDescription ||

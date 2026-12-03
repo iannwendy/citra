@@ -51,24 +51,49 @@ const AlertDialogOverlay = React.forwardRef<
 });
 AlertDialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
-const AlertDialogContent = React.forwardRef<
+/**
+ * Inner content mounted strictly inside `<AlertDialogPortal>` so trigger focus
+ * is captured freshly on every open cycle and restored cleanly on every close
+ * cycle (including controlled `open={false}` -> `true` -> `false` toggles) ([A11Y-03]).
+ */
+const AlertDialogContentBody = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
 >(({ className, 'aria-modal': ariaModal, onCloseAutoFocus, ...props }, ref) => {
   const { phase } = React.useContext(AlertDialogPresenceContext);
   const isClosing = phase === 'closing';
 
+  const hasCapturedFocusRef = React.useRef(false);
   const previouslyFocusedRef = React.useRef<HTMLElement | null>(null);
-  if (previouslyFocusedRef.current === null && typeof document !== 'undefined') {
-    const active = document.activeElement as HTMLElement | null;
-    if (
-      active &&
-      active !== document.body &&
-      active !== document.documentElement
-    ) {
-      previouslyFocusedRef.current = active;
+  if (!hasCapturedFocusRef.current) {
+    hasCapturedFocusRef.current = true;
+    if (typeof document !== 'undefined') {
+      const active = document.activeElement as HTMLElement | null;
+      if (
+        active &&
+        active !== document.body &&
+        active !== document.documentElement
+      ) {
+        previouslyFocusedRef.current = active;
+      }
     }
   }
+
+  React.useEffect(() => {
+    return () => {
+      const target = previouslyFocusedRef.current;
+      if (
+        target &&
+        target.isConnected &&
+        typeof target.focus === 'function' &&
+        (document.activeElement === document.body ||
+          document.activeElement === document.documentElement ||
+          document.activeElement === null)
+      ) {
+        target.focus({ preventScroll: true });
+      }
+    };
+  }, []);
 
   const handleCloseAutoFocus = (event: Event) => {
     onCloseAutoFocus?.(event);
@@ -81,24 +106,32 @@ const AlertDialogContent = React.forwardRef<
   };
 
   return (
-    <AlertDialogPortal>
-      <AlertDialogOverlay />
-      <DialogPrimitive.Content
-        ref={ref}
-        role="alertdialog"
-        aria-modal={ariaModal ?? true}
-        data-phase={phase}
-        onCloseAutoFocus={handleCloseAutoFocus}
-        className={cn(
-          'fixed left-[50%] top-[50%] z-50 grid w-[calc(100vw-2rem)] sm:w-full max-w-md translate-x-[-50%] translate-y-[-50%] gap-4 rounded-2xl border border-slate-200 dark:border-[#332F26] bg-white dark:bg-slate-900 p-6 shadow-xl data-[state=open]:animate-dialog-content-in data-[state=closed]:animate-dialog-content-out motion-reduce:animate-none',
-          isClosing && 'animate-dialog-content-out pointer-events-none',
-          className
-        )}
-        {...props}
-      />
-    </AlertDialogPortal>
+    <DialogPrimitive.Content
+      ref={ref}
+      role="alertdialog"
+      aria-modal={ariaModal ?? true}
+      data-phase={phase}
+      onCloseAutoFocus={handleCloseAutoFocus}
+      className={cn(
+        'fixed left-[50%] top-[50%] z-50 grid w-[calc(100vw-2rem)] sm:w-full max-w-md translate-x-[-50%] translate-y-[-50%] gap-4 rounded-2xl border border-slate-200 dark:border-[#332F26] bg-white dark:bg-slate-900 p-6 shadow-xl data-[state=open]:animate-dialog-content-in data-[state=closed]:animate-dialog-content-out motion-reduce:animate-none',
+        isClosing && 'animate-dialog-content-out pointer-events-none',
+        className
+      )}
+      {...props}
+    />
   );
 });
+AlertDialogContentBody.displayName = 'AlertDialogContentBody';
+
+const AlertDialogContent = React.forwardRef<
+  React.ElementRef<typeof DialogPrimitive.Content>,
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
+>((props, ref) => (
+  <AlertDialogPortal>
+    <AlertDialogOverlay />
+    <AlertDialogContentBody ref={ref} {...props} />
+  </AlertDialogPortal>
+));
 AlertDialogContent.displayName = DialogPrimitive.Content.displayName;
 
 const AlertDialogHeader = ({

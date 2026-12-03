@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, cleanup } from '@testing-library/react';
 import { useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import vm from 'node:vm';
 import i18n from '@/i18n';
@@ -241,7 +241,22 @@ describe('Stage A — Frontend Design System, Solva Theme/Contrast Tokens, FOUC,
       const viteConfig = readFileSync(resolve(WEB_ROOT, 'vite.config.ts'), 'utf-8');
       expect(viteConfig).toContain('experimentalMinChunkSize: 10000');
       expect(viteConfig).toContain('hashedThemeInitPlugin');
+      expect(viteConfig).toContain('slimMotionSplitPlugin');
       expect(viteConfig).toContain("'/src/components/ui/'");
+
+      const distIndexPath = resolve(WEB_ROOT, 'dist/index.html');
+      const distAssetsDir = resolve(WEB_ROOT, 'dist/assets');
+      if (existsSync(distIndexPath) && existsSync(distAssetsDir)) {
+        const distHtml = readFileSync(distIndexPath, 'utf-8');
+        const motionChunk = readdirSync(distAssetsDir).find((name) =>
+          /^motion-features-.*\.js$/.test(name),
+        );
+        expect(motionChunk).toBeTruthy();
+        if (motionChunk) {
+          expect(statSync(resolve(distAssetsDir, motionChunk)).size).toBeGreaterThan(50_000);
+          expect(distHtml).not.toContain(motionChunk);
+        }
+      }
     });
   });
 
@@ -305,6 +320,9 @@ describe('Stage A — Frontend Design System, Solva Theme/Contrast Tokens, FOUC,
         .__CITRA_ENABLE_TEST_MOTION__ = true;
       vi.useFakeTimers();
 
+      const onConfirmSpy = vi.fn();
+      const onCancelSpy = vi.fn();
+
       function ModalSuiteHarness() {
         const [open, setOpen] = useState(true);
         const presence = useExitPresence(open, 150);
@@ -319,8 +337,11 @@ describe('Stage A — Frontend Design System, Solva Theme/Contrast Tokens, FOUC,
               isOpen={open}
               title="Delete entry?"
               message="Confirm action"
-              onConfirm={() => {}}
-              onCancel={() => setOpen(false)}
+              onConfirm={onConfirmSpy}
+              onCancel={() => {
+                onCancelSpy();
+                setOpen(false);
+              }}
             />
             <Sheet open={open} onOpenChange={setOpen}>
               <SheetContent data-testid="exit-sheet">
@@ -349,6 +370,16 @@ describe('Stage A — Frontend Design System, Solva Theme/Contrast Tokens, FOUC,
       expect(screen.getByTestId('hook-phase').textContent).toBe('true:closing');
       expect(screen.getByTestId('exit-sheet').getAttribute('data-phase')).toBe('closing');
       expect(screen.getByTestId('exit-alert').getAttribute('data-phase')).toBe('closing');
+
+      // ConfirmationModal buttons must be disabled & ignore duplicate clicks while closing
+      const confirmCancelBtn = screen.getByTestId('confirmation-cancel-btn') as HTMLButtonElement;
+      const confirmOkBtn = screen.getByTestId('confirmation-confirm-btn') as HTMLButtonElement;
+      expect(confirmCancelBtn.disabled).toBe(true);
+      expect(confirmOkBtn.disabled).toBe(true);
+      fireEvent.click(confirmCancelBtn);
+      fireEvent.click(confirmOkBtn);
+      expect(onCancelSpy).not.toHaveBeenCalled();
+      expect(onConfirmSpy).not.toHaveBeenCalled();
 
       act(() => {
         vi.advanceTimersByTime(160);
@@ -558,6 +589,130 @@ describe('Stage A — Frontend Design System, Solva Theme/Contrast Tokens, FOUC,
         expect(screen.queryByTestId('upgrade-modal')).toBeNull();
       });
       expect(document.activeElement).toBe(trigger);
+    });
+
+    it('UpgradeModal renders accurate Ultra-tier badge, title, and description when opened for an Ultra user ([UPLOAD-02])', async () => {
+      await i18n.changeLanguage('en');
+      const { rerender } = render(
+        <MemoryRouter>
+          <AuthContext.Provider
+            value={{
+              user: makeUser('ultra'),
+              token: 'tok',
+              isLoading: false,
+              isAdmin: false,
+              login: vi.fn(),
+              logout: vi.fn(),
+              refreshUser: vi.fn().mockResolvedValue(undefined),
+            }}
+          >
+            <UpgradeModal open={true} onOpenChange={vi.fn()} />
+          </AuthContext.Provider>
+        </MemoryRouter>,
+      );
+
+      const enModal = screen.getByTestId('upgrade-modal');
+      expect(enModal.textContent).toContain('CURRENT CITRA ULTRA PLAN LIMITS');
+      expect(enModal.textContent).toContain('You Are on Our Highest Plan (CITRA Ultra)');
+      expect(enModal.textContent).not.toContain('UPGRADE TO CITRA PREMIUM');
+      expect(enModal.textContent).not.toContain('You are currently on CITRA Pro');
+
+      await i18n.changeLanguage('vi');
+      rerender(
+        <MemoryRouter>
+          <AuthContext.Provider
+            value={{
+              user: makeUser('ultra'),
+              token: 'tok',
+              isLoading: false,
+              isAdmin: false,
+              login: vi.fn(),
+              logout: vi.fn(),
+              refreshUser: vi.fn().mockResolvedValue(undefined),
+            }}
+          >
+            <UpgradeModal open={true} onOpenChange={vi.fn()} />
+          </AuthContext.Provider>
+        </MemoryRouter>,
+      );
+
+      const viModal = screen.getByTestId('upgrade-modal');
+      expect(viModal.textContent).toContain('HẠN MỨC GÓI CITRA ULTRA HIỆN TẠI');
+      expect(viModal.textContent).toContain('Bạn đang sử dụng gói cao nhất (CITRA Ultra)');
+      expect(viModal.textContent).not.toContain('NÂNG CẤP TÀI KHOẢN CITRA PREMIUM');
+    });
+
+    it('Sheet and AlertDialog restore trigger focus on programmatic controlled close ([A11Y-03])', async () => {
+      function ControlledOverlaysHarness() {
+        const [sheetOpen, setSheetOpen] = useState(false);
+        const [alertOpen, setAlertOpen] = useState(false);
+        return (
+          <div>
+            <button
+              type="button"
+              data-testid="sheet-trigger"
+              onClick={() => setSheetOpen(true)}
+            >
+              Open Sheet
+            </button>
+            <button
+              type="button"
+              data-testid="alert-trigger"
+              onClick={() => setAlertOpen(true)}
+            >
+              Open Alert
+            </button>
+            <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
+              <SheetContent data-testid="controlled-sheet">
+                <SheetTitle>Sheet</SheetTitle>
+                <SheetDescription>Body</SheetDescription>
+                <button
+                  type="button"
+                  data-testid="programmatic-close-sheet"
+                  onClick={() => setSheetOpen(false)}
+                >
+                  Done
+                </button>
+              </SheetContent>
+            </Sheet>
+            <AlertDialog open={alertOpen} onOpenChange={setAlertOpen}>
+              <AlertDialogContent data-testid="controlled-alert">
+                <AlertDialogTitle>Alert</AlertDialogTitle>
+                <AlertDialogDescription>Confirm</AlertDialogDescription>
+                <button
+                  type="button"
+                  data-testid="programmatic-close-alert"
+                  onClick={() => setAlertOpen(false)}
+                >
+                  Confirm
+                </button>
+              </AlertDialogContent>
+            </AlertDialog>
+          </div>
+        );
+      }
+
+      render(<ControlledOverlaysHarness />);
+
+      const sheetBtn = screen.getByTestId('sheet-trigger');
+      sheetBtn.focus();
+      fireEvent.click(sheetBtn);
+      expect(screen.getByTestId('controlled-sheet')).toBeTruthy();
+      fireEvent.click(screen.getByTestId('programmatic-close-sheet'));
+      await waitFor(() => {
+        expect(screen.queryByTestId('controlled-sheet')).toBeNull();
+      });
+      expect(document.activeElement).toBe(sheetBtn);
+
+      const alertBtn = screen.getByTestId('alert-trigger');
+      alertBtn.focus();
+      fireEvent.click(alertBtn);
+      expect(screen.getByTestId('controlled-alert')).toBeTruthy();
+      fireEvent.click(screen.getByTestId('programmatic-close-alert'));
+      await waitFor(() => {
+        expect(screen.queryByTestId('controlled-alert')).toBeNull();
+      });
+      expect(document.activeElement).toBe(alertBtn);
     });
   });
 });

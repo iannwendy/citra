@@ -84,7 +84,12 @@ interface SheetContentProps
   hideCloseButton?: boolean;
 }
 
-const SheetContent = React.forwardRef<
+/**
+ * Inner content mounted strictly inside `<SheetPortal>` so trigger focus is
+ * captured freshly on every open cycle and restored cleanly on every close
+ * cycle (including controlled `open={false}` -> `true` -> `false` toggles) ([A11Y-03]).
+ */
+const SheetContentBody = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   SheetContentProps
 >(
@@ -109,17 +114,37 @@ const SheetContent = React.forwardRef<
     const isClosing = phase === 'closing';
     const resolvedSide = side ?? 'right';
 
+    const hasCapturedFocusRef = React.useRef(false);
     const previouslyFocusedRef = React.useRef<HTMLElement | null>(null);
-    if (previouslyFocusedRef.current === null && typeof document !== 'undefined') {
-      const active = document.activeElement as HTMLElement | null;
-      if (
-        active &&
-        active !== document.body &&
-        active !== document.documentElement
-      ) {
-        previouslyFocusedRef.current = active;
+    if (!hasCapturedFocusRef.current) {
+      hasCapturedFocusRef.current = true;
+      if (typeof document !== 'undefined') {
+        const active = document.activeElement as HTMLElement | null;
+        if (
+          active &&
+          active !== document.body &&
+          active !== document.documentElement
+        ) {
+          previouslyFocusedRef.current = active;
+        }
       }
     }
+
+    React.useEffect(() => {
+      return () => {
+        const target = previouslyFocusedRef.current;
+        if (
+          target &&
+          target.isConnected &&
+          typeof target.focus === 'function' &&
+          (document.activeElement === document.body ||
+            document.activeElement === document.documentElement ||
+            document.activeElement === null)
+        ) {
+          target.focus({ preventScroll: true });
+        }
+      };
+    }, []);
 
     const handleCloseAutoFocus = (event: Event) => {
       onCloseAutoFocus?.(event);
@@ -132,32 +157,40 @@ const SheetContent = React.forwardRef<
     };
 
     return (
-      <SheetPortal>
-        <SheetOverlay />
-        <DialogPrimitive.Content
-          ref={ref}
-          aria-modal={ariaModal ?? true}
-          data-phase={phase}
-          onCloseAutoFocus={handleCloseAutoFocus}
-          className={cn(
-            sheetVariants({ side: resolvedSide }),
-            isClosing && SHEET_CLOSING_CLASS[resolvedSide],
-            className,
-          )}
-          {...props}
-        >
-          {children}
-          {!hideCloseButton && (
-            <DialogPrimitive.Close className="absolute right-4 top-4 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 dark:hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background">
-              <X className="h-4 w-4" />
-              <span className="sr-only">{closeLabel}</span>
-            </DialogPrimitive.Close>
-          )}
-        </DialogPrimitive.Content>
-      </SheetPortal>
+      <DialogPrimitive.Content
+        ref={ref}
+        aria-modal={ariaModal ?? true}
+        data-phase={phase}
+        onCloseAutoFocus={handleCloseAutoFocus}
+        className={cn(
+          sheetVariants({ side: resolvedSide }),
+          isClosing && SHEET_CLOSING_CLASS[resolvedSide],
+          className,
+        )}
+        {...props}
+      >
+        {children}
+        {!hideCloseButton && (
+          <DialogPrimitive.Close className="absolute right-4 top-4 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 dark:hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background">
+            <X className="h-4 w-4" />
+            <span className="sr-only">{closeLabel}</span>
+          </DialogPrimitive.Close>
+        )}
+      </DialogPrimitive.Content>
     );
   },
 );
+SheetContentBody.displayName = 'SheetContentBody';
+
+const SheetContent = React.forwardRef<
+  React.ElementRef<typeof DialogPrimitive.Content>,
+  SheetContentProps
+>((props, ref) => (
+  <SheetPortal>
+    <SheetOverlay />
+    <SheetContentBody ref={ref} {...props} />
+  </SheetPortal>
+));
 SheetContent.displayName = DialogPrimitive.Content.displayName;
 
 const SheetHeader = ({
