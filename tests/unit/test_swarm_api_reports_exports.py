@@ -1343,3 +1343,177 @@ def test_report_200_ref_payload_benchmark_reduction() -> None:
     parsed = json.loads(compact_bytes)
     assert all("matched_sources" not in v["features"] for v in parsed["verdicts"])
     assert all(len(v["matched_sources"]) == 1 for v in parsed["verdicts"])
+
+
+# ---------------------------------------------------------------------------
+# Stage A Cross-Branch Seam Fixes ([SEAM-03] & [SEAM-05])
+# ---------------------------------------------------------------------------
+
+
+def test_get_essay_share_status_lifecycle_and_rbac(isolated_env) -> None:
+    """[SEAM-03]: GET /api/essays/{essay_id}/share enforces owner/admin auth and accurately tracks
+    active non-expired share links across creation, expiration, and revocation."""
+    from datetime import timedelta
+
+    owner_id, owner_hdrs = _create_user_and_headers(isolated_env, "share_stat_owner")
+    _, other_hdrs = _create_user_and_headers(isolated_env, "share_stat_other")
+    _, admin_hdrs = _create_user_and_headers(isolated_env, "share_stat_admin", role="admin")
+
+    s = isolated_env.session_factory()
+    try:
+        essay = EssayRecord(
+            user_id=owner_id,
+            filename="share_status_thesis.pdf",
+            num_pages=5,
+            job_status="completed",
+        )
+        s.add(essay)
+        s.commit()
+        eid = int(essay.id)
+    finally:
+        s.close()
+
+    # 404 for nonexistent essay, 403 for unrelated user
+    assert isolated_env.client.get("/api/essays/999999/share", headers=owner_hdrs).status_code == 404
+    assert isolated_env.client.get(f"/api/essays/{eid}/share", headers=other_hdrs).status_code == 403
+
+    # Initially zero active shares
+    r0 = isolated_env.client.get(f"/api/essays/{eid}/share", headers=owner_hdrs)
+    assert r0.status_code == 200, r0.text
+    assert r0.json() == {
+        "essay_id": eid,
+        "has_active_share": False,
+        "active_count": 0,
+        "latest_expires_at": None,
+    }
+
+    # Insert an already-expired token directly — must NOT count as active
+    s = isolated_env.session_factory()
+    try:
+        s.add(
+            EssayShareToken(
+                essay_id=eid,
+                token_hash="expired_hash_1234567890",
+                created_by=owner_id,
+                expires_at=datetime.now(UTC) - timedelta(days=2),
+                revoked_at=None,
+            )
+        )
+        s.commit()
+    finally:
+        s.close()
+
+    r_exp = isolated_env.client.get(f"/api/essays/{eid}/share", headers=owner_hdrs)
+    assert r_exp.status_code == 200
+    assert r_exp.json()["has_active_share"] is False
+    assert r_exp.json()["active_count"] == 0
+
+    # Create two active share links (7d and 30d); latest_expires_at matches the 30d link
+    c1 = isolated_env.client.post(f"/api/essays/{eid}/share?expires_days=7", headers=owner_hdrs)
+    c2 = isolated_env.client.post(f"/api/essays/{eid}/share?expires_days=30", headers=owner_hdrs)
+    assert c1.status_code == 200 and c2.status_code == 200
+
+    r_active = isolated_env.client.get(f"/api/essays/{eid}/share", headers=admin_hdrs)
+    assert r_active.status_code == 200, r_active.text
+    body = r_active.json()
+    assert body["essay_id"] == eid
+    assert body["has_active_share"] is True
+    assert body["active_count"] == 2
+    assert body["latest_expires_at"] == c2.json()["expires_at"]
+
+    # Revoke all links -> resets cleanly to zero active shares (ignoring revoke_all sentinel)
+    rev = isolated_env.client.delete(f"/api/essays/{eid}/share", headers=owner_hdrs)
+    assert rev.status_code == 200
+    r_after = isolated_env.client.get(f"/api/essays/{eid}/share", headers=owner_hdrs)
+    assert r_after.status_code == 200
+    assert r_after.json() == {
+        "essay_id": eid,
+        "has_active_share": False,
+        "active_count": 0,
+        "latest_expires_at": None,
+    }
+
+
+def test_audit_log_supports_server_side_new_label_filter(isolated_env) -> None:
+    """[SEAM-05]: GET /api/audit/log filters rows server-side by optional new_label (and user)."""
+    owner_id, user_hdrs = _create_user_and_headers(isolated_env, "audit_seam_student")
+    _, admin_hdrs = _create_user_and_headers(isolated_env, "audit_seam_admin", role="admin")
+
+    s = isolated_env.session_factory()
+    try:
+        essay = EssayRecord(
+            user_id=owner_id,
+            filename="audit_seam.pdf",
+            num_pages=2,
+            job_status="completed",
+        )
+        s.add(essay)
+        s.flush()
+        v = VerdictRecord(
+            essay_id=essay.id,
+            citation_raw="Doe (2024). Sample.",
+            label="verified",
+            confidence=0.9,
+            mapping_status="matched",
+            mapping_confidence=1.0,
+            reasoning="ok",
+            triggered_rules="[]",
+            mismatched_fields="[]",
+            features="{}",
+        )
+        s.add(v)
+        s.flush()
+        s.add_all(
+            [
+                AuditLog(
+                    verdict_id=v.id,
+                    original_label="metadata_error",
+                    new_label="verified",
+                    user="teacher_a",
+                    note="Confirmed DOI",
+                ),
+                AuditLog(
+                    verdict_id=v.id,
+                    original_label="verified",
+                    new_label="suspected_hallucination",
+                    user="teacher_a",
+                    note="Re-flagged",
+                ),
+                AuditLog(
+                    verdict_id=v.id,
+                    original_label="unresolved",
+                    new_label="verified",
+                    user="teacher_b",
+                    note="Verified manually",
+                ),
+            ]
+        )
+        s.commit()
+    finally:
+        s.close()
+
+    # Non-admin rejected
+    assert isolated_env.client.get("/api/audit/log?new_label=verified", headers=user_hdrs).status_code == 403
+
+    # Unfiltered returns all 3
+    r_all = isolated_env.client.get("/api/audit/log", headers=admin_hdrs)
+    assert r_all.status_code == 200
+    assert len(r_all.json()) == 3
+
+    # Filter by new_label (case-insensitive)
+    r_ver = isolated_env.client.get("/api/audit/log?new_label=VERIFIED", headers=admin_hdrs)
+    assert r_ver.status_code == 200
+    ver_rows = r_ver.json()
+    assert len(ver_rows) == 2
+    assert all(row["new_label"] == "verified" for row in ver_rows)
+
+    # Combine user + new_label
+    r_combo = isolated_env.client.get(
+        "/api/audit/log?user=teacher_a&new_label=suspected_hallucination",
+        headers=admin_hdrs,
+    )
+    assert r_combo.status_code == 200
+    combo_rows = r_combo.json()
+    assert len(combo_rows) == 1
+    assert combo_rows[0]["user"] == "teacher_a"
+    assert combo_rows[0]["new_label"] == "suspected_hallucination"

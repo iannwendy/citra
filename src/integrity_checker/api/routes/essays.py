@@ -2255,6 +2255,76 @@ def _is_share_token_revoked(db: Session, essay_id: int, share_token: str) -> boo
     return False
 
 
+@router.get("/{essay_id}/share")
+def get_essay_share_status(
+    essay_id: EssayIdPath,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Return active public share link summary for an essay (owner, class teacher, or admin)."""
+    repo = Repository(db)
+    essay = repo.get_essay(essay_id)
+    if not essay:
+        raise HTTPException(status_code=404, detail="Essay not found")
+    if not repo.can_user_access_essay(current_user, essay):
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    now = datetime.now(UTC)
+    sentinel_hash = f"revoke_all:{essay.id}"
+    rows = (
+        db.query(EssayShareToken)
+        .filter(
+            EssayShareToken.essay_id == essay.id,
+            EssayShareToken.revoked_at.is_(None),
+            EssayShareToken.token_hash != sentinel_hash,
+        )
+        .all()
+    )
+    sentinel = (
+        db.query(EssayShareToken)
+        .filter(EssayShareToken.token_hash == sentinel_hash)
+        .first()
+    )
+    sentinel_revoked_at: datetime | None = None
+    if sentinel is not None and sentinel.revoked_at is not None:
+        sentinel_revoked_at = (
+            sentinel.revoked_at.replace(tzinfo=UTC)
+            if sentinel.revoked_at.tzinfo is None
+            else sentinel.revoked_at
+        )
+
+    active_expiries: list[datetime] = []
+    for row in rows:
+        if row.expires_at is None:
+            continue
+        exp_utc = (
+            row.expires_at.replace(tzinfo=UTC)
+            if row.expires_at.tzinfo is None
+            else row.expires_at
+        )
+        if exp_utc <= now:
+            continue
+        if sentinel_revoked_at is not None and row.created_at is not None:
+            created_utc = (
+                row.created_at.replace(tzinfo=UTC)
+                if row.created_at.tzinfo is None
+                else row.created_at
+            )
+            if created_utc < sentinel_revoked_at:
+                continue
+        active_expiries.append(exp_utc)
+
+    latest_expiry = max(active_expiries) if active_expiries else None
+    return {
+        "essay_id": essay.id,
+        "has_active_share": bool(active_expiries),
+        "active_count": len(active_expiries),
+        "latest_expires_at": (
+            latest_expiry.strftime("%Y-%m-%dT%H:%M:%SZ") if latest_expiry else None
+        ),
+    }
+
+
 @router.post("/{essay_id}/share")
 def create_essay_share_link(
     essay_id: EssayIdPath,

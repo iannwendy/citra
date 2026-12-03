@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from integrity_checker.api.deps import get_db, require_admin
-from integrity_checker.db.models import EssayRecord, User, VerdictRecord
+from integrity_checker.db.models import AuditLog, EssayRecord, User, VerdictRecord
 from integrity_checker.db.repository import Repository
 
 router = APIRouter()
@@ -17,11 +17,27 @@ def list_audit(
     limit: int = Query(50, ge=1, le=500),
     offset: int = Query(0, ge=0, le=100_000),
     user: str | None = Query(None),
+    new_label: str | None = Query(default=None),
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> list[dict]:
-    repo = Repository(db)
-    rows = repo.list_audit_log(limit=limit, offset=offset, user_filter=user)
+    del admin
+    cleaned_user = user.strip() if user and user.strip() else None
+    cleaned_label = new_label.strip().lower() if new_label and new_label.strip() else None
+    if cleaned_label:
+        q = db.query(AuditLog)
+        if cleaned_user:
+            q = q.filter(AuditLog.user == cleaned_user)
+        q = q.filter(AuditLog.new_label == cleaned_label)
+        rows = (
+            q.order_by(AuditLog.logged_at.desc())
+            .limit(limit)
+            .offset(offset)
+            .all()
+        )
+    else:
+        repo = Repository(db)
+        rows = repo.list_audit_log(limit=limit, offset=offset, user_filter=cleaned_user)
     verdict_ids = {r.verdict_id for r in rows if r.verdict_id is not None}
     essay_id_by_verdict: dict[int, int | None] = {}
     if verdict_ids:
