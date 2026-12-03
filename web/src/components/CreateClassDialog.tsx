@@ -1,10 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
 import { api, type Class, type ClassCreate } from '@/api/client';
 import { formatUserError, resolveAcademicLang } from '@/lib/academicTaxonomy';
 import { useModalA11y } from '@/hooks/useModalA11y';
+import { useExitPresence } from '@/hooks/useExitPresence';
 import { UpgradeModal } from '@/components/UpgradeModal';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -36,6 +37,10 @@ export function CreateClassDialog({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const nameInputRef = useRef<HTMLInputElement>(null);
+
+  const { mounted, phase } = useExitPresence(open, 150);
+  const isClosing = phase === 'closing';
 
   // Reset when dialog opens/closes
   useEffect(() => {
@@ -48,10 +53,11 @@ export function CreateClassDialog({
   }, [open]);
 
   const { dialogProps, titleId } = useModalA11y<HTMLDivElement>(open, onClose, {
+    initialFocusRef: nameInputRef,
     disableEscape: upgradeOpen,
   });
 
-  if (!open) return null;
+  if (!mounted) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -85,18 +91,27 @@ export function CreateClassDialog({
     <>
       {createPortal(
         <div
-          className="fixed inset-0 !mt-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-fade-in"
-          onClick={onClose}
+          className={`fixed inset-0 !mt-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 motion-reduce:animate-none ${
+            isClosing
+              ? 'animate-dialog-overlay-out pointer-events-none'
+              : 'animate-fade-in'
+          }`}
+          onClick={isClosing ? undefined : onClose}
         >
           <div
             {...dialogProps}
-            className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 max-w-md w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 shadow-2xl animate-scale-in outline-none"
+            data-phase={phase}
+            className={`bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 max-w-md w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 shadow-2xl outline-none motion-reduce:animate-none ${
+              isClosing
+                ? 'animate-dialog-content-out pointer-events-none'
+                : 'animate-scale-in'
+            }`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-3 mb-5">
               <h2
                 id={titleId}
-                className="font-display text-lg font-bold text-slate-900 dark:text-white"
+                className="font-sans text-lg font-semibold text-slate-900 dark:text-white"
               >
                 {t('teacher.createClassModalTitle')}
               </h2>
@@ -116,6 +131,7 @@ export function CreateClassDialog({
                   {t('teacher.classNameLabel')} <span className="text-rose-500">*</span>
                 </Label>
                 <Input
+                  ref={nameInputRef}
                   id="class-name"
                   type="text"
                   value={name}
@@ -127,7 +143,6 @@ export function CreateClassDialog({
                   }
                   required
                   maxLength={120}
-                  autoFocus
                 />
               </div>
 

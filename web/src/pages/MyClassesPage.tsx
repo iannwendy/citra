@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -16,11 +16,14 @@ import {
   Check,
   KeyRound,
   X,
+  Loader2,
 } from 'lucide-react';
 import { api, type Class, type TeacherDashboard } from '@/api/client';
 import { formatUserError, resolveAcademicLang } from '@/lib/academicTaxonomy';
+import { copyTextToClipboard } from '@/lib/clipboard';
 import { useAuth } from '@/contexts/AuthContext';
 import { useModalA11y } from '@/hooks/useModalA11y';
+import { useExitPresence } from '@/hooks/useExitPresence';
 import { useToast } from '@/contexts/ToastContext';
 import { CreateClassDialog } from '@/components/CreateClassDialog';
 import { ConfirmationModal } from '@/components/ConfirmationModal';
@@ -58,18 +61,31 @@ export function MyClassesPage() {
   const { user } = useAuth();
   const toast = useToast();
   const [dashboard, setDashboard] = useState<TeacherDashboard | null>(null);
+  const [loading, setLoading] = useState(true);
   const [enrolledClasses, setEnrolledClasses] = useState<ClassWithInstructorMeta[]>([]);
   const [pendingLeaveClass, setPendingLeaveClass] = useState<ClassWithInstructorMeta | null>(null);
+  const lastLeaveClassRef = useRef<ClassWithInstructorMeta | null>(null);
+  if (pendingLeaveClass) {
+    lastLeaveClassRef.current = pendingLeaveClass;
+  }
   const [pendingDeleteClass, setPendingDeleteClass] = useState<Class | null>(null);
   const [copiedClassId, setCopiedClassId] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
+  const leaveCancelBtnRef = useRef<HTMLButtonElement>(null);
+
+  const leavePresence = useExitPresence(pendingLeaveClass !== null, 150);
+  const isLeaveClosing = leavePresence.phase === 'closing';
+  const activeLeaveClass = pendingLeaveClass ?? lastLeaveClassRef.current;
+
   const leaveClassDialog = useModalA11y<HTMLDivElement>(
     pendingLeaveClass !== null,
     () => setPendingLeaveClass(null),
+    { initialFocusRef: leaveCancelBtnRef },
   );
 
   const load = useCallback(async () => {
+    setLoading(true);
     const enrolledPromise =
       typeof api.listEnrolledClasses === 'function'
         ? api.listEnrolledClasses().catch(() => [])
@@ -94,6 +110,8 @@ export function MyClassesPage() {
             : 'Could not load your classes. Please try again.',
         ),
       );
+    } finally {
+      setLoading(false);
     }
   }, [lang]);
 
@@ -118,20 +136,30 @@ export function MyClassesPage() {
     e.stopPropagation();
     if (!c.join_code) return;
     try {
-      await navigator.clipboard?.writeText(c.join_code);
+      const copied = await copyTextToClipboard(c.join_code);
+      if (!copied) {
+        toast.error(
+          lang === 'vi' ? 'Không thể sao chép mã lớp' : 'Could not copy join code',
+          c.join_code,
+        );
+        return;
+      }
+      setCopiedClassId(c.id);
+      toast.success(
+        lang === 'vi'
+          ? `Đã sao chép mã lớp ${c.join_code}`
+          : `Copied join code ${c.join_code}`,
+        c.name,
+      );
+      setTimeout(() => {
+        setCopiedClassId((prev) => (prev === c.id ? null : prev));
+      }, 1800);
     } catch {
-      // Ignore clipboard failures in headless environments
+      toast.error(
+        lang === 'vi' ? 'Không thể sao chép mã lớp' : 'Could not copy join code',
+        c.join_code,
+      );
     }
-    setCopiedClassId(c.id);
-    toast.success(
-      lang === 'vi'
-        ? `Đã sao chép mã lớp ${c.join_code}`
-        : `Copied join code ${c.join_code}`,
-      c.name,
-    );
-    setTimeout(() => {
-      setCopiedClassId((prev) => (prev === c.id ? null : prev));
-    }, 1800);
   };
 
   const handleConfirmLeave = async () => {
@@ -206,7 +234,7 @@ export function MyClassesPage() {
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2.5 flex-wrap">
-              <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
+              <h1 className="font-display text-2xl sm:text-3xl font-normal text-slate-900 dark:text-white tracking-tight">
                 {t('teacher.myClasses')}
               </h1>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200/70 dark:border-emerald-800/70 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
@@ -265,13 +293,13 @@ export function MyClassesPage() {
           <Card className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-sm">
             <div className="flex items-center gap-2.5 mb-2.5">
               <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/80 border border-emerald-200/60 dark:border-emerald-800/60">
-                <Users className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                <Users className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
               </div>
               <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
                 {t('teacher.students')}
               </span>
             </div>
-            <p className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+            <p className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
               <NumberPopIn value={dashboard.total_students} />
             </p>
           </Card>
@@ -279,14 +307,14 @@ export function MyClassesPage() {
           <Card className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-sm">
             <div className="flex items-center gap-2.5 mb-2.5">
               <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/80 border border-amber-200/60 dark:border-amber-800/60">
-                <FileCheck className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                <FileCheck className="h-4 w-4 text-amber-800 dark:text-amber-400" />
               </div>
               <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
                 {t('teacher.submissions')}
               </span>
             </div>
             <p className="flex items-baseline gap-1.5 flex-wrap">
-              <span className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400">
+              <span className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-amber-800 dark:text-amber-400">
                 <NumberPopIn value={dashboard.total_essays} />
               </span>
               <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -371,7 +399,15 @@ export function MyClassesPage() {
         />
 
         <div className="p-4 sm:p-5">
-          {classCount === 0 ? (
+          {loading && !dashboard ? (
+            <div
+              data-testid="my-classes-loading"
+              className="flex items-center justify-center py-12 gap-2.5 text-sm text-slate-500 dark:text-slate-400"
+            >
+              <Loader2 className="h-5 w-5 animate-spin text-primary" />
+              <span>{t('common.loading')}</span>
+            </div>
+          ) : classCount === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 p-10 text-center">
               <p className="text-slate-700 dark:text-slate-300 font-medium">
                 {t('teacher.noClassesYet')}
@@ -391,14 +427,14 @@ export function MyClassesPage() {
                     >
                       <div className="space-y-2">
                         <div className="flex items-start justify-between gap-2">
-                          <h3 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-white break-words">
+                          <h2 className="font-sans font-semibold text-base sm:text-lg text-slate-900 dark:text-white break-words">
                             <Link
                               to={`/teacher/classes/${c.id}`}
                               className="group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors focus-visible:outline-none rounded after:content-[''] after:absolute after:inset-0"
                             >
                               {c.name}
                             </Link>
-                          </h3>
+                          </h2>
                           <div className="relative z-10 flex items-center gap-1 shrink-0">
                             <button
                               type="button"
@@ -522,9 +558,9 @@ export function MyClassesPage() {
                 className="rounded-xl bg-slate-50/60 dark:bg-slate-800/40 border border-slate-200/90 dark:border-slate-800 p-4 flex flex-wrap items-center justify-between gap-3"
               >
                 <div className="min-w-0">
-                  <h3 className="font-display font-semibold text-sm sm:text-base text-slate-900 dark:text-white break-words">
+                  <h2 className="font-sans font-semibold text-sm sm:text-base text-slate-900 dark:text-white break-words">
                     {c.name}
-                  </h3>
+                  </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                     {lang === 'vi' ? 'Giảng viên:' : 'Instructor:'}{' '}
                     {getInstructorDisplayName(c)}
@@ -547,24 +583,34 @@ export function MyClassesPage() {
         </div>
       )}
 
-      {pendingLeaveClass &&
+      {leavePresence.mounted &&
+        activeLeaveClass &&
         createPortal(
           <div
-            className="fixed inset-0 !mt-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
-            onClick={() => setPendingLeaveClass(null)}
+            className={`fixed inset-0 !mt-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 motion-reduce:animate-none ${
+              isLeaveClosing
+                ? 'animate-dialog-overlay-out pointer-events-none'
+                : 'animate-fade-in'
+            }`}
+            onClick={isLeaveClosing ? undefined : () => setPendingLeaveClass(null)}
           >
             <div
               {...leaveClassDialog.dialogProps}
-              className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 max-w-md w-full p-5 shadow-2xl space-y-4 outline-none"
+              data-phase={leavePresence.phase}
+              className={`bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 max-w-md w-full p-5 shadow-2xl space-y-4 outline-none motion-reduce:animate-none ${
+                isLeaveClosing
+                  ? 'animate-dialog-content-out pointer-events-none'
+                  : 'animate-scale-in'
+              }`}
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between gap-3">
-                <h3
+                <h2
                   id={leaveClassDialog.titleId}
-                  className="font-display text-lg font-bold text-slate-900 dark:text-white"
+                  className="font-sans text-lg font-semibold text-slate-900 dark:text-white"
                 >
                   {lang === 'vi' ? 'Xác nhận rời lớp học' : 'Leave Class?'}
-                </h3>
+                </h2>
                 <button
                   type="button"
                   onClick={() => setPendingLeaveClass(null)}
@@ -576,11 +622,12 @@ export function MyClassesPage() {
               </div>
               <p className="text-sm text-slate-600 dark:text-slate-300">
                 {lang === 'vi'
-                  ? `Bạn có chắc muốn rời khỏi lớp "${pendingLeaveClass.name}"? Các bài bạn đã nộp trước đó vẫn được lưu trong lịch sử cá nhân.`
-                  : `Are you sure you want to leave "${pendingLeaveClass.name}"? Any papers you previously submitted will remain in your personal history.`}
+                  ? `Bạn có chắc muốn rời khỏi lớp "${activeLeaveClass.name}"? Các bài bạn đã nộp trước đó vẫn được lưu trong lịch sử cá nhân.`
+                  : `Are you sure you want to leave "${activeLeaveClass.name}"? Any papers you previously submitted will remain in your personal history.`}
               </p>
               <div className="flex justify-end gap-2">
                 <Button
+                  ref={leaveCancelBtnRef}
                   type="button"
                   variant="outline"
                   onClick={() => setPendingLeaveClass(null)}

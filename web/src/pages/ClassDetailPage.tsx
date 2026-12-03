@@ -23,6 +23,8 @@ import {
   X,
   ArrowUpDown,
   RotateCcw,
+  ClipboardCheck,
+  Lock,
 } from 'lucide-react';
 import {
   api,
@@ -43,7 +45,10 @@ import {
 import {
   filterTopCitationIssueRules,
 } from '@/lib/teacherGuidance';
+import { copyTextToClipboard } from '@/lib/clipboard';
+import { useAuth } from '@/contexts/AuthContext';
 import { useModalA11y } from '@/hooks/useModalA11y';
+import { useExitPresence } from '@/hooks/useExitPresence';
 import { useToast } from '@/contexts/ToastContext';
 import { ConfirmationModal } from '@/components/ConfirmationModal';
 import { AddStudentDialog } from '@/components/AddStudentDialog';
@@ -68,7 +73,7 @@ type SubmissionSortOrder = 'newest' | 'cis_asc' | 'cis_desc';
 
 const CIS_BAND_RING_HEX: Record<CisBandKey, string> = {
   excellent: '#10b981',
-  good: '#6366f1',
+  good: '#0284C7',
   review: '#f59e0b',
   critical: '#f43f5e',
 };
@@ -135,9 +140,12 @@ export function ClassDetailPage() {
   const navigate = useNavigate();
   const { t, i18n } = useTranslation();
   const lang = resolveAcademicLang(i18n.resolvedLanguage || i18n.language);
+  const { user } = useAuth();
+  const isUltraOrAdmin = user?.role === 'admin' || user?.plan_tier === 'ultra';
   const toast = useToast();
   const cid = Number(classId);
   const submissionsSectionRef = useRef<HTMLElement | null>(null);
+  const editNameInputRef = useRef<HTMLInputElement>(null);
 
   const [cls, setCls] = useState<Class | null>(null);
   const [students, setStudents] = useState<ClassStudent[]>([]);
@@ -164,12 +172,15 @@ export function ClassDetailPage() {
     useState<SubmissionStatusFilter>('all');
   const [submissionSort, setSubmissionSort] = useState<SubmissionSortOrder>('newest');
 
+  const editPresence = useExitPresence(editOpen, 150);
+  const isEditClosing = editPresence.phase === 'closing';
+
   const editClassDialog = useModalA11y<HTMLDivElement>(
     editOpen,
     () => {
       if (!savingEdit) setEditOpen(false);
     },
-    { disableEscape: savingEdit },
+    { initialFocusRef: editNameInputRef, disableEscape: savingEdit },
   );
 
   const notFoundMessage = useMemo(
@@ -246,7 +257,11 @@ export function ClassDetailPage() {
   const handleCopyJoinCode = async () => {
     if (!cls?.join_code) return;
     try {
-      await navigator.clipboard.writeText(cls.join_code);
+      const copied = await copyTextToClipboard(cls.join_code);
+      if (!copied) {
+        toast.error(lang === 'vi' ? 'Không thể sao chép mã' : 'Failed to copy code');
+        return;
+      }
       setCopiedCode(true);
       setTimeout(() => setCopiedCode(false), 2000);
       toast.success(
@@ -524,6 +539,9 @@ export function ClassDetailPage() {
   if (error) {
     return (
       <div className="space-y-4 p-6">
+        <h1 className="font-display text-2xl sm:text-3xl font-normal text-slate-900 dark:text-white tracking-tight">
+          {lang === 'vi' ? 'Không tìm thấy lớp học' : 'Class Not Found'}
+        </h1>
         <Alert variant="destructive" className="rounded-2xl">
           <AlertCircle className="h-4 w-4" />
           <AlertDescription>{error}</AlertDescription>
@@ -539,6 +557,15 @@ export function ClassDetailPage() {
     );
   }
   if (!cls) return null;
+
+  const returnState = {
+    returnTo: `/teacher/classes/${cid}`,
+    returnLabel: cls.name,
+  };
+  const flaggedCitationsCount =
+    (analytics?.verdict_breakdown?.suspected_hallucination ?? 0) +
+    (analytics?.verdict_breakdown?.metadata_error ?? 0) +
+    (analytics?.verdict_breakdown?.unresolved ?? 0);
 
   const hasAnySubmissions =
     essays.length > 0 ||
@@ -644,7 +671,7 @@ export function ClassDetailPage() {
             </div>
 
             <div>
-              <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white break-words tracking-tight">
+              <h1 className="font-display text-2xl sm:text-3xl font-normal text-slate-900 dark:text-white break-words tracking-tight">
                 {cls.name}
               </h1>
               {cls.description && (
@@ -656,6 +683,24 @@ export function ClassDetailPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full lg:justify-end">
+            {flaggedCitationsCount > 0 && (
+              <Button
+                asChild
+                size="sm"
+                data-testid="class-review-flagged-cta"
+                className="gap-1.5 rounded-xl text-xs h-9"
+              >
+                <Link to={`/teacher/reviews?class_id=${cid}`}>
+                  <ClipboardCheck className="h-3.5 w-3.5" />
+                  <span>
+                    {lang === 'vi'
+                      ? `Xem xét ${flaggedCitationsCount} trích dẫn cần rà soát →`
+                      : `Review ${flaggedCitationsCount} Flagged ${flaggedCitationsCount === 1 ? 'Citation' : 'Citations'} →`}
+                  </span>
+                </Link>
+              </Button>
+            )}
+
             <Button
               type="button"
               variant="outline"
@@ -694,7 +739,16 @@ export function ClassDetailPage() {
               ) : (
                 <Archive className="h-3.5 w-3.5" />
               )}
-              {lang === 'vi' ? 'Tải gói ZIP' : 'Export ZIP'}
+              <span>{lang === 'vi' ? 'Tải gói ZIP' : 'Export ZIP'}</span>
+              {!isUltraOrAdmin && (
+                <span
+                  data-testid="export-zip-ultra-badge"
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-violet-600 text-white text-[10px] font-mono font-bold uppercase leading-none"
+                >
+                  <Lock className="h-2.5 w-2.5" aria-hidden="true" />
+                  ULTRA
+                </span>
+              )}
             </Button>
 
             <Button
@@ -726,7 +780,7 @@ export function ClassDetailPage() {
           <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
             {lang === 'vi' ? 'Bài nộp của lớp' : 'Class Submissions'}
           </span>
-          <p className="mt-2 text-2xl sm:text-3xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+          <p className="mt-2 text-2xl sm:text-3xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
             <NumberPopIn value={essays.length} />
           </p>
         </Card>
@@ -781,11 +835,11 @@ export function ClassDetailPage() {
             </span>
             <p
               data-testid="cohort-recency-value"
-              className="mt-1.5 text-xl sm:text-2xl font-bold font-mono tabular-nums whitespace-nowrap text-amber-600 dark:text-amber-400"
+              className="mt-1.5 text-xl sm:text-2xl font-bold font-mono tabular-nums whitespace-nowrap text-amber-800 dark:text-amber-400"
             >
               {analytics && hasAnySubmissions ? `${recencySafe.toFixed(1)}%` : '—'}
             </p>
-            <p className="mt-1 text-[11px] text-slate-400 dark:text-slate-500 leading-snug">
+            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
               {lang === 'vi'
                 ? 'Tỷ lệ nguồn xuất bản trong 5 năm gần đây'
                 : 'Share published in the last 5 years'}
@@ -800,6 +854,90 @@ export function ClassDetailPage() {
           />
         </Card>
       </div>
+
+      {/* Promoted 3-Step Onboarding Card ABOVE empty analytics when essays.length === 0 ([TEACHER-13]) */}
+      {essays.length === 0 && (
+        <section
+          data-testid="empty-class-onboarding"
+          className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm p-5 sm:p-6 space-y-5"
+        >
+          <div className="text-center space-y-1">
+            <FileText className="h-7 w-7 text-sky-600 dark:text-sky-400 mx-auto mb-1.5" />
+            <h2 className="text-sm sm:text-base font-sans font-semibold text-slate-900 dark:text-slate-100">
+              {t('teacher.noSubmissionsYet')}
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {lang === 'vi'
+                ? 'Thực hiện 3 bước sau để bắt đầu thu nhận và rà soát bài nộp của lớp:'
+                : 'Follow these 3 quick steps to start receiving and reviewing student essays:'}
+            </p>
+          </div>
+
+          <ol className="grid grid-cols-1 md:grid-cols-3 gap-3 text-left">
+            <li className="p-4 rounded-xl bg-slate-50/90 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 space-y-1.5">
+              <div className="flex items-center gap-2">
+                <span className="w-6 h-6 rounded-full bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300 font-mono text-xs font-bold flex items-center justify-center shrink-0">
+                  1
+                </span>
+                <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  {lang === 'vi' ? 'Sao chép mã lớp' : 'Copy class join code'}
+                </p>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                {lang === 'vi'
+                  ? 'Gửi mã tham gia cho sinh viên hoặc thêm trực tiếp ở danh sách sinh viên bên dưới.'
+                  : 'Share the join code with your students or enroll them manually below.'}
+              </p>
+              {cls.join_code && (
+                <button
+                  type="button"
+                  onClick={() => void handleCopyJoinCode()}
+                  className="mt-1 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/70 dark:hover:bg-emerald-900/70 border border-emerald-200 dark:border-emerald-800 text-xs font-mono font-semibold text-emerald-700 dark:text-emerald-300 cursor-pointer"
+                >
+                  {copiedCode ? (
+                    <Check className="h-3 w-3" />
+                  ) : (
+                    <Copy className="h-3 w-3" />
+                  )}
+                  <span>{cls.join_code}</span>
+                </button>
+              )}
+            </li>
+
+            <li className="p-4 rounded-xl bg-slate-50/90 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 space-y-1.5">
+              <div className="flex items-center gap-2">
+                <span className="w-6 h-6 rounded-full bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300 font-mono text-xs font-bold flex items-center justify-center shrink-0">
+                  2
+                </span>
+                <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  {lang === 'vi' ? 'Sinh viên tải bài lên' : 'Students upload essays'}
+                </p>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                {lang === 'vi'
+                  ? 'Sinh viên nhập mã lớp rồi tải lên bài viết (PDF, Word) hoặc tệp danh mục tham khảo (BibTeX, RIS).'
+                  : 'Students join with the code and upload their paper (PDF, Word) or reference list (BibTeX, RIS).'}
+              </p>
+            </li>
+
+            <li className="p-4 rounded-xl bg-slate-50/90 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 space-y-1.5">
+              <div className="flex items-center gap-2">
+                <span className="w-6 h-6 rounded-full bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300 font-mono text-xs font-bold flex items-center justify-center shrink-0">
+                  3
+                </span>
+                <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  {lang === 'vi' ? 'Theo dõi kết quả tại đây' : 'Track results here'}
+                </p>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                {lang === 'vi'
+                  ? 'Điểm trích dẫn (CIS), các lỗi thường gặp và báo cáo chi tiết sẽ hiển thị tự động.'
+                  : 'Citation scores (CIS), recurring citation issues, and downloadable Excel/ZIP reports appear automatically.'}
+              </p>
+            </li>
+          </ol>
+        </section>
+      )}
 
       {/* Visual Cohort Citation Health Studio */}
       {analytics && (
@@ -963,7 +1101,7 @@ export function ClassDetailPage() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                         {lang === 'vi'
-                          ? 'Phân bổ kết quả trích dẫn toàn lớp'
+                          ? 'Phân bố kết quả trích dẫn toàn lớp'
                           : 'Class Citation Breakdown'}
                       </p>
                       <span className="text-xs text-slate-500 dark:text-slate-400">
@@ -1031,8 +1169,8 @@ export function ClassDetailPage() {
                     label: getCisBand(75, lang).shortLabel,
                     range: '70–84',
                     count: dist.good ?? 0,
-                    barClass: 'bg-indigo-500',
-                    textClass: 'text-indigo-700 dark:text-indigo-300',
+                    barClass: 'bg-sky-600 dark:bg-sky-500',
+                    textClass: 'text-sky-700 dark:text-sky-300',
                   },
                   {
                     key: 'review',
@@ -1237,12 +1375,21 @@ export function ClassDetailPage() {
                             >
                               {verdictDisplay.label}
                             </span>
-                            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                              {item.is_shared
+                            <span
+                              data-testid={`shared-citation-scope-${idx}`}
+                              className="text-[11px] font-medium text-slate-500 dark:text-slate-400"
+                            >
+                              {item.student_count >= 2 || resolvedStudentNames.length >= 2
                                 ? lang === 'vi'
-                                  ? `Trùng ở ${item.essay_ids.length} bài · ${resolvedStudentNames.join(', ')}`
-                                  : `Shared in ${item.essay_ids.length} papers · ${resolvedStudentNames.join(', ')}`
-                                : resolvedStudentNames.join(', ')}
+                                  ? `Trùng giữa ${Math.max(item.student_count, resolvedStudentNames.length)} sinh viên · ${resolvedStudentNames.join(', ')}`
+                                  : `Shared across ${Math.max(item.student_count, resolvedStudentNames.length)} students · ${resolvedStudentNames.join(', ')}`
+                                : item.is_shared ||
+                                    item.essay_ids.length >= 2 ||
+                                    item.occurrence_count >= 2
+                                  ? lang === 'vi'
+                                    ? `Lặp lại ở ${Math.max(item.essay_ids.length, item.occurrence_count)} bản nộp · ${resolvedStudentNames.join(', ')}`
+                                    : `Repeated in ${Math.max(item.essay_ids.length, item.occurrence_count)} drafts · ${resolvedStudentNames.join(', ')}`
+                                  : resolvedStudentNames.join(', ')}
                             </span>
                           </div>
                           <p className="font-serif text-xs text-slate-800 dark:text-slate-200 line-clamp-2 break-words">
@@ -1297,6 +1444,7 @@ export function ClassDetailPage() {
                                   <Link
                                     key={eid}
                                     to={`/verification/report/${eid}`}
+                                    state={returnState}
                                     data-testid={`shared-hallucination-essay-link-${eid}`}
                                     title={fullTooltip}
                                     className="inline-flex items-center gap-1 max-w-[200px] px-2 py-0.5 rounded-md bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/70 dark:hover:bg-indigo-900/70 border border-indigo-200/80 dark:border-indigo-800/80 text-[11px] font-medium text-indigo-700 dark:text-indigo-300 transition-colors"
@@ -1520,16 +1668,19 @@ export function ClassDetailPage() {
                       data-testid={`class-submission-filter-${opt.key}`}
                       aria-pressed={active}
                       onClick={() => setSubmissionStatusFilter(opt.key)}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] sm:min-h-0 sm:py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                         active
-                          ? 'bg-indigo-600 text-white shadow-sm'
+                          ? 'bg-primary text-primary-foreground shadow-sm'
                           : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                       }`}
                     >
                       <span>{opt.label}</span>
                       <span
+                        data-testid={`class-submission-filter-count-${opt.key}`}
                         className={`font-mono text-[11px] ${
-                          active ? 'text-indigo-100' : 'text-slate-400'
+                          active
+                            ? 'text-current opacity-75'
+                            : 'text-slate-500 dark:text-slate-400'
                         }`}
                       >
                         {opt.count}
@@ -1543,85 +1694,11 @@ export function ClassDetailPage() {
 
         <div className="divide-y divide-slate-100 dark:divide-slate-800">
           {essays.length === 0 ? (
-            <div
-              data-testid="empty-class-onboarding"
-              className="p-6 sm:p-8 space-y-5"
-            >
-              <div className="text-center space-y-1">
-                <FileText className="h-7 w-7 text-indigo-400 dark:text-indigo-500 mx-auto mb-1.5" />
-                <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                  {t('teacher.noSubmissionsYet')}
-                </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {lang === 'vi'
-                    ? 'Thực hiện 3 bước sau để bắt đầu thu nhận và rà soát bài nộp của lớp:'
-                    : 'Follow these 3 quick steps to start receiving and reviewing student essays:'}
-                </p>
-              </div>
-
-              <ol className="grid grid-cols-1 md:grid-cols-3 gap-3 text-left">
-                <li className="p-4 rounded-xl bg-slate-50/90 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 space-y-1.5">
-                  <div className="flex items-center gap-2">
-                    <span className="w-6 h-6 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-mono text-xs font-bold flex items-center justify-center shrink-0">
-                      1
-                    </span>
-                    <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                      {lang === 'vi' ? 'Sao chép mã lớp' : 'Copy class join code'}
-                    </p>
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                    {lang === 'vi'
-                      ? 'Gửi mã tham gia cho sinh viên hoặc thêm trực tiếp ở danh sách sinh viên phía trên.'
-                      : 'Share the join code with your students or enroll them manually above.'}
-                  </p>
-                  {cls.join_code && (
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyJoinCode()}
-                      className="mt-1 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/70 dark:hover:bg-emerald-900/70 border border-emerald-200 dark:border-emerald-800 text-xs font-mono font-semibold text-emerald-700 dark:text-emerald-300 cursor-pointer"
-                    >
-                      {copiedCode ? (
-                        <Check className="h-3 w-3" />
-                      ) : (
-                        <Copy className="h-3 w-3" />
-                      )}
-                      <span>{cls.join_code}</span>
-                    </button>
-                  )}
-                </li>
-
-                <li className="p-4 rounded-xl bg-slate-50/90 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 space-y-1.5">
-                  <div className="flex items-center gap-2">
-                    <span className="w-6 h-6 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-mono text-xs font-bold flex items-center justify-center shrink-0">
-                      2
-                    </span>
-                    <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                      {lang === 'vi' ? 'Sinh viên tải bài lên' : 'Students upload essays'}
-                    </p>
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                    {lang === 'vi'
-                      ? 'Sinh viên nhập mã lớp rồi tải lên bài viết (PDF, Word) hoặc tệp danh mục tham khảo (BibTeX, RIS).'
-                      : 'Students join with the code and upload their paper (PDF, Word) or reference list (BibTeX, RIS).'}
-                  </p>
-                </li>
-
-                <li className="p-4 rounded-xl bg-slate-50/90 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 space-y-1.5">
-                  <div className="flex items-center gap-2">
-                    <span className="w-6 h-6 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-mono text-xs font-bold flex items-center justify-center shrink-0">
-                      3
-                    </span>
-                    <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                      {lang === 'vi' ? 'Theo dõi kết quả tại đây' : 'Track results here'}
-                    </p>
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                    {lang === 'vi'
-                      ? 'Điểm trích dẫn (CIS), các lỗi thường gặp và báo cáo chi tiết sẽ hiển thị tự động.'
-                      : 'Citation scores (CIS), recurring citation issues, and downloadable Excel/ZIP reports appear automatically.'}
-                  </p>
-                </li>
-              </ol>
+            <div className="p-8 text-center space-y-1">
+              <FileText className="h-6 w-6 text-slate-300 dark:text-slate-600 mx-auto mb-1" />
+              <p className="text-sm text-slate-500 dark:text-slate-400">
+                {t('teacher.noSubmissionsYet')}
+              </p>
             </div>
           ) : filteredAndSortedEssays.length === 0 ? (
             <div className="p-10 text-center space-y-3">
@@ -1683,13 +1760,14 @@ export function ClassDetailPage() {
                 <Link
                   key={e.id}
                   to={targetHref}
+                  state={returnState}
                   data-testid={`class-essay-row-${e.id}`}
                   title={friendlyJobError}
-                  className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 hover:bg-slate-50 dark:hover:bg-slate-800/50 focus-visible:outline-none focus-visible:bg-slate-50 dark:focus-visible:bg-slate-800/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 transition-colors group"
+                  className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3 px-4 sm:px-5 py-3.5 hover:bg-slate-50 dark:hover:bg-slate-800/50 focus-visible:outline-none focus-visible:bg-slate-50 dark:focus-visible:bg-slate-800/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 transition-colors group"
                 >
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div className="flex items-start sm:items-center gap-3 min-w-0 sm:flex-1">
                     <FileFormatIcon filename={e.filename} size="sm" />
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <p className="font-medium text-sm text-slate-900 dark:text-slate-100 break-words sm:truncate group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
                         {e.filename}
                       </p>
@@ -1707,7 +1785,7 @@ export function ClassDetailPage() {
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2.5 min-w-0 max-w-full">
+                  <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5 pl-9 sm:pl-0 shrink-0">
                     {isQueuedOrProcessing ? (
                       <>
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/80 border border-amber-200/80 dark:border-amber-800/80 text-xs font-medium text-amber-700 dark:text-amber-300">
@@ -1824,24 +1902,33 @@ export function ClassDetailPage() {
         onCancel={() => setConfirmRegenerateOpen(false)}
       />
 
-      {/* BUG-11 & BUG-54: Portaled Edit Class modal with top-right close × button */}
-      {editOpen &&
+      {/* BUG-11 & BUG-54: Portaled Edit Class modal with top-right close × button & exit presence ([MOTION-02]) */}
+      {editPresence.mounted &&
         createPortal(
           <div
-            className="fixed inset-0 !mt-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+            className={`fixed inset-0 !mt-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 motion-reduce:animate-none ${
+              isEditClosing
+                ? 'animate-dialog-overlay-out pointer-events-none'
+                : 'animate-fade-in'
+            }`}
             onClick={() => {
-              if (!savingEdit) setEditOpen(false);
+              if (!savingEdit && !isEditClosing) setEditOpen(false);
             }}
           >
             <div
               {...editClassDialog.dialogProps}
-              className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 shadow-2xl space-y-4 outline-none"
+              data-phase={editPresence.phase}
+              className={`bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 shadow-2xl space-y-4 outline-none motion-reduce:animate-none ${
+                isEditClosing
+                  ? 'animate-dialog-content-out pointer-events-none'
+                  : 'animate-scale-in'
+              }`}
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between gap-3">
                 <h2
                   id={editClassDialog.titleId}
-                  className="font-display text-lg font-bold text-slate-900 dark:text-white"
+                  className="font-sans text-lg font-semibold text-slate-900 dark:text-white"
                 >
                   {lang === 'vi' ? 'Chỉnh sửa lớp học' : 'Edit Class'}
                 </h2>
@@ -1863,6 +1950,7 @@ export function ClassDetailPage() {
                     <span className="text-rose-500">*</span>
                   </Label>
                   <Input
+                    ref={editNameInputRef}
                     id="edit-class-name"
                     data-testid="edit-class-name-input"
                     value={editName}
