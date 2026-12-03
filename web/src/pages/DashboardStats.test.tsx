@@ -68,7 +68,7 @@ describe('DashboardPage aggregate cards', () => {
     vi.spyOn(api, 'getEssayStats').mockResolvedValue(remoteStats);
     renderWithProviders(<DashboardPage />, { user: makeUser('admin') });
     await waitFor(() => expect(screen.getByText('120')).toBeDefined());
-    expect(screen.getByText('3400')).toBeDefined();
+    expect(screen.getByText('3,400')).toBeDefined();
     expect(screen.getByText('91%')).toBeDefined();
   });
 
@@ -111,7 +111,7 @@ describe('DashboardPage aggregate cards', () => {
     vi.spyOn(api, 'getEssayStats').mockResolvedValue(remoteStats);
 
     const { unmount: unmountDash } = renderWithProviders(<DashboardPage />, {
-      user: makeUser('user', 'pro'),
+      user: makeUser('user', 'pro', { id: 1 }),
     });
     await waitFor(() => expect(screen.getByTestId('dashboard-essay-link-1')).toBeDefined());
 
@@ -132,11 +132,19 @@ describe('DashboardPage aggregate cards', () => {
     expect(dashControls.className).toContain('sm:flex-wrap');
     expect(dashControls.className).toContain('min-w-0');
 
-    // Open Delete Essay ConfirmationModal and verify explicit role="dialog" + aria-modal="true"
+    // Open Delete Essay ConfirmationModal for own essay and verify explicit role="dialog" + aria-modal="true"
     fireEvent.click(screen.getByRole('button', { name: 'Delete a.pdf' }));
     const deleteDialog = await screen.findByRole('dialog');
     expect(deleteDialog.getAttribute('aria-modal')).toBe('true');
     unmountDash();
+
+    // Non-owner user must NOT see Delete button on another user's essay ([DASH-02])
+    const { unmount: unmountOther } = renderWithProviders(<DashboardPage />, {
+      user: makeUser('teacher', 'pro', { id: 99 }),
+    });
+    await waitFor(() => expect(screen.getByTestId('dashboard-essay-link-1')).toBeDefined());
+    expect(screen.queryByRole('button', { name: 'Delete a.pdf' })).toBeNull();
+    unmountOther();
 
     // HistoryPage toolbar geometry + H1 typography
     renderWithProviders(<HistoryPage />, { user: makeUser('user', 'pro') });

@@ -45,18 +45,14 @@ export function PageSkeleton({ announce = true }: { announce?: boolean } = {}) {
         ))}
       </div>
 
-      {/* Main IDE Window Card */}
+      {/* Main Workspace Card */}
       <Card className="p-0 overflow-hidden rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900">
         <div className="px-5 py-3.5 bg-slate-50/90 dark:bg-slate-900/90 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-red-400/60" />
-              <span className="w-2.5 h-2.5 rounded-full bg-amber-400/60" />
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400/60" />
-            </div>
-            <Skeleton className="h-4 w-36 rounded-md ml-2" />
+            <Skeleton className="h-4 w-36 rounded-md" />
+            <Skeleton className="h-4 w-14 rounded-full" />
           </div>
-          <Skeleton className="h-4 w-12 rounded-md" />
+          <Skeleton className="h-4 w-20 rounded-md" />
         </div>
         <div className="p-6 space-y-4">
           <Skeleton className="h-10 w-full rounded-xl" />

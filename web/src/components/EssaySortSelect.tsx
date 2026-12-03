@@ -1,6 +1,7 @@
 import { ArrowUpDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Select } from '@/components/ui/select';
+import { resolveAcademicLang } from '@/lib/academicTaxonomy';
 import { cn } from '@/lib/utils';
 import {
   DEFAULT_ESSAY_SORT,
@@ -19,7 +20,8 @@ export function EssaySortSelect({
   onChange,
   className,
 }: EssaySortSelectProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = resolveAcademicLang(i18n.resolvedLanguage || i18n.language);
   const isCustomSort = value !== DEFAULT_ESSAY_SORT;
 
   return (
@@ -33,7 +35,7 @@ export function EssaySortSelect({
         className={cn(
           'pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 z-10 h-3.5 w-3.5 transition-colors',
           isCustomSort
-            ? 'text-indigo-600 dark:text-indigo-400'
+            ? 'text-slate-900 dark:text-slate-100'
             : 'text-slate-400 dark:text-slate-500',
         )}
         aria-hidden="true"
@@ -49,17 +51,25 @@ export function EssaySortSelect({
         }}
         wrapperClassName="w-full"
         className={cn(
-          'h-9 w-full pl-8 pr-9 py-1.5 text-xs font-mono rounded-xl bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-800',
+          'h-9 w-full pl-8 pr-9 py-1.5 text-xs font-mono rounded-xl bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-800 focus-visible:ring-focus-ring',
           isCustomSort &&
-            'border-indigo-300 dark:border-indigo-700 bg-indigo-50/40 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 font-semibold',
+            'border-slate-400 dark:border-slate-600 bg-slate-100/70 dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-semibold',
         )}
       >
         <option value="date_desc">{t('dashboard.sortDateDesc')}</option>
         <option value="date_asc">{t('dashboard.sortDateAsc')}</option>
         <option value="name_asc">{t('dashboard.sortNameAsc')}</option>
         <option value="name_desc">{t('dashboard.sortNameDesc')}</option>
-        <option value="cis_desc">{t('dashboard.sortCisDesc')}</option>
-        <option value="cis_asc">{t('dashboard.sortCisAsc')}</option>
+        <option value="cis_desc">
+          {lang === 'vi'
+            ? 'Điểm trích dẫn: Cao → Thấp'
+            : 'Citation Score: High → Low'}
+        </option>
+        <option value="cis_asc">
+          {lang === 'vi'
+            ? 'Điểm trích dẫn: Thấp → Cao'
+            : 'Citation Score: Low → High'}
+        </option>
         <option value="pages_desc">{t('dashboard.sortPagesDesc')}</option>
         <option value="pages_asc">{t('dashboard.sortPagesAsc')}</option>
       </Select>
