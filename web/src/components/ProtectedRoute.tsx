@@ -32,7 +32,7 @@ export function ProtectedRoute({
   requiredCapabilities,
   requiredAllCapabilities,
 }: ProtectedRouteProps) {
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, isLoggingOut, sessionExpired } = useAuth();
   const { hasAny, hasAll, role } = useRole();
   const location = useLocation();
   const { i18n } = useTranslation();
@@ -71,12 +71,21 @@ export function ProtectedRoute({
   }
 
   if (!user) {
+    // [AUTH-08]: Intentional logout navigates cleanly to /login without ?redirect=%2Fdashboard
+    if (isLoggingOut) {
+      return <Navigate to="/login" replace />;
+    }
+    const params = new URLSearchParams();
+    // [EDGE-05]: Surface mid-session or cold-load 401 expiry notice on /login
+    if (sessionExpired) {
+      params.set('reason', 'expired');
+    }
     const targetPath = `${location.pathname}${location.search}`;
-    const redirectQuery =
-      targetPath && targetPath !== '/' && !targetPath.startsWith('/login')
-        ? `?redirect=${encodeURIComponent(targetPath)}`
-        : '';
-    return <Navigate to={`/login${redirectQuery}`} replace />;
+    if (targetPath && targetPath !== '/' && !targetPath.startsWith('/login')) {
+      params.set('redirect', targetPath);
+    }
+    const qs = params.toString();
+    return <Navigate to={`/login${qs ? `?${qs}` : ''}`} replace />;
   }
 
   if (isUnauthorized) {
