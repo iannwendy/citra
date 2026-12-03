@@ -63,8 +63,10 @@ import { sortEssays } from '@/lib/essaySort';
 import { loadDashboardStats } from '@/hooks/useEssays';
 import {
   api,
+  parseContentDispositionFilename,
   type AnalysisReport,
   type EssaySummary,
+  type PendingVerdict,
   type Verdict,
 } from '@/api/client';
 import { renderWithProviders, makeUser } from '@/test-utils';
@@ -1079,6 +1081,138 @@ describe('Stage A — Auth P0, Routing RC-1, Selectors, Taxonomy, Client, Shell 
         initialRoute: '/reset-password',
       });
       expect(screen.getByRole('heading', { level: 1 })).toBeDefined();
+    });
+
+    it('[SEAM-01..05]: RFC 5987 Vietnamese download filenames, PendingVerdict override fields, getShareStatus, listAuditLog(new_label), and publicVerifySandbox contract', async () => {
+      // 1. [SEAM-01] RFC 5987 filename*=UTF-8'' preferred over ASCII fallback
+      const viName = 'Luận văn tốt nghiệp.report.pdf';
+      const header = `attachment; filename="Luan_van_tot_nghiep.report.pdf"; filename*=UTF-8''${encodeURIComponent(viName)}`;
+      expect(parseContentDispositionFilename(header)).toBe(viName);
+      expect(
+        parseContentDispositionFilename('attachment; filename="fallback_only.csv"'),
+      ).toBe('fallback_only.csv');
+      expect(
+        parseContentDispositionFilename(
+          'attachment; filename="safe_ascii.pdf"; filename*=UTF-8\'\'%E0%A4%A',
+        ),
+      ).toBe('safe_ascii.pdf');
+      expect(parseContentDispositionFilename('')).toBeNull();
+
+      // End-to-end api.downloadReportFile applies decoded RFC 5987 filename to link.download
+      const createObjectUrlMock = vi.fn(() => 'blob:mock-vi-report');
+      const revokeObjectUrlMock = vi.fn();
+      const origCreate = window.URL.createObjectURL;
+      const origRevoke = window.URL.revokeObjectURL;
+      window.URL.createObjectURL = createObjectUrlMock;
+      window.URL.revokeObjectURL = revokeObjectUrlMock;
+      const clickedDownloads: string[] = [];
+      const origCreateElement = document.createElement.bind(document);
+      vi.spyOn(document, 'createElement').mockImplementation(((tagName: string) => {
+        const el = origCreateElement(tagName);
+        if (tagName.toLowerCase() === 'a') {
+          vi.spyOn(el as HTMLAnchorElement, 'click').mockImplementation(() => {
+            clickedDownloads.push((el as HTMLAnchorElement).download);
+          });
+        }
+        return el;
+      }) as typeof document.createElement);
+
+      const fetchSpy = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(
+          new Response(new Blob(['%PDF-1.4']), {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/pdf',
+              'Content-Disposition': header,
+            },
+          }),
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              essay_id: 42,
+              has_active_share: true,
+              active_count: 2,
+              latest_expires_at: '2026-12-31T00:00:00Z',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        )
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify([]), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              verdicts: [],
+              total_count: 0,
+              style: 'apa',
+              elapsed_ms: 12,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+
+      try {
+        await api.downloadReportFile(42, 'pdf', 'Luan_van_tot_nghiep.pdf');
+        expect(clickedDownloads).toEqual([viName]);
+
+        // 2. [SEAM-03] getShareStatus hits GET /api/essays/:id/share
+        const shareStatus = await api.getShareStatus(42);
+        expect(String(fetchSpy.mock.calls[1]?.[0])).toBe('/api/essays/42/share');
+        expect(shareStatus).toEqual({
+          essay_id: 42,
+          has_active_share: true,
+          active_count: 2,
+          latest_expires_at: '2026-12-31T00:00:00Z',
+        });
+
+        // 3. [SEAM-05] listAuditLog forwards optional new_label param
+        await api.listAuditLog({
+          limit: 25,
+          offset: 5,
+          user: 'teacher_a',
+          new_label: 'verified',
+        });
+        expect(String(fetchSpy.mock.calls[2]?.[0])).toBe(
+          '/api/audit/log?limit=25&offset=5&user=teacher_a&new_label=verified',
+        );
+
+        // 4. [SEAM-04] publicVerifySandbox matches PublicSandboxVerifyRequest 1:1
+        await api.publicVerifySandbox({
+          references_text: 'Vaswani et al. (2017). Attention Is All You Need.',
+          style: 'apa',
+          lang: 'en',
+        });
+        expect(String(fetchSpy.mock.calls[3]?.[0])).toBe(
+          '/api/essays/sandbox/public-verify',
+        );
+
+        // 5. [SEAM-02] PendingVerdict type exposes instructor override metadata fields
+        const resolvedReview: PendingVerdict = {
+          verdict_id: 1,
+          essay_id: 42,
+          filename: 'thesis.pdf',
+          student_username: 'student_01',
+          label: 'verified',
+          confidence: 0.95,
+          reasoning: 'Confirmed',
+          validated_at: '2026-12-01T00:00:00Z',
+          is_overridden: true,
+          override_note: 'Confirmed via publisher DOI',
+          overridden_by: 'prof_an',
+          overridden_at: '2026-12-02T00:00:00Z',
+        };
+        expect(resolvedReview.is_overridden).toBe(true);
+        expect(resolvedReview.overridden_by).toBe('prof_an');
+      } finally {
+        window.URL.createObjectURL = origCreate;
+        window.URL.revokeObjectURL = origRevoke;
+      }
     });
   });
 });

@@ -603,6 +603,13 @@ export interface RevokeShareLinkResponse {
   revoked_count: number;
 }
 
+export interface EssayShareStatusResponse {
+  essay_id: number;
+  has_active_share: boolean;
+  active_count: number;
+  latest_expires_at: string | null;
+}
+
 export interface SharedVerdictItem {
   reference_id: string;
   citation_id?: string;
@@ -1479,6 +1486,10 @@ export interface PendingVerdict {
   cited_url?: string | null;
   html_meta?: HtmlPageMetaPayload | null;
   is_retracted?: boolean;
+  is_overridden?: boolean;
+  override_note?: string | null;
+  overridden_by?: string | null;
+  overridden_at?: string | null;
   matched_sources?: MatchedSource[];
   features?: Verdict['features'];
 }
@@ -1619,6 +1630,31 @@ export interface RemediatedBibliographyResponse {
   combined_ris: string;
 }
 
+/**
+ * Extract download filename from an HTTP Content-Disposition header.
+ * Prefers RFC 5987 `filename*=UTF-8''...` (percent-decoded) so Unicode / Vietnamese
+ * filenames are preserved cleanly, then falls back to ASCII `filename="..."`.
+ */
+export function parseContentDispositionFilename(disposition: string): string | null {
+  if (!disposition) return null;
+  const rfc5987Match = disposition.match(/filename\*\s*=\s*utf-8'[^']*'([^;]+)/i);
+  if (rfc5987Match?.[1]) {
+    const raw = rfc5987Match[1].trim().replace(/^"|"$/g, '');
+    try {
+      const decoded = decodeURIComponent(raw).trim();
+      if (decoded) return decoded;
+    } catch {
+      // Malformed percent-encoding — fall through to ASCII filename=
+    }
+  }
+  const asciiMatch = disposition.match(/(?:^|;\s*)filename\s*=\s*"?([^";\r\n]+)"?/i);
+  if (asciiMatch?.[1]) {
+    const cleaned = asciiMatch[1].trim();
+    if (cleaned) return cleaned;
+  }
+  return null;
+}
+
 async function downloadAuthenticatedBlob(
   path: string,
   fallbackFilename: string,
@@ -1637,9 +1673,9 @@ async function downloadAuthenticatedBlob(
   let filename = fallbackFilename;
   if (useContentDisposition) {
     const disposition = resp.headers.get('content-disposition') ?? '';
-    const match = disposition.match(/filename="?([^";]+)"?/i);
-    if (match?.[1]) {
-      filename = match[1];
+    const parsed = parseContentDispositionFilename(disposition);
+    if (parsed) {
+      filename = parsed;
     }
   }
   const url = window.URL.createObjectURL(blob);
@@ -1874,12 +1910,15 @@ export const api = {
       },
     ),
   listAuditLog: (
-    params: { limit?: number; offset?: number; user?: string } = {},
+    params: { limit?: number; offset?: number; user?: string; new_label?: string } = {},
   ) => {
     const qs = new URLSearchParams();
     if (params.limit) qs.set('limit', String(params.limit));
     if (params.offset) qs.set('offset', String(params.offset));
     if (params.user) qs.set('user', params.user);
+    if (params.new_label && params.new_label.trim()) {
+      qs.set('new_label', params.new_label.trim());
+    }
     return request<AuditLogEntry[]>(`/audit/log?${qs.toString()}`);
   },
   getAuditStats: (user?: string) => {
@@ -1942,6 +1981,8 @@ export const api = {
     request<{ message: string }>(`/essays/${id}`, { method: 'DELETE' }),
 
   // Cryptographic Shareable Verification Links & Public Digital Receipt (Task 6.1)
+  getShareStatus: (essayId: number) =>
+    request<EssayShareStatusResponse>(`/essays/${essayId}/share`),
   createEssayShareLink: (essayId: number, expiresDays: number = 30) =>
     request<EssayShareLinkResponse>(
       `/essays/${essayId}/share?expires_days=${encodeURIComponent(String(expiresDays))}`,
@@ -2004,6 +2045,7 @@ export const api = {
     return downloadAuthenticatedBlob(
       `/essays/${id}/report?format=${format}&lang=${uiLang}${shareParam}`,
       `${cleanName}_report.${format}`,
+      true,
     );
   },
 
@@ -2021,6 +2063,7 @@ export const api = {
     return downloadAuthenticatedBlob(
       `/essays/${id}/export-healed-docx?style=${encodeURIComponent(style)}&lang=${uiLang}`,
       `${cleanName}_auto_healed.docx`,
+      true,
     );
   },
 
@@ -2079,6 +2122,7 @@ export const api = {
     const link = document.createElement('a');
     link.href = url;
     link.download =
+      parseContentDispositionFilename(resp.headers.get('content-disposition') ?? '') ||
       payload.filename ||
       `CITRA_ACL_Sandbox_${(payload.style || 'apa').toUpperCase()}_${payload.items.length}refs.pdf`;
     document.body.appendChild(link);
@@ -2104,7 +2148,6 @@ export const api = {
   publicVerifySandbox: (payload: {
     references_text: string;
     style?: 'apa' | 'ieee';
-    claim_context?: string;
     lang?: 'vi' | 'en';
   }) =>
     authRequest<SandboxInstantVerifyResponse>('/essays/sandbox/public-verify', {

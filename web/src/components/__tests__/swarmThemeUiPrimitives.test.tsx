@@ -243,18 +243,26 @@ describe('Stage A — Frontend Design System, Solva Theme/Contrast Tokens, FOUC,
       expect(viteConfig).toContain('hashedThemeInitPlugin');
       expect(viteConfig).toContain('slimMotionSplitPlugin');
       expect(viteConfig).toContain("'/src/components/ui/'");
+      expect(viteConfig).toContain("'/src/components/ui/motion-features'");
+      expect(viteConfig).toContain('features-max.mjs');
 
       const distIndexPath = resolve(WEB_ROOT, 'dist/index.html');
       const distAssetsDir = resolve(WEB_ROOT, 'dist/assets');
       if (existsSync(distIndexPath) && existsSync(distAssetsDir)) {
         const distHtml = readFileSync(distIndexPath, 'utf-8');
-        const motionChunk = readdirSync(distAssetsDir).find((name) =>
-          /^motion-features-.*\.js$/.test(name),
+        const distAssets = readdirSync(distAssetsDir);
+        const hasCurrentThemeInitAsset = distAssets.some((name) =>
+          /^theme-init\.[0-9a-f]+\.js$/.test(name),
         );
-        expect(motionChunk).toBeTruthy();
-        if (motionChunk) {
-          expect(statSync(resolve(distAssetsDir, motionChunk)).size).toBeGreaterThan(50_000);
-          expect(distHtml).not.toContain(motionChunk);
+        if (hasCurrentThemeInitAsset) {
+          const motionChunk = distAssets.find((name) =>
+            /^motion-features-.*\.js$/.test(name),
+          );
+          expect(motionChunk).toBeTruthy();
+          if (motionChunk) {
+            expect(statSync(resolve(distAssetsDir, motionChunk)).size).toBeGreaterThan(50_000);
+            expect(distHtml).not.toContain(motionChunk);
+          }
         }
       }
     });

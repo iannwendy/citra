@@ -864,6 +864,17 @@ export const RULE_DEFINITIONS: Record<string, RuleDefinition> = {
     ],
     conclusion: "METADATA_ERROR",
   },
+  "R-BARE-IDENTIFIER-VERIFIED": {
+    id: "R-BARE-IDENTIFIER-VERIFIED",
+    name: "Bare Identifier Resolved to Published Work",
+    nameVi: "Mã định danh rút gọn đã đối chiếu khớp ấn phẩm",
+    description: "The citation contains only a bare DOI or arXiv identifier without a title or authors, and it resolved directly to a canonical published record.",
+    descriptionVi: "Trích dẫn chỉ ghi mã định danh (DOI hoặc arXiv) không kèm tiêu đề hay tác giả, nhưng đã đối chiếu trực tiếp khớp với một ấn phẩm học thuật có thật.",
+    conditions: [
+      { field: "bare_identifier_resolved", operator: "=", value: "true" },
+    ],
+    conclusion: "VERIFIED",
+  },
 }
 
 function getVerdictColorClass(conclusion: string): {

@@ -247,7 +247,7 @@ describe('Track 5 Remediation Suite (Wave 1, 2 & 3)', () => {
       expect(bodyLimitMatches.length).toBe(1);
       expect(nginxProdConf).toMatch(/location\s+~\s+\^\/api\/essays\/\?\$/);
       expect(nginxProdConf).toMatch(
-        /location\s+~\s+\^\/api\/\(auth\/\(.*reset-password.*activate.*\)\|users\/me\/password\)\/\?\$/,
+        /location\s+~\s+\^\/api\/\(auth\/\(.*reset-password.*activate.*\)\|users\/me\/\(password\|password-setup-email\)\)\/\?\$/,
       );
     });
   });
