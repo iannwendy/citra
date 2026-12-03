@@ -1979,6 +1979,166 @@ def create_essay_share_token(essay_id: int, expires_days: int | float = 30) -> d
     }
 
 
+_active_share_cache_lock = threading.Lock()
+_ACTIVE_SHARE_TOKEN_CACHE: OrderedDict[int, dict[str, Any]] = OrderedDict()
+_ACTIVE_SHARE_CACHE_MAX_KEYS: int = 4096
+_PUBLIC_HTML_META_ALLOWED_KEYS = (
+    "page_title",
+    "citation_title",
+    "citation_authors",
+    "published_year",
+    "site_name",
+    "citation_doi",
+    "canonical_url",
+    "is_soft_404",
+)
+_PUBLIC_CITATION_LINK_ALLOWED_KEYS = (
+    "occurrence_id",
+    "reference_id",
+    "status",
+    "method",
+    "confidence",
+    "page_num",
+    "in_text_raw",
+)
+_PUBLIC_MATCHED_SOURCE_ALLOWED_KEYS = (
+    "source",
+    "source_name",
+    "title",
+    "authors",
+    "year",
+    "venue",
+    "doi",
+    "url",
+    "confidence",
+    "score",
+    "matched_fields",
+    "checked_at",
+    "external_ids",
+)
+
+
+def _cache_active_share_token(essay_id: int, share_info: dict[str, Any]) -> None:
+    eid = int(essay_id)
+    with _active_share_cache_lock:
+        _ACTIVE_SHARE_TOKEN_CACHE[eid] = dict(share_info)
+        _ACTIVE_SHARE_TOKEN_CACHE.move_to_end(eid)
+        while len(_ACTIVE_SHARE_TOKEN_CACHE) > _ACTIVE_SHARE_CACHE_MAX_KEYS:
+            _ACTIVE_SHARE_TOKEN_CACHE.popitem(last=False)
+
+
+def _evict_active_share_token(essay_id: int) -> None:
+    with _active_share_cache_lock:
+        _ACTIVE_SHARE_TOKEN_CACHE.pop(int(essay_id), None)
+
+
+def _sanitize_public_html_meta(raw_meta: Any) -> dict[str, Any] | None:
+    if not isinstance(raw_meta, dict):
+        return None
+    cleaned = {
+        k: raw_meta[k]
+        for k in _PUBLIC_HTML_META_ALLOWED_KEYS
+        if k in raw_meta and raw_meta[k] is not None
+    }
+    return cleaned or None
+
+
+def _sanitize_public_citation_link(raw_link: Any) -> dict[str, Any] | None:
+    if not isinstance(raw_link, dict):
+        return None
+    cleaned = {
+        k: raw_link[k]
+        for k in _PUBLIC_CITATION_LINK_ALLOWED_KEYS
+        if k in raw_link and raw_link[k] is not None
+    }
+    return cleaned or None
+
+
+def _sanitize_public_matched_source(raw_src: Any) -> dict[str, Any] | None:
+    if not isinstance(raw_src, dict):
+        return None
+    cleaned: dict[str, Any] = {}
+    for k in _PUBLIC_MATCHED_SOURCE_ALLOWED_KEYS:
+        if k in raw_src and raw_src[k] is not None:
+            if k == "external_ids" and isinstance(raw_src[k], dict):
+                cleaned[k] = {
+                    ek: ev
+                    for ek, ev in raw_src[k].items()
+                    if not str(ek).startswith("_")
+                }
+            else:
+                cleaned[k] = raw_src[k]
+    return cleaned or None
+
+
+def _strip_public_neural_suffix(text: Any) -> str:
+    raw = str(text or "")
+    if not raw:
+        return ""
+    return _SANDBOX_NEURAL_TAG_RE.sub("", raw).strip()
+
+
+def _format_public_timestamp(val: Any) -> str | None:
+    if val is None:
+        return None
+    if hasattr(val, "isoformat"):
+        return str(val.isoformat())
+    s = str(val).strip()
+    return s or None
+
+
+def get_or_create_active_share_token(
+    db: Session,
+    essay_id: int,
+    *,
+    created_by: int | None = None,
+    expires_days: int | float = 30,
+) -> dict[str, Any]:
+    """Return an existing active non-revoked share token for essay_id, or mint & persist one."""
+    from datetime import timedelta
+
+    eid = int(essay_id)
+    now = datetime.now(UTC)
+
+    cached: dict[str, Any] | None = None
+    with _active_share_cache_lock:
+        raw_cached = _ACTIVE_SHARE_TOKEN_CACHE.get(eid)
+        if raw_cached is not None:
+            cached = dict(raw_cached)
+
+    if cached is not None:
+        tok = str(cached.get("share_token") or "").strip()
+        exp_str = str(cached.get("expires_at") or "").strip()
+        try:
+            exp_dt = datetime.strptime(exp_str, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+        except ValueError:
+            exp_dt = now - timedelta(seconds=1)
+
+        if tok and exp_dt > (now + timedelta(minutes=1)):
+            tok_hash = _hash_share_token(tok)
+            row = (
+                db.query(EssayShareToken)
+                .filter(
+                    EssayShareToken.essay_id == eid,
+                    EssayShareToken.token_hash == tok_hash,
+                    EssayShareToken.revoked_at.is_(None),
+                )
+                .first()
+            )
+            if row is not None and not _is_share_token_revoked(db, eid, tok):
+                row_exp = row.expires_at
+                if row_exp is not None:
+                    if row_exp.tzinfo is None:
+                        row_exp = row_exp.replace(tzinfo=UTC)
+                    if row_exp > (now + timedelta(minutes=1)):
+                        return cached
+
+    fresh = create_essay_share_token(eid, expires_days=expires_days)
+    persist_share_token_record(db, eid, fresh, created_by=created_by)
+    _cache_active_share_token(eid, fresh)
+    return fresh
+
+
 def persist_share_token_record(
     db: Session,
     essay_id: int,
@@ -2101,6 +2261,7 @@ def create_essay_share_link(
     clamped_days = max(1, min(365, int(expires_days or 30)))
     result = create_essay_share_token(essay.id, expires_days=clamped_days)
     persist_share_token_record(db, essay.id, result, created_by=current_user.id)
+    _cache_active_share_token(essay.id, result)
     repo.log_security_event(
         "essay.share_created",
         actor_id=current_user.id,
@@ -2129,6 +2290,7 @@ def revoke_essay_share_links(
         raise HTTPException(status_code=403, detail="Access denied")
 
     now = datetime.now(UTC)
+    _evict_active_share_token(essay.id)
     revoked_count = repo.revoke_essay_share_tokens(essay.id)
     sentinel_hash = f"revoke_all:{essay.id}"
     sentinel = (
@@ -2165,6 +2327,7 @@ def revoke_essay_share_links(
 def get_shared_essay_report(
     share_token: str,
     http_request: Request,
+    response: Response,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Public (unauthenticated) verification report for a cryptographically signed share token."""
@@ -2173,7 +2336,9 @@ def get_shared_essay_report(
 
     from integrity_checker.api.routes.auth import _extract_client_ip
     from integrity_checker.config import get_settings
+    from integrity_checker.db.models import AuditLog
 
+    response.headers["Cache-Control"] = "no-store, private"
     _share_public_read_limiter.hit(f"shared_read:{_extract_client_ip(http_request)}")
     essay_id = verify_essay_share_token(share_token)
     if _is_share_token_revoked(db, essay_id, share_token):
@@ -2199,6 +2364,23 @@ def get_shared_essay_report(
     in_text_count = sum(1 for c in citations if c.citation_type in {"in_text", "numeric"})
     num_citations = in_text_count or len(verdicts)
 
+    # Batch-load ONLY timestamps for overridden verdicts (NEVER expose internal audit notes/usernames)
+    overridden_verdict_ids = [
+        int(v.id)
+        for v in verdicts
+        if getattr(v, "is_overridden", False) and getattr(v, "id", None) is not None
+    ]
+    override_logged_at_by_vid: dict[int, Any] = {}
+    if overridden_verdict_ids:
+        for row_vid, row_logged_at in (
+            db.query(AuditLog.verdict_id, AuditLog.logged_at)
+            .filter(AuditLog.verdict_id.in_(overridden_verdict_ids))
+            .order_by(AuditLog.id.asc())
+            .all()
+        ):
+            if row_logged_at is not None:
+                override_logged_at_by_vid[int(row_vid)] = row_logged_at
+
     verdict_counts: dict[str, int] = {
         "verified": 0,
         "metadata_error": 0,
@@ -2208,6 +2390,8 @@ def get_shared_essay_report(
         "incomplete_metadata": 0,
     }
     public_verdicts: list[dict[str, Any]] = []
+    any_overridden = False
+    latest_overridden_at: str | None = None
     for idx, v in enumerate(verdicts, start=1):
         lbl = str(v.label or "unresolved").lower()
         if lbl in verdict_counts and lbl != "incomplete_metadata":
@@ -2232,9 +2416,14 @@ def get_shared_essay_report(
                 mismatched_fields = []
         except Exception:
             mismatched_fields = []
-        matched_sources = features_dict.get("matched_sources", [])
-        if not isinstance(matched_sources, list):
-            matched_sources = []
+        raw_matched_sources = features_dict.get("matched_sources", [])
+        if not isinstance(raw_matched_sources, list):
+            raw_matched_sources = []
+        matched_sources = [
+            sanitized
+            for ms in raw_matched_sources
+            if (sanitized := _sanitize_public_matched_source(ms)) is not None
+        ]
         matched_source = matched_sources[0] if matched_sources else None
         matched_cit_rec = cit_by_raw.get(v.citation_raw)
         cited_url = (
@@ -2269,6 +2458,58 @@ def get_shared_essay_report(
                 else None
             )
         )
+        safe_html_meta = _sanitize_public_html_meta(features_dict.get("html_meta"))
+        safe_citation_link = _sanitize_public_citation_link(features_dict.get("citation_link"))
+        is_retracted_val = bool(
+            features_dict.get("is_retracted", False)
+            or features_dict.get("retracted", False)
+            or ("R-RETRACTED-PAPER" in triggered_rules)
+        )
+        is_ovr = bool(getattr(v, "is_overridden", False))
+        ovr_at: str | None = None
+        if is_ovr:
+            any_overridden = True
+            ovr_at = (
+                _format_public_timestamp(getattr(v, "overridden_at", None))
+                or _format_public_timestamp(override_logged_at_by_vid.get(int(v.id or 0)))
+                or _format_public_timestamp(features_dict.get("overridden_at"))
+                or _format_public_timestamp(getattr(v, "validated_at", None))
+            )
+            if ovr_at and (latest_overridden_at is None or ovr_at > latest_overridden_at):
+                latest_overridden_at = ovr_at
+
+        # Explicit minimal public allowlist — NEVER expose manuscript prose
+        # (best_cited_sentence, occurrence_alignments, context), duplicate matched_sources,
+        # raw neural telemetry, or internal override audit notes/usernames.
+        public_features: dict[str, Any] = {
+            "url_status": features_dict.get("url_status"),
+            "url_status_code": features_dict.get("url_status_code"),
+            "archive_url": features_dict.get("archive_url"),
+            "cross_lingual_detected": bool(features_dict.get("cross_lingual_detected", False)),
+            "cross_lingual_title_detected": bool(
+                features_dict.get("cross_lingual_title_detected", False)
+            ),
+            "cross_lingual_title_sim": float(features_dict.get("cross_lingual_title_sim") or 0.0),
+            "html_meta": safe_html_meta,
+            "html_meta_title_sim": features_dict.get("html_meta_title_sim"),
+            "retracted": is_retracted_val,
+            "is_retracted": is_retracted_val,
+            "is_overridden": is_ovr,
+            "overridden_at": ovr_at,
+        }
+        for safe_scalar_key in (
+            "title_sim_fuzzy",
+            "title_sim_semantic",
+            "cross_lingual_alignment",
+            "has_scholarly_candidate",
+            "numeric_index",
+            "sub_index",
+            "composite_label",
+        ):
+            if safe_scalar_key in features_dict and features_dict[safe_scalar_key] is not None:
+                public_features[safe_scalar_key] = features_dict[safe_scalar_key]
+
+        clean_reasoning = _strip_public_neural_suffix(v.reasoning)
         ref_id = f"ref-{idx:04d}"
         public_verdicts.append({
             "reference_id": ref_id,
@@ -2278,27 +2519,27 @@ def get_shared_essay_report(
             "label": lbl,
             "confidence": float(v.confidence or 0.0),
             "mapping_status": v.mapping_status or "matched",
-            "explanation": v.reasoning or "",
-            "reasoning": v.reasoning or "",
+            "explanation": clean_reasoning,
+            "reasoning": clean_reasoning,
             "triggered_rules": triggered_rules,
             "mismatched_fields": mismatched_fields,
             "matched_source": matched_source,
             "matched_sources": matched_sources,
-            "features": features_dict,
+            "features": public_features,
             "url_status": features_dict.get("url_status"),
             "url_status_code": features_dict.get("url_status_code"),
             "archive_url": features_dict.get("archive_url"),
             "cited_url": cited_url,
-            "is_retracted": bool(
-                features_dict.get("is_retracted", False)
-                or ("R-RETRACTED-PAPER" in triggered_rules)
-            ),
-            "html_meta": features_dict.get("html_meta"),
+            "is_retracted": is_retracted_val,
+            "retracted": is_retracted_val,
+            "html_meta": safe_html_meta,
             "html_meta_title_sim": features_dict.get("html_meta_title_sim"),
             "numeric_index": numeric_index,
             "sub_index": sub_index,
             "composite_label": composite_label,
-            "citation_link": features_dict.get("citation_link"),
+            "citation_link": safe_citation_link,
+            "is_overridden": is_ovr,
+            "overridden_at": ovr_at,
         })
 
     style_profile_dict = None
@@ -2398,6 +2639,8 @@ def get_shared_essay_report(
         "qr_matrix": generate_qr_matrix(verification_url),
         "signature_prefix": sig_part,
         "verified_at": created_iso,
+        "last_updated_at": latest_overridden_at or created_iso,
+        "has_instructor_overrides": any_overridden,
         "expires_at": expires_at,
         "disclaimer": get_settings().disclaimer.long,
         "verdict_counts": verdict_counts,
@@ -2502,6 +2745,7 @@ def delete_essay(
     db.query(CitationRecord).filter(CitationRecord.essay_id == essay_id).delete(
         synchronize_session=False
     )
+    _evict_active_share_token(essay_id)
     db.query(EssayShareToken).filter(EssayShareToken.essay_id == essay_id).delete(
         synchronize_session=False
     )

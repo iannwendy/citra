@@ -67,7 +67,7 @@ def get_report(
     style: str = "apa",
     compare_with: int | None = None,
     lang: str = "en",
-    include_share_link: Annotated[bool, Query()] = True,
+    include_share_link: Annotated[bool, Query()] = False,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Response:
@@ -570,7 +570,8 @@ def _csv_response(filename: str, verdicts: list) -> StreamingResponse:
         iter([buf.getvalue()]),
         media_type="text/csv",
         headers={
-            "Content-Disposition": _safe_content_disposition(filename, "report.csv")
+            "Content-Disposition": _safe_content_disposition(filename, "report.csv"),
+            "Cache-Control": "no-store",
         },
     )
 
@@ -1539,7 +1540,8 @@ def _json_response(
         iter([body]),
         media_type="application/json",
         headers={
-            "Content-Disposition": _safe_content_disposition(filename, "report.json")
+            "Content-Disposition": _safe_content_disposition(filename, "report.json"),
+            "Cache-Control": "no-store",
         },
     )
 
@@ -1697,7 +1699,7 @@ def _generate_pdf_bytes(
     """Generate PDF report bytes with Unicode TTF fonts, Digital Verification Receipt & QR seal."""
     from integrity_checker.api.routes.essays import (
         create_essay_share_token,
-        persist_share_token_record,
+        get_or_create_active_share_token,
     )
 
     is_vi = str(lang or "en").strip().lower().startswith("vi")
@@ -1826,12 +1828,15 @@ def _generate_pdf_bytes(
         elements.append(Paragraph(f"<b>Pages:</b> {getattr(essay, 'num_pages', 0)}", body_style))
         elements.append(Paragraph(f"<b>Generated:</b> {utc_now_str}", body_style))
 
-    # Digital Verification Receipt & Vector QR Seal (Task 6.2; opt-out via include_share_link=False)
+    # Digital Verification Receipt & Vector QR Seal (Task 6.2; opt-in via include_share_link=True)
     if include_share_link:
-        share_info = create_essay_share_token(essay_id_val)
         if db is not None:
-            persist_share_token_record(db, essay_id_val, share_info, created_by=created_by)
+            share_info = get_or_create_active_share_token(
+                db, essay_id_val, created_by=created_by
+            )
             db.commit()
+        else:
+            share_info = create_essay_share_token(essay_id_val)
         receipt_id = str(share_info["receipt_id"])
         sig_prefix = str(share_info.get("signature_prefix") or "")
         verification_url = str(
@@ -2151,7 +2156,7 @@ def _pdf_response(
     verdicts: list,
     *,
     lang: str = "en",
-    include_share_link: bool = True,
+    include_share_link: bool = False,
     db: Session | None = None,
     created_by: int | None = None,
 ) -> StreamingResponse:
@@ -2168,7 +2173,8 @@ def _pdf_response(
         iter([pdf_bytes]),
         media_type="application/pdf",
         headers={
-            "Content-Disposition": _safe_content_disposition(filename, "report.pdf")
+            "Content-Disposition": _safe_content_disposition(filename, "report.pdf"),
+            "Cache-Control": "no-store",
         },
     )
 
@@ -2179,7 +2185,7 @@ def _docx_response(
     verdicts: list,
     *,
     lang: str = "en",
-    include_share_link: bool = True,
+    include_share_link: bool = False,
     db: Session | None = None,
     created_by: int | None = None,
 ) -> StreamingResponse:
@@ -2250,13 +2256,16 @@ def _docx_response(
     if include_share_link:
         from integrity_checker.api.routes.essays import (
             create_essay_share_token,
-            persist_share_token_record,
+            get_or_create_active_share_token,
         )
 
-        share_info_docx = create_essay_share_token(essay_id_val)
         if db is not None:
-            persist_share_token_record(db, essay_id_val, share_info_docx, created_by=created_by)
+            share_info_docx = get_or_create_active_share_token(
+                db, essay_id_val, created_by=created_by
+            )
             db.commit()
+        else:
+            share_info_docx = create_essay_share_token(essay_id_val)
 
     docx_bytes = export_report_to_docx(
         filename=filename,
@@ -2284,7 +2293,8 @@ def _docx_response(
         iter([docx_bytes]),
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         headers={
-            "Content-Disposition": _safe_content_disposition(filename, "report.docx")
+            "Content-Disposition": _safe_content_disposition(filename, "report.docx"),
+            "Cache-Control": "no-store",
         },
     )
 
@@ -2351,7 +2361,8 @@ def _healed_docx_response(
         headers={
             "Content-Disposition": _safe_content_disposition(
                 f"{stem}_auto_healed", "docx"
-            )
+            ),
+            "Cache-Control": "no-store",
         },
     )
 

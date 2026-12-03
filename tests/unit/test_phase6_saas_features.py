@@ -307,9 +307,10 @@ class TestTask62ExportReceiptAndQrSeal:
         assert f"https://citra.io.vn/verify/share/sh_{essay_id}_" in extracted_text
         assert "CITRA Digital Verification Receipt" in extracted_text
 
-        # Also test via HTTP endpoint GET /api/essays/{id}/report?format=pdf and format=docx
+        # Also test via HTTP endpoint GET /api/essays/{id}/report?format=pdf&include_share_link=true
+        # (Read-only GET defaults to include_share_link=false per [API-03] so share links are opt-in)
         resp_pdf = client.get(
-            f"/api/essays/{essay_id}/report?format=pdf",
+            f"/api/essays/{essay_id}/report?format=pdf&include_share_link=true",
             headers={"Authorization": f"Bearer {admin_token}"},
         )
         assert resp_pdf.status_code == 200
