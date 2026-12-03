@@ -15,12 +15,14 @@ import {
   Download,
   Link2,
   User as UserIcon,
+  ShieldCheck,
+  Globe,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useDebounce } from '@/hooks/useDebounce';
 import { useToast } from '@/contexts/ToastContext';
 import { Button } from '@/components/ui/button';
-import { api, type AuditLogEntry } from '@/api/client';
+import { api, type AuditLogEntry, type SecurityAuditEvent } from '@/api/client';
 import {
   formatLocalizedDateTime,
   formatUserError,
@@ -36,18 +38,88 @@ import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { StudioWindowHeader } from '@/components/ui/studio-visuals';
+import {
+  StudioWindowHeader,
+  SlidingFilterPills,
+} from '@/components/ui/studio-visuals';
 import { NumberPopIn } from '@/components/ui/transitions';
 
 /**
- * AuditLogPage — Visual Citation Review Log for administrators.
+ * AuditLogPage — Visual Citation Review Log & Security Events Studio for administrators.
  *
- * Displays reviewer decisions, essay & student context, canonical non-accusatory
- * verdict transitions, notes, CSV export, and deep links to each report citation.
+ * Tab 1 ("Citation Reviews"): reviewer decisions, server-side new_label filtering ([ADMIN-09]),
+ * canonical verdict transitions, notes, CSV export, and report deep links.
+ * Tab 2 ("Security & Admin Events"): append-only security/admin events wired to
+ * `api.getSecurityEvents()` ([ADMIN-01]) with actor search & action filter.
  */
 export const AUDIT_PAGE_SIZE = 25;
 
+type AuditTabKey = 'reviews' | 'security';
 type VerdictFilterKey = 'all' | CanonicalVerdictKey;
+
+const SECURITY_ACTION_LABELS: Record<
+  string,
+  { en: string; vi: string; tone: 'neutral' | 'emerald' | 'amber' | 'rose' | 'violet' }
+> = {
+  user_created: { en: 'User Created', vi: 'Tạo tài khoản', tone: 'emerald' },
+  user_updated: { en: 'User Updated', vi: 'Cập nhật tài khoản', tone: 'neutral' },
+  user_deleted: { en: 'User Deleted', vi: 'Xóa tài khoản', tone: 'rose' },
+  promo_created: { en: 'Promo Created', vi: 'Tạo mã giảm giá', tone: 'emerald' },
+  promo_updated: { en: 'Promo Updated', vi: 'Cập nhật mã giảm giá', tone: 'neutral' },
+  promo_deleted: { en: 'Promo Deleted', vi: 'Xóa mã giảm giá', tone: 'rose' },
+  auth_login: { en: 'Sign In', vi: 'Đăng nhập', tone: 'neutral' },
+  auth_login_failed: { en: 'Failed Sign In', vi: 'Đăng nhập thất bại', tone: 'amber' },
+  auth_logout: { en: 'Sign Out', vi: 'Đăng xuất', tone: 'neutral' },
+  password_changed: { en: 'Password Changed', vi: 'Đổi mật khẩu', tone: 'amber' },
+  verdict_override: { en: 'Verdict Overridden', vi: 'Cập nhật kết quả trích dẫn', tone: 'violet' },
+  verdict_reverted: { en: 'Verdict Reverted', vi: 'Hoàn tác kết quả trích dẫn', tone: 'amber' },
+  cache_cleared: { en: 'Cache Cleared', vi: 'Xóa bộ nhớ đệm', tone: 'amber' },
+  demo_action_restricted: {
+    en: 'Demo Guard Blocked',
+    vi: 'Chặn thao tác trên Demo',
+    tone: 'rose',
+  },
+  share_link_revoked: { en: 'Share Link Revoked', vi: 'Thu hồi liên kết chia sẻ', tone: 'amber' },
+};
+
+const SECURITY_TONE_CLASSES: Record<
+  'neutral' | 'emerald' | 'amber' | 'rose' | 'violet',
+  string
+> = {
+  neutral:
+    'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200',
+  emerald:
+    'bg-emerald-50 dark:bg-emerald-950/70 border-emerald-200/80 dark:border-emerald-800/80 text-emerald-700 dark:text-emerald-300',
+  amber:
+    'bg-amber-50 dark:bg-amber-950/70 border-amber-200/80 dark:border-amber-800/80 text-amber-800 dark:text-amber-300',
+  rose:
+    'bg-rose-50 dark:bg-rose-950/70 border-rose-200/80 dark:border-rose-800/80 text-rose-700 dark:text-rose-300',
+  violet:
+    'bg-violet-50 dark:bg-violet-950/70 border-violet-200/80 dark:border-violet-800/80 text-violet-700 dark:text-violet-300',
+};
+
+function formatSecurityAction(
+  rawAction: string | null | undefined,
+  lang: AcademicLang,
+): { label: string; badgeClass: string } {
+  const key = String(rawAction ?? '').trim().toLowerCase();
+  const mapped = SECURITY_ACTION_LABELS[key];
+  if (mapped) {
+    return {
+      label: lang === 'vi' ? mapped.vi : mapped.en,
+      badgeClass: SECURITY_TONE_CLASSES[mapped.tone],
+    };
+  }
+  const fallback = key
+    ? key.replace(/[._-]+/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase())
+    : lang === 'vi'
+      ? 'Sự kiện hệ thống'
+      : 'System Event';
+  return {
+    label: fallback,
+    badgeClass: SECURITY_TONE_CLASSES.neutral,
+  };
+}
 
 function escapeCsvCell(raw: string | number | null | undefined): string {
   const str = String(raw ?? '');
@@ -122,6 +194,9 @@ export function AuditLogPage() {
   const numLocale = lang === 'vi' ? 'vi-VN' : 'en-US';
   const toast = useToast();
 
+  const [activeTab, setActiveTab] = useState<AuditTabKey>('reviews');
+
+  // Tab 1: Citation Reviews state
   const [entries, setEntries] = useState<AuditLogEntry[]>([]);
   const [globalStats, setGlobalStats] = useState<{
     total_events: number;
@@ -136,10 +211,23 @@ export function AuditLogPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  // A new user filter always starts from the first page.
+  // Tab 2: Security & Admin Events state ([ADMIN-01])
+  const [securityEvents, setSecurityEvents] = useState<SecurityAuditEvent[]>([]);
+  const [securityActorFilter, setSecurityActorFilter] = useState('');
+  const [securityActionFilter, setSecurityActionFilter] = useState('all');
+  const [securityOffset, setSecurityOffset] = useState(0);
+  const [securityHasNext, setSecurityHasNext] = useState(false);
+  const [securityLoading, setSecurityLoading] = useState(false);
+  const [securityError, setSecurityError] = useState('');
+
+  // A new user or verdict filter always starts from the first page.
   useEffect(() => {
     setOffset(0);
-  }, [debouncedUserFilter]);
+  }, [debouncedUserFilter, verdictFilter]);
+
+  useEffect(() => {
+    setSecurityOffset(0);
+  }, [securityActionFilter]);
 
   const loadGlobalStats = useCallback(async () => {
     if (typeof api.getAuditStats !== 'function') return;
@@ -164,11 +252,20 @@ export function AuditLogPage() {
     setError('');
     try {
       // Fetch one extra row to know whether a next page exists.
-      const data = await api.listAuditLog({
+      const queryParams: {
+        limit: number;
+        offset: number;
+        user?: string;
+        new_label?: string;
+      } = {
         limit: AUDIT_PAGE_SIZE + 1,
         offset,
         user: debouncedUserFilter || undefined,
-      });
+      };
+      if (verdictFilter !== 'all') {
+        queryParams.new_label = verdictFilter;
+      }
+      const data = await api.listAuditLog(queryParams);
       setHasNext(data.length > AUDIT_PAGE_SIZE);
       setEntries(data.slice(0, AUDIT_PAGE_SIZE));
     } catch (e) {
@@ -184,7 +281,34 @@ export function AuditLogPage() {
     } finally {
       setLoading(false);
     }
-  }, [debouncedUserFilter, lang, offset]);
+  }, [debouncedUserFilter, lang, offset, verdictFilter]);
+
+  const loadSecurityEvents = useCallback(async () => {
+    if (typeof api.getSecurityEvents !== 'function') return;
+    setSecurityLoading(true);
+    setSecurityError('');
+    try {
+      const data = await api.getSecurityEvents({
+        limit: AUDIT_PAGE_SIZE + 1,
+        offset: securityOffset,
+        event_type: securityActionFilter !== 'all' ? securityActionFilter : undefined,
+      });
+      setSecurityHasNext(data.length > AUDIT_PAGE_SIZE);
+      setSecurityEvents(data.slice(0, AUDIT_PAGE_SIZE));
+    } catch (e) {
+      setSecurityError(
+        formatUserError(
+          e,
+          lang,
+          lang === 'vi'
+            ? 'Không thể tải nhật ký sự kiện bảo mật và quản trị.'
+            : 'Failed to load security & admin events.',
+        ),
+      );
+    } finally {
+      setSecurityLoading(false);
+    }
+  }, [lang, securityActionFilter, securityOffset]);
 
   useEffect(() => {
     void loadGlobalStats();
@@ -194,10 +318,20 @@ export function AuditLogPage() {
     void loadEntries();
   }, [loadEntries]);
 
+  useEffect(() => {
+    if (activeTab === 'security') {
+      void loadSecurityEvents();
+    }
+  }, [activeTab, loadSecurityEvents]);
+
   const handleRefresh = async () => {
     setRefreshing(true);
     try {
-      await Promise.all([loadGlobalStats(), loadEntries()]);
+      if (activeTab === 'security') {
+        await loadSecurityEvents();
+      } else {
+        await Promise.all([loadGlobalStats(), loadEntries()]);
+      }
     } finally {
       setRefreshing(false);
     }
@@ -209,6 +343,47 @@ export function AuditLogPage() {
       (e) => normalizeVerdictKey(e.new_label) === verdictFilter,
     );
   }, [entries, verdictFilter]);
+
+  const securityActionOptions = useMemo(() => {
+    const keys = new Set<string>(Object.keys(SECURITY_ACTION_LABELS));
+    for (const ev of securityEvents) {
+      const a = String(ev.action || ev.event_type || '').trim();
+      if (a) keys.add(a);
+    }
+    return Array.from(keys);
+  }, [securityEvents]);
+
+  const visibleSecurityEvents = useMemo(() => {
+    const q = securityActorFilter.trim().toLowerCase();
+    return securityEvents.filter((ev) => {
+      const evAction = String(ev.action || ev.event_type || '').toLowerCase();
+      if (
+        securityActionFilter !== 'all' &&
+        evAction !== securityActionFilter.toLowerCase()
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        (ev.actor_username ?? '').toLowerCase().includes(q) ||
+        (ev.actor_role ?? '').toLowerCase().includes(q) ||
+        evAction.includes(q) ||
+        (ev.target_type ?? '').toLowerCase().includes(q) ||
+        (ev.target_id ?? '').toLowerCase().includes(q) ||
+        (ev.ip_address ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [securityEvents, securityActorFilter, securityActionFilter]);
+
+  const securityPage = Math.floor(securityOffset / AUDIT_PAGE_SIZE) + 1;
+  const hasSecurityFilters =
+    Boolean(securityActorFilter.trim()) || securityActionFilter !== 'all';
+
+  const resetSecurityFilters = () => {
+    setSecurityActorFilter('');
+    setSecurityActionFilter('all');
+    setSecurityOffset(0);
+  };
 
   const page = Math.floor(offset / AUDIT_PAGE_SIZE) + 1;
 
@@ -268,6 +443,67 @@ export function AuditLogPage() {
   };
 
   const handleExportCsv = () => {
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    if (activeTab === 'security') {
+      if (visibleSecurityEvents.length === 0) return;
+      const headers =
+        lang === 'vi'
+          ? [
+              'Mã sự kiện',
+              'Thời gian',
+              'Hành động',
+              'Người thực hiện',
+              'Vai trò',
+              'Đối tượng',
+              'Mã đối tượng',
+              'Địa chỉ IP',
+            ]
+          : [
+              'Event ID',
+              'Timestamp',
+              'Action',
+              'Actor',
+              'Role',
+              'Target Type',
+              'Target ID',
+              'IP Address',
+            ];
+      const rows = visibleSecurityEvents.map((ev) =>
+        [
+          escapeCsvCell(ev.id),
+          escapeCsvCell(
+            ev.created_at ? formatLocalizedDateTime(ev.created_at, lang) : '',
+          ),
+          escapeCsvCell(formatSecurityAction(ev.action || ev.event_type, lang).label),
+          escapeCsvCell(ev.actor_username ?? ''),
+          escapeCsvCell(ev.actor_role ?? ''),
+          escapeCsvCell(ev.target_type ?? ''),
+          escapeCsvCell(ev.target_id ?? ''),
+          escapeCsvCell(ev.ip_address ?? ''),
+        ].join(','),
+      );
+      const csvContent = `\uFEFF${[headers.join(','), ...rows].join('\n')}`;
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download =
+        lang === 'vi'
+          ? `su_kien_bao_mat_${dateStamp}.csv`
+          : `security_audit_events_${dateStamp}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      toast.success(
+        lang === 'vi' ? 'Đã xuất tệp CSV' : 'CSV Exported',
+        lang === 'vi'
+          ? `Đã tải xuống ${visibleSecurityEvents.length} sự kiện trên trang ${securityPage}.`
+          : `Downloaded ${visibleSecurityEvents.length} security events from page ${securityPage}.`,
+      );
+      return;
+    }
+
     if (visibleEntries.length === 0) return;
     const headers =
       lang === 'vi'
@@ -324,7 +560,6 @@ export function AuditLogPage() {
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    const dateStamp = new Date().toISOString().slice(0, 10);
     link.href = url;
     link.download =
       lang === 'vi'
@@ -342,62 +577,356 @@ export function AuditLogPage() {
     );
   };
 
+  const activeExportCount =
+    activeTab === 'security' ? visibleSecurityEvents.length : visibleEntries.length;
+  const activePageNum = activeTab === 'security' ? securityPage : page;
+  const isBusy =
+    refreshing || (activeTab === 'security' ? securityLoading : loading);
+
   return (
     <div className="space-y-5 pb-10">
-      {/* Clean Header with Refresh & Export CSV Actions */}
-      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5 min-w-0">
-          <div className="w-11 h-11 rounded-2xl bg-indigo-50 dark:bg-indigo-950/80 border border-indigo-200/70 dark:border-indigo-800/70 flex items-center justify-center shrink-0">
-            <FileText className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
+      {/* Clean Header with Refresh, Export CSV & 2-Tab Switcher ([ADMIN-01]) */}
+      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 p-5 sm:p-6 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-11 h-11 rounded-2xl bg-indigo-50 dark:bg-indigo-950/80 border border-indigo-200/70 dark:border-indigo-800/70 flex items-center justify-center shrink-0">
+              {activeTab === 'security' ? (
+                <ShieldCheck className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
+              ) : (
+                <FileText className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <h1 className="font-display text-2xl sm:text-3xl font-normal text-slate-900 dark:text-white tracking-tight">
+                {lang === 'vi'
+                  ? 'Nhật ký duyệt trích dẫn'
+                  : 'Citation Review Log'}
+              </h1>
+              <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+                {activeTab === 'security'
+                  ? lang === 'vi'
+                    ? 'Theo dõi sự kiện quản trị tài khoản, mã giảm giá, xác thực và bảo vệ môi trường hệ thống.'
+                    : 'Track user/promo administration, authentication, override, and security guard events.'
+                  : lang === 'vi'
+                    ? 'Dòng thời gian ghi lại mọi quyết định duyệt và chỉnh sửa kết quả trích dẫn của giảng viên & quản trị viên.'
+                    : 'Timeline of faculty & admin review decisions and citation verdict updates.'}
+              </p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
-              {lang === 'vi'
-                ? 'Nhật ký duyệt trích dẫn'
-                : 'Citation Review Log'}
-            </h1>
-            <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-              {lang === 'vi'
-                ? 'Dòng thời gian ghi lại mọi quyết định duyệt và chỉnh sửa kết quả trích dẫn của giảng viên & quản trị viên.'
-                : 'Timeline of faculty & admin review decisions and citation verdict updates.'}
-            </p>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="audit-refresh-btn"
+              disabled={isBusy}
+              onClick={() => void handleRefresh()}
+              className="gap-1.5 rounded-xl text-xs cursor-pointer"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${isBusy ? 'animate-spin' : ''}`}
+              />
+              {lang === 'vi' ? 'Làm mới' : 'Refresh'}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="audit-export-csv-btn"
+              disabled={activeExportCount === 0}
+              onClick={handleExportCsv}
+              title={
+                lang === 'vi'
+                  ? `Xuất ${activeExportCount} bản ghi đang hiển thị ở trang ${activePageNum} sang tệp CSV`
+                  : `Export the ${activeExportCount} records currently shown on page ${activePageNum} as CSV`
+              }
+              className="gap-1.5 rounded-xl text-xs cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5" />
+              {lang === 'vi' ? 'Xuất CSV (trang này)' : 'Export CSV (current view)'}
+            </Button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            data-testid="audit-refresh-btn"
-            disabled={loading || refreshing}
-            onClick={() => void handleRefresh()}
-            className="gap-1.5 rounded-xl text-xs cursor-pointer"
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${loading || refreshing ? 'animate-spin' : ''}`}
-            />
-            {lang === 'vi' ? 'Làm mới' : 'Refresh'}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            data-testid="audit-export-csv-btn"
-            disabled={visibleEntries.length === 0}
-            onClick={handleExportCsv}
-            title={
-              lang === 'vi'
-                ? `Xuất ${visibleEntries.length} bản ghi đang hiển thị ở trang ${page} sang tệp CSV`
-                : `Export the ${visibleEntries.length} records currently shown on page ${page} as CSV`
-            }
-            className="gap-1.5 rounded-xl text-xs cursor-pointer"
-          >
-            <Download className="h-3.5 w-3.5" />
-            {lang === 'vi' ? 'Xuất CSV (trang này)' : 'Export CSV (current view)'}
-          </Button>
+        <div className="pt-1 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-3 flex-wrap">
+          <SlidingFilterPills
+            value={activeTab}
+            onChange={setActiveTab}
+            ariaLabel={lang === 'vi' ? 'Loại nhật ký' : 'Audit log section'}
+            options={[
+              {
+                key: 'reviews',
+                testId: 'audit-tab-reviews',
+                label: (
+                  <>
+                    <FileText className="h-3.5 w-3.5" />
+                    <span>
+                      {lang === 'vi' ? 'Duyệt trích dẫn' : 'Citation Reviews'}
+                    </span>
+                  </>
+                ),
+              },
+              {
+                key: 'security',
+                testId: 'audit-tab-security',
+                label: (
+                  <>
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    <span>
+                      {lang === 'vi'
+                        ? 'Sự kiện bảo mật & quản trị'
+                        : 'Security & Admin Events'}
+                    </span>
+                  </>
+                ),
+              },
+            ]}
+          />
         </div>
       </div>
+
+      {activeTab === 'security' ? (
+        <>
+          {securityError && (
+            <Alert variant="destructive" className="rounded-2xl">
+              <AlertCircle className="h-4 w-4" />
+              <AlertDescription>{securityError}</AlertDescription>
+            </Alert>
+          )}
+
+          <div
+            data-testid="security-events-panel"
+            className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden"
+          >
+            <StudioWindowHeader
+              title={
+                lang === 'vi'
+                  ? 'SỰ KIỆN BẢO MẬT & QUẢN TRỊ'
+                  : 'SECURITY & ADMIN EVENTS'
+              }
+              badge={
+                <Badge
+                  variant="secondary"
+                  className="font-mono text-[11px] bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60 whitespace-nowrap"
+                >
+                  {lang === 'vi'
+                    ? `${visibleSecurityEvents.length} sự kiện`
+                    : `${visibleSecurityEvents.length} ${visibleSecurityEvents.length === 1 ? 'event' : 'events'}`}
+                </Badge>
+              }
+            />
+
+            <div className="p-4 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/30 dark:bg-slate-900/40 flex flex-col sm:flex-row gap-3">
+              <div className="relative flex-1">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 pointer-events-none" />
+                <Input
+                  type="text"
+                  data-testid="security-actor-filter"
+                  value={securityActorFilter}
+                  onChange={(e) => setSecurityActorFilter(e.target.value)}
+                  placeholder={
+                    lang === 'vi'
+                      ? 'Tìm theo người thực hiện, đối tượng hoặc IP…'
+                      : 'Filter by actor, target, or IP address…'
+                  }
+                  aria-label={
+                    lang === 'vi'
+                      ? 'Lọc sự kiện bảo mật theo người thực hiện'
+                      : 'Filter security events by actor'
+                  }
+                  className="pl-10 pr-9 rounded-xl"
+                />
+                {securityActorFilter && (
+                  <button
+                    type="button"
+                    onClick={() => setSecurityActorFilter('')}
+                    aria-label={
+                      lang === 'vi' ? 'Xóa tìm kiếm' : 'Clear actor filter'
+                    }
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+
+              <Select
+                data-testid="security-action-filter"
+                value={securityActionFilter}
+                onChange={(e) => setSecurityActionFilter(e.target.value)}
+                aria-label={
+                  lang === 'vi' ? 'Lọc theo loại sự kiện' : 'Filter by event action'
+                }
+                wrapperClassName="sm:w-64"
+                className="w-full rounded-xl"
+              >
+                <option value="all">
+                  {lang === 'vi' ? 'Tất cả sự kiện' : 'All Actions'}
+                </option>
+                {securityActionOptions.map((act) => (
+                  <option key={act} value={act}>
+                    {formatSecurityAction(act, lang).label}
+                  </option>
+                ))}
+              </Select>
+            </div>
+
+            {securityLoading ? (
+              <div className="px-4 py-12 flex items-center justify-center">
+                <Loader2 className="h-6 w-6 text-indigo-600 animate-spin mr-3" />
+                <p className="text-slate-500 text-sm">{t('common.loading')}</p>
+              </div>
+            ) : visibleSecurityEvents.length === 0 ? (
+              <div className="px-4 py-14 text-center space-y-2.5">
+                <ShieldCheck className="h-7 w-7 text-slate-300 dark:text-slate-600 mx-auto" />
+                <p className="text-slate-700 dark:text-slate-300 text-sm font-medium">
+                  {hasSecurityFilters
+                    ? lang === 'vi'
+                      ? 'Không có sự kiện nào khớp bộ lọc'
+                      : 'No security events match your filters'
+                    : lang === 'vi'
+                      ? 'Chưa ghi nhận sự kiện bảo mật nào.'
+                      : 'No security or admin events recorded yet.'}
+                </p>
+                {hasSecurityFilters && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    data-testid="security-reset-filters-btn"
+                    onClick={resetSecurityFilters}
+                    className="rounded-xl gap-1.5 text-xs"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    {lang === 'vi' ? 'Xóa bộ lọc' : 'Reset Filters'}
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <div className="p-4 sm:p-5 space-y-2.5">
+                {visibleSecurityEvents.map((ev) => {
+                  const actionDisp = formatSecurityAction(
+                    ev.action || ev.event_type,
+                    lang,
+                  );
+                  const metaEntries =
+                    ev.metadata && typeof ev.metadata === 'object'
+                      ? Object.entries(ev.metadata).filter(
+                          ([, v]) => v !== null && v !== undefined && v !== '',
+                        )
+                      : [];
+                  return (
+                    <div
+                      key={ev.id}
+                      data-testid={`security-event-${ev.id}`}
+                      className="rounded-2xl bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 p-3.5 sm:p-4 space-y-2"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
+                          <span
+                            className={`inline-flex items-center px-2.5 py-0.5 rounded-lg border text-xs font-semibold whitespace-nowrap ${actionDisp.badgeClass}`}
+                          >
+                            {actionDisp.label}
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                            <UserIcon className="h-3 w-3 text-slate-400" />
+                            <span>
+                              {ev.actor_username ||
+                                (lang === 'vi' ? 'Hệ thống' : 'System')}
+                            </span>
+                          </span>
+                          {ev.actor_role && (
+                            <Badge variant="outline" className="text-[10px] uppercase">
+                              {ev.actor_role}
+                            </Badge>
+                          )}
+                        </div>
+                        {ev.created_at && (
+                          <span className="text-xs text-slate-500 dark:text-slate-400 font-mono whitespace-nowrap">
+                            {formatLocalizedDateTime(ev.created_at, lang)}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-slate-300">
+                        {(ev.target_type || ev.target_id) && (
+                          <span className="font-mono text-[11px]">
+                            {lang === 'vi' ? 'Đối tượng:' : 'Target:'}{' '}
+                            <strong className="font-semibold text-slate-800 dark:text-slate-200">
+                              {[ev.target_type, ev.target_id]
+                                .filter(Boolean)
+                                .join(' #')}
+                            </strong>
+                          </span>
+                        )}
+                        {ev.ip_address && (
+                          <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                            <Globe className="h-3 w-3 shrink-0" />
+                            <span>{ev.ip_address}</span>
+                          </span>
+                        )}
+                      </div>
+
+                      {metaEntries.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          {metaEntries.slice(0, 6).map(([k, v]) => (
+                            <span
+                              key={k}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700 text-[11px] font-mono text-slate-600 dark:text-slate-300"
+                            >
+                              <span className="text-slate-400">{k}:</span>
+                              <span>
+                                {typeof v === 'object' ? JSON.stringify(v) : String(v)}
+                              </span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div
+              className="px-4 py-3 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500"
+              data-testid="security-pagination"
+            >
+              <span className="font-medium text-slate-700 dark:text-slate-300">
+                {lang === 'vi' ? `Trang ${securityPage}` : `Page ${securityPage}`}
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={securityLoading || securityOffset === 0}
+                  onClick={() =>
+                    setSecurityOffset((o) => Math.max(0, o - AUDIT_PAGE_SIZE))
+                  }
+                  data-testid="security-prev-page"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  {lang === 'vi' ? 'Trang trước' : 'Previous'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={securityLoading || !securityHasNext}
+                  onClick={() => setSecurityOffset((o) => o + AUDIT_PAGE_SIZE)}
+                  data-testid="security-next-page"
+                >
+                  {lang === 'vi' ? 'Trang sau' : 'Next'}
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
 
       {/* Visual Summary Strip (Global totals preserved during search!) */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -432,7 +961,7 @@ export function AuditLogPage() {
                 ? 'Kết quả duyệt (trang này)'
                 : 'Outcomes (Current Page)'}
             </span>
-            <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+            <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
               {visibleEntries.length > 0
                 ? lang === 'vi'
                   ? `${outcomeSummary.approvedPct}% đã xác minh`
@@ -510,11 +1039,12 @@ export function AuditLogPage() {
           badge={
             <Badge
               variant="secondary"
+              data-testid="audit-review-count-badge"
               className="font-mono text-[11px] bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60 whitespace-nowrap"
             >
               {lang === 'vi'
                 ? `${visibleEntries.length} lượt duyệt`
-                : `${visibleEntries.length} reviews`}
+                : `${visibleEntries.length} ${visibleEntries.length === 1 ? 'review' : 'reviews'}`}
             </Badge>
           }
         />
@@ -602,13 +1132,9 @@ export function AuditLogPage() {
                     : 'No review records match your filters'}
                 </p>
                 <p className="text-slate-400 text-xs">
-                  {verdictFilter !== 'all' && hasNext
-                    ? lang === 'vi'
-                      ? `Bộ lọc kết quả chỉ áp dụng trên trang ${page}. Hãy thử chuyển sang trang sau hoặc đặt lại bộ lọc.`
-                      : `The outcome filter applies to page ${page}. Try checking the next page or resetting filters.`
-                    : lang === 'vi'
-                      ? 'Thử thay đổi tên đăng nhập người duyệt hoặc bộ lọc kết quả.'
-                      : 'Try adjusting the reviewer search or outcome filter.'}
+                  {lang === 'vi'
+                    ? 'Thử thay đổi tên đăng nhập người duyệt hoặc bộ lọc kết quả.'
+                    : 'Try adjusting the reviewer search or outcome filter.'}
                 </p>
                 {hasActiveFilters && (
                   <div className="pt-1">
@@ -678,6 +1204,13 @@ export function AuditLogPage() {
                           e.essay_id ? (
                             <Link
                               to={`/verification/report/${e.essay_id}?citation=${e.verdict_id}`}
+                              state={{
+                                returnTo: '/admin/audit',
+                                returnLabel:
+                                  lang === 'vi'
+                                    ? 'Nhật ký duyệt trích dẫn'
+                                    : 'Citation Review Log',
+                              }}
                               data-testid={`audit-verdict-link-${e.id}`}
                               title={
                                 lang === 'vi'
@@ -895,6 +1428,8 @@ export function AuditLogPage() {
           </div>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

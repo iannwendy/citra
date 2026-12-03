@@ -61,6 +61,47 @@ const VERDICT_COLOR_HEX: Record<CanonicalVerdictKey, string> = {
   unresolved: '#64748b',
 };
 
+const CANONICAL_VERDICT_ORDER: CanonicalVerdictKey[] = [
+  'verified',
+  'metadata_error',
+  'suspected_hallucination',
+  'resource',
+  'unresolved',
+];
+
+const B1_BANNER_DEDUP_KEYS = new Set([
+  'session_hit_rate_percent',
+  'wave0_entries',
+  'singleflight_coalesced',
+  'negative_cache_entries',
+]);
+
+/** Hamilton / largest-remainder integer rounding so displayed percentages sum strictly to 100%. */
+function computeLargestRemainderPercentages(counts: number[]): number[] {
+  const total = counts.reduce((acc, c) => acc + Math.max(0, c), 0);
+  if (total <= 0) return counts.map(() => 0);
+  const raw = counts.map((c) => (Math.max(0, c) / total) * 100);
+  const floors = raw.map((v) => Math.floor(v));
+  let remainder = 100 - floors.reduce((acc, f) => acc + f, 0);
+  const order = raw
+    .map((v, idx) => ({ idx, frac: v - floors[idx], count: counts[idx] }))
+    .sort((a, b) => b.frac - a.frac || b.count - a.count || a.idx - b.idx);
+  for (let i = 0; i < order.length && remainder > 0; i += 1) {
+    if (order[i].count > 0) {
+      floors[order[i].idx] += 1;
+      remainder -= 1;
+    }
+  }
+  return floors;
+}
+
+/** Logarithmic 0–5s latency scale so normal 600–1200ms scholarly API calls do not render 100% crimson. */
+function computeLatencyBarPct(ms: number): number {
+  if (!Number.isFinite(ms) || ms <= 0) return 8;
+  const ratio = Math.log10(1 + ms / 100) / Math.log10(1 + 50);
+  return Math.min(100, Math.max(8, Math.round(ratio * 100)));
+}
+
 const CACHE_STAT_LABELS: Record<string, { en: string; vi: string }> = {
   total: { en: 'Total Cached Entries', vi: 'Tổng mục lưu đệm' },
   total_hits: { en: 'Total Cache Reuses', vi: 'Tổng lượt tái sử dụng đệm' },
@@ -287,13 +328,27 @@ function sanitizeUpstreamError(
       : 'Upstream server temporarily unavailable';
   }
   if (
-    /ConnectError|RemoteProtocolError|TLS|SSL|connection\s+reset|reset\s+by\s+peer/i.test(
+    /ConnectError|RemoteProtocolError|TLS|SSL|connection\s+reset|reset\s+by\s+peer|connection\s+refused|name\s+or\s+service\s+not\s+known|nodename\s+nor\s+servname/i.test(
       trimmed,
     )
   ) {
     return lang === 'vi'
       ? 'Kết nối tới nguồn ngoài bị gián đoạn'
       : 'Connection to upstream source interrupted';
+  }
+  if (/upstream\s+request\s+failed\s+after\s+retries/i.test(trimmed)) {
+    return lang === 'vi'
+      ? 'Kết nối nguồn gặp lỗi sau nhiều lần thử lại'
+      : 'Upstream request failed after retries';
+  }
+  if (
+    /upstream\s+request\s+failed|upstream\s+source\s+returned\s+an\s+error|request\s+failed|failed\s+to\s+fetch/i.test(
+      trimmed,
+    )
+  ) {
+    return lang === 'vi'
+      ? 'Yêu cầu tới nguồn ngoài thất bại'
+      : 'Upstream request failed';
   }
 
   // Strip leaked query strings / URL parameters / quoted search queries
@@ -306,8 +361,17 @@ function sanitizeUpstreamError(
 
   if (!cleaned) {
     return lang === 'vi'
-      ? 'Nguồn tạm thời phản hồi lỗi'
+      ? 'Yêu cầu tới nguồn ngoài thất bại'
       : 'Upstream source returned an error';
+  }
+
+  // In Vietnamese mode, never leak raw unmatched ASCII/English upstream exception strings
+  if (
+    lang === 'vi' &&
+    /[A-Za-z]{3,}/.test(cleaned) &&
+    /^[\x20-\x7E]+$/.test(cleaned)
+  ) {
+    return 'Yêu cầu tới nguồn ngoài thất bại';
   }
 
   return cleaned.length > 140 ? `${cleaned.slice(0, 137)}…` : cleaned;
@@ -366,12 +430,20 @@ function formatLocalPapersDbMode(
     : 'CITRA Scholarly Library (Connected)';
 }
 
+function isProviderUnreachable(info: UpstreamSourceHealth): boolean {
+  const state = String(info.state ?? 'closed').trim().toLowerCase();
+  const totalCalls = Number(info.total_calls ?? 0);
+  const successCount = Number(info.success_count ?? 0);
+  return state === 'closed' && totalCalls > 0 && successCount === 0;
+}
+
 function isProviderDegraded(info: UpstreamSourceHealth): boolean {
   const state = String(info.state ?? 'closed').trim().toLowerCase();
   if (state !== 'closed') return true;
   const totalCalls = Number(info.total_calls ?? 0);
   const successCount = Number(info.success_count ?? 0);
   const consecutiveFailures = Number(info.consecutive_failures ?? 0);
+  if (totalCalls > 0 && successCount === 0) return true;
   if (consecutiveFailures >= 2) return true;
   if (totalCalls >= 3 && successCount / totalCalls < 0.8) return true;
   return false;
@@ -380,6 +452,7 @@ function isProviderDegraded(info: UpstreamSourceHealth): boolean {
 function getProviderVisuals(
   state: CircuitBreakerState,
   degradedWhileClosed: boolean,
+  unreachableWhileClosed: boolean,
   lang: 'en' | 'vi',
 ): {
   label: string;
@@ -409,6 +482,18 @@ function getProviderVisuals(
       pillClass:
         'bg-amber-50 dark:bg-amber-950/70 border-amber-200/80 dark:border-amber-800/70 text-amber-800 dark:text-amber-300',
       dotClass: 'bg-amber-500 animate-pulse',
+    };
+  }
+  if (unreachableWhileClosed) {
+    return {
+      label: lang === 'vi' ? 'Không phản hồi' : 'Unreachable',
+      tooltip:
+        lang === 'vi'
+          ? 'Tất cả yêu cầu gần đây tới nguồn này đều thất bại (0% thành công)'
+          : 'All recent requests to this source failed (0% success rate)',
+      pillClass:
+        'bg-rose-50 dark:bg-rose-950/70 border-rose-200/80 dark:border-rose-800/70 text-rose-700 dark:text-rose-300',
+      dotClass: 'bg-rose-500',
     };
   }
   if (degradedWhileClosed) {
@@ -753,6 +838,7 @@ export function SystemHealthPage() {
   ).filter(
     ([k, v]) =>
       (k !== 'total' || !hasSeparatedCorpusMetrics) &&
+      (!hasB1SessionTelemetry || !B1_BANNER_DEDUP_KEYS.has(k)) &&
       (v === null || ['string', 'number', 'boolean'].includes(typeof v)),
   );
   if (
@@ -808,8 +894,23 @@ export function SystemHealthPage() {
       ? data.sqlite_wal.local_papers_db
       : null;
 
-  const verdictEntries = Object.entries(data.verdict_label_counts ?? {});
+  const verdictEntries = Object.entries(data.verdict_label_counts ?? {}).sort(
+    ([labelA], [labelB]) => {
+      const keyA = getVerdictDisplay(labelA, lang).key;
+      const keyB = getVerdictDisplay(labelB, lang).key;
+      const idxA = CANONICAL_VERDICT_ORDER.indexOf(keyA);
+      const idxB = CANONICAL_VERDICT_ORDER.indexOf(keyB);
+      return (idxA === -1 ? 99 : idxA) - (idxB === -1 ? 99 : idxB);
+    },
+  );
   const rawVerdictSum = verdictEntries.reduce((acc, [, c]) => acc + c, 0);
+  const verdictPercentages = computeLargestRemainderPercentages(
+    verdictEntries.map(([, c]) => c),
+  );
+  const activeJobsCount = Math.max(0, Number(data.active_jobs ?? 0));
+  const queuedJobsCount = Math.max(0, Number(data.queued_jobs ?? 0));
+  const showCacheSection =
+    cacheEntries.length > 0 || hasB1SessionTelemetry || hasSeparatedCorpusMetrics;
 
   const lastCheckedIso = data.checked_at ?? fetchedAt;
   const formattedCheckedAt = lastCheckedIso
@@ -925,7 +1026,7 @@ export function SystemHealthPage() {
         : lang === 'vi'
           ? 'Thông suốt'
           : 'Connected',
-      icon: <Globe className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />,
+      icon: <Globe className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />,
       metric: (
         <p className="text-xs text-slate-600 dark:text-slate-300">
           {totalUpstreamCount > 0 ? (
@@ -933,8 +1034,8 @@ export function SystemHealthPage() {
               <span
                 className={`text-base font-bold font-mono tabular-nums mr-1.5 ${
                   degradedUpstreamCount > 0
-                    ? 'text-amber-600 dark:text-amber-400'
-                    : 'text-emerald-600 dark:text-emerald-400'
+                    ? 'text-amber-800 dark:text-amber-400'
+                    : 'text-emerald-700 dark:text-emerald-400'
                 }`}
               >
                 {healthyUpstreamCount}/{totalUpstreamCount}
@@ -961,7 +1062,7 @@ export function SystemHealthPage() {
         : lang === 'vi'
           ? 'Đang chờ dữ liệu'
           : 'Standby',
-      icon: <Zap className="h-4 w-4 text-amber-500 dark:text-amber-400" />,
+      icon: <Zap className="h-4 w-4 text-amber-700 dark:text-amber-400" />,
       metric: (
         <p className="text-xs text-slate-600 dark:text-slate-300">
           <span className="text-base font-bold font-mono tabular-nums text-indigo-600 dark:text-indigo-400 mr-1.5">
@@ -1065,7 +1166,7 @@ export function SystemHealthPage() {
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2.5 flex-wrap">
-                <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
+                <h1 className="font-display text-2xl sm:text-3xl font-normal text-slate-900 dark:text-white tracking-tight">
                   {t('admin.systemHealth')}
                 </h1>
                 <span
@@ -1077,6 +1178,23 @@ export function SystemHealthPage() {
                     className={`w-1.5 h-1.5 rounded-full shrink-0 animate-pulse ${dotTone}`}
                   />
                   {pillText}
+                </span>
+                <span
+                  data-testid="health-jobs-queue-pill"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-slate-200/90 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-[11px] font-mono font-medium text-slate-700 dark:text-slate-200"
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      activeJobsCount > 0
+                        ? 'bg-indigo-500 animate-pulse'
+                        : queuedJobsCount > 0
+                          ? 'bg-amber-500'
+                          : 'bg-slate-400'
+                    }`}
+                  />
+                  {lang === 'vi'
+                    ? `Đang chạy: ${formatIntCounter(activeJobsCount, lang)} · Hàng chờ: ${formatIntCounter(queuedJobsCount, lang)}`
+                    : `Active Jobs: ${formatIntCounter(activeJobsCount, lang)} · Queue: ${formatIntCounter(queuedJobsCount, lang)}`}
                 </span>
               </div>
               <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
@@ -1166,7 +1284,7 @@ export function SystemHealthPage() {
                         <p className="text-[10px] font-mono font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                           {stage.stepLabel}
                         </p>
-                        <h3 className="text-sm font-display font-semibold text-slate-900 dark:text-slate-100 leading-snug">
+                        <h3 className="text-sm font-sans font-semibold text-slate-900 dark:text-slate-100 leading-snug">
                           {stage.title}
                         </h3>
                       </div>
@@ -1226,8 +1344,8 @@ export function SystemHealthPage() {
             label: t('admin.teachers'),
             value: data.totals.teachers ?? 0,
             icon: GraduationCap,
-            tone: 'text-emerald-600 dark:text-emerald-400',
-            box: 'bg-emerald-50 dark:bg-emerald-950/80 text-emerald-600 dark:text-emerald-400',
+            tone: 'text-emerald-700 dark:text-emerald-400',
+            box: 'bg-emerald-50 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-400',
           },
           {
             label: t('admin.students'),
@@ -1247,8 +1365,8 @@ export function SystemHealthPage() {
             label: t('admin.verdicts'),
             value: data.totals.verdicts,
             icon: Database,
-            tone: 'text-amber-600 dark:text-amber-400',
-            box: 'bg-amber-50 dark:bg-amber-950/80 text-amber-600 dark:text-amber-400',
+            tone: 'text-amber-800 dark:text-amber-400',
+            box: 'bg-amber-50 dark:bg-amber-950/80 text-amber-800 dark:text-amber-400',
           },
         ].map((item) => {
           const Icon = item.icon;
@@ -1278,7 +1396,7 @@ export function SystemHealthPage() {
         <StudioWindowHeader
           title={
             lang === 'vi'
-              ? 'PHÂN BỔ KẾT QUẢ KIỂM CHỨNG'
+              ? 'PHÂN BỐ KẾT QUẢ KIỂM CHỨNG'
               : 'VERDICT DISTRIBUTION'
           }
           rightSlot={
@@ -1320,7 +1438,7 @@ export function SystemHealthPage() {
           </div>
 
           <div className="flex-1 min-w-0 space-y-2.5">
-            <h2 className="text-sm font-display font-semibold text-slate-900 dark:text-white">
+            <h2 className="text-sm font-sans font-semibold text-slate-900 dark:text-white">
               {lang === 'vi'
                 ? 'Phân loại kết quả kiểm chứng'
                 : 'Breakdown by verification outcome'}
@@ -1332,20 +1450,28 @@ export function SystemHealthPage() {
                   : 'No verdict records yet.'}
               </p>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {verdictEntries.map(([label, count]) => {
-                  const pct = Math.round((count / totalVerdicts) * 100);
+              <div
+                data-testid="verdict-distribution-list"
+                className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+              >
+                {verdictEntries.map(([label, count], idx) => {
+                  const pct = verdictPercentages[idx] ?? 0;
                   const disp = getVerdictDisplay(label, lang);
                   return (
-                    <ProportionalBarRow
+                    <div
                       key={label}
-                      label={disp.label}
-                      count={formatIntCounter(count, lang)}
-                      sublabel={`${pct}%`}
-                      value={count}
-                      max={totalVerdicts}
-                      barClass={disp.dotClass}
-                    />
+                      data-testid={`verdict-dist-row-${disp.key}`}
+                      data-verdict-pct={pct}
+                    >
+                      <ProportionalBarRow
+                        label={disp.label}
+                        count={formatIntCounter(count, lang)}
+                        sublabel={`${pct}%`}
+                        value={count}
+                        max={Math.max(rawVerdictSum, totalVerdicts, 1)}
+                        barClass={disp.dotClass}
+                      />
+                    </div>
                   );
                 })}
               </div>
@@ -1407,7 +1533,7 @@ export function SystemHealthPage() {
         />
 
         <div className="p-4 sm:p-6">
-          <h2 className="text-sm font-display font-semibold text-slate-900 dark:text-white">
+          <h2 className="text-sm font-sans font-semibold text-slate-900 dark:text-white">
             {lang === 'vi'
               ? 'Nguồn học thuật & Bảo vệ kết nối tự động'
               : 'Academic Sources & Connection Protection'}
@@ -1427,162 +1553,322 @@ export function SystemHealthPage() {
                 ? 'Chưa có truy vấn nguồn ngoài nào trong phiên này. Trạng thái và tốc độ từng nguồn sẽ tự động hiển thị ngay khi hệ thống tra cứu bài báo.'
                 : 'No external scholarly lookups recorded in this session yet. Source speed and status appear automatically once checks run.'}
             </div>
-          ) : (
-            <>
-              {/* Mobile horizontal scroll cue so 4/6 columns never silently vanish on 375px */}
-              <div
-                data-testid="upstream-mobile-scroll-cue"
-                className="md:hidden mb-2 flex items-center justify-center gap-1.5 text-[11px] font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200/60 dark:border-indigo-800/60 rounded-lg py-1 px-2.5"
-              >
-                {lang === 'vi'
-                  ? '← Vuốt ngang xem thêm →'
-                  : '← Swipe horizontally for more →'}
-              </div>
+          ) : (() => {
+            const upstreamRows = upstreamEntries.map(([sourceKey, info]) => {
+              const rawState = String(info.state ?? 'closed').toLowerCase();
+              const normalizedState: CircuitBreakerState =
+                rawState === 'open' || rawState === 'half_open'
+                  ? rawState
+                  : 'closed';
+              const unreachableWhileClosed = isProviderUnreachable(info);
+              const degradedWhileClosed =
+                normalizedState === 'closed' && isProviderDegraded(info);
+              const visuals = getProviderVisuals(
+                normalizedState,
+                degradedWhileClosed,
+                unreachableWhileClosed,
+                lang,
+              );
+              const totalCalls = Number(info.total_calls ?? 0);
+              const successCount = Number(info.success_count ?? 0);
+              const http429Count = Number(info.http_429_count ?? 0);
+              const timeoutCount = Number(info.timeout_count ?? 0);
+              const http5xxCount = Number(info.http_5xx_count ?? 0);
+              const consecutiveFailures = Number(
+                info.consecutive_failures ?? 0,
+              );
+              const hasLatencySample =
+                totalCalls > 0 && info.has_latency_sample !== false;
+              const primaryLatencyMs = Number(
+                info.avg_latency_ms ?? info.ema_latency_ms ?? 0,
+              );
+              const p95LatencyMs =
+                info.p95_latency_ms != null &&
+                Number.isFinite(Number(info.p95_latency_ms))
+                  ? Number(info.p95_latency_ms)
+                  : null;
+              const openRemainingSeconds = Number(
+                info.open_remaining_seconds ?? info.cooldown_remaining_s ?? 0,
+              );
+              const successRatePct =
+                totalCalls > 0
+                  ? Math.round((successCount / totalCalls) * 100)
+                  : null;
+              const lastErrorText = sanitizeUpstreamError(
+                info.last_error,
+                lang,
+              );
+              const showLastError =
+                lastErrorText !== null &&
+                (normalizedState !== 'closed' ||
+                  consecutiveFailures > 0 ||
+                  totalCalls > successCount ||
+                  (info.failure_count ?? 0) > 0 ||
+                  (info.total_failures ?? 0) > 0);
 
-              <div className="w-full overflow-x-auto rounded-xl border border-slate-200/80 dark:border-slate-800">
-                <table
-                  data-testid="upstream-circuit-table"
-                  className="w-full min-w-[680px] text-left border-collapse text-xs"
+              const latencyBarPct = hasLatencySample
+                ? computeLatencyBarPct(primaryLatencyMs)
+                : 0;
+              const latencyBarColor =
+                primaryLatencyMs <= 500
+                  ? 'bg-emerald-500'
+                  : primaryLatencyMs <= 2000
+                    ? 'bg-amber-500'
+                    : 'bg-rose-500';
+              const healthStatusAttr =
+                normalizedState === 'open'
+                  ? 'open'
+                  : normalizedState === 'half_open'
+                    ? 'half_open'
+                    : unreachableWhileClosed
+                      ? 'unreachable'
+                      : degradedWhileClosed
+                        ? 'degraded'
+                        : 'operational';
+
+              return {
+                sourceKey,
+                providerName: formatProviderName(sourceKey, lang),
+                normalizedState,
+                healthStatusAttr,
+                visuals,
+                totalCalls,
+                successCount,
+                http429Count,
+                timeoutCount,
+                http5xxCount,
+                consecutiveFailures,
+                hasLatencySample,
+                primaryLatencyMs,
+                p95LatencyMs,
+                openRemainingSeconds,
+                successRatePct,
+                lastErrorText,
+                showLastError,
+                latencyBarPct,
+                latencyBarColor,
+              };
+            });
+
+            return (
+              <>
+                {/* Mobile Stacked Cards (< md) so 375px/390px viewports never clip or require cramped horizontal scrolling */}
+                <div
+                  data-testid="upstream-mobile-cards"
+                  className="md:hidden space-y-2.5"
                 >
-                  <thead>
-                    <tr className="bg-slate-50/90 dark:bg-slate-800/60 border-b border-slate-200/80 dark:border-slate-800 text-[11px] font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      <th className="sticky left-0 z-10 bg-slate-50 dark:bg-slate-800 py-2.5 px-3.5 font-semibold whitespace-nowrap">
-                        {lang === 'vi' ? 'Nguồn học thuật' : 'Provider'}
-                      </th>
-                      <th className="py-2.5 px-3.5 font-semibold whitespace-nowrap">
-                        {lang === 'vi' ? 'Trạng thái' : 'Status'}
-                      </th>
-                      <th className="py-2.5 px-3.5 font-semibold whitespace-nowrap">
-                        {lang === 'vi' ? 'Tốc độ phản hồi' : 'Response Speed'}
-                      </th>
-                      <th className="py-2.5 px-3.5 font-semibold whitespace-nowrap">
-                        {lang === 'vi' ? 'Tỷ lệ thành công' : 'Success Rate'}
-                      </th>
-                      <th
-                        title={
-                          lang === 'vi'
-                            ? 'Số lần nguồn ngoài tạm từ chối do vượt giới hạn số yêu cầu cho phép (HTTP 429)'
-                            : 'Times the upstream source temporarily throttled requests (HTTP 429)'
-                        }
-                        className="py-2.5 px-3.5 font-semibold whitespace-nowrap cursor-help"
-                      >
-                        {lang === 'vi' ? 'Vượt giới hạn tốc độ' : 'Rate Limited'}
-                      </th>
-                      <th className="py-2.5 px-3.5 font-semibold whitespace-nowrap">
-                        {lang === 'vi' ? 'Sự cố kết nối' : 'Connection Errors'}
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
-                    {upstreamEntries.map(([sourceKey, info]) => {
-                      const rawState = String(info.state ?? 'closed').toLowerCase();
-                      const normalizedState: CircuitBreakerState =
-                        rawState === 'open' || rawState === 'half_open'
-                          ? rawState
-                          : 'closed';
-                      const degradedWhileClosed =
-                        normalizedState === 'closed' && isProviderDegraded(info);
-                      const visuals = getProviderVisuals(
-                        normalizedState,
-                        degradedWhileClosed,
-                        lang,
-                      );
-                      const totalCalls = Number(info.total_calls ?? 0);
-                      const successCount = Number(info.success_count ?? 0);
-                      const http429Count = Number(info.http_429_count ?? 0);
-                      const timeoutCount = Number(info.timeout_count ?? 0);
-                      const http5xxCount = Number(info.http_5xx_count ?? 0);
-                      const consecutiveFailures = Number(
-                        info.consecutive_failures ?? 0,
-                      );
-                      const hasLatencySample =
-                        totalCalls > 0 && info.has_latency_sample !== false;
-                      const primaryLatencyMs = Number(
-                        info.avg_latency_ms ?? info.ema_latency_ms ?? 0,
-                      );
-                      const p95LatencyMs =
-                        info.p95_latency_ms != null &&
-                        Number.isFinite(Number(info.p95_latency_ms))
-                          ? Number(info.p95_latency_ms)
-                          : null;
-                      const openRemainingSeconds = Number(
-                        info.open_remaining_seconds ?? info.cooldown_remaining_s ?? 0,
-                      );
-                      const successRatePct =
-                        totalCalls > 0
-                          ? Math.round((successCount / totalCalls) * 100)
-                          : null;
-                      const lastErrorText = sanitizeUpstreamError(
-                        info.last_error,
-                        lang,
-                      );
-                      const showLastError =
-                        lastErrorText !== null &&
-                        (normalizedState !== 'closed' ||
-                          consecutiveFailures > 0 ||
-                          totalCalls > successCount ||
-                          (info.failure_count ?? 0) > 0 ||
-                          (info.total_failures ?? 0) > 0);
+                  {upstreamRows.map((row) => (
+                    <div
+                      key={`mobile-${row.sourceKey}`}
+                      data-testid={`upstream-card-${row.sourceKey}`}
+                      className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 p-3.5 space-y-2.5 text-xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-semibold text-slate-900 dark:text-slate-100 leading-snug">
+                          {row.providerName}
+                        </span>
+                        <span
+                          title={row.visuals.tooltip}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-medium whitespace-nowrap shrink-0 ${row.visuals.pillClass}`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${row.visuals.dotClass}`}
+                          />
+                          {row.visuals.label}
+                        </span>
+                      </div>
 
-                      const latencyBarPct = hasLatencySample
-                        ? Math.min(
-                            100,
-                            Math.max(10, Math.round((primaryLatencyMs / 1000) * 100)),
-                          )
-                        : 0;
-                      const latencyBarColor =
-                        primaryLatencyMs <= 300
-                          ? 'bg-emerald-500'
-                          : primaryLatencyMs <= 700
-                            ? 'bg-amber-500'
-                            : 'bg-rose-500';
+                      {(row.normalizedState === 'open' ||
+                        row.normalizedState === 'half_open') && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          {row.normalizedState === 'open' &&
+                            row.openRemainingSeconds >= 0.05 && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-950/60 border border-rose-200/70 dark:border-rose-800/70 text-[10px] font-mono text-rose-700 dark:text-rose-300">
+                                <Clock className="h-3 w-3 shrink-0" />
+                                {lang === 'vi'
+                                  ? `Thử lại sau ${formatMetricNumber(row.openRemainingSeconds)}s`
+                                  : `Retry in ${formatMetricNumber(row.openRemainingSeconds)}s`}
+                              </span>
+                            )}
+                          <button
+                            type="button"
+                            disabled={resettingBreaker !== null}
+                            onClick={() => void handleResetBreaker(row.sourceKey)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-semibold text-slate-700 dark:text-slate-200"
+                          >
+                            {resettingBreaker === row.sourceKey ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <RotateCcw className="h-3 w-3" />
+                            )}
+                            <span>
+                              {lang === 'vi' ? 'Kết nối lại' : 'Reconnect'}
+                            </span>
+                          </button>
+                        </div>
+                      )}
 
-                      return (
+                      {row.showLastError && row.lastErrorText && (
+                        <p className="text-[11px] font-mono text-rose-700 dark:text-rose-400 break-words">
+                          {row.lastErrorText}
+                        </p>
+                      )}
+
+                      <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-200/70 dark:border-slate-700/60 font-mono tabular-nums">
+                        <div>
+                          <p className="text-[10px] font-sans text-slate-500 dark:text-slate-400">
+                            {lang === 'vi' ? 'Tốc độ phản hồi' : 'Response Speed'}
+                          </p>
+                          {row.hasLatencySample ? (
+                            <div className="mt-0.5 space-y-1">
+                              <span className="text-slate-800 dark:text-slate-200 font-semibold">
+                                {formatLatency(row.primaryLatencyMs)}
+                              </span>
+                              <div className="h-1 w-full max-w-[96px] rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                                <div
+                                  style={{ width: `${row.latencyBarPct}%` }}
+                                  className={`h-full rounded-full ${row.latencyBarColor}`}
+                                />
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-sans text-slate-500 dark:text-slate-400">
+                            {lang === 'vi' ? 'Tỷ lệ thành công' : 'Success Rate'}
+                          </p>
+                          {row.totalCalls === 0 ? (
+                            <span className="text-slate-400">—</span>
+                          ) : (
+                            <div className="mt-0.5 space-y-1">
+                              <span className="text-slate-800 dark:text-slate-200 font-semibold">
+                                {`${formatIntCounter(row.successCount, lang)} / ${formatIntCounter(row.totalCalls, lang)} (${row.successRatePct}%)`}
+                              </span>
+                              {row.successRatePct !== null && (
+                                <div className="h-1 w-full max-w-[96px] rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                                  <div
+                                    style={{ width: `${row.successRatePct}%` }}
+                                    className={`h-full rounded-full ${
+                                      row.successRatePct >= 90
+                                        ? 'bg-emerald-500'
+                                        : row.successRatePct >= 80
+                                          ? 'bg-amber-500'
+                                          : 'bg-rose-500'
+                                    }`}
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-sans text-slate-500 dark:text-slate-400">
+                            {lang === 'vi' ? 'Giới hạn tốc độ' : 'Rate Limited'}
+                          </p>
+                          <span className="font-semibold text-slate-700 dark:text-slate-300">
+                            {formatIntCounter(row.http429Count, lang)}
+                          </span>
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-sans text-slate-500 dark:text-slate-400">
+                            {lang === 'vi' ? 'Sự cố kết nối' : 'Connection Errors'}
+                          </p>
+                          <span className="text-[11px] text-slate-700 dark:text-slate-300">
+                            {lang === 'vi'
+                              ? `Chờ quá lâu: ${formatIntCounter(row.timeoutCount, lang)} · Lỗi máy chủ: ${formatIntCounter(row.http5xxCount, lang)}`
+                              : `Timeouts: ${formatIntCounter(row.timeoutCount, lang)} · Server errors: ${formatIntCounter(row.http5xxCount, lang)}`}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Desktop & Tablet Table (>= md) — fits 1440px VI cleanly with zero horizontal overflow */}
+                <div className="hidden md:block w-full overflow-x-auto rounded-xl border border-slate-200/80 dark:border-slate-800">
+                  <table
+                    data-testid="upstream-circuit-table"
+                    className="w-full text-left border-collapse text-xs"
+                  >
+                    <thead>
+                      <tr className="bg-slate-50/90 dark:bg-slate-800/60 border-b border-slate-200/80 dark:border-slate-800 text-[11px] font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        <th className="py-2.5 px-2.5 xl:px-3 font-semibold leading-tight">
+                          {lang === 'vi' ? 'Nguồn học thuật' : 'Provider'}
+                        </th>
+                        <th className="py-2.5 px-2.5 xl:px-3 font-semibold leading-tight">
+                          {lang === 'vi' ? 'Trạng thái' : 'Status'}
+                        </th>
+                        <th className="py-2.5 px-2.5 xl:px-3 font-semibold leading-tight">
+                          {lang === 'vi' ? 'Tốc độ phản hồi' : 'Response Speed'}
+                        </th>
+                        <th className="py-2.5 px-2.5 xl:px-3 font-semibold leading-tight">
+                          {lang === 'vi' ? 'Tỷ lệ thành công' : 'Success Rate'}
+                        </th>
+                        <th
+                          title={
+                            lang === 'vi'
+                              ? 'Số lần nguồn ngoài tạm từ chối do vượt giới hạn số yêu cầu cho phép (HTTP 429)'
+                              : 'Times the upstream source temporarily throttled requests (HTTP 429)'
+                          }
+                          className="py-2.5 px-2.5 xl:px-3 font-semibold leading-tight cursor-help"
+                        >
+                          {lang === 'vi' ? 'Giới hạn tốc độ' : 'Rate Limited'}
+                        </th>
+                        <th className="py-2.5 px-2.5 xl:px-3 font-semibold leading-tight">
+                          {lang === 'vi' ? 'Sự cố kết nối' : 'Connection Errors'}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                      {upstreamRows.map((row) => (
                         <tr
-                          key={sourceKey}
-                          data-testid={`upstream-row-${sourceKey}`}
+                          key={row.sourceKey}
+                          data-testid={`upstream-row-${row.sourceKey}`}
                           className="group hover:bg-slate-50/60 dark:hover:bg-slate-800/30 transition-colors"
                         >
-                          <td className="sticky left-0 z-10 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800/50 py-3 px-3.5 align-middle whitespace-nowrap">
-                            <span className="font-semibold text-slate-900 dark:text-slate-100">
-                              {formatProviderName(sourceKey, lang)}
+                          <td className="py-3 px-2.5 xl:px-3 align-middle">
+                            <span className="font-semibold text-slate-900 dark:text-slate-100 leading-snug">
+                              {row.providerName}
                             </span>
                           </td>
-                          <td className="py-3 px-3.5 align-middle">
+                          <td className="py-3 px-2.5 xl:px-3 align-middle">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span
-                                data-testid={`circuit-badge-${sourceKey}`}
-                                data-state={normalizedState}
-                                title={visuals.tooltip}
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-medium whitespace-nowrap ${visuals.pillClass}`}
+                                data-testid={`circuit-badge-${row.sourceKey}`}
+                                data-state={row.normalizedState}
+                                data-health-status={row.healthStatusAttr}
+                                title={row.visuals.tooltip}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-medium whitespace-nowrap ${row.visuals.pillClass}`}
                               >
                                 <span
-                                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${visuals.dotClass}`}
+                                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${row.visuals.dotClass}`}
                                 />
-                                {visuals.label}
+                                {row.visuals.label}
                               </span>
-                              {normalizedState === 'open' &&
-                                openRemainingSeconds >= 0.05 && (
+                              {row.normalizedState === 'open' &&
+                                row.openRemainingSeconds >= 0.05 && (
                                   <span
-                                    data-testid={`circuit-cooldown-${sourceKey}`}
+                                    data-testid={`circuit-cooldown-${row.sourceKey}`}
                                     className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-950/60 border border-rose-200/70 dark:border-rose-800/70 text-[10px] font-mono text-rose-700 dark:text-rose-300 whitespace-nowrap"
                                   >
                                     <Clock className="h-3 w-3 shrink-0" />
                                     {lang === 'vi'
-                                      ? `Thử lại sau ${formatMetricNumber(openRemainingSeconds)}s`
-                                      : `Retry in ${formatMetricNumber(openRemainingSeconds)}s`}
+                                      ? `Thử lại sau ${formatMetricNumber(row.openRemainingSeconds)}s`
+                                      : `Retry in ${formatMetricNumber(row.openRemainingSeconds)}s`}
                                   </span>
                                 )}
-                              {(normalizedState === 'open' ||
-                                normalizedState === 'half_open') && (
+                              {(row.normalizedState === 'open' ||
+                                row.normalizedState === 'half_open') && (
                                 <button
                                   type="button"
-                                  data-testid={`reset-breaker-${sourceKey}`}
+                                  data-testid={`reset-breaker-${row.sourceKey}`}
                                   disabled={resettingBreaker !== null}
-                                  onClick={() => void handleResetBreaker(sourceKey)}
+                                  onClick={() => void handleResetBreaker(row.sourceKey)}
                                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-[10px] font-semibold text-slate-700 dark:text-slate-200 transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
                                 >
-                                  {resettingBreaker === sourceKey ? (
+                                  {resettingBreaker === row.sourceKey ? (
                                     <Loader2 className="h-2.5 w-2.5 animate-spin" />
                                   ) : (
                                     <RotateCcw className="h-2.5 w-2.5" />
@@ -1593,27 +1879,27 @@ export function SystemHealthPage() {
                                 </button>
                               )}
                             </div>
-                            {showLastError && lastErrorText && (
+                            {row.showLastError && row.lastErrorText && (
                               <p
-                                data-testid={`upstream-last-error-${sourceKey}`}
-                                title={lastErrorText}
-                                className="mt-1 max-w-[260px] truncate text-[10px] font-mono text-rose-600 dark:text-rose-400"
+                                data-testid={`upstream-last-error-${row.sourceKey}`}
+                                title={row.lastErrorText}
+                                className="mt-1 max-w-[220px] truncate text-[10px] font-mono text-rose-700 dark:text-rose-400"
                               >
-                                {lastErrorText}
+                                {row.lastErrorText}
                               </p>
                             )}
                           </td>
                           <td
-                            data-testid={`upstream-latency-${sourceKey}`}
-                            className="py-3 px-3.5 align-middle font-mono tabular-nums text-slate-800 dark:text-slate-200 whitespace-nowrap"
+                            data-testid={`upstream-latency-${row.sourceKey}`}
+                            className="py-3 px-2.5 xl:px-3 align-middle font-mono tabular-nums text-slate-800 dark:text-slate-200 whitespace-nowrap"
                           >
-                            {hasLatencySample ? (
-                              <div className="space-y-1 min-w-[116px]">
+                            {row.hasLatencySample ? (
+                              <div className="space-y-1 min-w-[104px]">
                                 <div className="flex items-baseline justify-between gap-2 whitespace-nowrap">
                                   <span className="whitespace-nowrap">
-                                    {formatLatency(primaryLatencyMs)}
+                                    {formatLatency(row.primaryLatencyMs)}
                                   </span>
-                                  {p95LatencyMs !== null && (
+                                  {row.p95LatencyMs !== null && (
                                     <span
                                       title={
                                         lang === 'vi'
@@ -1623,15 +1909,17 @@ export function SystemHealthPage() {
                                       className="text-[10px] text-slate-400 dark:text-slate-500 whitespace-nowrap cursor-help"
                                     >
                                       {lang === 'vi'
-                                        ? `95% ≤ ${formatLatency(p95LatencyMs)}`
-                                        : `p95: ${formatLatency(p95LatencyMs)}`}
+                                        ? `95% ≤ ${formatLatency(row.p95LatencyMs)}`
+                                        : `p95: ${formatLatency(row.p95LatencyMs)}`}
                                     </span>
                                   )}
                                 </div>
                                 <div className="h-1 w-24 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                                   <div
-                                    style={{ width: `${latencyBarPct}%` }}
-                                    className={`h-full rounded-full ${latencyBarColor}`}
+                                    data-testid={`upstream-latency-bar-${row.sourceKey}`}
+                                    data-bar-pct={row.latencyBarPct}
+                                    style={{ width: `${row.latencyBarPct}%` }}
+                                    className={`h-full rounded-full ${row.latencyBarColor}`}
                                   />
                                 </div>
                               </div>
@@ -1642,31 +1930,31 @@ export function SystemHealthPage() {
                             )}
                           </td>
                           <td
-                            data-testid={`upstream-success-${sourceKey}`}
-                            className="py-3 px-3.5 align-middle font-mono tabular-nums text-slate-800 dark:text-slate-200 whitespace-nowrap"
+                            data-testid={`upstream-success-${row.sourceKey}`}
+                            className="py-3 px-2.5 xl:px-3 align-middle font-mono tabular-nums text-slate-800 dark:text-slate-200 whitespace-nowrap"
                           >
-                            {totalCalls === 0 ? (
+                            {row.totalCalls === 0 ? (
                               <span className="text-slate-400 dark:text-slate-500">
                                 —
                               </span>
                             ) : (
-                              <div className="space-y-1 min-w-[100px]">
+                              <div className="space-y-1 min-w-[92px]">
                                 <div className="whitespace-nowrap">
-                                  <span>{`${formatIntCounter(successCount, lang)} / ${formatIntCounter(totalCalls, lang)}`}</span>
-                                  {successRatePct !== null && (
+                                  <span>{`${formatIntCounter(row.successCount, lang)} / ${formatIntCounter(row.totalCalls, lang)}`}</span>
+                                  {row.successRatePct !== null && (
                                     <span className="ml-1.5 text-[11px] text-slate-400">
-                                      {`(${successRatePct}%)`}
+                                      {`(${row.successRatePct}%)`}
                                     </span>
                                   )}
                                 </div>
-                                {successRatePct !== null && (
+                                {row.successRatePct !== null && (
                                   <div className="h-1 w-20 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                                     <div
-                                      style={{ width: `${successRatePct}%` }}
+                                      style={{ width: `${row.successRatePct}%` }}
                                       className={`h-full rounded-full ${
-                                        successRatePct >= 90
+                                        row.successRatePct >= 90
                                           ? 'bg-emerald-500'
-                                          : successRatePct >= 80
+                                          : row.successRatePct >= 80
                                             ? 'bg-amber-500'
                                             : 'bg-rose-500'
                                       }`}
@@ -1676,47 +1964,47 @@ export function SystemHealthPage() {
                               </div>
                             )}
                           </td>
-                          <td className="py-3 px-3.5 align-middle whitespace-nowrap">
+                          <td className="py-3 px-2.5 xl:px-3 align-middle whitespace-nowrap">
                             <span
-                              data-testid={`upstream-429-${sourceKey}`}
+                              data-testid={`upstream-429-${row.sourceKey}`}
                               className={`inline-flex items-center px-2 py-0.5 rounded font-mono tabular-nums font-semibold ${
-                                http429Count > 0
+                                row.http429Count > 0
                                   ? 'bg-amber-50 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-200/70 dark:border-amber-800/70'
                                   : 'text-slate-500 dark:text-slate-400'
                               }`}
                             >
-                              {formatIntCounter(http429Count, lang)}
+                              {formatIntCounter(row.http429Count, lang)}
                             </span>
                           </td>
-                          <td className="py-3 px-3.5 align-middle font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                            <div className="flex flex-wrap items-center gap-1.5">
+                          <td className="py-3 px-2.5 xl:px-3 align-middle font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                               <span>
                                 {lang === 'vi'
-                                  ? `Chờ quá lâu: ${formatIntCounter(timeoutCount, lang)} · Lỗi máy chủ: ${formatIntCounter(http5xxCount, lang)}`
-                                  : `Timeouts: ${formatIntCounter(timeoutCount, lang)} · Server errors: ${formatIntCounter(http5xxCount, lang)}`}
+                                  ? `Chờ quá lâu: ${formatIntCounter(row.timeoutCount, lang)} · Lỗi máy chủ: ${formatIntCounter(row.http5xxCount, lang)}`
+                                  : `Timeouts: ${formatIntCounter(row.timeoutCount, lang)} · Server errors: ${formatIntCounter(row.http5xxCount, lang)}`}
                               </span>
-                              {consecutiveFailures > 0 && (
-                                <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] text-rose-600 dark:text-rose-400">
+                              {row.consecutiveFailures > 0 && (
+                                <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] text-rose-700 dark:text-rose-400 whitespace-nowrap">
                                   {lang === 'vi'
-                                    ? `Lỗi liên tiếp: ${consecutiveFailures}`
-                                    : `Consecutive errors: ${consecutiveFailures}`}
+                                    ? `Lỗi liên tiếp: ${row.consecutiveFailures}`
+                                    : `Consecutive errors: ${row.consecutiveFailures}`}
                                 </span>
                               )}
                             </div>
                           </td>
                         </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            );
+          })()}
         </div>
       </div>
 
       {/* Cache & Knowledge Corpus Visual Studio */}
-      {cacheEntries.length > 0 && (
+      {showCacheSection && (
         <div
           data-testid="cache-stats"
           className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden"
@@ -1792,7 +2080,7 @@ export function SystemHealthPage() {
               <div data-testid="cache-by-source-section" className="pt-2">
                 <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 mb-2">
                   {lang === 'vi'
-                    ? 'Phân bổ dữ liệu đệm theo nguồn'
+                    ? 'Phân bố dữ liệu đệm theo nguồn'
                     : 'Cached Entries by Source'}
                 </p>
                 {cacheBySourceEntries.length > 0 ? (
@@ -2006,8 +2294,8 @@ export function SystemHealthPage() {
                         <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 text-slate-700 dark:text-slate-200">
                           <span className="text-slate-500 dark:text-slate-400">
                             {lang === 'vi'
-                              ? 'Thời gian chờ khóa (ms):'
-                              : 'Lock Timeout (ms):'}
+                              ? 'Thời gian chờ khóa:'
+                              : 'Lock Timeout:'}
                           </span>
                           <span className="font-mono font-bold tabular-nums">
                             {`${String(appSqliteWal.busy_timeout_ms ?? appSqliteWal.busy_timeout)} ms`}
@@ -2027,7 +2315,7 @@ export function SystemHealthPage() {
       )}
 
       {/* Standalone Progressive Disclosure Drawer when SQLite WAL exists without Cache Stats */}
-      {cacheEntries.length === 0 && appSqliteWal && (
+      {!showCacheSection && appSqliteWal && (
         <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
           <button
             type="button"
@@ -2088,8 +2376,8 @@ export function SystemHealthPage() {
                     <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 text-slate-700 dark:text-slate-200">
                       <span className="text-slate-500 dark:text-slate-400">
                         {lang === 'vi'
-                          ? 'Thời gian chờ khóa (ms):'
-                          : 'Lock Timeout (ms):'}
+                          ? 'Thời gian chờ khóa:'
+                          : 'Lock Timeout:'}
                       </span>
                       <span className="font-mono font-bold tabular-nums">
                         {`${String(appSqliteWal.busy_timeout_ms ?? appSqliteWal.busy_timeout)} ms`}
