@@ -16,6 +16,9 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { useExitPresence } from '@/hooks/useExitPresence';
+import { cn } from '@/lib/utils';
+import { resolveAcademicLang } from '@/lib/academicTaxonomy';
 
 interface ConfirmationModalProps {
   isOpen: boolean;
@@ -40,14 +43,16 @@ export function ConfirmationModal({
   onCancel,
 }: ConfirmationModalProps) {
   const { i18n } = useTranslation();
-  const isVi = Boolean(i18n.language?.startsWith('vi'));
+  const isVi = resolveAcademicLang(i18n.resolvedLanguage || i18n.language) === 'vi';
   const [submitting, setSubmitting] = useState(false);
+  const { mounted, phase } = useExitPresence(isOpen, 150);
+  const isClosing = phase === 'closing';
 
   const resolvedConfirmLabel = confirmLabel ?? (isVi ? 'Xác nhận' : 'Confirm');
   const resolvedCancelLabel = cancelLabel ?? (isVi ? 'Hủy' : 'Cancel');
 
   const handleConfirm = async () => {
-    if (submitting) return;
+    if (submitting || isClosing) return;
     setSubmitting(true);
     try {
       await onConfirm();
@@ -56,14 +61,26 @@ export function ConfirmationModal({
     }
   };
 
+  const handleCancel = () => {
+    if (isClosing) return;
+    onCancel();
+  };
+
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && onCancel()}>
+    <Dialog open={mounted} onOpenChange={(open) => !open && isOpen && handleCancel()}>
       <DialogContent
         role="dialog"
         aria-modal="true"
-        className="max-w-md"
-        onEscapeKeyDown={onCancel}
-        onPointerDownOutside={onCancel}
+        data-phase={phase}
+        overlayClassName={
+          isClosing ? 'animate-dialog-overlay-out pointer-events-none' : undefined
+        }
+        className={cn(
+          'max-w-md',
+          isClosing && 'animate-dialog-content-out pointer-events-none',
+        )}
+        onEscapeKeyDown={handleCancel}
+        onPointerDownOutside={handleCancel}
       >
         <div className="flex items-start gap-4">
           {variant === 'danger' && (

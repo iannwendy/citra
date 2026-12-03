@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -79,6 +79,25 @@ export function UpgradeModal({
   const [loadingTier, setLoadingTier] = useState<'pro' | 'ultra' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // Capture triggering focus synchronously when transitioning closed -> open ([A11Y-03])
+  const wasOpenRef = useRef(false);
+  const triggerElRef = useRef<HTMLElement | null>(null);
+  if (open && !wasOpenRef.current && typeof document !== 'undefined') {
+    const active = document.activeElement as HTMLElement | null;
+    if (active && active !== document.body && active !== document.documentElement) {
+      triggerElRef.current = active;
+    }
+  }
+  wasOpenRef.current = open;
+
+  const restoreTriggerFocus = (event?: Event) => {
+    const target = triggerElRef.current;
+    if (target && target.isConnected && typeof target.focus === 'function') {
+      event?.preventDefault();
+      target.focus({ preventScroll: true });
+    }
+  };
+
   const handleCheckout = async (tier: 'pro' | 'ultra') => {
     setLoadingTier(tier);
     setError(null);
@@ -120,7 +139,8 @@ export function UpgradeModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         hideCloseButton
-        className="flex flex-col gap-0 p-0 sm:p-0 sm:max-w-3xl max-h-[90dvh] overflow-hidden border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
+        onCloseAutoFocus={restoreTriggerFocus}
+        className="flex flex-col gap-0 p-0 sm:p-0 sm:max-w-3xl max-h-[90dvh] overflow-hidden border-slate-200 dark:border-[#332F26] bg-white dark:bg-slate-900"
         data-testid="upgrade-modal"
       >
         {/* Top Banner */}
@@ -161,19 +181,23 @@ export function UpgradeModal({
                 </DialogTitle>
                 <DialogDescription className="text-indigo-100/90 text-sm">
                   {reasonDescription ||
-                    (highlightUltra
-                      ? t(
-                          'upgradeModal.descUltra',
-                          lang === 'vi'
-                            ? 'Bạn đang sử dụng gói CITRA Pro. Nâng cấp lên Ultra để kiểm tra tới 1.000 bài viết/tháng (tối đa 100MB, 500 trang), tra cứu mở rộng trên Google Scholar, không giới hạn lớp học và tải trọn bộ báo cáo cả lớp (.ZIP).'
-                            : 'You are currently on CITRA Pro. Upgrade to Ultra for up to 1,000 paper checks/month (up to 100MB, 500 pages), extended Google Scholar discovery, unlimited classrooms, and full-cohort ZIP export.',
-                        )
-                      : t(
-                          'upgradeModal.descPro',
-                          lang === 'vi'
-                            ? 'Gói Basic miễn phí hỗ trợ 3 bài viết/tháng (tối đa 5MB, 15 trang). Nâng cấp để kiểm tra trọn vẹn khóa luận, đối chiếu trang PDF trực quan và xuất báo cáo chuẩn học thuật Word/PDF.'
-                            : 'The free Basic plan includes 3 papers/month (up to 5MB, 15 pages). Upgrade to verify full-length theses, inspect citations directly on PDF pages, and export polished Word & PDF reports.',
-                        ))}
+                    (isUltra
+                      ? lang === 'vi'
+                        ? 'Bạn đang sử dụng gói CITRA Ultra — hạng mức cao nhất với tới 1.000 bài viết/tháng (tối đa 100MB, 500 trang), tra cứu mở rộng trên Google Scholar và không giới hạn lớp học.'
+                        : 'You are currently on CITRA Ultra — our highest tier with up to 1,000 paper checks/month (up to 100MB, 500 pages), extended Google Scholar discovery, and unlimited classrooms.'
+                      : highlightUltra
+                        ? t(
+                            'upgradeModal.descUltra',
+                            lang === 'vi'
+                              ? 'Bạn đang sử dụng gói CITRA Pro. Nâng cấp lên Ultra để kiểm tra tới 1.000 bài viết/tháng (tối đa 100MB, 500 trang), tra cứu mở rộng trên Google Scholar, không giới hạn lớp học và tải trọn bộ báo cáo cả lớp (.ZIP).'
+                              : 'You are currently on CITRA Pro. Upgrade to Ultra for up to 1,000 paper checks/month (up to 100MB, 500 pages), extended Google Scholar discovery, unlimited classrooms, and full-cohort ZIP export.',
+                          )
+                        : t(
+                            'upgradeModal.descPro',
+                            lang === 'vi'
+                              ? 'Gói Basic miễn phí hỗ trợ 3 bài viết/tháng (tối đa 5MB, 15 trang). Nâng cấp để kiểm tra trọn vẹn khóa luận, đối chiếu trang PDF trực quan và xuất báo cáo chuẩn học thuật Word/PDF.'
+                              : 'The free Basic plan includes 3 papers/month (up to 5MB, 15 pages). Upgrade to verify full-length theses, inspect citations directly on PDF pages, and export polished Word & PDF reports.',
+                          ))}
                 </DialogDescription>
               </DialogHeader>
             </div>
@@ -214,7 +238,7 @@ export function UpgradeModal({
                 data-testid="modal-cycle-monthly"
                 aria-pressed={billingCycle === 'monthly'}
                 onClick={() => setBillingCycle('monthly')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-[background-color,color,box-shadow] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                   billingCycle === 'monthly'
                     ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -227,25 +251,31 @@ export function UpgradeModal({
                 data-testid="modal-cycle-annual"
                 aria-pressed={billingCycle === 'annual'}
                 onClick={() => setBillingCycle('annual')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-[background-color,color,box-shadow] duration-150 flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                   billingCycle === 'annual'
-                    ? 'bg-indigo-600 text-white shadow-sm'
+                    ? 'bg-primary text-primary-foreground shadow-sm'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <span>{t('upgradeModal.annual', lang === 'vi' ? 'Theo năm' : 'Annual')}</span>
-                <span className="px-1.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-mono font-bold">
+                <span className="px-1.5 py-0.5 rounded-full bg-emerald-700 text-white text-[10px] font-mono font-bold">
                   -20%
                 </span>
               </button>
             </div>
           </div>
 
-          {error && (
-            <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300">
-              {error}
-            </div>
-          )}
+          <div aria-live="polite" aria-atomic="true">
+            {error && (
+              <div
+                role="alert"
+                data-testid="upgrade-modal-error"
+                className="p-3 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300"
+              >
+                {error}
+              </div>
+            )}
+          </div>
 
           {/* Plan Cards Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -261,7 +291,7 @@ export function UpgradeModal({
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <div className="p-2 rounded-lg bg-indigo-600 text-white shrink-0">
+                      <div className="p-2 rounded-lg bg-primary text-primary-foreground shrink-0">
                         <Zap className="h-4 w-4" />
                       </div>
                       <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
@@ -273,7 +303,7 @@ export function UpgradeModal({
                       className={
                         highlightUltra
                           ? 'text-[10px] font-mono whitespace-nowrap shrink-0'
-                          : 'bg-indigo-600 text-white text-[10px] font-mono whitespace-nowrap shrink-0'
+                          : 'bg-primary text-primary-foreground text-[10px] font-mono whitespace-nowrap shrink-0'
                       }
                     >
                       {isPro
@@ -355,7 +385,7 @@ export function UpgradeModal({
                         'Kiểm chứng tới 200 trích dẫn / bài & tải lên đồng thời 10 tệp',
                         'Mở khóa trình đọc đối chiếu trang PDF, giải thích chi tiết & sơ đồ nguồn',
                         'Tự động định dạng danh mục (APA, IEEE, Harvard) & xuất báo cáo Word, PDF, CSV',
-                        `Đối chiếu trên ${SCHOLARLY_APIS_LABEL} thư viện học thuật & kiểm tra khớp ý trích dẫn Việt – Anh`,
+                        `Đối chiếu trên ${SCHOLARLY_APIS_LABEL} thư viện học thuật & kiểm tra mức độ phù hợp nội dung trích dẫn Việt – Anh`,
                       ]
                     : [
                         '50 paper checks (PDF, Word, Zotero/Mendeley) / month (up to 25MB, 100 pages)',
@@ -382,7 +412,7 @@ export function UpgradeModal({
                 className={`w-full mt-5 font-semibold rounded-xl h-10 ${
                   highlightUltra
                     ? 'opacity-70 cursor-not-allowed'
-                    : 'bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer'
+                    : 'bg-primary hover:bg-primary-hover text-primary-foreground cursor-pointer'
                 }`}
               >
                 {loadingTier === 'pro' ? (
@@ -509,7 +539,7 @@ export function UpgradeModal({
                         'Hạn mức quy mô Khoa / Nhóm nghiên cứu lên tới 1.000 bài viết / tháng',
                         'Tối đa 100MB & 500 trang / bài (Luận án Tiến sĩ & Sách chuyên khảo)',
                         'Rà soát hàng loạt công suất lớn tới 50 tài liệu cùng lúc',
-                        'Tra cứu mở rộng trên Google Scholar cho sách hiếm & kiểm tra đường dẫn và mã DOI còn mở được không',
+                        'Tra cứu mở rộng trên Google Scholar cho sách chuyên khảo & kiểm tra khả năng truy cập đường dẫn, mã DOI',
                         'Không giới hạn lớp học, sinh viên & tải trọn bộ báo cáo cả lớp (.ZIP)',
                       ]
                     : [

@@ -75,7 +75,7 @@ const sizeClasses = {
 
 export function MappingStatusBadge({ status, showIcon = true, size = 'md' }: Props) {
   const { i18n } = useTranslation();
-  const lang = resolveAcademicLang(i18n.language);
+  const lang = resolveAcademicLang(i18n.resolvedLanguage || i18n.language);
   const canonicalKey = normalizeMappingStatusKey(status);
   const display = getMappingStatusDisplay(canonicalKey, lang);
   const { className, Icon } = MAPPING_VISUALS[canonicalKey];
@@ -93,7 +93,7 @@ export function MappingStatusBadge({ status, showIcon = true, size = 'md' }: Pro
 
 export function MappingStatusBadgeCompact({ status }: { status: MappingStatus | string }) {
   const { i18n } = useTranslation();
-  const lang = resolveAcademicLang(i18n.language);
+  const lang = resolveAcademicLang(i18n.resolvedLanguage || i18n.language);
   const canonicalKey = normalizeMappingStatusKey(status);
   const display = getMappingStatusDisplay(canonicalKey, lang);
   const { className, Icon } = MAPPING_VISUALS[canonicalKey];

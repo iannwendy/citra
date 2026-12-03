@@ -173,7 +173,7 @@ export function VerdictBadge({
   className = '',
 }: VerdictBadgeProps) {
   const { t, i18n } = useTranslation();
-  const lang = resolveAcademicLang(i18n.language);
+  const lang = resolveAcademicLang(i18n.resolvedLanguage || i18n.language);
   const { config, isLegalResource, labelText, descriptionText } =
     resolveVerdictPresentation(verdict, triggeredRules, lang, t);
 
@@ -207,7 +207,7 @@ export function VerdictBadgeCompact({
   className?: string;
 }) {
   const { t, i18n } = useTranslation();
-  const lang = resolveAcademicLang(i18n.language);
+  const lang = resolveAcademicLang(i18n.resolvedLanguage || i18n.language);
   const { config, isLegalResource, labelText, descriptionText } = resolveVerdictPresentation(
     verdict,
     triggeredRules,
@@ -245,7 +245,7 @@ export function VerdictIcon({
   className?: string;
 }) {
   const { t, i18n } = useTranslation();
-  const lang = resolveAcademicLang(i18n.language);
+  const lang = resolveAcademicLang(i18n.resolvedLanguage || i18n.language);
   const { config, isLegalResource, labelText, descriptionText } = resolveVerdictPresentation(
     verdict,
     triggeredRules,

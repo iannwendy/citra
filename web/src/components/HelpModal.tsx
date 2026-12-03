@@ -25,6 +25,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DecisionSupportBanner } from '@/components/DecisionSupportBanner';
 import { useModalA11y } from '@/hooks/useModalA11y';
+import { useExitPresence } from '@/hooks/useExitPresence';
 import {
   getCisBand,
   getVerdictDisplay,
@@ -43,8 +44,10 @@ export function HelpModal({ isOpen, onClose }: HelpModalProps) {
   const isVi = lang === 'vi';
   const [activeSection, setActiveSection] = useState<string>('overview');
   const { dialogProps, titleId } = useModalA11y<HTMLDivElement>(isOpen, onClose);
+  const { mounted, phase } = useExitPresence(isOpen, 150);
 
-  if (!isOpen) return null;
+  if (!mounted) return null;
+  const isClosing = phase === 'closing';
 
   const sections = [
     { id: 'overview', label: t('help.overview'), icon: BookOpen },
@@ -58,14 +61,38 @@ export function HelpModal({ isOpen, onClose }: HelpModalProps) {
     /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
   const modKey = isMac ? '⌘' : 'Ctrl';
 
-  const shortcuts = [
+  const shortcuts: Array<{
+    keys: string[];
+    separator?: '+' | '/';
+    description: string;
+  }> = [
+    {
+      keys: ['?'],
+      description: isVi
+        ? 'Mở nhanh bảng hướng dẫn & phím tắt'
+        : 'Open help guide & keyboard shortcuts',
+    },
+    { keys: [modKey, '/'], separator: '+', description: t('help.shortcutHelp') },
     {
       keys: [modKey, 'B'],
+      separator: '+',
       description: isVi
         ? 'Thu gọn / mở rộng thanh điều hướng bên trái'
         : 'Collapse / expand left navigation sidebar',
     },
-    { keys: [modKey, '/'], description: t('help.shortcutHelp') },
+    {
+      keys: ['J', 'K'],
+      separator: '/',
+      description: isVi
+        ? 'Di chuyển xuống / lên giữa các trích dẫn trong báo cáo'
+        : 'Move to next / previous citation in report',
+    },
+    {
+      keys: ['/'],
+      description: isVi
+        ? 'Tập trung nhanh vào ô tìm kiếm trích dẫn trong báo cáo'
+        : 'Focus citation search input in report',
+    },
     { keys: ['Esc'], description: t('help.shortcutClose') },
   ];
 
@@ -148,14 +175,21 @@ export function HelpModal({ isOpen, onClose }: HelpModalProps) {
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
       {/* Backdrop */}
       <div
-        className="absolute inset-0 bg-slate-950/60 backdrop-blur-sm animate-fade-in"
-        onClick={onClose}
+        className={`absolute inset-0 bg-slate-950/60 backdrop-blur-sm motion-reduce:animate-none ${
+          isClosing
+            ? 'animate-dialog-overlay-out pointer-events-none'
+            : 'animate-dialog-overlay-in'
+        }`}
+        onClick={isClosing ? undefined : onClose}
       />
 
       {/* Modal Container */}
       <div
         {...dialogProps}
-        className="relative bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-2xl w-full max-w-4xl h-[620px] max-h-[88dvh] overflow-hidden flex flex-col animate-scale-in outline-none"
+        data-phase={phase}
+        className={`relative bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-[#332F26] shadow-2xl w-full max-w-4xl h-[620px] max-h-[88dvh] overflow-hidden flex flex-col outline-none motion-reduce:animate-none ${
+          isClosing ? 'animate-modal-out pointer-events-none' : 'animate-scale-in'
+        }`}
       >
         {/* Full-Width Executive Header */}
         <div className="flex items-center justify-between gap-2 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/90 shrink-0">
@@ -225,7 +259,7 @@ export function HelpModal({ isOpen, onClose }: HelpModalProps) {
                     type="button"
                     onClick={() => setActiveSection(section.id)}
                     aria-label={section.label}
-                    className={`group min-w-0 w-full sm:w-auto sm:shrink-0 md:w-full flex items-center justify-between gap-2 sm:gap-2.5 px-2.5 sm:px-3 py-2 sm:py-2.5 rounded-xl text-[11.5px] sm:text-sm text-left transition-all cursor-pointer ${
+                    className={`group min-w-0 w-full sm:w-auto sm:shrink-0 md:w-full flex items-center justify-between gap-2 sm:gap-2.5 px-2.5 sm:px-3 py-2 sm:py-2.5 rounded-xl text-[11.5px] sm:text-sm text-left transition-[background-color,color,box-shadow,border-color] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                       isActive
                         ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-semibold shadow-sm ring-1 ring-slate-200/90 dark:ring-slate-700'
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-slate-800/50'
@@ -235,7 +269,7 @@ export function HelpModal({ isOpen, onClose }: HelpModalProps) {
                       <span
                         className={`h-6 w-6 sm:h-7 sm:w-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
                           isActive
-                            ? 'bg-indigo-600 text-white shadow-sm'
+                            ? 'bg-primary text-primary-foreground shadow-sm'
                             : 'bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-400 group-hover:text-slate-800 dark:group-hover:text-slate-200'
                         }`}
                       >
@@ -337,7 +371,7 @@ export function HelpModal({ isOpen, onClose }: HelpModalProps) {
                       return (
                         <div
                           key={num}
-                          className="group relative flex flex-col justify-between p-4 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/70 shadow-sm hover:border-indigo-300 dark:hover:border-indigo-800/80 transition-all"
+                          className="group relative flex flex-col justify-between p-4 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/70 shadow-sm hover:border-indigo-300 dark:hover:border-indigo-800/80 transition-[border-color,box-shadow,background-color]"
                         >
                           <div>
                             <div className="flex items-center justify-between mb-3">
@@ -474,7 +508,9 @@ export function HelpModal({ isOpen, onClose }: HelpModalProps) {
                                 {key}
                               </kbd>
                               {keyIndex < shortcut.keys.length - 1 && (
-                                <span className="text-xs text-slate-500 font-medium">+</span>
+                                <span className="text-xs text-slate-500 font-medium">
+                                  {shortcut.separator ?? '+'}
+                                </span>
                               )}
                             </span>
                           ))}

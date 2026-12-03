@@ -1,6 +1,58 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
+import { resolveAcademicLang, type AcademicLang } from '@/lib/academicTaxonomy';
 
 export type DocumentFormat = 'pdf' | 'docx' | 'bib' | 'ris';
+
+const FORMAT_LABELS: Record<
+  AcademicLang,
+  Record<DocumentFormat, { title: string; compactTitle: string; ariaLabel: string }>
+> = {
+  en: {
+    pdf: {
+      title: 'Portable Document Format (.PDF)',
+      compactTitle: 'PDF Document (.PDF)',
+      ariaLabel: 'PDF Document',
+    },
+    docx: {
+      title: 'Microsoft Word Document (.DOCX)',
+      compactTitle: 'Microsoft Word (.DOCX)',
+      ariaLabel: 'DOCX Document',
+    },
+    bib: {
+      title: 'BibTeX Bibliography (.BIB)',
+      compactTitle: 'BibTeX Bibliography (.BIB)',
+      ariaLabel: 'BibTeX Bibliography',
+    },
+    ris: {
+      title: 'Research Information Systems (.RIS)',
+      compactTitle: 'RIS Bibliography (.RIS)',
+      ariaLabel: 'RIS Bibliography',
+    },
+  },
+  vi: {
+    pdf: {
+      title: 'Tài liệu PDF (.PDF)',
+      compactTitle: 'Tài liệu PDF (.PDF)',
+      ariaLabel: 'Tài liệu PDF',
+    },
+    docx: {
+      title: 'Tài liệu Microsoft Word (.DOCX)',
+      compactTitle: 'Tài liệu Word (.DOCX)',
+      ariaLabel: 'Tài liệu Word (.DOCX)',
+    },
+    bib: {
+      title: 'Danh mục BibTeX (.BIB)',
+      compactTitle: 'Danh mục BibTeX (.BIB)',
+      ariaLabel: 'Danh mục BibTeX',
+    },
+    ris: {
+      title: 'Danh mục trích dẫn RIS (.RIS)',
+      compactTitle: 'Danh mục RIS (.RIS)',
+      ariaLabel: 'Danh mục trích dẫn RIS',
+    },
+  },
+};
 
 export function getDocumentFormat(filename?: string | null): DocumentFormat {
   if (!filename) return 'pdf';
@@ -40,7 +92,10 @@ export const FileFormatIcon: React.FC<FileFormatIconProps> = ({
   size = 'md',
   className = '',
 }) => {
+  const { i18n } = useTranslation();
+  const lang = resolveAcademicLang(i18n.resolvedLanguage || i18n.language);
   const resolvedFormat: DocumentFormat = format ?? getDocumentFormat(filename);
+  const labels = FORMAT_LABELS[lang][resolvedFormat];
   const isDocx = resolvedFormat === 'docx';
   const isBib = resolvedFormat === 'bib';
   const isRis = resolvedFormat === 'ris';
@@ -50,7 +105,8 @@ export const FileFormatIcon: React.FC<FileFormatIconProps> = ({
       return (
         <span
           data-testid="file-format-icon-bib"
-          title="BibTeX Bibliography (.BIB)"
+          title={labels.compactTitle}
+          aria-label={labels.ariaLabel}
           className={`inline-flex items-center justify-center w-5 h-5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700/70 text-emerald-700 dark:text-emerald-400 text-[8px] font-mono font-extrabold shrink-0 select-none ${className}`}
         >
           BIB
@@ -61,7 +117,8 @@ export const FileFormatIcon: React.FC<FileFormatIconProps> = ({
       return (
         <span
           data-testid="file-format-icon-ris"
-          title="RIS Bibliography (.RIS)"
+          title={labels.compactTitle}
+          aria-label={labels.ariaLabel}
           className={`inline-flex items-center justify-center w-5 h-5 rounded-md bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700/70 text-amber-700 dark:text-amber-400 text-[8px] font-mono font-extrabold shrink-0 select-none ${className}`}
         >
           RIS
@@ -71,7 +128,8 @@ export const FileFormatIcon: React.FC<FileFormatIconProps> = ({
     return isDocx ? (
       <span
         data-testid="file-format-icon-docx"
-        title="Microsoft Word (.DOCX)"
+        title={labels.compactTitle}
+        aria-label={labels.ariaLabel}
         className={`inline-flex items-center justify-center w-5 h-5 rounded-md bg-[#EFF6FF] dark:bg-[#1E3A8A]/50 border border-[#93C5FD] dark:border-[#3B82F6]/60 text-[#1D4ED8] dark:text-[#60A5FA] shrink-0 select-none ${className}`}
       >
         <svg
@@ -108,7 +166,8 @@ export const FileFormatIcon: React.FC<FileFormatIconProps> = ({
     ) : (
       <span
         data-testid="file-format-icon-pdf"
-        title="PDF Document (.PDF)"
+        title={labels.compactTitle}
+        aria-label={labels.ariaLabel}
         className={`inline-flex items-center justify-center w-5 h-5 rounded-md bg-[#FEF2F2] dark:bg-[#7F1D1D]/45 border border-[#FCA5A5] dark:border-[#EF4444]/60 text-[#DC2626] dark:text-[#F87171] shrink-0 select-none ${className}`}
       >
         <svg
@@ -163,9 +222,9 @@ export const FileFormatIcon: React.FC<FileFormatIconProps> = ({
     return (
       <div
         data-testid="file-format-icon-bib"
-        title="BibTeX Bibliography (.BIB)"
-        aria-label="BibTeX Bibliography"
-        className={`${containerSizeClass} bg-emerald-50 dark:bg-emerald-950/80 border border-emerald-300 dark:border-emerald-700/70 text-emerald-700 dark:text-emerald-400 group-hover:bg-emerald-600 group-hover:border-emerald-600 group-hover:text-white flex items-center justify-center shrink-0 transition-all duration-200 shadow-sm select-none ${className}`}
+        title={labels.title}
+        aria-label={labels.ariaLabel}
+        className={`${containerSizeClass} bg-emerald-50 dark:bg-emerald-950/80 border border-emerald-300 dark:border-emerald-700/70 text-emerald-700 dark:text-emerald-400 group-hover:bg-emerald-600 group-hover:border-emerald-600 group-hover:text-white flex items-center justify-center shrink-0 transition-[background-color,border-color,color,box-shadow] duration-200 shadow-sm select-none ${className}`}
       >
         <svg
           viewBox="0 0 32 32"
@@ -222,9 +281,9 @@ export const FileFormatIcon: React.FC<FileFormatIconProps> = ({
     return (
       <div
         data-testid="file-format-icon-ris"
-        title="Research Information Systems (.RIS)"
-        aria-label="RIS Bibliography"
-        className={`${containerSizeClass} bg-amber-50 dark:bg-amber-950/80 border border-amber-300 dark:border-amber-700/70 text-amber-700 dark:text-amber-400 group-hover:bg-amber-600 group-hover:border-amber-600 group-hover:text-white flex items-center justify-center shrink-0 transition-all duration-200 shadow-sm select-none ${className}`}
+        title={labels.title}
+        aria-label={labels.ariaLabel}
+        className={`${containerSizeClass} bg-amber-50 dark:bg-amber-950/80 border border-amber-300 dark:border-amber-700/70 text-amber-700 dark:text-amber-400 group-hover:bg-amber-600 group-hover:border-amber-600 group-hover:text-white flex items-center justify-center shrink-0 transition-[background-color,border-color,color,box-shadow] duration-200 shadow-sm select-none ${className}`}
       >
         <svg
           viewBox="0 0 32 32"
@@ -281,9 +340,9 @@ export const FileFormatIcon: React.FC<FileFormatIconProps> = ({
     return (
       <div
         data-testid="file-format-icon-docx"
-        title="Microsoft Word Document (.DOCX)"
-        aria-label="DOCX Document"
-        className={`${containerSizeClass} bg-[#EFF6FF] dark:bg-[#172554]/85 border border-[#93C5FD] dark:border-[#1D4ED8]/70 text-[#1D4ED8] dark:text-[#60A5FA] group-hover:bg-[#2563EB] group-hover:border-[#2563EB] group-hover:text-white flex items-center justify-center shrink-0 transition-all duration-200 shadow-sm select-none ${className}`}
+        title={labels.title}
+        aria-label={labels.ariaLabel}
+        className={`${containerSizeClass} bg-[#EFF6FF] dark:bg-[#172554]/85 border border-[#93C5FD] dark:border-[#1D4ED8]/70 text-[#1D4ED8] dark:text-[#60A5FA] group-hover:bg-[#2563EB] group-hover:border-[#2563EB] group-hover:text-white flex items-center justify-center shrink-0 transition-[background-color,border-color,color,box-shadow] duration-200 shadow-sm select-none ${className}`}
       >
         <svg
           viewBox="0 0 32 32"
@@ -357,9 +416,9 @@ export const FileFormatIcon: React.FC<FileFormatIconProps> = ({
   return (
     <div
       data-testid="file-format-icon-pdf"
-      title="Portable Document Format (.PDF)"
-      aria-label="PDF Document"
-      className={`${containerSizeClass} bg-[#FEF2F2] dark:bg-[#450A0A]/80 border border-[#FCA5A5] dark:border-[#B91C1C]/70 text-[#DC2626] dark:text-[#F87171] group-hover:bg-[#DC2626] group-hover:border-[#DC2626] group-hover:text-white flex items-center justify-center shrink-0 transition-all duration-200 shadow-sm select-none ${className}`}
+      title={labels.title}
+      aria-label={labels.ariaLabel}
+      className={`${containerSizeClass} bg-[#FEF2F2] dark:bg-[#450A0A]/80 border border-[#FCA5A5] dark:border-[#B91C1C]/70 text-[#DC2626] dark:text-[#F87171] group-hover:bg-[#DC2626] group-hover:border-[#DC2626] group-hover:text-white flex items-center justify-center shrink-0 transition-[background-color,border-color,color,box-shadow] duration-200 shadow-sm select-none ${className}`}
     >
       <svg
         viewBox="0 0 32 32"
@@ -436,7 +495,10 @@ export const FileFormatBadge: React.FC<FileFormatBadgeProps> = ({
   format,
   className = '',
 }) => {
+  const { i18n } = useTranslation();
+  const lang = resolveAcademicLang(i18n.resolvedLanguage || i18n.language);
   const resolvedFormat: DocumentFormat = format ?? getDocumentFormat(filename);
+  const labels = FORMAT_LABELS[lang][resolvedFormat];
   const isDocx = resolvedFormat === 'docx';
   const isBib = resolvedFormat === 'bib';
   const isRis = resolvedFormat === 'ris';
@@ -445,6 +507,8 @@ export const FileFormatBadge: React.FC<FileFormatBadgeProps> = ({
     return (
       <span
         data-testid="file-format-badge-bib"
+        title={labels.title}
+        aria-label={labels.ariaLabel}
         className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/90 dark:text-emerald-300 dark:border-emerald-800 shrink-0 select-none ${className}`}
       >
         <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
@@ -457,6 +521,8 @@ export const FileFormatBadge: React.FC<FileFormatBadgeProps> = ({
     return (
       <span
         data-testid="file-format-badge-ris"
+        title={labels.title}
+        aria-label={labels.ariaLabel}
         className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/90 dark:text-amber-300 dark:border-amber-800 shrink-0 select-none ${className}`}
       >
         <span className="w-1.5 h-1.5 rounded-full bg-amber-600 dark:bg-amber-400" />
@@ -469,6 +535,8 @@ export const FileFormatBadge: React.FC<FileFormatBadgeProps> = ({
     return (
       <span
         data-testid="file-format-badge-docx"
+        title={labels.title}
+        aria-label={labels.ariaLabel}
         className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE] dark:bg-[#172554]/90 dark:text-[#93C5FD] dark:border-[#1E40AF] shrink-0 select-none ${className}`}
       >
         <span className="w-1.5 h-1.5 rounded-full bg-[#2563EB] dark:bg-[#60A5FA]" />
@@ -480,6 +548,8 @@ export const FileFormatBadge: React.FC<FileFormatBadgeProps> = ({
   return (
     <span
       data-testid="file-format-badge-pdf"
+      title={labels.title}
+      aria-label={labels.ariaLabel}
       className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA] dark:bg-[#450A0A]/90 dark:text-[#FCA5A5] dark:border-[#991B1B] shrink-0 select-none ${className}`}
     >
       <span className="w-1.5 h-1.5 rounded-full bg-[#DC2626] dark:bg-[#F87171]" />

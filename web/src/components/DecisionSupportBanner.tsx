@@ -43,16 +43,17 @@ export function DecisionSupportBanner({
       <div
         role="note"
         data-testid="decision-support-banner"
+        data-variant="compact"
         className={cn(
-          'flex items-start gap-2.5 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/70 px-3.5 py-2.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed',
+          'flex min-h-[28px] items-center gap-2 border-y border-[#E7E3D9] dark:border-[#332F26] bg-[#F4F2EC]/75 dark:bg-[#1E1C17]/80 px-3 py-1 text-[11.5px] leading-4 text-slate-700 dark:text-slate-300',
           className,
         )}
       >
         <ShieldCheck
-          className="h-4 w-4 text-slate-700 dark:text-slate-300 shrink-0 mt-0.5"
+          className="h-3.5 w-3.5 text-slate-700 dark:text-slate-300 shrink-0"
           aria-hidden="true"
         />
-        <p className="min-w-0">
+        <p className="min-w-0 leading-snug">
           <span className="font-semibold text-slate-900 dark:text-slate-100">
             {copy.title}:{' '}
           </span>
@@ -66,19 +67,20 @@ export function DecisionSupportBanner({
     <div
       role="note"
       data-testid="decision-support-banner"
+      data-variant="card"
       className={cn(
-        'rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/70 p-4 flex items-start gap-3.5',
+        'rounded-xl border border-[#E7E3D9] dark:border-[#332F26] bg-[#F4F2EC]/75 dark:bg-[#1E1C17]/80 p-3.5 sm:p-4 flex items-start gap-3',
         className,
       )}
     >
-      <div className="h-8 w-8 rounded-lg bg-slate-200/70 dark:bg-slate-800 border border-slate-300/60 dark:border-slate-700 flex items-center justify-center text-slate-800 dark:text-slate-200 shrink-0 mt-0.5">
+      <div className="h-8 w-8 rounded-lg bg-[#ECE9E0] dark:bg-[#29261F] border border-[#D6D0C4]/80 dark:border-[#3A352C] flex items-center justify-center text-slate-800 dark:text-slate-200 shrink-0 mt-0.5">
         <ShieldCheck className="h-4 w-4" aria-hidden="true" />
       </div>
       <div className="space-y-1 min-w-0">
-        <h4 className="text-sm font-semibold text-slate-900 dark:text-white leading-snug">
+        <h4 className="font-sans text-sm font-semibold text-slate-900 dark:text-white leading-snug">
           {copy.title}
         </h4>
-        <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+        <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
           {copy.cardText}
         </p>
       </div>
