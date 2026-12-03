@@ -271,6 +271,59 @@ _ARXIV_ID_PROTECT_RE = re.compile(
 
 _ARXIV_SENTINEL_RE = re.compile(r"^__ARXIV_[A-J]{4}__\.?$")
 
+# Precompiled helpers for `_split_blank_line_paragraphs()` (avoid per-call re.compile
+# and strip embedded URL/DOI years when validating blank-line sub-splits).
+_BLANK_LINE_SEP_RE = re.compile(r"\n[ \t]*\n+")
+_BLANK_CONT_HEAD_RE = re.compile(
+    r"^(?:\(\s*(?:(?:18|19|20)\d{2}[a-zA-Z]?|(?i:n\.?\s*d\.?))\s*\)|"
+    r"(?i:(?:vol|no|pp?)\.?(?=\s|\d|$)|"
+    r"(?:pages?|in\s+proceedings|proceedings\s+of|retrieved\s+from|"
+    r"available\s+(?:at|from)|accessed|truy\s+cập)\b))"
+)
+_BLANK_CONT_LOWER_EXCLUDE_RE = re.compile(
+    r"^(?:arxiv\s*:|doi\s*:|https?://|www\.)",
+    re.IGNORECASE,
+)
+_BLANK_CLEAN_END_RE = re.compile(
+    r'(?:[.)"\u201d!?]|https?://\S+|doi\.org/\S+|\b10\.\d{4,9}/\S+|\barXiv\s*:\s*\d{4}\.\d{4,5}(?:v\d+)?\.?)\s*$',
+    re.IGNORECASE,
+)
+_BLANK_NEW_START_NUM_OR_URL_RE = re.compile(
+    r"^(?:\[\d+\]|\d{1,3}\s*[\.\)]\s+\S|https?://|www\.)",
+    re.IGNORECASE,
+)
+_BLANK_SLAB_SIGNAL_RE = re.compile(
+    r"\b(?:18|19|20)\d{2}[a-z]?\b|\bn\.?\s*d\.?\b|https?://",
+    re.IGNORECASE,
+)
+_BLANK_SUB_YEAR_OR_ND_RE = re.compile(
+    r"\b(?:18|19|20)\d{2}[a-z]?\b|\bn\.?\s*d\.?\b",
+    re.IGNORECASE,
+)
+_STRIP_URL_DOI_RE = re.compile(
+    r"https?://\S+"
+    r"|www\.\S+"
+    r"|(?:(?:dx\.)?doi\.org/|doi\s*:\s*)?10\.\d{4,9}/\S+"
+    r"|\barXiv\s*:\s*\d{4}\.\d{4,5}(?:v\d+)?\.?"
+    r"|\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:com|org|edu|gov|net|io|vn)/\S+",
+    re.IGNORECASE,
+)
+_STANDALONE_URL_LINE_RE = re.compile(
+    r"^(?:https?://|www\.)\S+$",
+    re.IGNORECASE,
+)
+
+
+def _is_standalone_url_or_scholarly_id(chunk: str) -> bool:
+    """Return True if ``chunk`` is solely a bare scholarly identifier or standalone URL."""
+    trimmed = chunk.strip().rstrip(".,;")
+    if not trimmed:
+        return False
+    return bool(
+        _BARE_SCHOLARLY_ID_RE.fullmatch(trimmed)
+        or _STANDALONE_URL_LINE_RE.fullmatch(trimmed)
+    )
+
 
 def _is_valid_ref_chunk(chunk: str) -> bool:
     """Return True if a candidate reference chunk should be kept (len > 20, VN legal, or bare DOI/arXiv)."""
@@ -820,12 +873,12 @@ class ReferenceListParser:
         single-newline entries.
         """
         normalized = text.replace("\r\n", "\n").replace("\r", "\n")
-        if not re.search(r"\n[ \t]*\n+", normalized):
+        if not _BLANK_LINE_SEP_RE.search(normalized):
             return []
 
         raw_blocks = [
             b.strip()
-            for b in re.split(r"\n[ \t]*\n+", normalized)
+            for b in _BLANK_LINE_SEP_RE.split(normalized)
             if b.strip() and not _BIB_HEADER_LINE_RE.match(b.strip())
         ]
         if len(raw_blocks) < 2:
@@ -834,18 +887,6 @@ class ReferenceListParser:
         # Keep lowercase continuation detection strictly case-sensitive (via str.islower())
         # and scope (?i:...) strictly to bibliographic keyword branches so capitalized
         # non-APA/title-first/institutional paragraphs separated by \n\n never coalesce.
-        _cont_head_re = re.compile(
-            r"^(?:\(\s*(?:(?:18|19|20)\d{2}[a-zA-Z]?|(?i:n\.?\s*d\.?))\s*\)|"
-            r"(?i:(?:vol|no|pp?)\.?(?=\s|\d|$)|"
-            r"(?:pages?|in\s+proceedings|proceedings\s+of|retrieved\s+from|"
-            r"available\s+(?:at|from)|accessed|truy\s+cập)\b))"
-        )
-        _cont_lower_exclude_re = re.compile(r"^(?:arxiv\s*:|doi\s*:|https?://|www\.)", re.IGNORECASE)
-        _clean_end_re = re.compile(
-            r'(?:[.)"\u201d!?]|https?://\S+|doi\.org/\S+|\b10\.\d{4,9}/\S+|\barXiv\s*:\s*\d{4}\.\d{4,5}(?:v\d+)?\.?)\s*$',
-            re.IGNORECASE,
-        )
-
         coalesced: list[str] = []
         for blk in raw_blocks:
             blk_stripped = blk.strip()
@@ -854,18 +895,18 @@ class ReferenceListParser:
                 is_bare_id
                 or is_vn_legal_reference(blk_stripped)
                 or _INLINE_ENTRY_START_RE.match(blk_stripped)
-                or re.match(r"^(?:\[\d+\]|\d{1,3}\s*[\.\)]\s+\S|https?://|www\.)", blk_stripped, re.IGNORECASE)
+                or _BLANK_NEW_START_NUM_OR_URL_RE.match(blk_stripped)
             )
             starts_lower_cont = bool(
                 blk_stripped
                 and blk_stripped[0].islower()
-                and not _cont_lower_exclude_re.match(blk_stripped)
+                and not _BLANK_CONT_LOWER_EXCLUDE_RE.match(blk_stripped)
             )
-            is_cont_head = bool(starts_lower_cont or _cont_head_re.match(blk_stripped))
+            is_cont_head = bool(starts_lower_cont or _BLANK_CONT_HEAD_RE.match(blk_stripped))
             if coalesced:
                 prev = coalesced[-1]
                 prev_is_bare_id = bool(_BARE_SCHOLARLY_ID_RE.fullmatch(prev.rstrip(".,;")))
-                prev_complete = bool(prev_is_bare_id or _clean_end_re.search(prev))
+                prev_complete = bool(prev_is_bare_id or _BLANK_CLEAN_END_RE.search(prev))
                 is_continuation = bool(
                     not is_bare_id
                     and (
@@ -898,10 +939,6 @@ class ReferenceListParser:
         # collapsing whole pages when one sub-chunk lacks a year. Unless a standalone bare
         # scholarly identifier block (e.g. "arXiv:1706.03762") needs blank-line isolation,
         # let `_split_by_year_boundary(text)` process the entire bibliography holistically.
-        _slab_signal_re = re.compile(
-            r"\b(?:18|19|20)\d{2}[a-z]?\b|\bn\.?\s*d\.?\b|https?://",
-            re.IGNORECASE,
-        )
         has_bare_id_block = any(
             _BARE_SCHOLARLY_ID_RE.fullmatch(p.rstrip(".,;")) for p in coalesced
         )
@@ -922,7 +959,7 @@ class ReferenceListParser:
                     for ln in para_lines
                     if _INLINE_ENTRY_START_RE.match(ln)
                     or is_vn_legal_reference(ln)
-                    or _slab_signal_re.search(ln)
+                    or _BLANK_SLAB_SIGNAL_RE.search(ln)
                 )
                 >= 3
             )
@@ -939,21 +976,42 @@ class ReferenceListParser:
                 continue
             sub = self._split_by_year_boundary(para)
             if len(sub) >= 2:
-                valid_sub_count = sum(
-                    1
-                    for s in sub
-                    if _is_valid_ref_chunk(s)
-                    and (
-                        _BARE_SCHOLARLY_ID_RE.fullmatch(s.strip().rstrip(".,;"))
-                        or is_vn_legal_reference(s)
-                        or _INLINE_ENTRY_START_RE.match(s.strip())
-                        or re.search(
-                            r"\b(?:18|19|20)\d{2}[a-z]?\b|\bn\.?\s*d\.?\b",
-                            s,
-                            re.IGNORECASE,
-                        )
-                    )
+                # Re-attach any wrapped standalone URL or bare scholarly ID tail
+                # (e.g., auto-capitalized "Http://...", "Www....", "DOI: 10....")
+                # onto its preceding bibliographic entry unless that entry is itself
+                # a standalone URL/ID or already contains a URL/DOI/arXiv identifier.
+                merged_sub: list[str] = [sub[0]]
+                last_had_own_id = _is_standalone_url_or_scholarly_id(sub[0]) or bool(
+                    _STRIP_URL_DOI_RE.search(sub[0])
                 )
+                for s in sub[1:]:
+                    if _is_standalone_url_or_scholarly_id(s) and not last_had_own_id:
+                        merged_sub[-1] = f"{merged_sub[-1]}\n{s}"
+                    else:
+                        merged_sub.append(s)
+                        last_had_own_id = _is_standalone_url_or_scholarly_id(s) or bool(
+                            _STRIP_URL_DOI_RE.search(s)
+                        )
+                sub = merged_sub
+            if len(sub) >= 2:
+                valid_sub_count = 0
+                for idx, s in enumerate(sub):
+                    if not _is_valid_ref_chunk(s):
+                        continue
+                    s_stripped = s.strip()
+                    s_no_id = _STRIP_URL_DOI_RE.sub(" ", s)
+                    is_standalone_id_entry = _is_standalone_url_or_scholarly_id(s) and (
+                        idx == 0
+                        or _is_standalone_url_or_scholarly_id(sub[idx - 1])
+                        or bool(_STRIP_URL_DOI_RE.search(sub[idx - 1]))
+                    )
+                    if (
+                        is_standalone_id_entry
+                        or is_vn_legal_reference(s)
+                        or _INLINE_ENTRY_START_RE.match(s_stripped)
+                        or _BLANK_SUB_YEAR_OR_ND_RE.search(s_no_id)
+                    ):
+                        valid_sub_count += 1
                 accept_sub = (
                     valid_sub_count == 2
                     if len(sub) == 2

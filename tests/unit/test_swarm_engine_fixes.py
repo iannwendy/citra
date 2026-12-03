@@ -1113,3 +1113,170 @@ class TestACLAnthologySSRFPinnedFetch:
                 "https://aclanthology.org/N19-1423.html",
             ]
             assert candidates[0].abstract == res
+
+
+# ============================================================================
+# 9. Blank-line sub-split guard against DOI/URL-embedded years
+# ============================================================================
+
+
+class TestBlankLineDoiUrlYearSubSplit:
+    def test_wrapped_apa_entries_with_year_in_doi_url_do_not_oversplit(self) -> None:
+        bib = (
+            "Vaswani, A., Shazeer, N., & Parmar, N. (2017). Attention is all you need. "
+            "Advances in Neural Information Processing Systems, 30(1), 5998-6008. "
+            "https://doi.org/10.48550/arXiv.1706.03762\n\n"
+            "Thorne, V., & Blackwood, E. (2022). Stochastic eigen-embeddings in non-abelian "
+            "transformer manifolds.\n"
+            "Journal of Quantum Computational Intelligence, 14(3), 201-219. "
+            "https://doi.org/10.9999/jqci.2022.999999\n\n"
+            "Doe, J., & Smith, J. (2023). Placeholder neural architectures for synthetic "
+            "benchmark evaluation.\n"
+            "International Journal of Testing Systems, 5(1), 10-25. "
+            "https://doi.org/10.1234/fake.2023.0001\n\n"
+            "Kowalski, M., & Vandenberg, L. (2021). Sub-Planckian attention kernels in "
+            "relativistic sequence transduction.\n"
+            "Journal of Hyperdimensional Computing Research, 8(4), 412-439. "
+            "https://doi.org/10.5555/nonexistent.2021.88412"
+        )
+        parser = ReferenceListParser()
+        refs = parser.parse_reference_section(bib)
+        assert len(refs) == 4
+        assert any("jqci.2022.999999" in r.raw_text and "Thorne" in r.raw_text for r in refs)
+        assert any("fake.2023.0001" in r.raw_text and "Doe" in r.raw_text for r in refs)
+        assert any("nonexistent.2021.88412" in r.raw_text and "Kowalski" in r.raw_text for r in refs)
+
+    def test_wrapped_chicago_and_cse_entries_with_year_in_doi_do_not_oversplit(self) -> None:
+        chicago_bib = (
+            'Vaswani, Ashish, Noam Shazeer, and Niki Parmar. 2017. "Attention is all you need." '
+            "Advances in Neural Information Processing Systems 30 (1): 5998-6008. "
+            "doi:10.48550/arXiv.1706.03762.\n\n"
+            'He, Kaiming, Xiangyu Zhang, and Shaoqing Ren. 2016. "Deep residual learning for '
+            'image recognition."\n'
+            "Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition "
+            "1 (1): 770-778. doi:10.1109/CVPR.2016.90.\n\n"
+            'LeCun, Yann, Yoshua Bengio, and Geoffrey Hinton. 2015. "Deep learning." '
+            "Nature 521 (7553): 436-444. doi:10.1038/nature14539."
+        )
+        cse_bib = (
+            "He K, Zhang X, Ren S. 2016. Deep residual learning for image recognition. "
+            "Proc. IEEE Conf. Comput. Vis.\n"
+            "Pattern Recognit.. 1(1):770-778. doi:10.1109/CVPR.2016.90.\n\n"
+            "Thorne V, Blackwood E. 2022. Stochastic eigen-embeddings in non-abelian "
+            "transformer manifolds. J.\n"
+            "Quantum Comput. Intell.. 14(3):201-219. doi:10.9999/jqci.2022.999999.\n\n"
+            "Doe J, Smith J. 2023. Placeholder neural architectures for synthetic benchmark "
+            "evaluation. Int. J. Test.\n"
+            "Syst.. 5(1):10-25. doi:10.1234/fake.2023.0001.\n\n"
+            "Kowalski M, Vandenberg L. 2021. Sub-Planckian attention kernels in relativistic "
+            "sequence transduction. J.\n"
+            "Hyperdimens. Comput. Res.. 8(4):412-439. doi:10.5555/nonexistent.2021.88412."
+        )
+        parser = ReferenceListParser()
+        chicago_refs = parser.parse_reference_section(chicago_bib)
+        cse_refs = parser.parse_reference_section(cse_bib)
+
+        assert len(chicago_refs) == 3
+        assert any("CVPR.2016.90" in r.raw_text and "He, Kaiming" in r.raw_text for r in chicago_refs)
+        assert len(cse_refs) == 4
+        assert any("CVPR.2016.90" in r.raw_text and "He K" in r.raw_text for r in cse_refs)
+        assert any("jqci.2022.999999" in r.raw_text and "Thorne V" in r.raw_text for r in cse_refs)
+        assert any("fake.2023.0001" in r.raw_text and "Doe J" in r.raw_text for r in cse_refs)
+        assert any("nonexistent.2021.88412" in r.raw_text and "Kowalski M" in r.raw_text for r in cse_refs)
+
+    def test_mixed_blank_line_and_single_spaced_multi_ref_block_still_splits(self) -> None:
+        bib = (
+            "Vaswani, A., Shazeer, N., & Parmar, N. (2017). Attention is all you need. "
+            "Advances in Neural Information Processing Systems, 30, 5998-6008.\n"
+            "Devlin, J., Chang, M.-W., Lee, K., & Toutanova, K. (2019). BERT: Pre-training "
+            "of deep bidirectional transformers for language understanding. NAACL-HLT.\n\n"
+            "arXiv:1706.03762\n\n"
+            "https://example.org/benchmark/dataset-2024"
+        )
+        parser = ReferenceListParser()
+        refs = parser.parse_reference_section(bib)
+        assert len(refs) == 4
+        assert any("Vaswani" in r.raw_text and "Devlin" not in r.raw_text for r in refs)
+        assert any("Devlin" in r.raw_text and "Vaswani" not in r.raw_text for r in refs)
+        assert any("arXiv:1706.03762" in r.raw_text for r in refs)
+        assert any("https://example.org/benchmark/dataset-2024" in r.raw_text for r in refs)
+
+    def test_wrapped_capitalized_url_or_doi_line_stays_attached_to_entry(self) -> None:
+        anchor = (
+            "Vaswani, A., Shazeer, N., & Parmar, N. (2017). Attention is all you need. "
+            "Advances in Neural Information Processing Systems, 30, 5998-6008."
+        )
+        parser = ReferenceListParser()
+        for wrapped_tail in (
+            "Http://example.org/papers/resnet.pdf",
+            "HTTPS://example.org/papers/resnet.pdf",
+            "Www.example.org/papers/resnet.pdf",
+            "DOI: 10.1109/CVPR.2016.90",
+        ):
+            bib = (
+                "He, K., Zhang, X., Ren, S., & Sun, J. (2016). Deep residual learning for "
+                f"image recognition.\n{wrapped_tail}\n\n{anchor}"
+            )
+            refs = parser.parse_reference_section(bib)
+            assert len(refs) == 2, f"Oversplit wrapped tail {wrapped_tail!r}: {[r.raw_text for r in refs]}"
+            assert any("He, K." in r.raw_text and wrapped_tail in r.raw_text for r in refs)
+
+        # Consecutive standalone URLs and leading standalone URL + dated entry still split cleanly
+        two_urls_bib = (
+            "https://example.org/first-resource\n"
+            "https://example.org/second-resource\n\n"
+            f"{anchor}"
+        )
+        assert len(parser.parse_reference_section(two_urls_bib)) == 3
+
+        url_then_entry_bib = (
+            "https://example.org/first-resource\n"
+            "Devlin, J., Chang, M.-W., Lee, K., & Toutanova, K. (2019). BERT: Pre-training "
+            "of deep bidirectional transformers for language understanding. NAACL-HLT.\n\n"
+            f"{anchor}"
+        )
+        assert len(parser.parse_reference_section(url_then_entry_bib)) == 3
+
+    def test_wrapped_arxiv_2019_2020_and_schemeless_domain_do_not_oversplit(self) -> None:
+        anchor = (
+            "Vaswani, A., Shazeer, N., & Parmar, N. (2017). Attention is all you need. "
+            "Advances in Neural Information Processing Systems, 30, 5998-6008."
+        )
+        parser = ReferenceListParser()
+        cases = [
+            (
+                "Raffel, C., Shazeer, N., Roberts, A., & Lee, K. (2020). Exploring the limits "
+                "of transfer learning with a unified text-to-text transformer.\n"
+                "Journal of Machine Learning Research, 21(140), 1-67. arXiv:1910.10683.",
+                "arXiv:1910.10683",
+            ),
+            (
+                "Brown, T., Mann, B., Ryder, N., & Subbiah, M. (2020). Language models are "
+                "few-shot learners.\n"
+                "Computing Research Repository, arXiv:2005.14165.",
+                "arXiv:2005.14165",
+            ),
+            (
+                "Dosovitskiy, A., Beyer, L., Kolesnikov, A., & Weissenborn, D. (2020). An "
+                "image is worth 16x16 words.\n"
+                "Technical Report arXiv:2010.11929.",
+                "arXiv:2010.11929",
+            ),
+            (
+                "Smith, J., & Doe, J. (2023). Scholarly document processing benchmarks.\n"
+                "Proceedings of Workshop, aclanthology.org/2023.sdp-1.15/",
+                "aclanthology.org/2023.sdp-1.15/",
+            ),
+            (
+                "He, K., Zhang, X., Ren, S., & Sun, J. (2016). Deep residual learning for "
+                "image recognition.\n"
+                "Proceedings of IEEE, dx.doi.org/10.1109/CVPR.2016.90.",
+                "dx.doi.org/10.1109/CVPR.2016.90",
+            ),
+        ]
+        for entry, marker in cases:
+            refs = parser.parse_reference_section(f"{entry}\n\n{anchor}")
+            assert len(refs) == 2, f"Oversplit for {marker!r}: {[r.raw_text for r in refs]}"
+            assert any(marker in r.raw_text for r in refs), f"Dropped {marker!r}: {[r.raw_text for r in refs]}"
+
+
