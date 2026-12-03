@@ -90,7 +90,7 @@ describe('Tailwind CSS v3.4 Token Hygiene & Bundle Split Architecture', () => {
     expect(violations).toEqual([]);
   });
 
-  it('2. keeps LandingPage, LoginPage, and RegisterPage eager for zero-flash first paint while lazy-loading AppLayout with shell-matched skeletons and splitting chunks cleanly', () => {
+  it('2. lazy-loads LandingPage, LoginPage, RegisterPage, and AppLayout with shell-matched skeletons while keeping Activate/Reset eager for OWASP token safety', () => {
     const routerSource = fs.readFileSync(path.join(srcRoot, 'router.tsx'), 'utf-8');
     const skeletonSource = fs.readFileSync(
       path.join(srcRoot, 'components', 'PageSkeleton.tsx'),
@@ -98,18 +98,10 @@ describe('Tailwind CSS v3.4 Token Hygiene & Bundle Split Architecture', () => {
     );
     const viteConfigSource = fs.readFileSync(path.join(webRoot, 'vite.config.ts'), 'utf-8');
 
-    // Public entry routes ("/", "/login", "/register") must render synchronously on frame 0 without Suspense flash
-    expect(routerSource).toMatch(
-      /import\s*\{\s*LandingPage\s*\}\s*from\s*['"]\.\/pages\/LandingPage['"]/,
-    );
-    expect(routerSource).toMatch(
-      /import\s*\{\s*LoginPage\s*\}\s*from\s*['"]\.\/pages\/LoginPage['"]/,
-    );
-    expect(routerSource).toMatch(
-      /import\s*\{\s*RegisterPage\s*\}\s*from\s*['"]\.\/pages\/RegisterPage['"]/,
-    );
-
-    // Authenticated AppLayout shell must be code-split via lazyWithRetry with WorkspaceShellSkeleton
+    // [PERF-02]: Landing, Login, Register, and AppLayout are code-split via lazyWithRetry
+    expect(routerSource).toMatch(/const\s+LandingPage\s*=\s*lazyWithRetry\(/);
+    expect(routerSource).toMatch(/const\s+LoginPage\s*=\s*lazyWithRetry\(/);
+    expect(routerSource).toMatch(/const\s+RegisterPage\s*=\s*lazyWithRetry\(/);
     expect(routerSource).toMatch(/const\s+AppLayout\s*=\s*lazyWithRetry\(/);
     expect(routerSource).toContain('WorkspaceShellSkeleton');
     expect(routerSource).toContain('AuthPageSkeleton');

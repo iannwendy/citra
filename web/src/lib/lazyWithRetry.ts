@@ -19,6 +19,33 @@ const CHUNK_ERROR_PATTERNS: RegExp[] = [
 ];
 
 /**
+ * Error thrown when a lazy route chunk cannot be fetched because the browser
+ * is offline (`navigator.onLine === false`). Kept recoverable so RouteErrorBoundary
+ * renders a friendly offline retry state instead of triggering Chrome's offline dinosaur.
+ */
+export class OfflineChunkLoadError extends Error {
+  constructor(cause?: unknown) {
+    const detail = cause instanceof Error ? cause.message : '';
+    super(
+      detail
+        ? `Offline: unable to load page module (${detail})`
+        : 'Offline: unable to load page module while disconnected.',
+    );
+    this.name = 'OfflineChunkLoadError';
+  }
+}
+
+export function isBrowserOffline(): boolean {
+  return typeof navigator !== 'undefined' && navigator.onLine === false;
+}
+
+export function isOfflineChunkError(error: unknown): boolean {
+  if (error instanceof OfflineChunkLoadError) return true;
+  if (error instanceof Error && error.name === 'OfflineChunkLoadError') return true;
+  return isBrowserOffline() && isChunkLoadError(error);
+}
+
+/**
  * Returns true if the error looks like a Vite/Rollup dynamic import or chunk fetch failure
  * (e.g. when a new deployment replaces hashed asset files while a user has an older tab open).
  */
@@ -54,6 +81,8 @@ export function clearChunkReloadState(): void {
  */
 export function attemptChunkReload(now: number = Date.now()): boolean {
   if (typeof window === 'undefined') return false;
+  // [EDGE-03]: Never trigger a hard reload while offline — keep SPA alive for recovery UI
+  if (isBrowserOffline()) return false;
 
   const currentPath = window.location?.pathname || '/';
   try {
@@ -107,9 +136,14 @@ export function lazyWithRetry<T extends ComponentType<any>>(
       }
     }
 
-    if (isChunkLoadError(lastError) && attemptChunkReload()) {
-      // Keep Suspense fallback mounted while the browser reloads the page
-      return new Promise<never>(() => {});
+    if (isChunkLoadError(lastError)) {
+      if (isBrowserOffline()) {
+        throw new OfflineChunkLoadError(lastError);
+      }
+      if (attemptChunkReload()) {
+        // Keep Suspense fallback mounted while the browser reloads the page
+        return new Promise<never>(() => {});
+      }
     }
 
     throw lastError;
