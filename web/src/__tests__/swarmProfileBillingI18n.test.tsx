@@ -476,6 +476,8 @@ describe('Stage B — Profile, Settings, VNPay Sandbox Checkout & Bilingual I18n
 
       const inlineErr = await screen.findByTestId('profile-fullname-error');
       expect(inlineErr.getAttribute('role')).toBe('alert');
+      // Only a single field-level alert should announce (no duplicate form-level alert)
+      expect(screen.getAllByRole('alert')).toHaveLength(1);
       expect(fullNameInput.getAttribute('aria-invalid')).toBe('true');
       expect(updateSpy).not.toHaveBeenCalled();
       expect(screen.queryByText(/Profile Updated/i)).toBeNull();
@@ -528,13 +530,14 @@ describe('Stage B — Profile, Settings, VNPay Sandbox Checkout & Bilingual I18n
       const removeBtn = screen.getByTestId('avatar-remove-btn');
       expect(removeBtn.textContent).toContain('Xóa ảnh');
 
-      // Enter adjust mode to inspect localized zoom controls
+      // Enter adjust mode to inspect localized zoom controls & dark-mode slider visibility
       fireEvent.click(screen.getByTestId('avatar-adjust-btn'));
       expect(screen.getByRole('button', { name: 'Thu nhỏ' })).toBeDefined();
       expect(screen.getByRole('button', { name: 'Phóng to' })).toBeDefined();
-      expect(
-        screen.getByTestId('avatar-zoom-slider').getAttribute('aria-label'),
-      ).toBe('Mức thu phóng');
+      const zoomSlider = screen.getByTestId('avatar-zoom-slider');
+      expect(zoomSlider.getAttribute('aria-label')).toBe('Mức thu phóng');
+      expect(zoomSlider.className).toContain('dark:accent-slate-100');
+      expect(zoomSlider.className).not.toContain('accent-indigo-600');
 
       // Exit adjust mode and click Remove photo -> invokes api.deleteMyAvatar()
       fireEvent.click(screen.getByRole('button', { name: /Hủy/i }));
@@ -616,6 +619,12 @@ describe('Stage B — Profile, Settings, VNPay Sandbox Checkout & Bilingual I18n
       expect(renewalEl.textContent).toContain('Renews');
       expect(renewalEl.textContent).toContain('Nov 15, 2027');
 
+      // Active Pro tier badge uses semantic primary token (no dark-on-dark bg-indigo-600)
+      const tierBadge = screen.getByTestId('settings-active-tier-badge');
+      expect(tierBadge.className).toContain('bg-primary');
+      expect(tierBadge.className).toContain('text-primary-foreground');
+      expect(tierBadge.className).not.toContain('bg-indigo-600');
+
       // Recent Billing History rows include formatted dates, invoice/order IDs, and emerald Paid badge
       expect(screen.getByTestId('settings-tx-date-58').textContent).toContain('Nov 15, 2026');
       expect(screen.getByTestId('settings-tx-ref-58').textContent).toContain('INV-0058');
@@ -667,11 +676,24 @@ describe('Stage B — Profile, Settings, VNPay Sandbox Checkout & Bilingual I18n
       fireEvent.click(toggleBtn);
       expect(pwInput.type).toBe('password');
 
-      // Top-right X button closes modal cleanly
-      fireEvent.click(screen.getByTestId('delete-account-close-btn'));
-      await waitFor(() =>
-        expect(screen.queryByTestId('delete-account-modal')).toBeNull(),
-      );
+      // Top-right X button transitions .t-modal from is-open -> is-closing before unmount
+      const globalFlags = globalThis as { __CITRA_ENABLE_TEST_MOTION__?: boolean };
+      globalFlags.__CITRA_ENABLE_TEST_MOTION__ = true;
+      try {
+        const panel = screen.getByTestId('delete-account-dialog-panel');
+        expect(panel.className).toContain('is-open');
+        expect(panel.className).not.toContain('is-closing');
+
+        fireEvent.click(screen.getByTestId('delete-account-close-btn'));
+        expect(panel.className).toContain('is-closing');
+        expect(panel.className).not.toContain('is-open');
+
+        await waitFor(() =>
+          expect(screen.queryByTestId('delete-account-modal')).toBeNull(),
+        );
+      } finally {
+        globalFlags.__CITRA_ENABLE_TEST_MOTION__ = false;
+      }
     });
 
     it('[ADMIN-14] shows sole-admin protection note and disables Delete Account danger button for admins', async () => {

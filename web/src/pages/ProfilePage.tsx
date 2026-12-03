@@ -140,9 +140,7 @@ export function ProfilePage() {
     // [PROFILE-02]: Explicit validation for Full Name instead of silently omitting blank values
     const trimmedFullName = fullName.trim();
     if (!trimmedFullName) {
-      const missingNameMsg = t('profile.fullNameRequired');
-      setFullNameError(missingNameMsg);
-      setProfileError(missingNameMsg);
+      setFullNameError(t('profile.fullNameRequired'));
       return;
     }
 

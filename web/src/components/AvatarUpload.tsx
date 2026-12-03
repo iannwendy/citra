@@ -739,7 +739,7 @@ export function AvatarUpload({
               disabled={uploading}
               aria-label={t('profile.zoomLevel')}
               data-testid="avatar-zoom-slider"
-              className="flex-1 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer accent-indigo-600"
+              className="flex-1 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer accent-primary dark:accent-slate-100"
             />
             <button
               type="button"

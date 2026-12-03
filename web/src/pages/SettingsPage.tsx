@@ -526,9 +526,9 @@ export function SettingsPage(): JSX.Element {
           aria-modal="true"
           aria-describedby={deleteDialog.descriptionId}
           data-testid="delete-account-dialog-panel"
-          className={`t-modal is-open w-full max-w-md rounded-2xl border border-red-200 dark:border-red-900/60 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden outline-none transition-transform duration-150 ${
-            deleteModalPresence.phase === 'closing' ? 'scale-95' : 'scale-100'
-          }`}
+          className={`t-modal ${
+            deleteModalPresence.phase === 'closing' ? 'is-closing' : 'is-open'
+          } w-full max-w-md rounded-2xl border border-red-200 dark:border-red-900/60 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden outline-none`}
         >
           <div className="h-1.5 w-full bg-gradient-to-r from-red-600 via-red-500 to-amber-500" />
           <form onSubmit={handleDeleteMyAccount} className="p-6 space-y-4">
@@ -883,7 +883,7 @@ export function SettingsPage(): JSX.Element {
                     planTier === 'ultra'
                       ? 'bg-violet-600 text-white'
                       : planTier === 'pro'
-                        ? 'bg-indigo-600 text-white'
+                        ? 'bg-primary text-primary-foreground'
                         : 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200'
                   }`}
                 >
