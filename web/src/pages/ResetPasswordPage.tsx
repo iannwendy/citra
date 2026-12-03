@@ -27,10 +27,19 @@ import {
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from '@/components/ui/card';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { IconSwap } from '@/components/ui/transitions';
+
+type ResetErrorState =
+  | { kind: 'i18n'; key: string }
+  | { kind: 'api'; err: unknown; fallbackVi: string; fallbackEn: string }
+  | null;
+
+type InvalidTokenState =
+  | { kind: 'missing_token' }
+  | { kind: 'api'; err: unknown }
+  | null;
 
 const getSolvaInputBorderClasses = (invalid: boolean) =>
   invalid
@@ -51,26 +60,49 @@ export function ResetPasswordPage() {
     username?: string | null;
     email?: string | null;
   }>({});
-  const [invalidMessage, setInvalidMessage] = useState('');
+  const [invalidState, setInvalidState] = useState<InvalidTokenState>(
+    token ? null : { kind: 'missing_token' },
+  );
 
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [error, setError] = useState('');
+  const [errorState, setErrorState] = useState<ResetErrorState>(null);
   const [submitting, setSubmitting] = useState(false);
   const [redirectSeconds, setRedirectSeconds] = useState(4);
 
   const verifiedTokenRef = useRef<string | null>(null);
+  const submittingRef = useRef(false);
+
+  const invalidMessage = !invalidState
+    ? ''
+    : invalidState.kind === 'missing_token'
+      ? lang === 'vi'
+        ? 'Thiếu mã xác thực trong liên kết đặt lại mật khẩu. Vui lòng yêu cầu gửi một liên kết mới.'
+        : 'The password reset link is missing or incomplete. Please request a fresh reset link.'
+      : formatUserError(
+          invalidState.err,
+          lang,
+          lang === 'vi'
+            ? 'Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.'
+            : 'This password reset link is invalid or has expired.',
+        );
+
+  const error = !errorState
+    ? ''
+    : errorState.kind === 'i18n'
+      ? t(errorState.key)
+      : formatUserError(
+          errorState.err,
+          lang,
+          lang === 'vi' ? errorState.fallbackVi : errorState.fallbackEn,
+        );
 
   useEffect(() => {
     if (!token) {
       setTokenState('invalid');
-      setInvalidMessage(
-        lang === 'vi'
-          ? 'Thiếu mã xác thực trong liên kết đặt lại mật khẩu. Vui lòng yêu cầu gửi một liên kết mới.'
-          : 'The password reset link is missing or incomplete. Please request a fresh reset link.',
-      );
+      setInvalidState({ kind: 'missing_token' });
       return;
     }
     if (verifiedTokenRef.current === token) return;
@@ -94,30 +126,14 @@ export function ResetPasswordPage() {
           setTokenState('valid');
         } else {
           setTokenState('invalid');
-          setInvalidMessage(
-            formatUserError(
-              res.message || '',
-              lang,
-              lang === 'vi'
-                ? 'Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.'
-                : 'This password reset link is invalid or has expired.',
-            ),
-          );
+          setInvalidState({ kind: 'api', err: res.message || '' });
         }
       })
       .catch((err) => {
         setTokenState('invalid');
-        setInvalidMessage(
-          formatUserError(
-            err,
-            lang,
-            lang === 'vi'
-              ? 'Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.'
-              : 'This password reset link is invalid or has expired.',
-          ),
-        );
+        setInvalidState({ kind: 'api', err });
       });
-  }, [token, lang]);
+  }, [token]);
 
   useEffect(() => {
     if (tokenState !== 'completed') return;
@@ -133,23 +149,27 @@ export function ResetPasswordPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
+    if (submittingRef.current) return;
+    setErrorState(null);
 
     const pwCheck = validatePasswordClient(newPassword, lang);
     if (!pwCheck.valid) {
-      setError(
-        pwCheck.reason === 'too_short'
-          ? t('auth.registerPasswordTooShort')
-          : t('auth.registerPasswordTooLong'),
-      );
+      setErrorState({
+        kind: 'i18n',
+        key:
+          pwCheck.reason === 'too_short'
+            ? 'auth.registerPasswordTooShort'
+            : 'auth.registerPasswordTooLong',
+      });
       return;
     }
 
     if (newPassword !== confirmPassword) {
-      setError(t('auth.registerPasswordMismatch'));
+      setErrorState({ kind: 'i18n', key: 'auth.registerPasswordMismatch' });
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       await api.resetPassword({
@@ -159,16 +179,14 @@ export function ResetPasswordPage() {
       });
       setTokenState('completed');
     } catch (err) {
-      setError(
-        formatUserError(
-          err,
-          lang,
-          lang === 'vi'
-            ? 'Không thể cập nhật mật khẩu. Vui lòng thử lại.'
-            : 'Failed to reset password. Please try again.',
-        ),
-      );
+      setErrorState({
+        kind: 'api',
+        err,
+        fallbackVi: 'Không thể cập nhật mật khẩu. Vui lòng thử lại.',
+        fallbackEn: 'Failed to reset password. Please try again.',
+      });
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -205,7 +223,7 @@ export function ResetPasswordPage() {
             </div>
           </div>
 
-          <CardTitle
+          <h1
             style={{ color: 'var(--solva-ink)' }}
             className={`font-solva-serif font-light text-[26px] sm:text-[30px] pt-0.5 ${
               lang === 'vi'
@@ -219,7 +237,7 @@ export function ResetPasswordPage() {
                 ? t('auth.resetSuccessTitle')
                 : t('auth.resetTitle')
             ).normalize('NFC')}
-          </CardTitle>
+          </h1>
           <CardDescription
             style={{ color: 'var(--solva-muted)' }}
             className="font-solva-sans text-[14px] leading-relaxed"
@@ -366,7 +384,7 @@ export function ResetPasswordPage() {
                     aria-describedby={error ? 'reset-form-error' : undefined}
                     onChange={(e) => {
                       setNewPassword(e.target.value);
-                      if (error) setError('');
+                      if (errorState) setErrorState(null);
                     }}
                     required
                     minLength={8}
@@ -435,7 +453,7 @@ export function ResetPasswordPage() {
                     aria-describedby={error ? 'reset-form-error' : undefined}
                     onChange={(e) => {
                       setConfirmPassword(e.target.value);
-                      if (error) setError('');
+                      if (errorState) setErrorState(null);
                     }}
                     required
                     minLength={8}

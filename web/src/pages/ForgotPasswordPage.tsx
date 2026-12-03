@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { api } from '@/api/client';
@@ -21,11 +21,15 @@ import {
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from '@/components/ui/card';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 
 const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+type ForgotErrorState =
+  | { kind: 'i18n'; key: string }
+  | { kind: 'api'; err: unknown; fallbackVi: string; fallbackEn: string }
+  | null;
 
 const getSolvaInputBorderClasses = (invalid: boolean) =>
   invalid
@@ -38,9 +42,20 @@ export function ForgotPasswordPage() {
 
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [errorState, setErrorState] = useState<ForgotErrorState>(null);
   const [sentToEmail, setSentToEmail] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(0);
+  const submittingRef = useRef(false);
+
+  const error = !errorState
+    ? ''
+    : errorState.kind === 'i18n'
+      ? t(errorState.key)
+      : formatUserError(
+          errorState.err,
+          lang,
+          lang === 'vi' ? errorState.fallbackVi : errorState.fallbackEn,
+        );
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -52,14 +67,16 @@ export function ForgotPasswordPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
+    if (submittingRef.current) return;
+    setErrorState(null);
 
     const normalized = email.trim().toLowerCase();
     if (!normalized || !SIMPLE_EMAIL_RE.test(normalized)) {
-      setError(t('auth.forgotInvalidEmail'));
+      setErrorState({ kind: 'i18n', key: 'auth.forgotInvalidEmail' });
       return;
     }
 
+    submittingRef.current = true;
     setLoading(true);
 
     try {
@@ -67,38 +84,35 @@ export function ForgotPasswordPage() {
       setSentToEmail(normalized);
       setCooldown(30);
     } catch (err) {
-      setError(
-        formatUserError(
-          err,
-          lang,
-          lang === 'vi'
-            ? 'Không thể gửi liên kết đặt lại mật khẩu. Vui lòng thử lại sau.'
-            : 'Failed to send password reset link. Please try again.',
-        ),
-      );
+      setErrorState({
+        kind: 'api',
+        err,
+        fallbackVi: 'Không thể gửi liên kết đặt lại mật khẩu. Vui lòng thử lại sau.',
+        fallbackEn: 'Failed to send password reset link. Please try again.',
+      });
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
 
   const handleResend = async () => {
-    if (!sentToEmail || cooldown > 0 || loading) return;
+    if (!sentToEmail || cooldown > 0 || submittingRef.current) return;
+    submittingRef.current = true;
     setLoading(true);
-    setError('');
+    setErrorState(null);
     try {
       await api.forgotPassword(sentToEmail, lang);
       setCooldown(30);
     } catch (err) {
-      setError(
-        formatUserError(
-          err,
-          lang,
-          lang === 'vi'
-            ? 'Không thể gửi lại liên kết khôi phục. Vui lòng thử lại sau.'
-            : 'Failed to resend reset link. Please try again.',
-        ),
-      );
+      setErrorState({
+        kind: 'api',
+        err,
+        fallbackVi: 'Không thể gửi lại liên kết khôi phục. Vui lòng thử lại sau.',
+        fallbackEn: 'Failed to resend reset link. Please try again.',
+      });
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
@@ -135,7 +149,7 @@ export function ForgotPasswordPage() {
             </div>
           </div>
 
-          <CardTitle
+          <h1
             style={{ color: 'var(--solva-ink)' }}
             className={`font-solva-serif font-light text-[28px] sm:text-[32px] pt-0.5 ${
               lang === 'vi'
@@ -147,7 +161,7 @@ export function ForgotPasswordPage() {
               ? t('auth.resetEmailSentTitle')
               : t('auth.forgotTitle')
             ).normalize('NFC')}
-          </CardTitle>
+          </h1>
           <CardDescription
             style={{ color: 'var(--solva-muted)' }}
             className="font-solva-sans text-[14px] sm:text-[15px] leading-relaxed"
@@ -227,6 +241,25 @@ export function ForgotPasswordPage() {
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
               </div>
+
+              <div className="text-center pt-1">
+                <button
+                  type="button"
+                  data-testid="forgot-change-email-btn"
+                  onClick={() => {
+                    setSentToEmail(null);
+                    setErrorState(null);
+                    setCooldown(0);
+                  }}
+                  style={{ color: 'var(--solva-muted)' }}
+                  className="inline-flex items-center gap-1.5 font-solva-sans text-xs font-medium hover:text-[#1C1A15] dark:hover:text-[#FBFAF6] hover:underline underline-offset-4 transition-colors cursor-pointer"
+                >
+                  <ArrowLeft className="h-3 w-3" />
+                  <span>
+                    {lang === 'vi' ? 'Dùng email khác' : 'Use a different email'}
+                  </span>
+                </button>
+              </div>
             </div>
           ) : (
             <form onSubmit={handleSubmit} noValidate className="space-y-4">
@@ -253,7 +286,7 @@ export function ForgotPasswordPage() {
                     aria-describedby={error ? 'forgot-form-error' : undefined}
                     onChange={(e) => {
                       setEmail(e.target.value);
-                      if (error) setError('');
+                      if (errorState) setErrorState(null);
                     }}
                     required
                     autoComplete="email"

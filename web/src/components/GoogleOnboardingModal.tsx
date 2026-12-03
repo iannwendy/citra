@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -36,8 +36,38 @@ export function GoogleOnboardingModal() {
   const [consentShake, setConsentShake] = useState(false);
   const [saving, setSaving] = useState(false);
   const [sendingEmail, setSendingEmail] = useState(false);
-  const [error, setError] = useState('');
-  const [emailSentMsg, setEmailSentMsg] = useState('');
+  const submittingRef = useRef(false);
+  const [errorState, setErrorState] = useState<
+    | { kind: 'i18n'; key: string }
+    | { kind: 'bilingual'; vi: string; en: string }
+    | { kind: 'pw'; password: string }
+    | { kind: 'api'; err: unknown; fallbackVi: string; fallbackEn: string }
+    | null
+  >(null);
+  const [emailSentTarget, setEmailSentTarget] = useState<string | null>(null);
+
+  const error = !errorState
+    ? ''
+    : errorState.kind === 'i18n'
+      ? t(errorState.key)
+      : errorState.kind === 'bilingual'
+        ? lang === 'vi'
+          ? errorState.vi
+          : errorState.en
+        : errorState.kind === 'pw'
+          ? validatePasswordClient(errorState.password, lang).error ||
+            (lang === 'vi' ? 'Mật khẩu không hợp lệ.' : 'Invalid password.')
+          : formatUserError(
+              errorState.err,
+              lang,
+              lang === 'vi' ? errorState.fallbackVi : errorState.fallbackEn,
+            );
+
+  const emailSentMsg = emailSentTarget
+    ? lang === 'vi'
+      ? `Đã gửi liên kết đặt mật khẩu tới ${emailSentTarget}!`
+      : `Password setup link sent to ${emailSentTarget}!`
+    : '';
 
   const requiresPrivacyConsent = Boolean(user && !user.privacy_consented_at);
 
@@ -76,26 +106,20 @@ export function GoogleOnboardingModal() {
   const handleDismiss = dismiss;
 
   const handleSendEmailLink = async () => {
-    setError('');
-    setEmailSentMsg('');
+    if (sendingEmail) return;
+    setErrorState(null);
+    setEmailSentTarget(null);
     setSendingEmail(true);
     try {
       await api.sendPasswordSetupEmail(lang);
-      setEmailSentMsg(
-        lang === 'vi'
-          ? `Đã gửi liên kết đặt mật khẩu tới ${user.email}!`
-          : `Password setup link sent to ${user.email}!`
-      );
+      setEmailSentTarget(user.email || user.username);
     } catch (err) {
-      setError(
-        formatUserError(
-          err,
-          lang,
-          lang === 'vi'
-            ? 'Không thể gửi email. Vui lòng thử lại.'
-            : 'Could not send email. Please try again.',
-        ),
-      );
+      setErrorState({
+        kind: 'api',
+        err,
+        fallbackVi: 'Không thể gửi email. Vui lòng thử lại.',
+        fallbackEn: 'Could not send email. Please try again.',
+      });
     } finally {
       setSendingEmail(false);
     }
@@ -103,7 +127,8 @@ export function GoogleOnboardingModal() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
+    if (submittingRef.current) return;
+    setErrorState(null);
 
     const trimmedUsername = username.trim();
     if (
@@ -113,40 +138,38 @@ export function GoogleOnboardingModal() {
       /^[._-]|[._-]$/.test(trimmedUsername) ||
       trimmedUsername.includes('..')
     ) {
-      setError(
-        lang === 'vi'
-          ? 'Tên đăng nhập dài 3–50 ký tự, chỉ dùng chữ không dấu, số và . _ - (không đặt ký tự đặc biệt ở đầu/cuối).'
-          : "Use 3–50 letters, numbers, dots, underscores, or hyphens — don't start or end with a symbol.",
-      );
+      setErrorState({
+        kind: 'bilingual',
+        vi: 'Tên đăng nhập dài 3–50 ký tự, chỉ dùng chữ không dấu, số và . _ - (không đặt ký tự đặc biệt ở đầu/cuối).',
+        en: "Use 3–50 letters, numbers, dots, underscores, or hyphens — don't start or end with a symbol.",
+      });
       return;
     }
 
     if (newPassword) {
       const pwCheck = validatePasswordClient(newPassword, lang);
       if (!pwCheck.valid) {
-        setError(
-          pwCheck.error ||
-            (lang === 'vi' ? 'Mật khẩu không hợp lệ.' : 'Invalid password.'),
-        );
+        setErrorState({ kind: 'pw', password: newPassword });
         return;
       }
       if (newPassword !== confirmPassword) {
-        setError(
-          lang === 'vi'
-            ? 'Mật khẩu xác nhận không khớp.'
-            : 'Passwords do not match.'
-        );
+        setErrorState({
+          kind: 'bilingual',
+          vi: 'Mật khẩu xác nhận không khớp.',
+          en: 'Passwords do not match.',
+        });
         return;
       }
     }
 
     if (requiresPrivacyConsent && !privacyConsent) {
-      setError(t('privacyCompliance.consentRequiredError'));
+      setErrorState({ kind: 'i18n', key: 'privacyCompliance.consentRequiredError' });
       setConsentShake(false);
       window.requestAnimationFrame(() => setConsentShake(true));
       return;
     }
 
+    submittingRef.current = true;
     setSaving(true);
     try {
       await api.updateMe({
@@ -164,16 +187,14 @@ export function GoogleOnboardingModal() {
       await refreshUser();
       setOpen(false);
     } catch (err) {
-      setError(
-        formatUserError(
-          err,
-          lang,
-          lang === 'vi'
-            ? 'Không thể lưu thiết lập. Vui lòng thử lại.'
-            : 'Failed to save setup. Please try again.',
-        ),
-      );
+      setErrorState({
+        kind: 'api',
+        err,
+        fallbackVi: 'Không thể lưu thiết lập. Vui lòng thử lại.',
+        fallbackEn: 'Failed to save setup. Please try again.',
+      });
     } finally {
+      submittingRef.current = false;
       setSaving(false);
     }
   };
@@ -354,7 +375,7 @@ export function GoogleOnboardingModal() {
                       onChange={(e) => {
                         setPrivacyConsent(e.target.checked);
                         setConsentShake(false);
-                        if (e.target.checked && error) setError('');
+                        if (e.target.checked && error) setErrorState(null);
                       }}
                       data-testid="onboarding-privacy-consent-checkbox"
                       className="peer sr-only"

@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { useState, useEffect, useRef } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { api } from '@/api/client';
+import { resolveSafeAuthRedirect } from '@/contexts/AuthContext';
 import { validatePasswordClient } from '@/lib/utils';
 import { formatUserError, resolveAcademicLang } from '@/lib/academicTaxonomy';
 import {
@@ -14,6 +15,7 @@ import {
   EyeOff,
   AlertCircle,
   ArrowRight,
+  ArrowLeft,
   UserPlus,
   User,
   Mail,
@@ -33,7 +35,6 @@ import {
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from '@/components/ui/card';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { IconSwap } from '@/components/ui/transitions';
@@ -97,9 +98,17 @@ const getSolvaInputBorderClasses = (invalid: boolean) =>
     ? 'is-error border-red-600 dark:border-red-400 focus-visible:ring-2 focus-visible:ring-red-600/20 dark:focus-visible:ring-red-400/25 focus-visible:border-red-600 dark:focus-visible:border-red-400 placeholder:text-[#78736A] dark:placeholder:text-[#969084]'
     : 'border-[#E7E3D9] dark:border-[#332F26] focus-visible:ring-2 focus-visible:ring-[#1C1A15]/15 dark:focus-visible:ring-[#FBFAF6]/20 focus-visible:border-[#1C1A15] dark:focus-visible:border-[#FBFAF6] placeholder:text-[#78736A] dark:placeholder:text-[#969084]';
 
+type RegisterErrorState =
+  | { kind: 'i18n'; key: string }
+  | { kind: 'pw'; password: string }
+  | { kind: 'api'; err: unknown; fallbackVi: string; fallbackEn: string }
+  | null;
+
 export function RegisterPage() {
   const { t, i18n } = useTranslation();
+  const [searchParams] = useSearchParams();
   const lang = resolveAcademicLang(i18n.language);
+  const safeRedirect = resolveSafeAuthRedirect(searchParams);
 
   const [fullName, setFullName] = useState('');
   const [username, setUsername] = useState('');
@@ -113,14 +122,32 @@ export function RegisterPage() {
   const [privacyConsent, setPrivacyConsent] = useState(false);
   const [consentShake, setConsentShake] = useState(false);
   const [invalidField, setInvalidField] = useState<RegisterInvalidField>(null);
-  const [error, setError] = useState('');
+  const [errorState, setErrorState] = useState<RegisterErrorState>(null);
   const [loading, setLoading] = useState(false);
+  const submittingRef = useRef(false);
 
   // Success state (Check your email)
   const [registeredEmail, setRegisteredEmail] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(0);
   const [resending, setResending] = useState(false);
-  const [resendMessage, setResendMessage] = useState('');
+  const [resendMessageKey, setResendMessageKey] = useState<string | null>(null);
+
+  const error = !errorState
+    ? ''
+    : errorState.kind === 'i18n'
+      ? t(errorState.key)
+      : errorState.kind === 'pw'
+        ? (() => {
+            const check = validatePasswordClient(errorState.password, lang);
+            if (check.reason === 'too_short') return t('auth.registerPasswordTooShort');
+            return check.error || t('auth.registerPasswordTooLong');
+          })()
+        : formatUserError(
+            errorState.err,
+            lang,
+            lang === 'vi' ? errorState.fallbackVi : errorState.fallbackEn,
+          );
+  const resendMessage = resendMessageKey ? t(resendMessageKey) : '';
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -132,7 +159,7 @@ export function RegisterPage() {
 
   const handleFullNameChange = (nextFullName: string) => {
     setFullName(nextFullName);
-    if (error) setError('');
+    if (errorState) setErrorState(null);
     if (invalidField) setInvalidField(null);
     if (!usernameManuallyEdited && !email.trim()) {
       setUsername(deriveUsernameFromEmailOrName(nextFullName));
@@ -141,7 +168,7 @@ export function RegisterPage() {
 
   const handleEmailChange = (nextEmail: string) => {
     setEmail(nextEmail);
-    if (error) setError('');
+    if (errorState) setErrorState(null);
     if (invalidField) setInvalidField(null);
     if (!usernameManuallyEdited) {
       if (!nextEmail.trim()) {
@@ -167,25 +194,26 @@ export function RegisterPage() {
   const handleUsernameChange = (nextUsername: string) => {
     setUsername(nextUsername);
     setUsernameManuallyEdited(nextUsername.trim().length > 0);
-    if (error) setError('');
+    if (errorState) setErrorState(null);
     if (invalidField) setInvalidField(null);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
+    if (submittingRef.current) return;
+    setErrorState(null);
     setInvalidField(null);
 
     if (!fullName.trim()) {
       setInvalidField('full_name');
-      setError(t('auth.registerMissingFullName'));
+      setErrorState({ kind: 'i18n', key: 'auth.registerMissingFullName' });
       return;
     }
 
     const normalizedEmail = email.trim().toLowerCase();
     if (!normalizedEmail || !SIMPLE_EMAIL_RE.test(normalizedEmail)) {
       setInvalidField('email');
-      setError(t('auth.registerInvalidEmail'));
+      setErrorState({ kind: 'i18n', key: 'auth.registerInvalidEmail' });
       return;
     }
 
@@ -196,35 +224,32 @@ export function RegisterPage() {
       trimmedUsername.includes('..')
     ) {
       setInvalidField('username');
-      setError(t('auth.registerInvalidUsername'));
+      setErrorState({ kind: 'i18n', key: 'auth.registerInvalidUsername' });
       return;
     }
 
     const pwCheck = validatePasswordClient(password, lang);
     if (!pwCheck.valid) {
       setInvalidField('password');
-      setError(
-        pwCheck.reason === 'too_short'
-          ? t('auth.registerPasswordTooShort')
-          : pwCheck.error || t('auth.registerPasswordTooLong'),
-      );
+      setErrorState({ kind: 'pw', password });
       return;
     }
 
     if (password !== confirmPassword) {
       setInvalidField('confirm_password');
-      setError(t('auth.registerPasswordMismatch'));
+      setErrorState({ kind: 'i18n', key: 'auth.registerPasswordMismatch' });
       return;
     }
 
     if (!privacyConsent) {
       setInvalidField('privacy_consent');
-      setError(t('privacyCompliance.consentRequiredError'));
+      setErrorState({ kind: 'i18n', key: 'privacyCompliance.consentRequiredError' });
       setConsentShake(false);
       window.requestAnimationFrame(() => setConsentShake(true));
       return;
     }
 
+    submittingRef.current = true;
     setLoading(true);
     try {
       const resp = await api.register({
@@ -248,16 +273,14 @@ export function RegisterPage() {
       } else if (/password|mật khẩu/i.test(rawMsg)) {
         setInvalidField('password');
       }
-      setError(
-        formatUserError(
-          err,
-          lang,
-          lang === 'vi'
-            ? 'Không thể đăng ký tài khoản. Vui lòng thử lại.'
-            : 'Registration failed. Please try again.',
-        ),
-      );
+      setErrorState({
+        kind: 'api',
+        err,
+        fallbackVi: 'Không thể đăng ký tài khoản. Vui lòng thử lại.',
+        fallbackEn: 'Registration failed. Please try again.',
+      });
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
@@ -265,22 +288,19 @@ export function RegisterPage() {
   const handleResend = async () => {
     if (!registeredEmail || cooldown > 0 || resending) return;
     setResending(true);
-    setResendMessage('');
-    setError('');
+    setResendMessageKey(null);
+    setErrorState(null);
     try {
       await api.resendActivation(registeredEmail, lang);
-      setResendMessage(t('auth.activationResentSuccess'));
+      setResendMessageKey('auth.activationResentSuccess');
       setCooldown(60);
     } catch (err) {
-      setError(
-        formatUserError(
-          err,
-          lang,
-          lang === 'vi'
-            ? 'Không thể gửi lại email kích hoạt. Vui lòng thử lại sau.'
-            : 'Failed to resend activation email. Please try again.',
-        ),
-      );
+      setErrorState({
+        kind: 'api',
+        err,
+        fallbackVi: 'Không thể gửi lại email kích hoạt. Vui lòng thử lại sau.',
+        fallbackEn: 'Failed to resend activation email. Please try again.',
+      });
     } finally {
       setResending(false);
     }
@@ -331,7 +351,7 @@ export function RegisterPage() {
                   <span>{t('auth.activateBadge')}</span>
                 </div>
               </div>
-              <CardTitle
+              <h1
                 style={{ color: 'var(--solva-ink)' }}
                 className={`font-solva-serif font-light text-[26px] sm:text-[30px] pt-0.5 ${
                   lang === 'vi'
@@ -340,7 +360,7 @@ export function RegisterPage() {
                 }`}
               >
                 {t('auth.checkEmailTitle').normalize('NFC')}
-              </CardTitle>
+              </h1>
               <CardDescription
                 style={{ color: 'var(--solva-muted)' }}
                 className="font-solva-sans text-[13.5px] leading-relaxed"
@@ -370,8 +390,9 @@ export function RegisterPage() {
                   </div>
                   <div className="min-w-0">
                     <p
+                      data-testid="register-confirm-username"
                       style={{ color: 'var(--solva-muted)' }}
-                      className="text-[11px] font-mono uppercase tracking-wider font-semibold"
+                      className="text-[11px] font-mono tracking-normal font-semibold"
                     >
                       @{username}
                     </p>
@@ -478,6 +499,26 @@ export function RegisterPage() {
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
               </div>
+
+              <div className="text-center pt-1">
+                <button
+                  type="button"
+                  data-testid="register-change-email-btn"
+                  onClick={() => {
+                    setRegisteredEmail(null);
+                    setErrorState(null);
+                    setResendMessageKey(null);
+                    setCooldown(0);
+                  }}
+                  style={{ color: 'var(--solva-muted)' }}
+                  className="inline-flex items-center gap-1.5 font-solva-sans text-xs font-medium hover:text-[#1C1A15] dark:hover:text-[#FBFAF6] hover:underline underline-offset-4 transition-colors cursor-pointer"
+                >
+                  <ArrowLeft className="h-3 w-3" />
+                  <span>
+                    {lang === 'vi' ? 'Dùng email khác' : 'Use a different email'}
+                  </span>
+                </button>
+              </div>
             </CardContent>
           </>
         ) : (
@@ -500,7 +541,7 @@ export function RegisterPage() {
                 </div>
               </div>
 
-              <CardTitle
+              <h1
                 style={{ color: 'var(--solva-ink)' }}
                 className={`font-solva-serif font-light text-[25px] sm:text-[28px] pt-0.5 ${
                   lang === 'vi'
@@ -509,7 +550,7 @@ export function RegisterPage() {
                 }`}
               >
                 {t('auth.registerTitle').normalize('NFC')}
-              </CardTitle>
+              </h1>
               <CardDescription
                 style={{ color: 'var(--solva-muted)' }}
                 className="font-solva-sans text-[13px] leading-snug"
@@ -671,7 +712,7 @@ export function RegisterPage() {
                         value={institution}
                         onChange={(e) => {
                           setInstitution(e.target.value);
-                          if (error) setError('');
+                          if (errorState) setErrorState(null);
                           if (invalidField) setInvalidField(null);
                         }}
                         autoComplete="organization"
@@ -719,7 +760,7 @@ export function RegisterPage() {
                         }
                         onChange={(e) => {
                           setPassword(e.target.value);
-                          if (error) setError('');
+                          if (errorState) setErrorState(null);
                           if (invalidField) setInvalidField(null);
                         }}
                         required
@@ -793,7 +834,7 @@ export function RegisterPage() {
                         }
                         onChange={(e) => {
                           setConfirmPassword(e.target.value);
-                          if (error) setError('');
+                          if (errorState) setErrorState(null);
                           if (invalidField) setInvalidField(null);
                         }}
                         required
@@ -873,7 +914,7 @@ export function RegisterPage() {
                           setPrivacyConsent(e.target.checked);
                           setConsentShake(false);
                           if (e.target.checked) {
-                            if (error) setError('');
+                            if (errorState) setErrorState(null);
                             if (invalidField) setInvalidField(null);
                           }
                         }}
@@ -949,15 +990,33 @@ export function RegisterPage() {
 
               <GoogleAuthButton
                 compact
+                redirectTo={safeRedirect}
                 onError={(msg) => {
                   setInvalidField(null);
-                  setError(msg ? formatUserError(msg, lang) : '');
+                  if (!msg) setErrorState(null);
+                }}
+                onErrorDetail={(rawErr) => {
+                  setInvalidField(null);
+                  if (!rawErr) {
+                    setErrorState(null);
+                    return;
+                  }
+                  if (typeof rawErr === 'object' && 'key' in rawErr) {
+                    setErrorState({ kind: 'i18n', key: String((rawErr as { key: unknown }).key) });
+                  } else {
+                    setErrorState({
+                      kind: 'api',
+                      err: rawErr,
+                      fallbackVi: 'Không thể đăng nhập bằng Google. Vui lòng thử lại.',
+                      fallbackEn: 'Google sign-in failed. Please try again.',
+                    });
+                  }
                 }}
                 disabled={loading}
                 beforeAuth={() => {
                   if (!privacyConsent) {
                     setInvalidField('privacy_consent');
-                    setError(t('privacyCompliance.consentRequiredError'));
+                    setErrorState({ kind: 'i18n', key: 'privacyCompliance.consentRequiredError' });
                     setConsentShake(false);
                     window.requestAnimationFrame(() => setConsentShake(true));
                     return false;

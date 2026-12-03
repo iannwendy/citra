@@ -338,41 +338,41 @@ describe('Task 7 — Core Workspace Continuity', () => {
 
     // Outer sidebar does NOT clutter nav with standalone /settings link or standalone Sign out button
     expect(sidebar.querySelector('nav a[href="/settings"]')).toBeNull();
-    const initialPopover = screen.getByTestId('sidebar-account-popover');
-    expect(initialPopover.className).toContain('citra-account-popover-gpu');
-    expect(initialPopover.getAttribute('data-open')).toBe('false');
-    expect(initialPopover.getAttribute('aria-hidden')).toBe('true');
+    // Closed Account Popover is unmounted from DOM ([SETTINGS-02])
+    expect(screen.queryByTestId('sidebar-account-popover')).toBeNull();
 
-    // Admin Console uses pure 120fps GPU compositor animation (.citra-admin-accordion-gpu, zero blur/grid-row layout thrash)
+    // Admin Console defaults open for admins ([ADMIN-14]) and uses pure 120fps GPU compositor animation
     const adminToggle = screen.getByTestId('sidebar-admin-console-toggle');
     const adminPanel = screen.getByTestId('sidebar-admin-console-panel');
     expect(adminPanel.className).toContain('citra-admin-accordion-gpu');
     expect(adminPanel.className).not.toContain('t-acc-panel');
-    expect(adminToggle.getAttribute('aria-expanded')).toBe('false');
-    expect(adminPanel.getAttribute('data-open')).toBe('false');
-    expect(adminPanel.getAttribute('aria-hidden')).toBe('true');
-
-    const adminUsersLink = sidebar.querySelector('nav a[href="/admin/users"]') as HTMLAnchorElement;
-    expect(adminUsersLink).not.toBeNull();
-    expect(adminUsersLink.getAttribute('tabindex')).toBe('-1');
-
-    // Expand -> smooth 0fr -> 1fr + staggered items + focusable links
-    fireEvent.click(adminToggle);
     expect(adminToggle.getAttribute('aria-expanded')).toBe('true');
     expect(adminPanel.getAttribute('data-open')).toBe('true');
     expect(adminPanel.getAttribute('aria-hidden')).toBe('false');
+
+    const adminUsersLink = sidebar.querySelector('nav a[href="/admin/users"]') as HTMLAnchorElement;
+    expect(adminUsersLink).not.toBeNull();
     expect(adminUsersLink.getAttribute('tabindex')).toBeNull();
 
-    // Collapse again -> stays mounted in DOM with data-open="false" for smooth exit animation
+    // Collapse -> stays mounted in DOM with data-open="false" and removes links from tab order
     fireEvent.click(adminToggle);
     expect(adminToggle.getAttribute('aria-expanded')).toBe('false');
     expect(adminPanel.getAttribute('data-open')).toBe('false');
+    expect(adminPanel.getAttribute('aria-hidden')).toBe('true');
+    expect(adminUsersLink.getAttribute('tabindex')).toBe('-1');
     expect(screen.getByTestId('sidebar-admin-console-panel')).toBeDefined();
 
-    // Clicking bottom Account Pill opens ChatGPT-style Account Popover smoothly at 120fps, and clicking again animates closed
+    // Re-expand -> focusable links restored
+    fireEvent.click(adminToggle);
+    expect(adminToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(adminPanel.getAttribute('data-open')).toBe('true');
+    expect(adminUsersLink.getAttribute('tabindex')).toBeNull();
+
+    // Clicking bottom Account Pill mounts Account Popover cleanly, and clicking again unmounts it
     const accountTrigger = screen.getByTestId('sidebar-account-trigger');
     fireEvent.click(accountTrigger);
     const popover = screen.getByTestId('sidebar-account-popover');
+    expect(popover.className).toContain('citra-account-popover-gpu');
     expect(popover.getAttribute('data-open')).toBe('true');
     expect(popover.getAttribute('aria-hidden')).toBe('false');
     expect(popover.querySelector('a[href="/profile"]')).not.toBeNull();
@@ -381,8 +381,7 @@ describe('Task 7 — Core Workspace Continuity', () => {
     expect(screen.getByTestId('account-popover-signout')).toBeDefined();
 
     fireEvent.click(accountTrigger);
-    expect(popover.getAttribute('data-open')).toBe('false');
-    expect(popover.getAttribute('aria-hidden')).toBe('true');
+    expect(screen.queryByTestId('sidebar-account-popover')).toBeNull();
   });
 
   it('AppLayout mobile drawer places Close (X) button inline inside the sidebar brand header row (never floating misaligned) and closes Account Popover when drawer closes', () => {
@@ -433,7 +432,7 @@ describe('Task 7 — Core Workspace Continuity', () => {
 
     fireEvent.click(closeBtn);
     expect(sidebar.className).toContain('-translate-x-full');
-    expect(popover.getAttribute('data-open')).toBe('false');
+    expect(screen.queryByTestId('sidebar-account-popover')).toBeNull();
   });
 
   it('AppLayout hides NotificationCenterButton across desktop sidebar (expanded & collapsed rail) and mobile header', () => {

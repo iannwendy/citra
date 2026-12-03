@@ -49,7 +49,7 @@ describe('Batch Check entry points', () => {
     await waitFor(() => expect(screen.getByTestId('batch-check-link')).toBeDefined());
   });
 
-  it('sidebar visibility matches the page buttons (Pro shows, Basic hides)', async () => {
+  it('sidebar displays Batch Check for Pro and PRO-badged Upgrade Preview entry for Basic ([BATCH-01])', async () => {
     const { unmount } = renderWithProviders(
       <AppLayout>
         <div />
@@ -57,6 +57,7 @@ describe('Batch Check entry points', () => {
       { user: makeUser('user', 'pro') },
     );
     expect(screen.getAllByRole('link', { name: /batch check/i }).length).toBeGreaterThan(0);
+    expect(screen.queryByTestId('sidebar-batch-pro-badge')).toBeNull();
     unmount();
     renderWithProviders(
       <AppLayout>
@@ -64,7 +65,8 @@ describe('Batch Check entry points', () => {
       </AppLayout>,
       { user: makeUser('user', 'basic') },
     );
-    expect(screen.queryByRole('link', { name: /batch check/i })).toBeNull();
+    expect(screen.getAllByRole('link', { name: /batch check/i }).length).toBeGreaterThan(0);
+    expect(screen.getByTestId('sidebar-batch-pro-badge').textContent).toBe('PRO');
   });
 
   it('keeps core workspace sidebar navigation order including Quick Check and Batch Check', () => {

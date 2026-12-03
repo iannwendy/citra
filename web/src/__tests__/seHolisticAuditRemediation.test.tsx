@@ -1062,6 +1062,7 @@ describe('Track 4 Holistic SE Remediation Suite (FE-01..FE-15, QA-10, QA-11)', (
       expect(
         screen.getByTestId('sidebar-account-trigger').getAttribute('aria-haspopup'),
       ).toBe('dialog');
+      fireEvent.click(screen.getByTestId('sidebar-account-trigger'));
       expect(
         screen.getByTestId('sidebar-account-popover').getAttribute('role'),
       ).toBe('dialog');
@@ -1725,7 +1726,7 @@ describe('Track 4 Holistic SE Remediation Suite (FE-01..FE-15, QA-10, QA-11)', (
       expect(document.activeElement).toBe(popoverLink);
 
       fireEvent.keyDown(window, { key: 'Escape' });
-      expect(popover.getAttribute('aria-hidden')).toBe('true');
+      expect(screen.queryByTestId('sidebar-account-popover')).toBeNull();
       expect(document.activeElement).toBe(accountTrigger);
       expect(
         document

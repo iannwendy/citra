@@ -15,14 +15,20 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from '@/components/ui/card';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+
+type ActivateErrorState =
+  | { kind: 'missing_token' }
+  | { kind: 'i18n'; key: string }
+  | { kind: 'api'; err: unknown; fallbackVi: string; fallbackEn: string }
+  | null;
 
 const getSolvaInputBorderClasses = (invalid: boolean) =>
   invalid
@@ -43,24 +49,48 @@ export function ActivateAccountPage() {
     username: string;
     email: string;
   } | null>(null);
-  const [errorMessage, setErrorMessage] = useState('');
+  const [errorState, setErrorState] = useState<ActivateErrorState>(
+    token ? null : { kind: 'missing_token' },
+  );
   const [redirectSeconds, setRedirectSeconds] = useState(5);
 
-  // Resend form state on error
+  // Resend form state on error ([AUTH-07]: label + noValidate + 60s cooldown)
   const [identifier, setIdentifier] = useState('');
+  const [identifierInvalid, setIdentifierInvalid] = useState(false);
   const [resending, setResending] = useState(false);
-  const [resendSuccess, setResendSuccess] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [resendSuccessKey, setResendSuccessKey] = useState<string | null>(null);
 
   const requestedTokenRef = useRef<string | null>(null);
+  const resendingRef = useRef(false);
+
+  const errorMessage = !errorState
+    ? ''
+    : errorState.kind === 'missing_token'
+      ? lang === 'vi'
+        ? 'Thiếu mã kích hoạt trong đường dẫn. Vui lòng nhập email hoặc tên đăng nhập bên dưới để nhận liên kết mới.'
+        : 'The activation link is missing or incomplete. Enter your email or username below to receive a fresh link.'
+      : errorState.kind === 'i18n'
+        ? t(errorState.key)
+        : formatUserError(
+            errorState.err,
+            lang,
+            lang === 'vi' ? errorState.fallbackVi : errorState.fallbackEn,
+          );
+  const resendSuccess = resendSuccessKey ? t(resendSuccessKey) : '';
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setResendCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendCooldown]);
 
   useEffect(() => {
     if (!token) {
       setStatus('error');
-      setErrorMessage(
-        lang === 'vi'
-          ? 'Thiếu mã kích hoạt trong đường dẫn. Vui lòng nhập email hoặc tên đăng nhập bên dưới để nhận liên kết mới.'
-          : 'The activation link is missing or incomplete. Enter your email or username below to receive a fresh link.',
-      );
+      setErrorState({ kind: 'missing_token' });
       return;
     }
     if (requestedTokenRef.current === token) return;
@@ -84,17 +114,14 @@ export function ActivateAccountPage() {
       })
       .catch((err) => {
         setStatus('error');
-        setErrorMessage(
-          formatUserError(
-            err,
-            lang,
-            lang === 'vi'
-              ? 'Liên kết kích hoạt không hợp lệ hoặc đã hết hạn.'
-              : 'This activation link is invalid or has expired.',
-          ),
-        );
+        setErrorState({
+          kind: 'api',
+          err,
+          fallbackVi: 'Liên kết kích hoạt không hợp lệ hoặc đã hết hạn.',
+          fallbackEn: 'This activation link is invalid or has expired.',
+        });
       });
-  }, [token, lang]);
+  }, [token]);
 
   useEffect(() => {
     if (status !== 'success') return;
@@ -110,24 +137,32 @@ export function ActivateAccountPage() {
 
   const handleResend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!identifier.trim() || resending) return;
+    if (resendingRef.current || resendCooldown > 0) return;
+    setResendSuccessKey(null);
+    setIdentifierInvalid(false);
+
+    if (!identifier.trim()) {
+      setIdentifierInvalid(true);
+      setErrorState({ kind: 'i18n', key: 'auth.loginMissingIdentifier' });
+      return;
+    }
+
+    resendingRef.current = true;
     setResending(true);
-    setResendSuccess('');
     try {
       await api.resendActivation(identifier.trim(), lang);
-      setResendSuccess(t('auth.activationResentSuccess'));
-      setErrorMessage('');
+      setResendSuccessKey('auth.activationResentSuccess');
+      setErrorState(null);
+      setResendCooldown(60);
     } catch (err) {
-      setErrorMessage(
-        formatUserError(
-          err,
-          lang,
-          lang === 'vi'
-            ? 'Không thể gửi lại email kích hoạt. Vui lòng thử lại sau.'
-            : 'Failed to send a new activation link. Please try again.',
-        ),
-      );
+      setErrorState({
+        kind: 'api',
+        err,
+        fallbackVi: 'Không thể gửi lại email kích hoạt. Vui lòng thử lại sau.',
+        fallbackEn: 'Failed to send a new activation link. Please try again.',
+      });
     } finally {
+      resendingRef.current = false;
       setResending(false);
     }
   };
@@ -164,7 +199,7 @@ export function ActivateAccountPage() {
             </div>
           </div>
 
-          <CardTitle
+          <h1
             style={{ color: 'var(--solva-ink)' }}
             className={`font-solva-serif font-light text-[26px] sm:text-[30px] pt-0.5 ${
               lang === 'vi'
@@ -178,7 +213,7 @@ export function ActivateAccountPage() {
                 ? t('auth.activateSuccessTitle')
                 : t('auth.activateFailedTitle')
             ).normalize('NFC')}
-          </CardTitle>
+          </h1>
           <CardDescription
             style={{ color: 'var(--solva-muted)' }}
             className="font-solva-sans text-[14px] leading-relaxed"
@@ -252,6 +287,7 @@ export function ActivateAccountPage() {
             <>
               {errorMessage && (
                 <Alert
+                  id="activate-form-error"
                   variant="destructive"
                   className="px-3.5 py-2.5 rounded-[12px] flex items-start gap-2.5 [&>svg]:static [&>svg]:mt-0.5 [&>svg]:shrink-0 [&>svg~*]:pl-0 [&>svg+div]:translate-y-0"
                 >
@@ -273,18 +309,20 @@ export function ActivateAccountPage() {
 
               <form
                 onSubmit={handleResend}
+                noValidate
                 style={{
                   backgroundColor: 'var(--solva-surface)',
                   borderColor: 'var(--solva-border)',
                 }}
                 className="rounded-[12px] border p-4 space-y-3"
               >
-                <p
-                  style={{ color: 'var(--solva-muted)' }}
-                  className="text-xs font-solva-sans font-medium"
+                <Label
+                  htmlFor="activate-resend-identifier"
+                  style={{ color: 'var(--solva-ink)' }}
+                  className="block text-xs font-solva-sans font-medium"
                 >
                   {t('auth.enterEmailOrUsernameToResend')}
-                </p>
+                </Label>
                 <div className="relative">
                   <div
                     style={{ color: 'var(--solva-muted)' }}
@@ -293,9 +331,15 @@ export function ActivateAccountPage() {
                     <Mail className="h-4 w-4" />
                   </div>
                   <Input
+                    id="activate-resend-identifier"
                     type="text"
                     value={identifier}
-                    onChange={(e) => setIdentifier(e.target.value)}
+                    aria-invalid={identifierInvalid}
+                    aria-describedby={identifierInvalid ? 'activate-form-error' : undefined}
+                    onChange={(e) => {
+                      setIdentifier(e.target.value);
+                      if (identifierInvalid) setIdentifierInvalid(false);
+                    }}
                     required
                     placeholder={
                       lang === 'vi'
@@ -306,12 +350,12 @@ export function ActivateAccountPage() {
                       backgroundColor: 'var(--solva-card-elevated)',
                       color: 'var(--solva-ink)',
                     }}
-                    className={`t-input ${getSolvaInputBorderClasses(false)} h-11 pl-10 rounded-[11px] font-solva-sans text-[14px]`}
+                    className={`t-input ${getSolvaInputBorderClasses(identifierInvalid)} h-11 pl-10 rounded-[11px] font-solva-sans text-[14px]`}
                   />
                 </div>
                 <button
                   type="submit"
-                  disabled={resending}
+                  disabled={resending || resendCooldown > 0}
                   style={{
                     backgroundColor: 'var(--solva-btn-bg)',
                     color: 'var(--solva-btn-fg)',
@@ -324,7 +368,9 @@ export function ActivateAccountPage() {
                   <span>
                     {resending
                       ? t('auth.resendingActivation')
-                      : t('auth.sendNewActivationLink')}
+                      : resendCooldown > 0
+                        ? t('auth.resendInSeconds', { seconds: resendCooldown })
+                        : t('auth.sendNewActivationLink')}
                   </span>
                 </button>
               </form>

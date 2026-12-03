@@ -1,7 +1,7 @@
 import { useState, useEffect, useContext, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { AuthContext } from '@/contexts/AuthContext';
+import { AuthContext, reportDemoMode } from '@/contexts/AuthContext';
 import { api, type GoogleLoginPayload } from '@/api/client';
 import { formatUserError, resolveAcademicLang } from '@/lib/academicTaxonomy';
 
@@ -98,18 +98,24 @@ function GoogleLogoIcon() {
 
 interface GoogleAuthButtonProps {
   onError: (msg: string) => void;
+  onErrorDetail?: (rawErr: unknown) => void;
   disabled?: boolean;
   compact?: boolean;
   beforeAuth?: () => boolean;
   googlePayloadExtras?: Partial<GoogleLoginPayload>;
+  redirectTo?: string | null;
+  rememberMe?: boolean;
 }
 
 export function GoogleAuthButton({
   onError,
+  onErrorDetail,
   disabled = false,
   compact = false,
   beforeAuth,
   googlePayloadExtras,
+  redirectTo,
+  rememberMe = true,
 }: GoogleAuthButtonProps) {
   const { t, i18n } = useTranslation();
   const lang = resolveAcademicLang(i18n.resolvedLanguage || i18n.language);
@@ -120,6 +126,11 @@ export function GoogleAuthButton({
   const [clientId, setClientId] = useState<string>(envClientId);
   const [googleLoading, setGoogleLoading] = useState(false);
   const verifyingBackendRef = useRef(false);
+
+  const emitError = (msg: string, rawErr?: unknown) => {
+    onError(msg);
+    onErrorDetail?.(msg ? (rawErr ?? msg) : null);
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -132,6 +143,9 @@ export function GoogleAuthButton({
       .getGoogleConfig()
       .then((cfg) => {
         if (!mounted) return;
+        if (typeof cfg?.demo_mode === 'boolean') {
+          reportDemoMode(cfg.demo_mode);
+        }
         if (cfg?.enabled && cfg.client_id) {
           setClientId(cfg.client_id);
           void loadGoogleIdentityScript().catch(() => {});
@@ -149,7 +163,7 @@ export function GoogleAuthButton({
   const openGooglePopup = (activeClientId: string) => {
     const oauth2 = window.google?.accounts?.oauth2;
     if (!oauth2) {
-      onError(t('auth.googleLoginError'));
+      emitError(t('auth.googleLoginError'), { key: 'auth.googleLoginError' });
       setGoogleLoading(false);
       return;
     }
@@ -162,12 +176,13 @@ export function GoogleAuthButton({
         if (response.error || !response.access_token) {
           setGoogleLoading(false);
           if (response.error && response.error !== 'popup_closed_by_user') {
-            onError(
+            emitError(
               formatUserError(
                 response.error_description,
                 lang,
                 t('auth.googleLoginError'),
               ),
+              response.error_description || { key: 'auth.googleLoginError' },
             );
           }
           return;
@@ -180,13 +195,17 @@ export function GoogleAuthButton({
             ...googlePayloadExtras,
           };
           if (loginWithGoogle) {
-            await loginWithGoogle(payload);
+            if (rememberMe === false) {
+              await loginWithGoogle(payload, { rememberMe: false });
+            } else {
+              await loginWithGoogle(payload);
+            }
           } else {
             await api.googleLogin(payload);
           }
-          navigate('/dashboard');
+          navigate(redirectTo || '/dashboard');
         } catch (err) {
-          onError(formatUserError(err, lang, t('auth.googleLoginError')));
+          emitError(formatUserError(err, lang, t('auth.googleLoginError')), err);
         } finally {
           verifyingBackendRef.current = false;
           setGoogleLoading(false);
@@ -195,7 +214,10 @@ export function GoogleAuthButton({
       error_callback: (err) => {
         setGoogleLoading(false);
         if (err?.type && err.type !== 'popup_closed') {
-          onError(formatUserError(err.message, lang, t('auth.googleLoginError')));
+          emitError(
+            formatUserError(err.message, lang, t('auth.googleLoginError')),
+            err.message || { key: 'auth.googleLoginError' },
+          );
         }
       },
     });
@@ -204,10 +226,11 @@ export function GoogleAuthButton({
   };
 
   const handleGoogleClick = async () => {
+    if (googleLoading || verifyingBackendRef.current) return;
     if (beforeAuth && !beforeAuth()) {
       return;
     }
-    onError('');
+    emitError('');
     setGoogleLoading(true);
 
     try {
@@ -221,6 +244,9 @@ export function GoogleAuthButton({
       if (!activeClientId) {
         try {
           const cfg = await api.getGoogleConfig();
+          if (typeof cfg?.demo_mode === 'boolean') {
+            reportDemoMode(cfg.demo_mode);
+          }
           if (cfg?.enabled && cfg.client_id) {
             activeClientId = cfg.client_id;
             setClientId(cfg.client_id);
@@ -231,7 +257,7 @@ export function GoogleAuthButton({
       }
 
       if (!activeClientId) {
-        onError(
+        emitError(
           formatUserError(
             t('auth.googleNotConfigured'),
             lang,
@@ -239,6 +265,7 @@ export function GoogleAuthButton({
               ? 'Đăng nhập bằng Google hiện tạm ngưng. Vui lòng đăng nhập bằng email hoặc tên đăng nhập.'
               : 'Google sign-in is currently unavailable. Please sign in with your email or username.',
           ),
+          'GOOGLE_NOT_CONFIGURED',
         );
         setGoogleLoading(false);
         return;
@@ -250,13 +277,14 @@ export function GoogleAuthButton({
       setGoogleLoading(false);
       const rawMsg = err instanceof Error ? err.message : '';
       if (/google identity services sdk/i.test(rawMsg)) {
-        onError(
+        emitError(
           lang === 'vi'
             ? 'Không thể tải cửa sổ đăng nhập Google. Vui lòng kiểm tra kết nối mạng và thử lại.'
             : 'Could not load Google Sign-In. Please check your connection and try again.',
+          err,
         );
       } else {
-        onError(formatUserError(err, lang, t('auth.googleLoginError')));
+        emitError(formatUserError(err, lang, t('auth.googleLoginError')), err);
       }
     }
   };

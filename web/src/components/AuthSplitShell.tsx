@@ -2,6 +2,7 @@ import { Fragment, useState, useEffect, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ThemeToggle } from '@/contexts/ThemeContext';
+import { useDemoMode } from '@/contexts/AuthContext';
 import { APP_VERSION } from '@/version';
 import {
   SCHOLARLY_APIS_LABEL,
@@ -187,6 +188,7 @@ export function AuthSplitShell({
 }: AuthSplitShellProps) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language?.startsWith('vi') ? 'vi' : 'en';
+  const isDemoMode = useDemoMode();
 
   const [activeTraceIdx, setActiveTraceIdx] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
@@ -778,14 +780,24 @@ export function AuthSplitShell({
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[520px] h-[520px] bg-gradient-to-tr from-[#E7E3D9]/45 via-emerald-500/5 to-transparent dark:from-[#29261F]/35 dark:via-emerald-500/5 blur-3xl rounded-full" />
         </div>
 
-        {/* Main Centered Container (FIRST in DOM order so #password toggle is first SVG button) */}
-        <div
+        {/* Skip-to-content link (WCAG 2.1 Level A [AUTH-05]; kept inside Right Panel so Left Panel remains firstElementChild and #password eye toggle remains first SVG button) */}
+        <a
+          href="#auth-main"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[60] focus:px-4 focus:py-2 focus:rounded-lg focus:bg-[#1C1A15] focus:text-[#FBFAF6] dark:focus:bg-[#FBFAF6] dark:focus:text-[#1C1A15] focus:font-medium focus:shadow-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
+        >
+          {t('nav.skipToContent')}
+        </a>
+
+        {/* Main Centered Container (FIRST in DOM order so #password toggle is first SVG button; semantic <main> landmark [AUTH-05]) */}
+        <main
+          id="auth-main"
+          tabIndex={-1}
           className={`relative z-10 order-2 my-auto w-full ${maxWidthClass} mx-auto ${
             compactRightPanel ? 'py-1.5 sm:py-2' : 'py-3 sm:py-4'
-          } animate-hero-reveal`}
+          } animate-hero-reveal focus:outline-none`}
         >
           {children}
-        </div>
+        </main>
 
         {/* Top Utility Navigation Bar (Visually at top via order-1, placed AFTER form in DOM) */}
         <div
@@ -879,14 +891,44 @@ export function AuthSplitShell({
             </span>
           </span>
           <span>
-            {lang === 'vi'
-              ? 'Bảo mật dữ liệu · Riêng tư'
-              : 'Private & Secure'}
+            {isDemoMode
+              ? lang === 'vi'
+                ? 'Môi trường Demo Công khai'
+                : 'Public Demo Environment'
+              : lang === 'vi'
+                ? 'Bảo mật dữ liệu · Riêng tư'
+                : 'Private & Secure'}
           </span>
         </div>
       </div>
     </div>
   );
+}
+
+/** Matches backend `_COMMON_WEAK_PASSWORDS` in `api/routes/auth.py` ([AUTH-06]). */
+export const COMMON_WEAK_PASSWORDS = new Set([
+  'password',
+  'password1',
+  'password123',
+  '12345678',
+  '123456789',
+  '1234567890',
+  'qwerty123',
+  'qwertyuiop',
+  'admin1234',
+  'welcome1',
+  'welcome123',
+  'letmein1',
+  'iloveyou',
+  'abc12345',
+  'citra123',
+  'citra2026',
+  'student123',
+]);
+
+export function isCommonWeakPassword(password: string): boolean {
+  const normalized = password.trim().toLowerCase();
+  return normalized.length > 0 && COMMON_WEAK_PASSWORDS.has(normalized);
 }
 
 export function PasswordStrengthIndicator({
@@ -896,7 +938,8 @@ export function PasswordStrengthIndicator({
   password: string;
   confirmPassword: string;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language?.startsWith('vi') ? 'vi' : 'en';
 
   const hasMinLen = password.length >= 8;
   const hasLower = /[a-z]/.test(password);
@@ -904,6 +947,7 @@ export function PasswordStrengthIndicator({
   const hasDigit = /\d/.test(password);
   const hasSymbol = /[^a-zA-Z0-9]/.test(password);
   const hasAlphaNum = (hasLower || hasUpper) && hasDigit;
+  const isCommonWeak = isCommonWeakPassword(password);
   const diversityCount = [hasLower, hasUpper, hasDigit, hasSymbol].filter(Boolean).length;
   const matches =
     password.length > 0 &&
@@ -911,13 +955,18 @@ export function PasswordStrengthIndicator({
     password === confirmPassword;
 
   // Score purely on password length + character diversity (decoupled from confirmPassword)
+  // Common weak passwords are always capped to Weak (score 1) to match backend rejection ([AUTH-06]).
   let score = 0;
   if (password.length > 0) {
-    if (hasMinLen) score += 1;
-    if (hasMinLen && diversityCount >= 2) score += 1;
-    if (password.length >= 8 && diversityCount >= 3) score += 1;
-    if (password.length >= 10 && diversityCount >= 4) score += 1;
-    if (score === 3 && password.length >= 14 && diversityCount >= 3) score = 4;
+    if (isCommonWeak) {
+      score = 1;
+    } else {
+      if (hasMinLen) score += 1;
+      if (hasMinLen && diversityCount >= 2) score += 1;
+      if (password.length >= 8 && diversityCount >= 3) score += 1;
+      if (password.length >= 10 && diversityCount >= 4) score += 1;
+      if (score === 3 && password.length >= 14 && diversityCount >= 3) score = 4;
+    }
   }
 
   const strengthLabels = [
@@ -948,6 +997,7 @@ export function PasswordStrengthIndicator({
 
   return (
     <div
+      data-testid="password-strength-indicator"
       style={{
         backgroundColor: 'var(--solva-surface)',
         borderColor: 'var(--solva-border)',
@@ -959,8 +1009,11 @@ export function PasswordStrengthIndicator({
           {t('auth.passwordStrength')}
         </span>
         <span
-          style={{ color: 'var(--solva-ink)' }}
-          className="font-mono font-semibold"
+          data-testid="password-strength-label"
+          style={{ color: isCommonWeak ? undefined : 'var(--solva-ink)' }}
+          className={`font-mono font-semibold ${
+            isCommonWeak ? 'text-red-600 dark:text-red-400' : ''
+          }`}
         >
           {strengthLabels[score]}
         </span>
@@ -977,6 +1030,19 @@ export function PasswordStrengthIndicator({
           />
         ))}
       </div>
+      {isCommonWeak && (
+        <p
+          data-testid="password-common-warning"
+          className="text-[11px] font-medium text-red-600 dark:text-red-400 flex items-center gap-1.5"
+        >
+          <AlertTriangle className="h-3 w-3 shrink-0" />
+          <span>
+            {lang === 'vi'
+              ? 'Mật khẩu quá phổ biến — hãy chọn mật khẩu khó đoán hơn.'
+              : 'Common password — please choose a stronger password.'}
+          </span>
+        </p>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-1 pt-0.5">
         {rules.map((r) => (
           <div

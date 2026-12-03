@@ -33,7 +33,7 @@ import {
 } from 'lucide-react';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth, useDemoMode } from '@/contexts/AuthContext';
 import { useVerificationProgress } from '@/contexts/VerificationProgressContext';
 import { getQuotaView } from '@/lib/quotaDisplay';
 import { useRole, type UserCapability, type UserRole } from '@/hooks/useRole';
@@ -56,8 +56,8 @@ interface NavItem {
   icon: React.ComponentType<{ className?: string }>;
   /** If set, item is only visible when user has this capability. */
   capability?: UserCapability;
-  /** If set, item is only visible when the plan allows batch upload. */
-  requiresBatch?: boolean;
+  /** If set, displays a PRO badge when user lacks batch upload entitlement ([BATCH-01]). */
+  showProBadgeWhenLocked?: boolean;
 }
 
 interface NavGroup {
@@ -74,7 +74,7 @@ const SIDEBAR_GROUPS: NavGroup[] = [
       { path: '/dashboard', labelKey: 'nav.dashboard', icon: FileSearch, capability: 'upload_essay' },
       { path: '/upload', labelKey: 'nav.newCheck', icon: Upload, capability: 'upload_essay' },
       { path: '/sandbox', labelKey: 'nav.liveSandbox', icon: Sparkles, capability: 'upload_essay' },
-      { path: '/batch-upload', labelKey: 'nav.batchCheck', icon: Layers, requiresBatch: true },
+      { path: '/batch-upload', labelKey: 'nav.batchCheck', icon: Layers, capability: 'upload_essay', showProBadgeWhenLocked: true },
       { path: '/history', labelKey: 'nav.history', icon: History, capability: 'view_own_history' },
     ],
   },
@@ -110,6 +110,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     batchStats,
   } = useVerificationProgress();
   const { has, role, planTier, isBasic, quota, canBatchUpload, isAdmin } = useRole();
+  const isDemoMode = useDemoMode();
   const { theme, setTheme } = useTheme();
   const toast = useToast();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -123,23 +124,37 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       return false;
     }
   });
-  const [adminConsoleOpen, setAdminConsoleOpen] = useState<boolean>(() =>
-    location.pathname.startsWith('/admin'),
+  const [adminConsoleOpen, setAdminConsoleOpen] = useState<boolean>(
+    () => role === 'admin' || location.pathname.startsWith('/admin'),
   );
+  const adminRoleAutoOpenedRef = useRef<boolean>(role === 'admin');
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
   const accountTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const mainWrapperRef = useRef<HTMLDivElement | null>(null);
   const [railTooltip, setRailTooltip] = useState<{ label: string; top: number } | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [dismissedActiveKey, setDismissedActiveKey] = useState<string | null>(null);
 
   const isDesktopCollapsed = sidebarCollapsed && !mobileOpen;
+  const isMacPlatform =
+    typeof navigator !== 'undefined' &&
+    /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent || '');
+  const modKeyLabel = isMacPlatform ? '⌘' : 'Ctrl+';
 
   const closeMobileDrawer = useCallback(() => {
     setMobileOpen(false);
     setAccountMenuOpen(false);
   }, []);
+
+  // Ensure admin console defaults open when admin role hydrates ([ADMIN-14])
+  useEffect(() => {
+    if (role === 'admin' && !adminRoleAutoOpenedRef.current) {
+      adminRoleAutoOpenedRef.current = true;
+      setAdminConsoleOpen(true);
+    }
+  }, [role]);
 
   // Auto-expand Admin Console when visiting any /admin/* route, and close Account Popover on navigation
   useEffect(() => {
@@ -149,9 +164,20 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     setAccountMenuOpen(false);
   }, [location.pathname]);
 
-  // Reset mobile drawer state if viewport crosses into lg (>= 1024px) or user presses Escape
+  // Mobile drawer background scroll-lock + inert background ([RESP-05]) & Escape/lg breakpoint close
   useEffect(() => {
-    if (!mobileOpen) return;
+    const mainEl = mainWrapperRef.current;
+    if (!mobileOpen) {
+      if (mainEl) {
+        mainEl.removeAttribute('inert');
+      }
+      return;
+    }
+    const prevBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    if (mainEl) {
+      mainEl.setAttribute('inert', '');
+    }
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') {
         closeMobileDrawer();
@@ -169,6 +195,10 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     window.addEventListener('keydown', onKeyDown);
     mql?.addEventListener?.('change', onBreakpointChange);
     return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      if (mainEl) {
+        mainEl.removeAttribute('inert');
+      }
       window.removeEventListener('keydown', onKeyDown);
       mql?.removeEventListener?.('change', onBreakpointChange);
     };
@@ -266,16 +296,24 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     );
   };
 
-  // Keyboard shortcuts: Ctrl+/ (help), Ctrl+B (toggle sidebar)
+  // Keyboard shortcuts: `?` (help outside inputs), Ctrl/⌘+/ (help), Ctrl/⌘+B (toggle sidebar) ([DASH-07])
   // Browser native shortcuts (Ctrl+D Bookmark, Ctrl+U View Source) are never hijacked.
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey)) return;
       const target = e.target as HTMLElement | null;
       const isEditable =
         target instanceof HTMLInputElement ||
         target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
         target?.isContentEditable;
+
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key === '?' && !isEditable) {
+        e.preventDefault();
+        setHelpOpen(true);
+        return;
+      }
+
+      if (!(e.ctrlKey || e.metaKey)) return;
 
       if (e.key === '/') {
         e.preventDefault();
@@ -327,9 +365,10 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       <header className="lg:hidden fixed top-0 inset-x-0 z-30 h-14 px-3.5 sm:px-6 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
+            type="button"
             onClick={() => setMobileOpen(true)}
             aria-label={currentLang === 'vi' ? 'Mở menu điều hướng' : 'Open navigation menu'}
-            className="p-2 min-h-10 min-w-10 rounded-xl bg-slate-100/80 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition-colors flex items-center justify-center shrink-0"
+            className="p-2 min-h-[44px] min-w-[44px] h-11 w-11 rounded-xl bg-slate-100/80 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition-colors flex items-center justify-center shrink-0"
           >
             <Menu className="h-5 w-5 text-slate-600 dark:text-slate-300" />
           </button>
@@ -397,6 +436,15 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       <aside
         data-testid="app-sidebar"
         data-collapsed={isDesktopCollapsed ? 'true' : 'false'}
+        role={mobileOpen ? 'dialog' : undefined}
+        aria-modal={mobileOpen ? 'true' : undefined}
+        aria-label={
+          mobileOpen
+            ? currentLang === 'vi'
+              ? 'Menu điều hướng'
+              : 'Navigation menu'
+            : undefined
+        }
         style={{ viewTransitionName: 'citra-app-sidebar' }}
         className={`
           fixed lg:static inset-y-0 left-0 z-50
@@ -415,19 +463,27 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 data-testid="sidebar-collapse-toggle"
                 aria-expanded="false"
                 aria-label={currentLang === 'vi' ? 'Mở rộng thanh bên' : 'Expand sidebar'}
-                title={currentLang === 'vi' ? 'Mở thanh bên (Ctrl+B)' : 'Open sidebar (Ctrl+B)'}
+                title={
+                  currentLang === 'vi'
+                    ? `Mở thanh bên (${modKeyLabel}B)`
+                    : `Open sidebar (${modKeyLabel}B)`
+                }
                 onClick={toggleSidebarCollapse}
                 onMouseEnter={(e) =>
                   showRailTooltip(
                     e.currentTarget,
-                    currentLang === 'vi' ? 'Mở thanh bên · Ctrl+B' : 'Open sidebar · Ctrl+B',
+                    currentLang === 'vi'
+                      ? `Mở thanh bên · ${modKeyLabel}B`
+                      : `Open sidebar · ${modKeyLabel}B`,
                   )
                 }
                 onMouseLeave={hideRailTooltip}
                 onFocus={(e) =>
                   showRailTooltip(
                     e.currentTarget,
-                    currentLang === 'vi' ? 'Mở thanh bên · Ctrl+B' : 'Open sidebar · Ctrl+B',
+                    currentLang === 'vi'
+                      ? `Mở thanh bên · ${modKeyLabel}B`
+                      : `Open sidebar · ${modKeyLabel}B`,
                   )
                 }
                 onBlur={hideRailTooltip}
@@ -474,7 +530,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 data-testid="mobile-sidebar-close-btn"
                 onClick={closeMobileDrawer}
                 aria-label={currentLang === 'vi' ? 'Đóng menu điều hướng' : 'Close navigation menu'}
-                className="lg:hidden inline-flex items-center justify-center h-9 w-9 rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+                className="lg:hidden inline-flex items-center justify-center min-h-[44px] min-w-[44px] h-11 w-11 rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
               >
                 <X className="h-[18px] w-[18px]" />
               </button>
@@ -482,10 +538,24 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               <div className="hidden lg:flex items-center gap-1 shrink-0">
                 <button
                   type="button"
+                  data-testid="sidebar-help-trigger"
+                  aria-label={t('nav.helpShortcuts')}
+                  title={`${t('nav.helpShortcuts')} (? / ${modKeyLabel}/)`}
+                  onClick={() => setHelpOpen(true)}
+                  className="inline-flex items-center justify-center h-8 w-8 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+                >
+                  <HelpCircle className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
                   data-testid="sidebar-collapse-toggle"
                   aria-expanded="true"
                   aria-label={currentLang === 'vi' ? 'Thu gọn thanh bên' : 'Collapse sidebar'}
-                  title={currentLang === 'vi' ? 'Thu gọn thanh bên (Ctrl+B)' : 'Collapse sidebar (Ctrl+B)'}
+                  title={
+                    currentLang === 'vi'
+                      ? `Thu gọn thanh bên (${modKeyLabel}B)`
+                      : `Collapse sidebar (${modKeyLabel}B)`
+                  }
                   onClick={toggleSidebarCollapse}
                   className="inline-flex items-center justify-center h-8 w-8 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
                 >
@@ -506,9 +576,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             {SIDEBAR_GROUPS.map((group, groupIdx) => {
               if (group.roles && !group.roles.includes(role)) return null;
               const visibleItems = group.items.filter(
-                (item) =>
-                  (!item.capability || has(item.capability)) &&
-                  (!item.requiresBatch || canBatchUpload),
+                (item) => !item.capability || has(item.capability),
               );
               if (visibleItems.length === 0) return null;
               return (
@@ -533,6 +601,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                         item.path === '/upload' && isSingleCheckInFlight;
                       const showBatchBadge =
                         item.path === '/batch-upload' && isBatchActive;
+                      const showProLockBadge =
+                        Boolean(item.showProBadgeWhenLocked) && !canBatchUpload && !showBatchBadge;
                       const itemLabel = t(item.labelKey);
 
                       return (
@@ -624,6 +694,14 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                               </span>
                             </span>
                           )}
+                          {showProLockBadge && !isDesktopCollapsed && (
+                            <span
+                              data-testid="sidebar-batch-pro-badge"
+                              className="ml-auto inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700 border border-indigo-200/80 dark:bg-indigo-950/70 dark:text-indigo-300 dark:border-indigo-800/80 shrink-0"
+                            >
+                              PRO
+                            </span>
+                          )}
                         </Link>
                       );
                     })}
@@ -713,7 +791,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                           const active = isActive(item.path);
                           const itemLabel =
                             currentLang === 'vi' && item.path === '/admin/audit'
-                              ? 'Nhật ký duyệt bài'
+                              ? 'Nhật ký duyệt trích dẫn'
                               : t(item.labelKey);
 
                           return (
@@ -887,19 +965,20 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
 
-      {/* ChatGPT-Style Floating Bottom-Left Account Popover Menu (Warm-mounted 120Hz GPU Open & Close) */}
+      {/* ChatGPT-Style Floating Bottom-Left Account Popover Menu (Unmounted when closed [SETTINGS-02], zero overhang [RESP-05]) */}
+      {accountMenuOpen && (
       <div
         ref={accountMenuRef}
         role="dialog"
         aria-label={currentLang === 'vi' ? 'Tùy chọn tài khoản' : 'Account options'}
         data-testid="sidebar-account-popover"
-        data-open={accountMenuOpen ? 'true' : 'false'}
+        data-open="true"
         data-rail={isDesktopCollapsed ? 'true' : 'false'}
-        aria-hidden={!accountMenuOpen}
+        aria-hidden="false"
         className={`citra-account-popover-gpu fixed z-[75] max-h-[calc(100dvh-70px)] overflow-y-auto rounded-2xl border border-slate-200/90 dark:border-slate-700/90 bg-white dark:bg-slate-900 shadow-[0_18px_42px_-10px_rgba(15,23,42,0.22)] dark:shadow-[0_20px_48px_-10px_rgba(0,0,0,0.7)] p-1.5 text-sm ${
           isDesktopCollapsed
-            ? 'bottom-3 left-3 lg:left-[80px] w-64'
-            : 'bottom-[58px] left-2 w-64 max-w-[calc(100vw-16px)]'
+            ? 'bottom-3 left-3 lg:left-[80px] w-60'
+            : 'bottom-[58px] left-2 w-[240px] lg:w-[216px] max-w-[calc(100vw-16px)]'
         }`}
       >
         {/* Identity & Quota Header */}
@@ -923,16 +1002,21 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                   : `${quota.monthly_uploads_used} / ${quota.monthly_uploads_limit}`}
               </span>
             </div>
-            <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+            {!sidebarQuota.uploadsUnlimited && (
               <div
-                className={`h-full rounded-full transition-[width] duration-300 ${
-                  sidebarQuota.exhausted ? 'bg-red-500' : 'bg-indigo-600 dark:bg-indigo-400'
-                }`}
-                style={{
-                  width: `${sidebarQuota.uploadsUnlimited ? 100 : sidebarQuota.percent}%`,
-                }}
-              />
-            </div>
+                data-testid="account-popover-quota-bar"
+                className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden"
+              >
+                <div
+                  className={`h-full rounded-full transition-[width] duration-300 ${
+                    sidebarQuota.exhausted ? 'bg-red-500' : 'bg-indigo-600 dark:bg-indigo-400'
+                  }`}
+                  style={{
+                    width: `${sidebarQuota.percent}%`,
+                  }}
+                />
+              </div>
+            )}
           </div>
         </div>
 
@@ -1074,7 +1158,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             <span className="whitespace-nowrap">{t('nav.helpShortcuts')}</span>
           </span>
           <kbd className="px-1.5 py-0.5 text-[10px] font-mono bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-500 shrink-0">
-            Ctrl+/
+            {modKeyLabel}/
           </kbd>
         </button>
 
@@ -1082,7 +1166,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
         <button
           type="button"
-          tabIndex={accountMenuOpen ? undefined : -1}
           data-testid="account-popover-signout"
           onClick={() => {
             closeMobileDrawer();
@@ -1099,6 +1182,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           <span>{loggingOut ? t('nav.signingOut') : t('nav.signOut')}</span>
         </button>
       </div>
+      )}
 
       {/* Floating ChatGPT-Style Dark Rail Tooltip (Never clipped by overflow-y-auto!) */}
       {isDesktopCollapsed && railTooltip && (
@@ -1112,7 +1196,11 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       )}
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0 h-screen supports-[height:100dvh]:h-dvh overflow-hidden relative">
+      <div
+        ref={mainWrapperRef}
+        aria-hidden={mobileOpen ? 'true' : undefined}
+        className="flex-1 flex flex-col min-w-0 h-screen supports-[height:100dvh]:h-dvh overflow-hidden relative"
+      >
         {/* Subtle Architectural Background Aura */}
         <div className="pointer-events-none absolute inset-0 overflow-hidden z-0">
           <div
@@ -1129,8 +1217,22 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         <main
           id="main-content"
           tabIndex={-1}
-          className="relative flex-1 overflow-y-auto overflow-x-hidden flex flex-col pt-[4.5rem] sm:pt-20 lg:pt-8 focus:outline-none"
+          className="relative flex-1 min-h-[calc(100dvh-4rem)] overflow-y-auto overflow-x-hidden flex flex-col pt-[4.5rem] sm:pt-20 lg:pt-8 focus:outline-none"
         >
+          {isDemoMode && (
+            <div
+              role="status"
+              data-testid="app-public-demo-banner"
+              className="mx-3.5 sm:mx-6 lg:mx-8 xl:mx-10 mb-4 rounded-xl border border-amber-300/80 dark:border-amber-800/80 bg-amber-50/90 dark:bg-amber-950/45 px-3.5 py-2 flex items-center gap-2 text-xs font-medium text-amber-900 dark:text-amber-200"
+            >
+              <AlertCircle className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span>
+                {currentLang === 'vi'
+                  ? 'Môi trường Demo Công khai — Không tải lên luận văn mật'
+                  : 'Public Demo — Do not upload confidential theses'}
+              </span>
+            </div>
+          )}
           <div
             data-testid="app-main-container"
             data-sidebar-collapsed={isDesktopCollapsed ? 'true' : 'false'}

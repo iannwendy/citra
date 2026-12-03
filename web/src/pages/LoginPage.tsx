@@ -1,7 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { useAuth } from '@/contexts/AuthContext';
+import {
+  useAuth,
+  useDemoMode,
+  resolveSafeAuthRedirect,
+} from '@/contexts/AuthContext';
 import { api } from '@/api/client';
 import { formatUserError, resolveAcademicLang } from '@/lib/academicTaxonomy';
 import { AuthSplitShell } from '@/components/AuthSplitShell';
@@ -10,6 +14,7 @@ import {
   Eye,
   EyeOff,
   AlertCircle,
+  AlertTriangle,
   ArrowRight,
   Lock,
   User,
@@ -29,28 +34,21 @@ import {
   CardDescription,
   CardFooter,
   CardHeader,
-  CardTitle,
 } from '@/components/ui/card';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { IconSwap, useErrorShake } from '@/components/ui/transitions';
-import { toSafeInternalPath } from '@/lib/utils';
 
-function resolveSafeRedirect(
-  rawRedirect: string | null,
-  plan: string | null,
-  billing: string | null,
-): string | null {
-  const safePath = toSafeInternalPath(rawRedirect, { blockAuthRoutes: true });
-  if (safePath) {
-    return safePath;
-  }
-  if (plan && (plan === 'pro' || plan === 'ultra' || plan === 'basic')) {
-    if (plan === 'basic') return '/upload';
-    const cycle = billing === 'monthly' ? 'monthly' : 'annual';
-    return `/billing/checkout?plan=${encodeURIComponent(plan)}&billing=${encodeURIComponent(cycle)}`;
-  }
-  return null;
-}
+type LoginErrorState =
+  | { kind: 'i18n'; key: string }
+  | {
+      kind: 'api';
+      err: unknown;
+      fallbackKey?: string;
+      fallbackVi?: string;
+      fallbackEn?: string;
+    }
+  | { kind: 'text'; text: string }
+  | null;
 
 function getRedirectNotice(
   redirectTarget: string | null,
@@ -84,21 +82,26 @@ export function LoginPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { login } = useAuth();
+  const backendDemoMode = useDemoMode();
+  const isDemoMode = backendDemoMode || import.meta.env.VITE_DEMO_MODE === 'true';
+
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [focusedField, setFocusedField] = useState<'username' | 'password' | null>(null);
   const [invalidField, setInvalidField] = useState<
     'username' | 'password' | 'credentials' | null
   >(null);
   const [capsLockOn, setCapsLockOn] = useState(false);
-  const [error, setError] = useState('');
+  const [errorState, setErrorState] = useState<LoginErrorState>(null);
   const [needsActivation, setNeedsActivation] = useState(false);
   const [resending, setResending] = useState(false);
-  const [resentSuccess, setResentSuccess] = useState('');
+  const [resentSuccessKey, setResentSuccessKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [copiedDemo, setCopiedDemo] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const submittingRef = useRef(false);
   const { isShaking, triggerError: triggerShake } = useErrorShake();
 
   useEffect(() => {
@@ -109,21 +112,36 @@ export function LoginPage() {
   const lang = resolveAcademicLang(i18n.language);
   const activatedParam = searchParams.get('activated') === '1';
   const resetParam = searchParams.get('reset') === '1';
-  const safeRedirect = resolveSafeRedirect(
-    searchParams.get('redirect'),
-    searchParams.get('plan'),
-    searchParams.get('billing'),
-  );
+  const sessionExpiredParam = searchParams.get('reason') === 'expired';
+  const safeRedirect = resolveSafeAuthRedirect(searchParams);
   const redirectNotice = getRedirectNotice(safeRedirect, lang);
   const isEmailFormat = username.includes('@');
+
+  // Derive localized error dynamically so live EN<->VI switches re-translate immediately ([AUTH-04])
+  const error = !errorState
+    ? ''
+    : errorState.kind === 'i18n'
+      ? t(errorState.key)
+      : errorState.kind === 'text'
+        ? errorState.text
+        : formatUserError(
+            errorState.err,
+            lang,
+            errorState.fallbackKey
+              ? t(errorState.fallbackKey)
+              : lang === 'vi'
+                ? errorState.fallbackVi
+                : errorState.fallbackEn,
+          );
+  const resentSuccess = resentSuccessKey ? t(resentSuccessKey) : '';
 
   const handleFillDemo = () => {
     setUsername('admin');
     setPassword('admin123');
-    setError('');
+    setErrorState(null);
     setInvalidField(null);
     setNeedsActivation(false);
-    setResentSuccess('');
+    setResentSuccessKey(null);
     setCopiedDemo(true);
     window.setTimeout(() => setCopiedDemo(false), 1800);
   };
@@ -136,72 +154,82 @@ export function LoginPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
+    if (submittingRef.current) return;
+
+    setErrorState(null);
     setInvalidField(null);
     setNeedsActivation(false);
-    setResentSuccess('');
+    setResentSuccessKey(null);
 
     if (!username.trim()) {
       triggerShake();
       setInvalidField('username');
-      setError(t('auth.loginMissingIdentifier'));
+      setErrorState({ kind: 'i18n', key: 'auth.loginMissingIdentifier' });
       return;
     }
 
     if (!password) {
       triggerShake();
       setInvalidField('password');
-      setError(t('auth.loginMissingPassword'));
+      setErrorState({ kind: 'i18n', key: 'auth.loginMissingPassword' });
       return;
     }
 
+    submittingRef.current = true;
     setLoading(true);
 
     try {
-      await login(username.trim(), password);
+      if (rememberMe) {
+        await login(username.trim(), password);
+      } else {
+        await login(username.trim(), password, { rememberMe: false });
+      }
       navigate(safeRedirect ?? '/dashboard');
     } catch (err) {
       triggerShake();
-      setInvalidField('credentials');
       const rawMsg = err instanceof Error ? err.message : '';
       if (rawMsg.includes('ACCOUNT_NOT_ACTIVATED')) {
+        // [AUTH-09] Do not mark inputs red when account simply awaits email activation
+        setInvalidField(null);
         setNeedsActivation(true);
-        setError(t('auth.accountNotActivatedDesc'));
+        setErrorState({ kind: 'i18n', key: 'auth.accountNotActivatedDesc' });
       } else if (rawMsg.includes('ACCOUNT_DEACTIVATED')) {
-        setError(
-          formatUserError(
-            rawMsg.replace('ACCOUNT_DEACTIVATED: ', ''),
-            lang,
-            t('auth.loginError'),
-          ),
-        );
+        setInvalidField('credentials');
+        setErrorState({
+          kind: 'api',
+          err: rawMsg.replace('ACCOUNT_DEACTIVATED: ', ''),
+          fallbackKey: 'auth.loginError',
+        });
       } else {
-        setError(formatUserError(err, lang, t('auth.loginError')));
+        setInvalidField('credentials');
+        setErrorState({
+          kind: 'api',
+          err,
+          fallbackKey: 'auth.loginError',
+        });
       }
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
 
   const handleResendActivation = async () => {
-    if (!username.trim()) return;
+    if (!username.trim() || resending) return;
     setResending(true);
-    setResentSuccess('');
+    setResentSuccessKey(null);
     try {
       await api.resendActivation(username.trim(), lang);
-      setResentSuccess(t('auth.activationResentSuccess'));
-      setError('');
+      setResentSuccessKey('auth.activationResentSuccess');
+      setErrorState(null);
       setNeedsActivation(false);
     } catch (err) {
-      setError(
-        formatUserError(
-          err,
-          lang,
-          lang === 'vi'
-            ? 'Không thể gửi lại email kích hoạt. Vui lòng thử lại sau.'
-            : 'Failed to resend activation email. Please try again.',
-        ),
-      );
+      setErrorState({
+        kind: 'api',
+        err,
+        fallbackVi: 'Không thể gửi lại email kích hoạt. Vui lòng thử lại sau.',
+        fallbackEn: 'Failed to resend activation email. Please try again.',
+      });
     } finally {
       setResending(false);
     }
@@ -257,15 +285,26 @@ export function LoginPage() {
               style={{ color: 'var(--solva-muted)' }}
               className="inline-flex items-center gap-1 font-solva-sans text-[11px] shrink-0"
             >
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-              <span>
-                {lang === 'vi' ? 'Bảo mật dữ liệu · Riêng tư' : 'Private & Secure'}
-              </span>
+              {isDemoMode ? (
+                <>
+                  <AlertTriangle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span>
+                    {lang === 'vi' ? 'Môi trường Demo' : 'Public Demo'}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span>
+                    {lang === 'vi' ? 'Bảo mật dữ liệu · Riêng tư' : 'Private & Secure'}
+                  </span>
+                </>
+              )}
             </span>
           </div>
 
-          {/* Sentient Light Editorial Title */}
-          <CardTitle
+          {/* Sentient Light Editorial Semantic H1 ([AUTH-05]) */}
+          <h1
             style={{
               color: 'var(--solva-ink)',
               opacity: mounted ? 1 : 0.01,
@@ -280,7 +319,7 @@ export function LoginPage() {
             }`}
           >
             {t('auth.welcomeBack').normalize('NFC')}
-          </CardTitle>
+          </h1>
 
           <CardDescription
             style={{ color: 'var(--solva-muted)' }}
@@ -291,6 +330,37 @@ export function LoginPage() {
         </CardHeader>
 
         <CardContent className="px-5 sm:px-7 pb-5 sm:pb-6">
+          {/* Public Demo Environment Notice (Decision #1, [SEC-01]) */}
+          {isDemoMode && (
+            <Alert
+              role="status"
+              data-testid="login-public-demo-banner"
+              className="mb-4 px-3.5 py-2.5 rounded-[12px] border-amber-300/90 dark:border-amber-800/80 bg-amber-50/90 dark:bg-amber-950/45 text-amber-900 dark:text-amber-200 flex items-start gap-2.5 [&>svg]:static [&>svg]:mt-0.5 [&>svg]:shrink-0 [&>svg~*]:pl-0 [&>svg+div]:translate-y-0"
+            >
+              <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+              <AlertDescription className="text-xs sm:text-[13px] font-medium text-amber-900 dark:text-amber-200">
+                {lang === 'vi'
+                  ? 'Môi trường Demo Công khai — Không tải lên luận văn mật'
+                  : 'Public Demo — Do not upload confidential theses'}
+              </AlertDescription>
+            </Alert>
+          )}
+
+          {/* Session Expired Notice ([EDGE-05]) */}
+          {sessionExpiredParam && !error && !activatedParam && !resetParam && !resentSuccess && (
+            <Alert
+              role="status"
+              data-testid="login-session-expired-banner"
+              className="mb-4 px-3.5 py-2.5 rounded-[12px] border-amber-300/90 dark:border-amber-800/80 bg-amber-50/85 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 flex items-start gap-2.5 [&>svg]:static [&>svg]:mt-0.5 [&>svg]:shrink-0 [&>svg~*]:pl-0 [&>svg+div]:translate-y-0"
+            >
+              <AlertCircle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+              <AlertDescription className="text-xs sm:text-sm font-medium text-amber-900 dark:text-amber-200">
+                {lang === 'vi'
+                  ? 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để tiếp tục.'
+                  : 'Your session has expired. Please sign in again to continue.'}
+              </AlertDescription>
+            </Alert>
+          )}
           {/* Preserved Redirect Intent Banner */}
           {redirectNotice && !error && !activatedParam && !resetParam && !resentSuccess && (
             <Alert
@@ -392,7 +462,7 @@ export function LoginPage() {
                   onBlur={() => setFocusedField(null)}
                   onChange={(e) => {
                     setUsername(e.target.value);
-                    if (error) setError('');
+                    if (errorState) setErrorState(null);
                     if (invalidField) setInvalidField(null);
                   }}
                   required
@@ -410,7 +480,7 @@ export function LoginPage() {
               </div>
             </div>
 
-            {/* Password Input */}
+            {/* Password Input (Tab order: #username -> #password -> Show toggle -> Keep signed in -> Forgot password [AUTH-03]) */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <Label
@@ -420,20 +490,11 @@ export function LoginPage() {
                 >
                   {t('auth.password')}
                 </Label>
-                <div className="flex items-center gap-2">
-                  {capsLockOn && (
-                    <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/25 font-mono text-[9px] font-semibold whitespace-nowrap">
-                      CAPS LOCK
-                    </span>
-                  )}
-                  <Link
-                    to="/forgot-password"
-                    style={{ color: 'var(--solva-muted)' }}
-                    className="font-solva-sans text-xs font-medium hover:text-[#1C1A15] dark:hover:text-[#FBFAF6] hover:underline underline-offset-4 transition-colors"
-                  >
-                    {t('auth.forgotPasswordLink')}
-                  </Link>
-                </div>
+                {capsLockOn && (
+                  <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/25 font-mono text-[9px] font-semibold whitespace-nowrap">
+                    CAPS LOCK
+                  </span>
+                )}
               </div>
 
               <div className="relative">
@@ -463,7 +524,7 @@ export function LoginPage() {
                   onKeyUp={handlePasswordKeyEvent}
                   onChange={(e) => {
                     setPassword(e.target.value);
-                    if (error) setError('');
+                    if (errorState) setErrorState(null);
                     if (invalidField) setInvalidField(null);
                   }}
                   required
@@ -514,6 +575,37 @@ export function LoginPage() {
                   />
                 </button>
               </div>
+
+              {/* Lab-safe session persistence toggle ([AUTH-11]) + Forgot Password link ([AUTH-03]) */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <label
+                  htmlFor="remember-me"
+                  style={{ color: 'var(--solva-muted)' }}
+                  className="inline-flex items-center gap-2 text-xs font-solva-sans cursor-pointer select-none"
+                >
+                  <input
+                    id="remember-me"
+                    data-testid="login-remember-me"
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-[#D4CFC3] dark:border-[#3F3A30] accent-[#1C1A15] dark:accent-[#FBFAF6] cursor-pointer"
+                  />
+                  <span>
+                    {lang === 'vi'
+                      ? 'Duy trì đăng nhập trên thiết bị này'
+                      : 'Keep me signed in on this device'}
+                  </span>
+                </label>
+
+                <Link
+                  to="/forgot-password"
+                  style={{ color: 'var(--solva-muted)' }}
+                  className="font-solva-sans text-xs font-medium hover:text-[#1C1A15] dark:hover:text-[#FBFAF6] hover:underline underline-offset-4 transition-colors"
+                >
+                  {t('auth.forgotPasswordLink')}
+                </Link>
+              </div>
             </div>
 
             {/* Resend Activation Action Box (placed after #password toggle in DOM) */}
@@ -548,10 +640,13 @@ export function LoginPage() {
                 backgroundColor: 'var(--solva-btn-bg)',
                 color: 'var(--solva-btn-fg)',
               }}
-              className="group relative w-full h-[46px] px-5 rounded-[11px] font-solva-sans text-[14px] font-medium flex items-center justify-center shadow-sm hover:shadow-md transition-all duration-200 active:scale-[0.985] disabled:opacity-55 disabled:pointer-events-none cursor-pointer select-none mt-2"
+              className="group relative w-full h-[46px] px-5 rounded-[11px] font-solva-sans text-[14px] font-medium flex items-center justify-center gap-2 shadow-sm hover:shadow-md transition-all duration-200 active:scale-[0.985] disabled:opacity-55 disabled:pointer-events-none cursor-pointer select-none mt-2"
             >
               {loading ? (
-                <div className="h-5 w-5 border-2 border-current/30 border-t-current rounded-full animate-spin" />
+                <>
+                  <div className="h-4 w-4 border-2 border-current/30 border-t-current rounded-full animate-spin" />
+                  <span>{lang === 'vi' ? 'Đang đăng nhập...' : 'Signing in...'}</span>
+                </>
               ) : (
                 <span className="relative h-[22px] overflow-hidden flex flex-col items-center">
                   <span className="flex flex-col transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:-translate-y-[22px]">
@@ -574,9 +669,27 @@ export function LoginPage() {
 
           {/* Google OAuth Sign-In (placed after form so #password Eye toggle remains first SVG button) */}
           <GoogleAuthButton
+            redirectTo={safeRedirect}
+            rememberMe={rememberMe}
             onError={(msg) => {
               setInvalidField(null);
-              setError(msg ? formatUserError(msg, lang) : '');
+              if (!msg) setErrorState(null);
+            }}
+            onErrorDetail={(rawErr) => {
+              setInvalidField(null);
+              if (!rawErr) {
+                setErrorState(null);
+                return;
+              }
+              if (typeof rawErr === 'object' && 'key' in rawErr) {
+                setErrorState({ kind: 'i18n', key: String((rawErr as { key: unknown }).key) });
+              } else {
+                setErrorState({
+                  kind: 'api',
+                  err: rawErr,
+                  fallbackKey: 'auth.googleLoginError',
+                });
+              }
             }}
             disabled={loading}
           />
