@@ -1254,14 +1254,14 @@ export function BatchUploadPage() {
                     fileItem,
                     reloadInterruptedMsg,
                   );
-                  const hasCompletedCis =
-                    fileItem.status === 'completed' &&
-                    typeof fileItem.cisScore === 'number' &&
-                    Number.isFinite(fileItem.cisScore);
                   const hasCompletedZeroCitations =
                     fileItem.status === 'completed' &&
-                    !hasCompletedCis &&
                     fileItem.totalCitations === 0;
+                  const hasCompletedCis =
+                    fileItem.status === 'completed' &&
+                    !hasCompletedZeroCitations &&
+                    typeof fileItem.cisScore === 'number' &&
+                    Number.isFinite(fileItem.cisScore);
                   const cisBand = hasCompletedCis
                     ? getCisBand(fileItem.cisScore!, lang)
                     : null;
@@ -1347,8 +1347,9 @@ export function BatchUploadPage() {
                           </span>
                         )}
 
-                        {/* [BATCH-09]: Flagged citation count pill on completed rows */}
+                        {/* [BATCH-09]: Flagged citation count pill on completed rows (suppressed for 0-citation PDFs) */}
                         {fileItem.status === 'completed' &&
+                          !hasCompletedZeroCitations &&
                           typeof fileItem.flaggedCount === 'number' && (
                             <span
                               data-testid={`batch-flagged-${fileItem.id}`}

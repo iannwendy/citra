@@ -1325,7 +1325,7 @@ export function ProcessingPage() {
               <Button
                 asChild
                 size="sm"
-                className="rounded-xl shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold whitespace-nowrap"
+                className="rounded-xl shrink-0 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold whitespace-nowrap"
               >
                 <Link
                   to={`/verification/report/${id}`}

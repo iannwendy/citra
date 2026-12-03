@@ -313,10 +313,20 @@ describe('Stage B — Workspace, History, Upload, Processing & Batch Upload Suit
         ),
       );
 
-      // Live counts inside filter chips
+      // Live counts inside filter chips + [THEME-04] WCAG AA active chip contrast
       expect(screen.getByTestId('history-cis-count-excellent').textContent).toBe('10');
       expect(screen.getByTestId('history-cis-count-good').textContent).toBe('8');
       expect(screen.getByTestId('history-format-count-docx').textContent).toBe('1');
+
+      const goodChip = screen.getByRole('button', { name: /70–84/ });
+      fireEvent.click(goodChip);
+      expect(goodChip.className).toContain('bg-sky-700');
+      expect(goodChip.className).not.toContain('bg-sky-600');
+      const criticalChip = screen.getByRole('button', { name: /< 50/ });
+      fireEvent.click(criticalChip);
+      expect(criticalChip.className).toContain('dark:bg-rose-400');
+      expect(criticalChip.className).toContain('dark:text-slate-950');
+      fireEvent.click(screen.getByRole('button', { name: /^All\s+18$/ }));
 
       // [HIST-04]: Only 1 FileFormatIcon per card (no duplicate xs icon in format pill)
       const firstCard = container.querySelectorAll('[data-testid="essay-item"]')[0];
@@ -549,6 +559,11 @@ describe('Stage B — Workspace, History, Upload, Processing & Batch Upload Suit
       expect(
         screen.getByTestId('processing-live-region').getAttribute('aria-live'),
       ).toBe('polite');
+
+      // [THEME-04]: Open Report CTA meets WCAG AA (>= 4.5:1) with bg-emerald-700
+      const openReportBtn = screen.getByTestId('processing-open-report-btn');
+      expect(openReportBtn.className).toContain('bg-emerald-700');
+      expect(openReportBtn.className).not.toContain('bg-emerald-600');
     });
   });
 
@@ -661,6 +676,17 @@ describe('Stage B — Workspace, History, Upload, Processing & Batch Upload Suit
               status: 'pending',
               progress: 0,
             },
+            {
+              id: 'zero-cit-pdf',
+              fileName: 'Scanned_No_Refs.pdf',
+              fileSize: 16384,
+              status: 'completed',
+              essayId: 888,
+              progress: 100,
+              cisScore: 0,
+              totalCitations: 0,
+              flaggedCount: 0,
+            },
           ],
         }),
       );
@@ -672,6 +698,11 @@ describe('Stage B — Workspace, History, Upload, Processing & Batch Upload Suit
         'Needs re-selection',
       );
       expect(screen.queryByTestId('batch-all-failed-banner')).toBeNull();
+
+      // [DASH-04]/[SUBPAGE-02] parity: 0-citation PDF shows neutral "No citations" (never "0.0 / 100" or green "0 flagged")
+      expect(screen.getByTestId('batch-cis-zero-cit-pdf').textContent).toBe('No citations');
+      expect(screen.queryByText('0.0 / 100')).toBeNull();
+      expect(screen.queryByTestId('batch-flagged-zero-cit-pdf')).toBeNull();
       unmount();
 
       // PageSkeleton omits fake macOS traffic-light dots ([VISUAL-04])

@@ -399,7 +399,7 @@ export function HistoryPage() {
       key: 'good',
       label: `${getCisBand(75, lang).shortLabel} (70–84)`,
       activeClass:
-        'bg-sky-600 text-white border-sky-600 dark:bg-sky-500 dark:text-slate-950 dark:border-sky-500',
+        'bg-sky-700 text-white border-sky-700 dark:bg-sky-400 dark:text-slate-950 dark:border-sky-400',
     },
     {
       key: 'review',
@@ -411,7 +411,7 @@ export function HistoryPage() {
       key: 'critical',
       label: `${getCisBand(30, lang).shortLabel} (< 50)`,
       activeClass:
-        'bg-rose-700 text-white border-rose-700 dark:bg-rose-500 dark:text-white dark:border-rose-500',
+        'bg-rose-700 text-white border-rose-700 dark:bg-rose-400 dark:text-slate-950 dark:border-rose-400',
     },
   ];
 
