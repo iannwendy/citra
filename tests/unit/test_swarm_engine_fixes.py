@@ -426,6 +426,45 @@ class TestBlankLineSplittingAndArxivProtection:
         assert c_arxiv[0].doi == "10.48550/arXiv.1706.03762"
         assert c_arxiv[0].title is None
 
+    def test_blank_line_capitalized_non_apa_references_stay_split(self) -> None:
+        """Capitalized title-first or institutional paragraphs separated by \\n\\n must
+        never coalesce (prevents re.IGNORECASE on [a-z] merging unrelated entries),
+        while genuine lowercase wraps and keyword continuations still coalesce."""
+        rp = ReferenceListParser()
+
+        # English title-first & institutional non-APA entries without early (Year)
+        en_two = (
+            "World Health Organization. Global status report on road safety. Geneva, 2021.\n\n"
+            "Attention Is All You Need. Advances in Neural Information Processing Systems, 2017."
+        )
+        en_entries = rp._split_entries(en_two)
+        assert len(en_entries) == 2
+        assert en_entries[0].startswith("World Health Organization")
+        assert en_entries[1].startswith("Attention Is All You Need")
+
+        # Vietnamese uppercase institutional entries (including Đ U+0110)
+        vn_two = (
+            "Bộ Giáo dục và Đào tạo. Báo cáo tổng kết năm học 2022–2023. Hà Nội.\n\n"
+            "Đại học Quốc gia TP.HCM. Báo cáo thường niên về chất lượng đào tạo, 2024."
+        )
+        vn_entries = rp._split_entries(vn_two)
+        assert len(vn_entries) == 2
+        assert vn_entries[0].startswith("Bộ Giáo dục")
+        assert vn_entries[1].startswith("Đại học Quốc gia")
+
+        # Genuine lowercase page-break wrap & bibliographic keyword continuation still merge
+        wrapped = (
+            "Smith, J. (2020). A comprehensive study of sequence models in modern\n\n"
+            "natural language processing benchmarks. Journal of AI.\n\n"
+            "Vol. 12, pp. 45-60.\n\n"
+            "Jones, M. (2021). Graph neural networks for structured prediction. ICML 2021."
+        )
+        wrapped_entries = rp._split_entries(wrapped)
+        assert len(wrapped_entries) == 2
+        assert "natural language processing benchmarks" in wrapped_entries[0]
+        assert "Vol. 12, pp. 45-60." in wrapped_entries[0]
+        assert wrapped_entries[1].startswith("Jones, M.")
+
 
 # ============================================================================
 # 5. [SANDBOX-06] — KNOWN_PAPERS Multi-Paper Disambiguation & Bare ID Rules
@@ -707,6 +746,109 @@ class TestKnownPaperClaimContradictionCheck:
             vaswani_abs,
             "Attention Is All You Need",
         ) is False
+
+    def test_valid_motivation_negations_about_baselines_never_trigger_contradiction(self) -> None:
+        """Zero-false-accusation guarantee: negating a property of prior/baseline methods
+        to motivate the cited paper must NEVER trigger contradiction_risk."""
+        vaswani_abs = (
+            "The dominant sequence transduction models are based on complex recurrent or convolutional "
+            "neural networks that include an encoder and a decoder. We propose a new simple network "
+            "architecture, the Transformer, based solely on attention mechanisms, dispensing with "
+            "recurrence and convolutions entirely. Experiments on machine translation tasks show these "
+            "models to be superior in quality while being more parallelizable, scalable, and requiring "
+            "significantly less time to train."
+        )
+        resnet_abs = (
+            "Deeper neural networks are more difficult to train. We present a residual learning "
+            "framework to ease the training of networks that are substantially deeper than those used "
+            "previously. Plain nets suffer from degradation and are harder to converge, whereas "
+            "residual networks converge smoothly and generalize well across visual recognition tasks."
+        )
+        bert_abs = (
+            "We introduce a new language representation model called BERT, which stands for "
+            "Bidirectional Encoder Representations from Transformers. Unlike recent language "
+            "representation models, BERT is designed to pre-train deep bidirectional representations "
+            "that generalize effectively across a wide range of NLP tasks."
+        )
+
+        # Valid baseline-motivation sentences -> MUST be False
+        assert detect_claim_abstract_contradiction(
+            "Recurrent models cannot be parallelized across time steps, motivating the Transformer architecture (Vaswani et al., 2017).",
+            vaswani_abs,
+            "Attention Is All You Need",
+        ) is False
+        assert detect_claim_abstract_contradiction(
+            "Standard deep neural networks fail to converge when stacked too deeply, motivating residual connections (He et al., 2016).",
+            resnet_abs,
+            "Deep Residual Learning for Image Recognition",
+        ) is False
+        assert detect_claim_abstract_contradiction(
+            "Existing approaches do not scale well to long sequences (Vaswani et al., 2017).",
+            vaswani_abs,
+            "Attention Is All You Need",
+        ) is False
+        assert detect_claim_abstract_contradiction(
+            "The Transformer addresses the limitation that recurrent networks cannot be parallelized (Vaswani et al., 2017).",
+            vaswani_abs,
+            "Attention Is All You Need",
+        ) is False
+        assert detect_claim_abstract_contradiction(
+            "Vaswani et al. (2017) note that sequential RNNs cannot be parallelized across time steps.",
+            vaswani_abs,
+            "Attention Is All You Need",
+        ) is False
+
+        # Genuine proposed-method property negation contradictions -> MUST be True
+        assert detect_claim_abstract_contradiction(
+            "The Transformer architecture cannot be parallelized during training (Vaswani et al., 2017).",
+            vaswani_abs,
+            "Attention Is All You Need",
+        ) is True
+        assert detect_claim_abstract_contradiction(
+            "Residual networks (He et al., 2016) fail to converge when stacked deeply.",
+            resnet_abs,
+            "Deep Residual Learning for Image Recognition",
+        ) is True
+        assert detect_claim_abstract_contradiction(
+            "The proposed model does not scale well to long sequences (Vaswani et al., 2017).",
+            vaswani_abs,
+            "Attention Is All You Need",
+        ) is True
+        assert detect_claim_abstract_contradiction(
+            "BERT is not bidirectional and fails to generalize across downstream NLP tasks (Devlin et al., 2019).",
+            bert_abs,
+            "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+        ) is True
+
+        # End-to-end NeuroSymbolicChecker check: motivation sentence stays VERIFIED
+        checker = NeuroSymbolicChecker(enable_content_alignment=True, enable_calibration=False)
+        vas_cit = Citation(
+            raw_text="Vaswani, A., Shazeer, N., et al. (2017). Attention Is All You Need. NeurIPS 2017.",
+            citation_type=CitationType.REFERENCE_LIST,
+            style=CitationStyle.APA,
+            authors=["Vaswani, A.", "Shazeer, N."],
+            year="2017",
+            title="Attention Is All You Need",
+            venue="NeurIPS 2017",
+            doi="10.48550/arXiv.1706.03762",
+        )
+        src = SourceResult(
+            citation_raw=vas_cit.raw_text,
+            candidates=[],
+            sources_queried=["crossref"],
+            sources_succeeded=[],
+        )
+        v_motiv = checker.check(
+            vas_cit,
+            src,
+            citation_context=(
+                "Recurrent models cannot be parallelized across time steps, motivating the "
+                "Transformer architecture (Vaswani et al., 2017)."
+            ),
+        )
+        assert v_motiv.label == ValidationLabel.VERIFIED
+        assert "R-CONTENT-MISMATCH" not in v_motiv.triggered_rules
+        assert v_motiv.features.stance_label != "contradiction_risk"
 
     def test_known_paper_checker_surfaces_contradiction_instead_of_unconditional_verified(
         self,

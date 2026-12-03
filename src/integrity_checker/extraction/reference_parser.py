@@ -831,12 +831,16 @@ class ReferenceListParser:
         if len(raw_blocks) < 2:
             return []
 
+        # Keep lowercase continuation detection strictly case-sensitive (via str.islower())
+        # and scope (?i:...) strictly to bibliographic keyword branches so capitalized
+        # non-APA/title-first/institutional paragraphs separated by \n\n never coalesce.
         _cont_head_re = re.compile(
-            r"^(?:[a-zà-ỹ](?!rXiv\s*:|oi\s*:|ttp|ww\.)|\(\s*(?:(?:18|19|20)\d{2}[a-z]?|n\.?\s*d\.?)\s*\)|"
-            r"(?:vol\.?|no\.?|pp?\.?|pages?|in\s+proceedings|proceedings\s+of|retrieved\s+from|"
-            r"available\s+(?:at|from)|accessed\s+|truy\s+cập)\b)",
-            re.IGNORECASE,
+            r"^(?:\(\s*(?:(?:18|19|20)\d{2}[a-zA-Z]?|(?i:n\.?\s*d\.?))\s*\)|"
+            r"(?i:(?:vol|no|pp?)\.?(?=\s|\d|$)|"
+            r"(?:pages?|in\s+proceedings|proceedings\s+of|retrieved\s+from|"
+            r"available\s+(?:at|from)|accessed|truy\s+cập)\b))"
         )
+        _cont_lower_exclude_re = re.compile(r"^(?:arxiv\s*:|doi\s*:|https?://|www\.)", re.IGNORECASE)
         _clean_end_re = re.compile(
             r'(?:[.)"\u201d!?]|https?://\S+|doi\.org/\S+|\b10\.\d{4,9}/\S+|\barXiv\s*:\s*\d{4}\.\d{4,5}(?:v\d+)?\.?)\s*$',
             re.IGNORECASE,
@@ -852,6 +856,12 @@ class ReferenceListParser:
                 or _INLINE_ENTRY_START_RE.match(blk_stripped)
                 or re.match(r"^(?:\[\d+\]|\d{1,3}\s*[\.\)]\s+\S|https?://|www\.)", blk_stripped, re.IGNORECASE)
             )
+            starts_lower_cont = bool(
+                blk_stripped
+                and blk_stripped[0].islower()
+                and not _cont_lower_exclude_re.match(blk_stripped)
+            )
+            is_cont_head = bool(starts_lower_cont or _cont_head_re.match(blk_stripped))
             if coalesced:
                 prev = coalesced[-1]
                 prev_is_bare_id = bool(_BARE_SCHOLARLY_ID_RE.fullmatch(prev.rstrip(".,;")))
@@ -861,7 +871,7 @@ class ReferenceListParser:
                     and (
                         (not prev_complete and not is_new_start)
                         or (
-                            _cont_head_re.match(blk_stripped)
+                            is_cont_head
                             and not is_new_start
                             and not prev_is_bare_id
                         )

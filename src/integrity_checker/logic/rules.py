@@ -701,7 +701,25 @@ _CLAIM_INFERIORITY_RE = re.compile(
 )
 _CLAIM_PROPERTY_NEG_RE = re.compile(
     r"\b(?:cannot|can't|can\s+not|unable\s+to|fails?\s+to|does\s+not|do\s+not|never|not|impossible\s+to)\b"
-    r"(?:\s+\w+){0,4}\s+(?P<prop>paralleliz\w*|bidirectional\w*|converg\w*|generaliz\w*|scal\w*|improv\w*)",
+    r"(?:\s+\w+){0,4}\s+(?P<prop>paralleliz\w*|bidirectional\w*|converg\w*|generaliz\w*|scal(?:e|es|ed|ing|able|ability)\b|improv\w*)",
+    re.IGNORECASE,
+)
+_PRIOR_OR_BASELINE_SUBJECT_RE = re.compile(
+    r"\b(?:prior|previous|earlier|existing|traditional|conventional|standard|classical|"
+    r"baseline|baselines|older|legacy|competing|naive|plain|unreferenced|non-residual|"
+    r"unidirectional|left-to-right|recurrent|recurrence|rnn|rnns|lstm|lstms|gru|grus|"
+    r"convolutional|convolution|convolutions|cnn|cnns|sequential)\b",
+    re.IGNORECASE,
+)
+_PROPOSED_SUBJECT_RE = re.compile(
+    r"\b(?:this\s+(?:paper|work|study|model|method|approach|architecture|framework|system|algorithm)|"
+    r"the\s+(?:proposed|cited|presented|introduced)\s+(?:model|method|approach|architecture|network|framework|system|algorithm)|"
+    r"their\s+(?:model|method|approach|architecture|network|framework|system|algorithm))\b",
+    re.IGNORECASE,
+)
+_CLAIM_CLAUSE_BOUNDARY_RE = re.compile(
+    r"[.;:,]+|\b(?:that|which|who|why|where|when|how|if|while|whereas|although|though|"
+    r"because|since|motivating|unlike|but|however)\b",
     re.IGNORECASE,
 )
 
@@ -713,7 +731,7 @@ def detect_claim_abstract_contradiction(
 ) -> bool:
     """Detect strong directional polarity or comparative-superiority inversions between an
     in-text claim and a matched paper's abstract (e.g., claiming LSTM/CNN outperforms
-    Transformer or cannot be parallelized while citing Vaswani 2017)."""
+    Transformer or that the Transformer cannot be parallelized while citing Vaswani 2017)."""
     if not claim_text or not abstract or len(abstract.strip()) < 40:
         return False
     claim_clean = " ".join(claim_text.split()).strip()
@@ -729,19 +747,9 @@ def detect_claim_abstract_contradiction(
     if len(claim_low) >= 35 and claim_low[:35] in abs_low:
         return False
 
-    # 1) Direct property negation inversion (e.g., abstract affirms "more parallelizable"
-    #    while claim states "cannot be parallelized").
-    for m_neg in _CLAIM_PROPERTY_NEG_RE.finditer(claim_low):
-        prop_stem = m_neg.group("prop")[:7]
-        if prop_stem and prop_stem in abs_low:
-            # Ensure the abstract itself does not negate that same property
-            if not re.search(
-                rf"\b(?:cannot|can't|not|no|unable\s+to|fails?\s+to|never)\b(?:\s+\w+){{0,4}}\s+{re.escape(prop_stem)}",
-                abs_low,
-            ):
-                return True
-
-    # 2) Comparative baseline-vs-proposed superiority inversion
+    # Build proposed-work vs baseline/prior-work vocabularies first so property negation
+    # is attributed to the right subject and never flags valid motivation sentences
+    # (e.g., "Recurrent models cannot be parallelized, motivating the Transformer").
     baseline_terms: set[str] = set()
     proposed_terms: set[str] = set()
     if (
@@ -762,14 +770,77 @@ def detect_claim_abstract_contradiction(
         baseline_terms.update({"unidirectional", "left-to-right"})
         proposed_terms.update({"bert", "bidirectional"})
 
-    if "residual" in f"{title_low} {abs_low}" and re.search(r"plain\s+net", abs_low):
-        baseline_terms.update({"plain", "unreferenced"})
+    if "residual" in f"{title_low} {abs_low}" and (
+        re.search(r"plain\s+net", abs_low) or "residual" in title_low
+    ):
+        baseline_terms.update({"plain", "unreferenced", "non-residual"})
         proposed_terms.update({"residual", "resnet", "resnets"})
 
-    if baseline_terms and proposed_terms:
-        def _has_any(seg: str, vocab: set[str]) -> bool:
-            return any(re.search(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])", seg) for term in vocab)
+    # Distinctive short method name before ':' in title (e.g., "Adam:", "BERT:", "Llama 2:")
+    if source_title and ":" in source_title:
+        title_prefix = source_title.split(":", 1)[0].strip().lower()
+        if (
+            3 <= len(title_prefix) <= 24
+            and len(title_prefix.split()) <= 2
+            and not _PRIOR_OR_BASELINE_SUBJECT_RE.search(title_prefix)
+            and title_prefix
+            not in {
+                "a study", "an analysis", "a survey", "review", "introduction",
+                "towards", "toward", "deep learning", "neural networks",
+            }
+        ):
+            proposed_terms.add(title_prefix)
 
+    def _has_any(seg: str, vocab: set[str]) -> bool:
+        return any(re.search(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])", seg) for term in vocab)
+
+    # 1) Direct property negation inversion evaluated per clause.
+    #    Require the clause prefix before negation to attribute the limitation to the
+    #    proposed/cited method (never to a baseline or prior-work subject).
+    claim_no_parens = re.sub(r"\([^()]{1,80}\)", " ", claim_low)
+    for clause in _CLAIM_CLAUSE_BOUNDARY_RE.split(claim_no_parens):
+        clause = clause.strip()
+        if len(clause) < 10:
+            continue
+        for m_neg in _CLAIM_PROPERTY_NEG_RE.finditer(clause):
+            prefix = clause[: m_neg.start()].strip()
+            if not prefix:
+                continue
+            if _PRIOR_OR_BASELINE_SUBJECT_RE.search(prefix) or (
+                baseline_terms and _has_any(prefix, baseline_terms)
+            ):
+                continue
+            targets_proposed = bool(
+                (proposed_terms and _has_any(prefix, proposed_terms))
+                or _PROPOSED_SUBJECT_RE.search(prefix)
+            )
+            if not targets_proposed:
+                continue
+            prop_raw = m_neg.group("prop")
+            if prop_raw.startswith("paralleliz"):
+                prop_pat = r"\bparalleliz\w*"
+            elif prop_raw.startswith("bidirectional"):
+                prop_pat = r"\bbidirectional\w*"
+            elif prop_raw.startswith("converg"):
+                prop_pat = r"\bconverg\w*"
+            elif prop_raw.startswith("generaliz"):
+                prop_pat = r"\bgeneraliz\w*"
+            elif prop_raw.startswith("scal"):
+                prop_pat = r"\bscal(?:e|es|ed|ing|able|ability)\b"
+            elif prop_raw.startswith("improv"):
+                prop_pat = r"\bimprov\w*"
+            else:
+                prop_pat = rf"\b{re.escape(prop_raw[:7])}"
+            if re.search(prop_pat, abs_low):
+                # Ensure the abstract itself does not negate that same property
+                if not re.search(
+                    rf"\b(?:cannot|can't|not|no|unable\s+to|fails?\s+to|never)\b(?:\s+\w+){{0,4}}\s+{prop_pat}",
+                    abs_low,
+                ):
+                    return True
+
+    # 2) Comparative baseline-vs-proposed superiority inversion
+    if baseline_terms and proposed_terms:
         for clause in re.split(r"[.;]+", claim_low):
             for m_sup in _CLAIM_SUPERIORITY_RE.finditer(clause):
                 lhs, rhs = m_sup.group("lhs"), m_sup.group("rhs")
