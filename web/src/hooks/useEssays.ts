@@ -117,20 +117,18 @@ export async function loadDashboardStats(essays: EssaySummary[]): Promise<Dashbo
   const hasExplicitVerdictBreakdown =
     typeof remote.metadata_error === 'number' ||
     typeof remote.suspected_hallucination === 'number' ||
-    typeof remote.unresolved === 'number' ||
-    typeof remote.incomplete_metadata === 'number';
+    typeof remote.unresolved === 'number';
   const scholarlyVerdictTotal =
     (remote.verified ?? 0) +
     (remote.metadata_error ?? 0) +
     (remote.suspected_hallucination ?? 0) +
-    (remote.unresolved ?? 0) +
-    (remote.incomplete_metadata ?? 0);
+    (remote.unresolved ?? 0);
   const scholarlyTotal = hasExplicitVerdictBreakdown
     ? scholarlyVerdictTotal
     : Math.max(0, remote.total_citations - (remote.resource ?? 0));
   const verifiedRate =
     scholarlyTotal > 0
-      ? Math.floor((((remote.verified ?? 0) * 100) / scholarlyTotal) + 1e-9)
+      ? Math.round(((remote.verified ?? 0) * 100) / scholarlyTotal)
       : 0;
 
   return {

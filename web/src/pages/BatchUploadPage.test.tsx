@@ -28,8 +28,8 @@ describe('BatchUploadPage', () => {
     batchTiming.pollIntervalMs = 2000;
   });
 
-  it('uploads with a real concurrency pool of 3 (3 uploads in flight at once)', async () => {
-    expect(BATCH_CONCURRENCY).toBe(3);
+  it('uploads with a real concurrency pool of 2 (2 uploads in flight at once)', async () => {
+    expect(BATCH_CONCURRENCY).toBe(2);
     let inFlight = 0;
     let peak = 0;
     const releases: Array<() => void> = [];
@@ -47,8 +47,8 @@ describe('BatchUploadPage', () => {
     addFiles(container, [pdf('a.pdf'), pdf('b.pdf'), pdf('c.pdf'), pdf('d.pdf'), pdf('e.pdf')]);
     fireEvent.click(screen.getByRole('button', { name: /start check/i }));
 
-    await waitFor(() => expect(releases.length).toBe(3));
-    expect(peak).toBe(3);
+    await waitFor(() => expect(releases.length).toBe(2));
+    expect(peak).toBe(2);
     // release all in a loop until every upload resolved
     await waitFor(() => {
       releases.splice(0).forEach((r) => r());
@@ -58,7 +58,7 @@ describe('BatchUploadPage', () => {
       releases.splice(0).forEach((r) => r());
       expect(screen.getAllByText('Complete').length).toBe(5);
     });
-    expect(peak).toBe(3);
+    expect(peak).toBe(2);
   });
 
   it('blocks and shows UpgradeModal when files exceed quota.max_batch_files', async () => {

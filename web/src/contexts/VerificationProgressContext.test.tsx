@@ -224,8 +224,8 @@ describe('VerificationProgressContext — Cross-Tab & Reload Progress Persistenc
       screen.getByRole('button', { name: /Bắt đầu kiểm tra/i }),
     );
 
-    // Wait for first 3 concurrent uploads to be in-flight
-    await waitFor(() => expect(uploadGates.length).toBe(3));
+    // Wait for first 2 concurrent uploads to be in-flight (BATCH_CONCURRENCY = 2)
+    await waitFor(() => expect(uploadGates.length).toBe(2));
 
     // Switch away to Dashboard while batch is actively running
     fireEvent.click(screen.getByRole('link', { name: /^Bảng điều khiển$/i }));
@@ -236,9 +236,9 @@ describe('VerificationProgressContext — Cross-Tab & Reload Progress Persistenc
       '0/4',
     );
 
-    // Release first 3 uploads while user is STILL on Dashboard; 4th upload should also start & finish!
+    // Release first 2 uploads while user is STILL on Dashboard; next 2 uploads should start & finish!
     uploadGates.splice(0).forEach((release) => release());
-    await waitFor(() => expect(uploadGates.length).toBe(1));
+    await waitFor(() => expect(uploadGates.length).toBe(2));
     uploadGates.splice(0).forEach((release) => release());
 
     // Wait for background batch queue to finish completely

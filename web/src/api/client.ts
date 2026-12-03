@@ -122,12 +122,18 @@ export type UrlValidationStatus =
   | 'unchecked';
 
 export interface Verdict {
+  id?: number;
   citation_id: string;
   citation_raw: string;
   citation_type?: CitationType;
   numeric_index?: number | null;
   sub_index?: string | null;
   composite_label?: string | null;
+  cited_title?: string | null;
+  cited_authors?: string[];
+  cited_year?: string | number | null;
+  cited_venue?: string | null;
+  cited_doi?: string | null;
   // NEW v1.5: surrounding sentence/paragraph context (from PDF extraction)
   // Optional — older cached reports may not have this field populated.
   context?: string;
@@ -153,6 +159,10 @@ export interface Verdict {
   cited_url?: string | null;
   html_meta?: HtmlPageMetaPayload | null;
   is_retracted?: boolean;
+  is_incomplete_metadata?: boolean;
+  citation_intent?: string | null;
+  stance_label?: string | null;
+  remediated_apa?: string | null;
   features?: {
     title_sim_fuzzy?: number;
     title_sim_semantic?: number;
@@ -412,6 +422,13 @@ export interface AnalysisReport {
   num_pages: number;
   num_citations: number;
   num_references?: number;
+  created_at?: string | null;
+  uploaded_at?: string | null;
+  class_id?: number | null;
+  owner_username?: string | null;
+  student_username?: string | null;
+  job_status?: string;
+  incomplete_metadata_count?: number;
   extracted_citations?: Citation[];
   // v1.2 new fields
   style_profile: StyleProfile;
@@ -433,6 +450,7 @@ export interface EssayStatus {
   step_index: number;   // 0..7
   total_steps: number;
   message: string;
+  step_label?: string | null;
   citations_found: number;
   references_found: number;
   linked: number;
@@ -444,6 +462,9 @@ export interface EssayStatus {
   queue_position?: number | null;
   document_diagnostics?: DocumentDiagnostics | null;
   quota_charged?: boolean;
+  cis_score?: number | null;
+  total_citations?: number | null;
+  flagged_count?: number | null;
 }
 
 // --- Upload ---
@@ -462,10 +483,19 @@ export interface UploadResponse {
   };
 }
 
+export interface GrobidHealthStatus {
+  available?: boolean;
+  status?: string;
+  url?: string | null;
+  latency_ms?: number | null;
+}
+
 export interface HealthResponse {
   status: string;
   version: string;
   disclaimer: string;
+  demo_mode?: boolean;
+  grobid?: GrobidHealthStatus | null;
 }
 
 // --- Citation (from extraction) ---
@@ -526,11 +556,15 @@ export interface EssaySummary {
   num_pages: number;
   uploaded_at: string;
   user_id: number;
+  class_id?: number | null;
+  class_name?: string | null;
+  owner_username?: string | null;
   duplicate_ids?: number[];
   cis_score?: number | null;
   num_citations?: number;
   num_verdicts?: number;
   num_verified?: number;
+  incomplete_metadata_count?: number;
   job_status?: 'queued' | 'processing' | 'completed' | 'failed' | string;
   job_error?: string | null;
   job_attempt_count?: number;
@@ -561,6 +595,12 @@ export interface EssayShareLinkResponse {
   receipt_id: string;
   signature_prefix?: string;
   expires_at: string;
+}
+
+export interface RevokeShareLinkResponse {
+  status: string;
+  essay_id: number;
+  revoked_count: number;
 }
 
 export interface SharedVerdictItem {
@@ -625,6 +665,8 @@ export interface CacheStats {
   by_source: Record<string, number>;
   total_hits: number;
   avg_hit_count: number;
+  max_entries?: number;
+  hit_rate_percent?: number;
   persistent_entries?: number;
   expired_entries?: number;
   persistent_hits?: number;
@@ -647,10 +689,129 @@ export interface CacheClearResponse {
 
 // --- Helpers ---
 
+export interface ApiError extends Error {
+  status?: number;
+  error_code?: string;
+  request_id?: string;
+}
+
 const PUBLIC_AUTH_PATH_RE =
-  /^(\/auth\/(login|google|register|activate|forgot-password|reset-password|resend-activation|verify-reset-token)|\/essays\/sandbox\/public-verify)(\b|\/|\?|$)/;
+  /^(\/auth\/(login|google|register|activate|forgot-password|reset-password|resend-activation|verify-reset-token)|\/essays\/sandbox\/public-verify|\/essays\/shared\/|\/health)(\b|\/|\?|$)/;
 
 const DEACTIVATED_ACCOUNT_RE = /account is deactivated|ACCOUNT_DEACTIVATED/i;
+
+function readStoredToken(): string | null {
+  try {
+    return localStorage.getItem('token') || sessionStorage.getItem('token');
+  } catch {
+    return null;
+  }
+}
+
+function persistRotatedToken(token: string): void {
+  try {
+    if (sessionStorage.getItem('token') && !localStorage.getItem('token')) {
+      sessionStorage.setItem('token', token);
+    } else {
+      localStorage.setItem('token', token);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function clearStoredTokens(): void {
+  try {
+    localStorage.removeItem('token');
+  } catch {
+    // Ignore storage errors
+  }
+  try {
+    sessionStorage.removeItem('token');
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function parseFastApiValidationArray(items: unknown[]): string {
+  return items
+    .map((d) => {
+      if (typeof d === 'string') return d.trim();
+      if (d && typeof d === 'object') {
+        const entry = d as { loc?: unknown[]; msg?: string };
+        const msg = typeof entry.msg === 'string' ? entry.msg.trim() : '';
+        const loc = Array.isArray(entry.loc)
+          ? entry.loc
+              .filter((part) => part !== 'body' && part !== 'query' && part !== 'path')
+              .map(String)
+              .join('.')
+          : '';
+        return loc && msg ? `${loc}: ${msg}` : msg;
+      }
+      return '';
+    })
+    .filter(Boolean)
+    .join('; ');
+}
+
+function parseErrorPayload(
+  payload: unknown,
+  status: number,
+): { detail: string | null; errorCode?: string; requestId?: string } {
+  if (!payload || typeof payload !== 'object') {
+    return { detail: null };
+  }
+  const err = payload as Record<string, unknown>;
+  let errorCode =
+    typeof err.error_code === 'string' && err.error_code.trim()
+      ? err.error_code.trim()
+      : undefined;
+  const requestId =
+    typeof err.request_id === 'string' && err.request_id.trim()
+      ? err.request_id.trim()
+      : undefined;
+
+  let detail: string | null = null;
+  if (typeof err.detail === 'string' && err.detail.trim()) {
+    detail = err.detail.trim();
+  } else if (Array.isArray(err.detail)) {
+    const joined = parseFastApiValidationArray(err.detail);
+    if (joined) detail = joined;
+  } else if (
+    err.detail &&
+    typeof err.detail === 'object' &&
+    typeof (err.detail as Record<string, unknown>).message === 'string'
+  ) {
+    const dObj = err.detail as Record<string, unknown>;
+    const code = typeof dObj.code === 'string' ? dObj.code.trim() : undefined;
+    if (code && !errorCode) errorCode = code;
+    detail = code
+      ? `${code}: ${String(dObj.message).trim()}`
+      : String(dObj.message).trim();
+  } else if (typeof err.message === 'string' && err.message.trim()) {
+    detail = err.message.trim();
+  } else if (typeof err.error === 'string' && err.error.trim()) {
+    detail = err.error.trim();
+  }
+
+  if (!detail && errorCode) {
+    detail = `${errorCode} (HTTP ${status})`;
+  }
+  return { detail, errorCode, requestId };
+}
+
+function buildApiError(
+  message: string,
+  status: number,
+  errorCode?: string,
+  requestId?: string,
+): ApiError {
+  const err = new Error(message) as ApiError;
+  err.status = status;
+  if (errorCode) err.error_code = errorCode;
+  if (requestId) err.request_id = requestId;
+  return err;
+}
 
 function notifyUnauthorizedIfProtected(
   path: string,
@@ -661,18 +822,14 @@ function notifyUnauthorizedIfProtected(
   const isDeactivated403 =
     status === 403 && Boolean(detailText && DEACTIVATED_ACCOUNT_RE.test(detailText));
   if (status !== 401 && !isDeactivated403) return;
-  try {
-    localStorage.removeItem('token');
-  } catch {
-    // Ignore storage errors
-  }
+  clearStoredTokens();
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('citra:unauthorized'));
   }
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const token = localStorage.getItem('token');
+  const token = readStoredToken();
   const headers: Record<string, string> = {
     ...(init?.headers as Record<string, string> | undefined),
   };
@@ -686,25 +843,24 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!resp.ok) {
     const text = await resp.text();
     let parsedDetail: string | null = null;
+    let errorCode: string | undefined;
+    let requestId: string | undefined;
     try {
       const err = JSON.parse(text);
-      if (typeof err?.detail === 'string') {
-        parsedDetail = err.detail;
-      } else if (
-        err?.detail &&
-        typeof err.detail === 'object' &&
-        !Array.isArray(err.detail) &&
-        typeof err.detail.message === 'string'
-      ) {
-        parsedDetail = err.detail.code
-          ? `${err.detail.code}: ${err.detail.message}`
-          : err.detail.message;
-      }
+      const parsed = parseErrorPayload(err, resp.status);
+      parsedDetail = parsed.detail;
+      errorCode = parsed.errorCode;
+      requestId = parsed.requestId;
     } catch {
       // Keep raw text when body is not JSON
     }
     notifyUnauthorizedIfProtected(path, resp.status, parsedDetail ?? text);
-    throw new Error(`API ${resp.status}: ${parsedDetail ?? text}`);
+    throw buildApiError(
+      `API ${resp.status}: ${parsedDetail ?? text}`,
+      resp.status,
+      errorCode,
+      requestId,
+    );
   }
   return resp.json();
 }
@@ -717,29 +873,25 @@ async function authRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const resp = await fetch(`${BASE_URL}${path}`, init);
   if (!resp.ok) {
     let detail = `Request failed (HTTP ${resp.status})`;
+    let errorCode: string | undefined;
+    let requestId: string | undefined;
     try {
       const contentType = resp.headers.get('content-type') ?? '';
       if (contentType.includes('application/json')) {
         const err = await resp.json();
-        if (typeof err?.detail === 'string') {
-          detail = err.detail;
-        } else if (
+        const parsed = parseErrorPayload(err, resp.status);
+        errorCode = parsed.errorCode;
+        requestId = parsed.requestId;
+        if (
           err?.detail &&
           typeof err.detail === 'object' &&
           !Array.isArray(err.detail) &&
-          typeof err.detail.message === 'string'
+          typeof err.detail.message === 'string' &&
+          typeof err.detail.code === 'string'
         ) {
-          detail = err.detail.code
-            ? `HTTP ${resp.status} (${err.detail.code}): ${err.detail.message}`
-            : err.detail.message;
-        } else if (Array.isArray(err?.detail)) {
-          detail =
-            err.detail
-              .map((d: { msg?: string }) => d?.msg)
-              .filter(Boolean)
-              .join('; ') || detail;
-        } else if (typeof err?.message === 'string') {
-          detail = err.message;
+          detail = `HTTP ${resp.status} (${err.detail.code}): ${err.detail.message}`;
+        } else if (parsed.detail) {
+          detail = parsed.detail;
         }
       } else {
         const text = (await resp.text()).trim();
@@ -749,7 +901,7 @@ async function authRequest<T>(path: string, init?: RequestInit): Promise<T> {
       // Keep fallback message
     }
     notifyUnauthorizedIfProtected(path, resp.status, detail);
-    throw new Error(detail);
+    throw buildApiError(detail, resp.status, errorCode, requestId);
   }
   return resp.json();
 }
@@ -765,7 +917,7 @@ async function getReportOrNull(
   id: number,
   options?: { signal?: AbortSignal },
 ): Promise<AnalysisReport | null> {
-  const token = localStorage.getItem('token');
+  const token = readStoredToken();
   const path = `/essays/${id}/report`;
   const resp = await fetch(`${BASE_URL}${path}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -776,8 +928,24 @@ async function getReportOrNull(
   }
   if (!resp.ok) {
     const errText = await resp.text();
-    notifyUnauthorizedIfProtected(path, resp.status, errText);
-    throw new Error(`API ${resp.status}: ${errText}`);
+    let parsedDetail: string | null = null;
+    let errorCode: string | undefined;
+    let requestId: string | undefined;
+    try {
+      const parsed = parseErrorPayload(JSON.parse(errText), resp.status);
+      parsedDetail = parsed.detail;
+      errorCode = parsed.errorCode;
+      requestId = parsed.requestId;
+    } catch {
+      // Keep raw text
+    }
+    notifyUnauthorizedIfProtected(path, resp.status, parsedDetail ?? errText);
+    throw buildApiError(
+      `API ${resp.status}: ${parsedDetail ?? errText}`,
+      resp.status,
+      errorCode,
+      requestId,
+    );
   }
   return resp.json();
 }
@@ -865,8 +1033,11 @@ export interface VNPaySandboxTestCard {
   expected_response_code: string;
 }
 
+export type VNPayMode = 'live' | 'sandbox' | 'simulated_sandbox' | 'disabled';
+
 export interface VNPayCheckoutMetadata {
   enabled: boolean;
+  mode?: VNPayMode;
   version: string;
   tmn_code: string;
   curr_code: string;
@@ -954,6 +1125,8 @@ export interface CheckoutSessionResponse {
   session_id: string;
   checkout_url: string;
   mode: 'stripe_live' | 'stripe_test' | 'stripe_demo' | 'promo_waiver';
+  vnpay_enabled?: boolean;
+  vnpay_mode?: VNPayMode;
   plan_tier: PlanTier;
   plan_name: string;
   billing_cycle: BillingCycle;
@@ -1000,6 +1173,8 @@ export interface CheckoutSessionDetails {
   supported_payment_methods?: string[];
   supported_card_brands?: string[];
   vnpay?: VNPayCheckoutMetadata;
+  vnpay_enabled?: boolean;
+  vnpay_mode?: VNPayMode;
   features_en: string[];
   features_vi: string[];
 }
@@ -1088,11 +1263,14 @@ export interface User {
   quota?: UserQuota | null;
   privacy_consented_at?: string | null;
   privacy_policy_version?: string | null;
+  is_demo?: boolean;
+  demo_mode?: boolean;
 }
 
 export interface GoogleConfigResponse {
   enabled: boolean;
   client_id: string | null;
+  demo_mode?: boolean;
 }
 
 export interface GoogleLoginPayload {
@@ -1319,6 +1497,8 @@ export interface UpstreamSourceHealth {
   last_error?: string | null;
   last_status_code?: number | null;
   last_failure_at?: number | null;
+  last_success_at?: number | null;
+  circuit_open?: boolean;
 }
 
 export interface SystemHealth {
@@ -1326,6 +1506,8 @@ export interface SystemHealth {
   upstream_status?: 'ok' | 'degraded' | string;
   degraded_sources?: string[];
   checked_at?: string;
+  active_jobs?: number;
+  queued_jobs?: number;
   totals: {
     users: number;
     admins: number;
@@ -1367,6 +1549,21 @@ export interface AuditLogEntry {
 export interface AuditLogStats {
   total_events: number;
   unique_actors: number;
+}
+
+export interface SecurityAuditEvent {
+  id: number;
+  action: string;
+  event_type: string;
+  actor_id: number | null;
+  actor_username: string | null;
+  actor_role: string | null;
+  target_type: string | null;
+  target_id: string | null;
+  ip_address: string | null;
+  request_id: string | null;
+  metadata?: Record<string, unknown> | null;
+  created_at: string | null;
 }
 
 // --- Endpoints ---
@@ -1420,14 +1617,14 @@ async function downloadAuthenticatedBlob(
   fallbackFilename: string,
   useContentDisposition: boolean = false,
 ): Promise<void> {
-  const token = localStorage.getItem('token');
+  const token = readStoredToken();
   const resp = await fetch(`${BASE_URL}${path}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!resp.ok) {
     const errText = await resp.text();
     notifyUnauthorizedIfProtected(path, resp.status, errText);
-    throw new Error(`API ${resp.status}: ${errText}`);
+    throw buildApiError(`API ${resp.status}: ${errText}`, resp.status);
   }
   const blob = await resp.blob();
   let filename = fallbackFilename;
@@ -1449,6 +1646,9 @@ async function downloadAuthenticatedBlob(
 }
 
 export const api = {
+  // Health & public runtime configuration
+  getHealth: () => authRequest<HealthResponse>('/health'),
+
   // Public authentication flows (register, activate, forgot/reset password, google oauth)
   getGoogleConfig: () =>
     authRequest<GoogleConfigResponse>('/auth/google/config'),
@@ -1541,7 +1741,7 @@ export const api = {
       },
     );
     if (res?.token) {
-      localStorage.setItem('token', res.token);
+      persistRotatedToken(res.token);
       if (typeof window !== 'undefined') {
         window.dispatchEvent(
           new CustomEvent('citra:token-updated', { detail: { token: res.token } }),
@@ -1596,17 +1796,17 @@ export const api = {
       method: 'POST',
     }),
   listEnrolledClasses: () => request<Class[]>('/teacher/enrolled-classes'),
-  joinClassByCode: (joinCode: string) =>
-    authRequest<Class>('/teacher/classes/join', {
+  joinClassByCode: (joinCode: string) => {
+    const token = readStoredToken();
+    return authRequest<Class>('/teacher/classes/join', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(localStorage.getItem('token')
-          ? { Authorization: `Bearer ${localStorage.getItem('token')}` }
-          : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: JSON.stringify({ join_code: joinCode }),
-    }),
+    });
+  },
   getClassAnalytics: (classId: number) =>
     request<ClassAnalytics>(`/teacher/classes/${classId}/analytics`),
   listStudents: (q?: string, limit?: number) => {
@@ -1634,8 +1834,16 @@ export const api = {
   listClassEssays: (classId: number) =>
     request<ClassEssay[]>(`/teacher/classes/${classId}/essays`),
   getTeacherDashboard: () => request<TeacherDashboard>('/teacher/dashboard'),
-  listPendingReviews: (classId: number) =>
-    request<PendingVerdict[]>(`/teacher/classes/${classId}/pending-reviews`),
+  listPendingReviews: (
+    classId: number,
+    params?: { limit?: number; offset?: number },
+  ) => {
+    const qs = new URLSearchParams();
+    if (params?.limit !== undefined) qs.set('limit', String(params.limit));
+    if (params?.offset !== undefined) qs.set('offset', String(params.offset));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<PendingVerdict[]>(`/teacher/classes/${classId}/pending-reviews${suffix}`);
+  },
   getSystemHealth: () => request<SystemHealth>('/system/health'),
   resetCircuitBreaker: (source?: string) =>
     request<{ status: string; reset_sources: string[] }>(
@@ -1658,6 +1866,18 @@ export const api = {
   getAuditStats: (user?: string) => {
     const qs = user && user.trim() ? `?user=${encodeURIComponent(user.trim())}` : '';
     return request<AuditLogStats>(`/audit/stats${qs}`);
+  },
+  getSecurityEvents: (
+    params: { limit?: number; offset?: number; event_type?: string } = {},
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.limit !== undefined) qs.set('limit', String(params.limit));
+    if (params.offset !== undefined) qs.set('offset', String(params.offset));
+    if (params.event_type && params.event_type.trim()) {
+      qs.set('event_type', params.event_type.trim());
+    }
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<SecurityAuditEvent[]>(`/audit/security-events${suffix}`);
   },
 
 
@@ -1708,6 +1928,10 @@ export const api = {
       `/essays/${essayId}/share?expires_days=${encodeURIComponent(String(expiresDays))}`,
       { method: 'POST' },
     ),
+  revokeShareLink: (essayId: number) =>
+    request<RevokeShareLinkResponse>(`/essays/${essayId}/share`, {
+      method: 'DELETE',
+    }),
   getSharedEssayReport: (shareToken: string) =>
     authRequest<SharedEssayReport>(
       `/essays/shared/${encodeURIComponent(shareToken)}`,
@@ -1730,7 +1954,7 @@ export const api = {
     pageNum: number,
     highlight?: string,
   ): Promise<string> => {
-    const token = localStorage.getItem('token');
+    const token = readStoredToken();
     const qs = highlight ? `?highlight=${encodeURIComponent(highlight)}` : '';
     const path = `/essays/${id}/page-preview/${Math.max(1, pageNum)}${qs}`;
     const resp = await fetch(`${BASE_URL}${path}`, {
@@ -1739,7 +1963,7 @@ export const api = {
     if (!resp.ok) {
       const errText = await resp.text();
       notifyUnauthorizedIfProtected(path, resp.status, errText);
-      throw new Error(`API ${resp.status}: ${errText}`);
+      throw buildApiError(`API ${resp.status}: ${errText}`, resp.status);
     }
     const blob = await resp.blob();
     return window.URL.createObjectURL(blob);
@@ -1749,6 +1973,7 @@ export const api = {
     id: number,
     format: 'json' | 'csv' | 'pdf' | 'docx' = 'json',
     baseFilename?: string,
+    options?: { includeShareLink?: boolean },
   ): Promise<void> => {
     const cleanName = (baseFilename || `essay_${id}`).replace(/\.[^/.]+$/, '');
     const uiLang =
@@ -1756,8 +1981,9 @@ export const api = {
       document.documentElement.lang?.toLowerCase().startsWith('vi')
         ? 'vi'
         : 'en';
+    const shareParam = options?.includeShareLink ? '&include_share_link=true' : '';
     return downloadAuthenticatedBlob(
-      `/essays/${id}/report?format=${format}&lang=${uiLang}`,
+      `/essays/${id}/report?format=${format}&lang=${uiLang}${shareParam}`,
       `${cleanName}_report.${format}`,
     );
   },
@@ -1811,7 +2037,7 @@ export const api = {
     items: SandboxAclPaperItem[];
     filename?: string;
   }): Promise<void> => {
-    const token = localStorage.getItem('token');
+    const token = readStoredToken();
     const resp = await fetch(`${BASE_URL}/essays/sandbox/generate-pdf`, {
       method: 'POST',
       headers: {
@@ -1827,7 +2053,7 @@ export const api = {
     if (!resp.ok) {
       const errText = await resp.text();
       notifyUnauthorizedIfProtected('/essays/sandbox/generate-pdf', resp.status, errText);
-      throw new Error(`API ${resp.status}: ${errText}`);
+      throw buildApiError(`API ${resp.status}: ${errText}`, resp.status);
     }
     const blob = await resp.blob();
     const url = window.URL.createObjectURL(blob);
@@ -1855,11 +2081,31 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  /** Unauthenticated 1-citation quick check (Decision #2 — hybrid public /sandbox). */
+  publicVerifySandbox: (payload: {
+    references_text: string;
+    style?: 'apa' | 'ieee';
+    claim_context?: string;
+    lang?: 'vi' | 'en';
+  }) =>
+    authRequest<SandboxInstantVerifyResponse>('/essays/sandbox/public-verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
   overrideVerdict: (id: number, body: OverrideRequest) =>
     request<Verdict>(`/essays/${id}/verdicts/${body.verdict_id}/override`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+    }),
+
+  revertVerdict: (essayId: number, verdictId: string | number, reason?: string) =>
+    request<Verdict>(`/essays/${essayId}/verdicts/${verdictId}/revert`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(reason ? { reason } : {}),
     }),
 
   // Billing & Subscriptions (v2.2 / v2.4 Multi-Payment & Promo Codes)
@@ -1907,8 +2153,8 @@ export const api = {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(localStorage.getItem('token')
-          ? { Authorization: `Bearer ${localStorage.getItem('token')}` }
+        ...(readStoredToken()
+          ? { Authorization: `Bearer ${readStoredToken()}` }
           : {}),
       },
       body: JSON.stringify(data),
@@ -1957,8 +2203,8 @@ export const api = {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(localStorage.getItem('token')
-          ? { Authorization: `Bearer ${localStorage.getItem('token')}` }
+        ...(readStoredToken()
+          ? { Authorization: `Bearer ${readStoredToken()}` }
           : {}),
       },
       body: JSON.stringify(data),
@@ -2005,8 +2251,8 @@ export const api = {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(localStorage.getItem('token')
-          ? { Authorization: `Bearer ${localStorage.getItem('token')}` }
+        ...(readStoredToken()
+          ? { Authorization: `Bearer ${readStoredToken()}` }
           : {}),
       },
       body: JSON.stringify(data),
@@ -2043,8 +2289,8 @@ export const api = {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(localStorage.getItem('token')
-          ? { Authorization: `Bearer ${localStorage.getItem('token')}` }
+        ...(readStoredToken()
+          ? { Authorization: `Bearer ${readStoredToken()}` }
           : {}),
       },
       body: JSON.stringify(data),
@@ -2054,8 +2300,8 @@ export const api = {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
-        ...(localStorage.getItem('token')
-          ? { Authorization: `Bearer ${localStorage.getItem('token')}` }
+        ...(readStoredToken()
+          ? { Authorization: `Bearer ${readStoredToken()}` }
           : {}),
       },
       body: JSON.stringify(data),

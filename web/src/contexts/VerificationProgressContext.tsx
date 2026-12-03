@@ -12,8 +12,10 @@ import { useTranslation } from 'react-i18next';
 import { api, type DocumentDiagnostics, type EssayStatus } from '@/api/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
+import { formatUserError, resolveAcademicLang, type AcademicLang } from '@/lib/academicTaxonomy';
 import { runWithConcurrency } from '@/lib/concurrencyPool';
 import { queryClient } from '@/lib/queryClient';
+import { selectReportIssueSummary } from '@/lib/reportSelectors';
 import { streamEssayEvents } from '@/hooks/useEssayStream';
 
 /* ============================================================
@@ -27,8 +29,8 @@ import { streamEssayEvents } from '@/hooks/useEssayStream';
    so browser refreshes (F5) also reconnect to in-flight backend pipelines.
    ============================================================ */
 
-/** Number of files uploaded + polled at the same time in Batch Check. */
-export const BATCH_CONCURRENCY = 3;
+/** Number of files uploaded + polled at the same time in Batch Check (Blind Spot #2). */
+export const BATCH_CONCURRENCY = 2;
 
 /** Status poll timing (mutable so Vitest suites can set 0ms). */
 export const batchTiming = {
@@ -51,6 +53,48 @@ export const STEP_KEY_TO_INDEX: Record<string, number> = {
 };
 
 export const TOTAL_PIPELINE_STEPS = 8;
+
+const PIPELINE_STEP_LABELS: Record<string, { vi: string; en: string }> = {
+  parsing: { vi: 'Đọc cấu trúc tài liệu', en: 'Parsing document' },
+  style_detection: { vi: 'Nhận diện chuẩn trích dẫn', en: 'Detecting citation style' },
+  extracting: { vi: 'Trích xuất trích dẫn & danh mục', en: 'Extracting citations' },
+  linking: { vi: 'Liên kết trích dẫn – tham khảo', en: 'Linking in-text & references' },
+  retrieving: { vi: 'Tra cứu thư viện học thuật', en: 'Querying scholarly libraries' },
+  comparing: { vi: 'Đối chiếu dữ liệu nguồn', en: 'Comparing source metadata' },
+  checking: { vi: 'Kiểm tra ngữ nghĩa & liên kết', en: 'Checking alignment & links' },
+  scoring: { vi: 'Tổng hợp điểm CIS', en: 'Computing CIS score' },
+  done: { vi: 'Hoàn tất phân tích', en: 'Analysis complete' },
+};
+
+function getLocalizedStepLabel(step: string | null | undefined, lang: AcademicLang): string | undefined {
+  if (!step) return undefined;
+  const key = step.trim().toLowerCase();
+  const entry = PIPELINE_STEP_LABELS[key];
+  return entry ? entry[lang] : undefined;
+}
+
+function getLocalizedFallbackCopy(lang: AcademicLang) {
+  if (lang === 'vi') {
+    return {
+      processingFailed: 'Quá trình phân tích tài liệu không thành công. Vui lòng thử lại.',
+      processingTimeout: 'Quá thời gian xử lý tài liệu. Vui lòng thử kiểm tra lại.',
+      queuedMessage: 'Đang chờ trong hàng đợi phân tích...',
+      startingMessage: 'Đang bắt đầu phân tích tài liệu...',
+      statusFetchFailed: 'Không thể cập nhật tiến trình xử lý từ máy chủ. Vui lòng thử lại.',
+      retryFailed: 'Không thể khởi chạy lại phiên kiểm tra. Vui lòng thử lại.',
+      uploadFailed: 'Tải tài liệu lên thất bại. Vui lòng thử lại.',
+    };
+  }
+  return {
+    processingFailed: 'Document analysis failed. Please try again.',
+    processingTimeout: 'Document processing timed out. Please try again.',
+    queuedMessage: 'Queued for analysis...',
+    startingMessage: 'Starting analysis...',
+    statusFetchFailed: 'Unable to fetch processing status from the server.',
+    retryFailed: 'Could not retry the verification job. Please try again.',
+    uploadFailed: 'Document upload failed. Please try again.',
+  };
+}
 
 export function computeSingleCheckProgress(snap: Pick<EssayStatus, 'status' | 'step' | 'step_index'>): number {
   if (snap.status === 'queued') return 0;
@@ -105,6 +149,11 @@ export interface BatchFileItem {
   fileSize: number;
   status: BatchFileStatus;
   progress: number;
+  step?: string;
+  stepLabel?: string;
+  cisScore?: number | null;
+  totalCitations?: number | null;
+  flaggedCount?: number | null;
   essayId?: number;
   error?: string;
   quotaCharged?: boolean;
@@ -351,7 +400,9 @@ export function VerificationProgressProvider({
 }: VerificationProgressProviderProps) {
   const { user, refreshUser } = useAuth();
   const toast = useToast();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const langRef = useRef<AcademicLang>(resolveAcademicLang(i18n.language));
+  langRef.current = resolveAcademicLang(i18n.language);
 
   const userId = user?.id ?? null;
 
@@ -401,11 +452,19 @@ export function VerificationProgressProvider({
   const batchPageMountedRef = useRef(false);
   const batchGenRef = useRef(0);
   const batchStreamControllersRef = useRef<Set<AbortController>>(new Set());
+  const singleBgControllerRef = useRef<AbortController | null>(null);
   const hydratedUserIdRef = useRef<number | null>(null);
 
   const abortBatchStreams = useCallback(() => {
     batchStreamControllersRef.current.forEach((ctrl) => ctrl.abort());
     batchStreamControllersRef.current.clear();
+  }, []);
+
+  const abortSingleBgStream = useCallback(() => {
+    if (singleBgControllerRef.current) {
+      singleBgControllerRef.current.abort();
+      singleBgControllerRef.current = null;
+    }
   }, []);
 
   const updateBatchFiles = useCallback(
@@ -433,22 +492,57 @@ export function VerificationProgressProvider({
     async (itemId: string, essayId: number, myGen: number) => {
       if (batchGenRef.current !== myGen) return;
 
-      const resolveReportDiagnosticsIfNeeded = async (
-        snapDiag: DocumentDiagnostics | null | undefined,
-      ): Promise<DocumentDiagnostics | null> => {
-        if (snapDiag != null) return snapDiag;
+      const resolveCompletedReportTelemetry = async (
+        snap: EssayStatus,
+      ): Promise<Partial<BatchFileItem>> => {
+        const patch: Partial<BatchFileItem> = {
+          documentDiagnostics: snap.document_diagnostics ?? null,
+          ...(snap.cis_score !== undefined ? { cisScore: snap.cis_score } : {}),
+          ...(snap.total_citations !== undefined
+            ? { totalCitations: snap.total_citations }
+            : snap.citations_found > 0
+              ? { totalCitations: snap.citations_found }
+              : {}),
+          ...(snap.flagged_count !== undefined ? { flaggedCount: snap.flagged_count } : {}),
+        };
+        const needsReport =
+          patch.documentDiagnostics == null ||
+          patch.cisScore === undefined ||
+          patch.totalCitations === undefined ||
+          patch.flaggedCount === undefined;
+        if (!needsReport) return patch;
+
         const getEssayFn = api?.getEssay as unknown as Record<string, unknown> | undefined;
         const isGetEssayMocked = Boolean(getEssayFn && 'mock' in getEssayFn);
         const envMeta = import.meta.env as Record<string, unknown>;
         const isUnitTestEnv = import.meta.env.MODE === 'test' || Boolean(envMeta?.VITEST);
         if (isUnitTestEnv && !isGetEssayMocked) {
-          return null;
+          return patch;
         }
         try {
           const report = await api.getEssay(essayId);
-          return report?.document_diagnostics ?? null;
+          if (!report) return patch;
+          const summary = selectReportIssueSummary(report);
+          return {
+            documentDiagnostics:
+              patch.documentDiagnostics ?? report.document_diagnostics ?? null,
+            cisScore:
+              patch.cisScore !== undefined
+                ? patch.cisScore
+                : summary.isUnscannable
+                  ? null
+                  : (report.cis?.score ?? null),
+            totalCitations:
+              patch.totalCitations !== undefined
+                ? patch.totalCitations
+                : (report.num_citations ?? summary.totalVerdicts),
+            flaggedCount:
+              patch.flaggedCount !== undefined
+                ? patch.flaggedCount
+                : summary.totalActionableCount,
+          };
         } catch {
-          return null;
+          return patch;
         }
       };
 
@@ -464,14 +558,29 @@ export function VerificationProgressProvider({
               streamController.abort();
               return;
             }
+            const curLang = langRef.current;
+            const copy = getLocalizedFallbackCopy(curLang);
+            const stepLabel =
+              status.step_label || getLocalizedStepLabel(status.step, curLang);
             if (status.status === 'completed') {
               streamCompletedSnap = status;
               setBatchFilePatch(itemId, {
                 status: 'completed',
                 progress: 100,
+                step: 'done',
+                stepLabel: getLocalizedStepLabel('done', curLang),
                 queuePosition: null,
                 error: undefined,
                 documentDiagnostics: status.document_diagnostics ?? null,
+                ...(status.cis_score !== undefined ? { cisScore: status.cis_score } : {}),
+                ...(status.total_citations !== undefined
+                  ? { totalCitations: status.total_citations }
+                  : status.citations_found > 0
+                    ? { totalCitations: status.citations_found }
+                    : {}),
+                ...(status.flagged_count !== undefined
+                  ? { flaggedCount: status.flagged_count }
+                  : {}),
               });
               return;
             }
@@ -480,7 +589,9 @@ export function VerificationProgressProvider({
                 status: 'failed',
                 queuePosition: null,
                 quotaCharged: status.quota_charged,
-                error: status.error || 'Processing failed',
+                error: status.error
+                  ? formatUserError(status.error, curLang, copy.processingFailed)
+                  : copy.processingFailed,
               });
               if (status.quota_charged === false) {
                 void refreshUser();
@@ -491,6 +602,8 @@ export function VerificationProgressProvider({
               setBatchFilePatch(itemId, {
                 status: 'queued',
                 progress: 0,
+                step: status.step || 'parsing',
+                stepLabel: copy.queuedMessage,
                 queuePosition: status.queue_position ?? null,
                 error: undefined,
               });
@@ -506,6 +619,8 @@ export function VerificationProgressProvider({
             setBatchFilePatch(itemId, {
               status: 'processing',
               progress,
+              step: status.step,
+              stepLabel,
               queuePosition: null,
               ...(status.document_diagnostics != null
                 ? { documentDiagnostics: status.document_diagnostics }
@@ -519,14 +634,10 @@ export function VerificationProgressProvider({
       }
 
       if (settledByStream) {
-        if (
-          streamCompletedSnap &&
-          (streamCompletedSnap as EssayStatus).document_diagnostics == null &&
-          batchGenRef.current === myGen
-        ) {
-          const fallbackDiag = await resolveReportDiagnosticsIfNeeded(null);
-          if (fallbackDiag && batchGenRef.current === myGen) {
-            setBatchFilePatch(itemId, { documentDiagnostics: fallbackDiag });
+        if (streamCompletedSnap && batchGenRef.current === myGen) {
+          const enriched = await resolveCompletedReportTelemetry(streamCompletedSnap);
+          if (batchGenRef.current === myGen) {
+            setBatchFilePatch(itemId, enriched);
           }
         }
         return;
@@ -557,12 +668,19 @@ export function VerificationProgressProvider({
             });
             if (batchGenRef.current !== myGen) return;
 
+            const curLang = langRef.current;
+            const copy = getLocalizedFallbackCopy(curLang);
+            const stepLabel =
+              status.step_label || getLocalizedStepLabel(status.step, curLang);
+
             if (status.status === 'queued') {
               // Do NOT increment active processing timeout counter while waiting in FIFO queue
               queuedPolls++;
               setBatchFilePatch(itemId, {
                 status: 'queued',
                 progress: 0,
+                step: status.step || 'parsing',
+                stepLabel: copy.queuedMessage,
                 queuePosition: status.queue_position ?? null,
                 error: undefined,
               });
@@ -570,16 +688,16 @@ export function VerificationProgressProvider({
             }
 
             if (status.status === 'completed') {
-              const resolvedDiag = await resolveReportDiagnosticsIfNeeded(
-                status.document_diagnostics,
-              );
+              const enriched = await resolveCompletedReportTelemetry(status);
               if (batchGenRef.current !== myGen) return;
               setBatchFilePatch(itemId, {
                 status: 'completed',
                 progress: 100,
+                step: 'done',
+                stepLabel: getLocalizedStepLabel('done', curLang),
                 queuePosition: null,
                 error: undefined,
-                documentDiagnostics: resolvedDiag,
+                ...enriched,
               });
               return;
             }
@@ -589,7 +707,9 @@ export function VerificationProgressProvider({
                 status: 'failed',
                 queuePosition: null,
                 quotaCharged: status.quota_charged,
-                error: status.error || 'Processing failed',
+                error: status.error
+                  ? formatUserError(status.error, curLang, copy.processingFailed)
+                  : copy.processingFailed,
               });
               if (status.quota_charged === false) {
                 void refreshUser();
@@ -608,6 +728,8 @@ export function VerificationProgressProvider({
             setBatchFilePatch(itemId, {
               status: 'processing',
               progress,
+              step: status.step,
+              stepLabel,
               queuePosition: null,
               ...(status.document_diagnostics != null
                 ? { documentDiagnostics: status.document_diagnostics }
@@ -627,15 +749,40 @@ export function VerificationProgressProvider({
         (attempts >= maxAttempts || queuedPolls >= maxQueuedPolls) &&
         batchGenRef.current === myGen
       ) {
+        const copy = getLocalizedFallbackCopy(langRef.current);
         setBatchFilePatch(itemId, {
           status: 'failed',
           queuePosition: null,
-          error: 'Processing timeout',
+          error: copy.processingTimeout,
         });
       }
     },
     [refreshUser, setBatchFilePatch],
   );
+
+  // Abort active streams and purge user-scoped progress immediately on multi-tab session change (Blind Spot #7)
+  useEffect(() => {
+    const handleSessionChanged = () => {
+      hydratedUserIdRef.current = null;
+      singleGenRef.current += 1;
+      batchGenRef.current += 1;
+      clearPendingHandoff();
+      abortSingleBgStream();
+      abortBatchStreams();
+      setActiveSingleCheck(null);
+      updateBatchFiles([]);
+      setBatchTargetClassId(null);
+      setBatchQueueState({
+        isProcessing: false,
+        currentIndex: -1,
+        hasAutoNavigated: false,
+      });
+    };
+    window.addEventListener('citra:session-changed', handleSessionChanged);
+    return () => {
+      window.removeEventListener('citra:session-changed', handleSessionChanged);
+    };
+  }, [abortBatchStreams, abortSingleBgStream, clearPendingHandoff, updateBatchFiles]);
 
   // Hydrate or clear state when authenticated user changes
   useEffect(() => {
@@ -644,6 +791,7 @@ export function VerificationProgressProvider({
       singleGenRef.current += 1;
       batchGenRef.current += 1;
       clearPendingHandoff();
+      abortSingleBgStream();
       abortBatchStreams();
       setActiveSingleCheck(null);
       updateBatchFiles([]);
@@ -714,7 +862,7 @@ export function VerificationProgressProvider({
         hasAutoNavigated: false,
       });
     }
-  }, [abortBatchStreams, clearPendingHandoff, userId, pollBatchEssayUntilSettled, t, updateBatchFiles]);
+  }, [abortBatchStreams, abortSingleBgStream, clearPendingHandoff, userId, pollBatchEssayUntilSettled, t, updateBatchFiles]);
 
   // Persist Single Check state to sessionStorage
   useEffect(() => {
@@ -805,6 +953,7 @@ export function VerificationProgressProvider({
               }
             }, singlePollTiming.handoffGraceMs);
           }
+          const copy = getLocalizedFallbackCopy(langRef.current);
           setActiveSingleCheck({
             essayId: response.essay_id,
             filename: response.filename || file.name,
@@ -815,7 +964,7 @@ export function VerificationProgressProvider({
             stepIndex: 0,
             totalSteps: TOTAL_PIPELINE_STEPS,
             progress: 0,
-            message: isQueued ? 'Queued for analysis...' : 'Starting analysis...',
+            message: isQueued ? copy.queuedMessage : copy.startingMessage,
             queuePosition: initSummary?.queue_position ?? null,
             error: null,
             startedAt,
@@ -829,7 +978,7 @@ export function VerificationProgressProvider({
           if (!uploadPageMountedRef.current) {
             toast.error(
               t('upload.toastFailedTitle'),
-              err instanceof Error ? err.message : t('upload.uploadFailed'),
+              formatUserError(err, langRef.current, t('upload.uploadFailed')),
             );
           }
         }
@@ -966,6 +1115,7 @@ export function VerificationProgressProvider({
     let consecutiveErrors = 0;
     let timer: ReturnType<typeof setInterval> | null = null;
     const controller = new AbortController();
+    singleBgControllerRef.current = controller;
 
     const handleSettledSingle = (snap: EssayStatus) => {
       if (snap.status === 'completed') {
@@ -1009,7 +1159,9 @@ export function VerificationProgressProvider({
         void refreshUser();
         toast.error(
           t('upload.toastFailedTitle'),
-          snap.error || t('upload.uploadFailed'),
+          snap.error
+            ? formatUserError(snap.error, langRef.current, t('upload.uploadFailed'))
+            : t('upload.uploadFailed'),
         );
       }
     };
@@ -1028,8 +1180,8 @@ export function VerificationProgressProvider({
         consecutiveErrors += 1;
         if (!cancelled && consecutiveErrors >= 5) {
           if (timer) clearInterval(timer);
-          const errMsg =
-            err instanceof Error ? err.message : 'Unable to fetch processing status.';
+          const copy = getLocalizedFallbackCopy(langRef.current);
+          const errMsg = formatUserError(err, langRef.current, copy.statusFetchFailed);
           setActiveSingleCheck((prev) =>
             prev && prev.essayId === bgPollEssayId
               ? { ...prev, status: 'failed', error: errMsg }
@@ -1061,6 +1213,9 @@ export function VerificationProgressProvider({
 
     return () => {
       cancelled = true;
+      if (singleBgControllerRef.current === controller) {
+        singleBgControllerRef.current = null;
+      }
       controller.abort();
       if (timer) clearInterval(timer);
     };
@@ -1131,9 +1286,10 @@ export function VerificationProgressProvider({
           await pollBatchEssayUntilSettled(fileItem.id, fileItem.essayId, myGen);
         } catch (error) {
           if (batchGenRef.current !== myGen) return;
+          const copy = getLocalizedFallbackCopy(langRef.current);
           setBatchFilePatch(fileItem.id, {
             status: 'failed',
-            error: error instanceof Error ? error.message : 'Retry failed',
+            error: formatUserError(error, langRef.current, copy.retryFailed),
           });
         }
         return;
@@ -1173,9 +1329,10 @@ export function VerificationProgressProvider({
         await pollBatchEssayUntilSettled(fileItem.id, response.essay_id, myGen);
       } catch (error) {
         if (batchGenRef.current !== myGen) return;
+        const copy = getLocalizedFallbackCopy(langRef.current);
         setBatchFilePatch(fileItem.id, {
           status: 'failed',
-          error: error instanceof Error ? error.message : 'Upload failed',
+          error: formatUserError(error, langRef.current, copy.uploadFailed),
         });
       }
     },

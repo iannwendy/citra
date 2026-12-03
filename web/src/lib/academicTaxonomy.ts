@@ -357,12 +357,12 @@ const MAPPING_STATUS_SPECS: Record<
   },
   unresolved: {
     vi: {
-      label: 'Chưa xác định',
+      label: 'Chưa nối trong bài',
       description:
         'Chưa thể tự động nối trích dẫn này với danh mục cuối bài; vui lòng kiểm tra lại thủ công.',
     },
     en: {
-      label: 'Unresolved',
+      label: 'Link Unmatched',
       description:
         'Could not automatically connect this citation to a bibliography entry—please check the pairing manually.',
     },
@@ -431,9 +431,9 @@ const CIS_BAND_SPECS: Record<
     vi: { label: 'Khá tốt', shortLabel: 'Khá tốt' },
     en: { label: 'Good', shortLabel: 'Good' },
     badgeClass:
-      'bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800',
-    textClass: 'text-indigo-700 dark:text-indigo-300',
-    dotClass: 'bg-indigo-500',
+      'bg-sky-50 text-sky-700 border border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800',
+    textClass: 'text-sky-700 dark:text-sky-300',
+    dotClass: 'bg-sky-600 dark:bg-sky-400',
   },
   review: {
     vi: { label: 'Cần rà soát', shortLabel: 'Cần rà soát' },
@@ -455,18 +455,20 @@ const CIS_BAND_SPECS: Record<
 
 /**
  * Canonical 4-tier CIS score bands aligned with HelpModal (`85–100`, `70–84`, `50–69`, `< 50`).
+ * Rounds to 1 decimal place first so a score displaying as `85.0` always lands in `excellent` ([HIST-06]).
  */
 export function getCisBand(score: number, lang: AcademicLang = 'en'): CisBandDisplay {
   const safeScore = typeof score === 'number' && Number.isFinite(score)
     ? Math.max(0, Math.min(100, score))
     : 0;
+  const roundedScore = Math.round(safeScore * 10) / 10;
 
   let key: CisBandKey;
-  if (safeScore >= 85) {
+  if (roundedScore >= 85) {
     key = 'excellent';
-  } else if (safeScore >= 70) {
+  } else if (roundedScore >= 70) {
     key = 'good';
-  } else if (safeScore >= 50) {
+  } else if (roundedScore >= 50) {
     key = 'review';
   } else {
     key = 'critical';
@@ -486,14 +488,61 @@ export function getCisBand(score: number, lang: AcademicLang = 'en'): CisBandDis
 
 export function formatCisScore(
   score: number | null | undefined,
-  opts?: { isUnscannable?: boolean; decimals?: number },
+  optsOrLang?:
+    | AcademicLang
+    | { isUnscannable?: boolean; decimals?: number; lang?: AcademicLang },
 ): string {
+  const opts =
+    typeof optsOrLang === 'string'
+      ? { lang: resolveAcademicLang(optsOrLang) }
+      : optsOrLang;
+
   if (opts?.isUnscannable || score == null || typeof score !== 'number' || !Number.isFinite(score)) {
     return '—';
   }
   const decimals = opts?.decimals ?? 1;
   const clamped = Math.max(0, Math.min(100, score));
-  return `${clamped.toFixed(decimals)} / 100`;
+  const formatted = clamped.toFixed(decimals);
+  const localized = opts?.lang === 'vi' ? formatted.replace('.', ',') : formatted;
+  return `${localized} / 100`;
+}
+
+// ============================================================================
+// 3A. Mismatched Field Display Labels ([REPORT-03])
+// ============================================================================
+
+export const MISMATCHED_FIELD_LABELS: Record<string, { vi: string; en: string }> = {
+  title: { vi: 'tiêu đề', en: 'title' },
+  authors: { vi: 'tác giả', en: 'authors' },
+  author: { vi: 'tác giả', en: 'authors' },
+  year: { vi: 'năm xuất bản', en: 'publication year' },
+  doi: { vi: 'mã DOI', en: 'DOI' },
+  venue: { vi: 'nơi công bố', en: 'venue' },
+  url: { vi: 'đường dẫn liên kết', en: 'link' },
+  content: { vi: 'nội dung trích dẫn', en: 'cited claim content' },
+  volume: { vi: 'tập (volume)', en: 'volume' },
+  issue: { vi: 'số (issue)', en: 'issue' },
+  pages: { vi: 'số trang', en: 'pages' },
+  publisher: { vi: 'nhà xuất bản', en: 'publisher' },
+  retracted: {
+    vi: 'trạng thái rút bài (ấn phẩm đã bị rút)',
+    en: 'retraction status (retracted publication)',
+  },
+  retracted_paper: {
+    vi: 'trạng thái rút bài (ấn phẩm đã bị rút)',
+    en: 'retraction status (retracted publication)',
+  },
+};
+
+export function getFieldDisplayLabel(
+  field: string,
+  lang: AcademicLang = 'en',
+): string {
+  const key = String(field ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (Object.prototype.hasOwnProperty.call(MISMATCHED_FIELD_LABELS, key)) {
+    return MISMATCHED_FIELD_LABELS[key][lang];
+  }
+  return field;
 }
 
 // ============================================================================
@@ -682,7 +731,7 @@ export function getSourceDisplayName(
 // 4. Localized Dates & 24h Timezone-Explicit DateTimes
 // ============================================================================
 
-function parseDateSafe(value: string | Date | null | undefined): Date | null {
+export function parseDateSafe(value: string | Date | null | undefined): Date | null {
   if (value == null || value === '') return null;
   if (value instanceof Date) {
     return Number.isNaN(value.getTime()) ? null : value;
@@ -892,11 +941,115 @@ function extractRawErrorMessage(error: unknown): string {
   if (error && typeof error === 'object') {
     const rec = error as Record<string, unknown>;
     if (typeof rec.detail === 'string') return rec.detail;
+    if (Array.isArray(rec.detail) && rec.detail.length > 0) {
+      const first = rec.detail[0] as Record<string, unknown> | string;
+      if (typeof first === 'string' && first.trim()) return first.trim();
+      if (first && typeof first === 'object' && typeof first.msg === 'string') {
+        return first.msg.trim();
+      }
+    }
     if (typeof rec.message === 'string') return rec.message;
     if (typeof rec.error === 'string') return rec.error;
   }
   return '';
 }
+
+function extractRawErrorCode(error: unknown, rawText: string): string | null {
+  if (error && typeof error === 'object') {
+    const rec = error as Record<string, unknown>;
+    if (typeof rec.error_code === 'string' && rec.error_code.trim()) {
+      return rec.error_code.trim().toUpperCase();
+    }
+    if (typeof rec.code === 'string' && rec.code.trim()) {
+      return rec.code.trim().toUpperCase();
+    }
+  }
+  const strippedPrefix = rawText
+    .trim()
+    .replace(/^(?:(?:API|HTTP)\s+\d{3}(?:\s+[A-Za-z -]+?)?\s*:\s*)+/i, '')
+    .trim();
+  if (strippedPrefix.startsWith('{') && strippedPrefix.endsWith('}')) {
+    try {
+      const parsed = JSON.parse(strippedPrefix) as Record<string, unknown>;
+      if (typeof parsed.error_code === 'string' && parsed.error_code.trim()) {
+        return parsed.error_code.trim().toUpperCase();
+      }
+      if (
+        parsed.detail &&
+        typeof parsed.detail === 'object' &&
+        !Array.isArray(parsed.detail) &&
+        typeof (parsed.detail as Record<string, unknown>).code === 'string'
+      ) {
+        return String((parsed.detail as Record<string, unknown>).code).trim().toUpperCase();
+      }
+    } catch {
+      // Ignore JSON parse errors
+    }
+  }
+  const inlineCodeMatch = strippedPrefix.match(/^([A-Z][A-Z0-9_]{2,})\s*:/);
+  if (inlineCodeMatch?.[1]) {
+    return inlineCodeMatch[1].toUpperCase();
+  }
+  return null;
+}
+
+function extractHttpStatus(error: unknown, rawText: string): number | null {
+  if (error && typeof error === 'object') {
+    const rec = error as Record<string, unknown>;
+    if (typeof rec.status === 'number' && Number.isFinite(rec.status)) {
+      return rec.status;
+    }
+  }
+  const match = rawText.trim().match(/^(?:API|HTTP)\s+(\d{3})\b/i);
+  if (match?.[1]) {
+    const parsed = Number.parseInt(match[1], 10);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+const ERROR_CODE_TRANSLATIONS: Record<string, { vi: string; en: string }> = {
+  DEMO_ACTION_RESTRICTED: {
+    vi: 'Thao tác này bị giới hạn trong môi trường Demo công khai.',
+    en: 'This action is restricted in the public demo environment.',
+  },
+  ACCOUNT_NOT_ACTIVATED: {
+    vi: 'Tài khoản chưa được kích hoạt. Vui lòng kiểm tra email để xác nhận.',
+    en: "Your account isn't activated yet. Please check your email for the activation link.",
+  },
+  ACCOUNT_DEACTIVATED: {
+    vi: 'Tài khoản của bạn đã bị tạm khóa. Vui lòng liên hệ quản trị viên.',
+    en: 'Your account has been deactivated. Please contact an administrator.',
+  },
+  API_KEY_REQUIRES_PRO: {
+    vi: 'Tính năng tạo khóa API dành cho gói Pro trở lên.',
+    en: 'API keys are available on Pro plans and above.',
+  },
+  PRIVACY_CONSENT_REQUIRED: {
+    vi: 'Vui lòng xác nhận đồng ý Chính sách bảo mật trước khi tiếp tục.',
+    en: 'Please confirm the Privacy Policy before continuing.',
+  },
+  GOOGLE_NOT_CONFIGURED: {
+    vi: 'Đăng nhập bằng Google hiện tạm ngưng. Vui lòng đăng nhập bằng email hoặc tên đăng nhập.',
+    en: 'Google sign-in is currently unavailable. Please sign in with your email or username.',
+  },
+  MONTHLY_QUOTA_EXCEEDED: {
+    vi: 'Bạn đã hết lượt kiểm tra trong tháng. Nâng cấp gói để tiếp tục.',
+    en: 'You have reached your monthly check limit. Upgrade your plan to continue.',
+  },
+  SHARE_TOKEN_REVOKED: {
+    vi: 'Liên kết chia sẻ này đã bị thu hồi bởi chủ sở hữu.',
+    en: 'This share link has been revoked by the owner.',
+  },
+  RATE_LIMITED: {
+    vi: 'Bạn đang gửi yêu cầu quá nhanh. Vui lòng đợi một lát rồi thử lại.',
+    en: 'Too many requests. Please wait a moment and try again.',
+  },
+  PAYLOAD_TOO_LARGE: {
+    vi: 'Tệp tải lên vượt quá dung lượng cho phép của hệ thống. Vui lòng chọn tệp nhỏ hơn.',
+    en: 'The uploaded file exceeds the maximum allowed size. Please choose a smaller file.',
+  },
+};
 
 function unwrapApiAndJsonEnvelope(raw: string): string {
   let text = raw.trim();
@@ -940,6 +1093,11 @@ interface ErrorMappingRule {
 
 const ERROR_MAPPING_RULES: ErrorMappingRule[] = [
   {
+    pattern: /demo_action_restricted\b|restricted\s+in\s+(?:public\s+)?demo\s+mode/i,
+    vi: 'Thao tác này bị giới hạn trong môi trường Demo công khai.',
+    en: 'This action is restricted in the public demo environment.',
+  },
+  {
     pattern: /(?:invalid|incorrect)\s+username\s+or\s+password/i,
     vi: 'Tên đăng nhập/email hoặc mật khẩu chưa đúng. Vui lòng kiểm tra lại.',
     en: 'Incorrect username/email or password. Please try again.',
@@ -955,7 +1113,7 @@ const ERROR_MAPPING_RULES: ErrorMappingRule[] = [
     en: 'Your account has been deactivated. Please contact an administrator.',
   },
   {
-    pattern: /api_key_requires_pro\b/i,
+    pattern: /api_key_requires_pro\b|api\s+key\s+access\s+requires\s+an\s+active\s+pro/i,
     vi: 'Tính năng tạo khóa API dành cho gói Pro trở lên.',
     en: 'API keys are available on Pro plans and above.',
   },
@@ -970,19 +1128,34 @@ const ERROR_MAPPING_RULES: ErrorMappingRule[] = [
     en: 'Google sign-in is currently unavailable. Please sign in with your email or username.',
   },
   {
+    pattern: /this\s+activation\s+link\s+has\s+already\s+been\s+used/i,
+    vi: 'Liên kết kích hoạt này đã được sử dụng. Vui lòng đăng nhập hoặc yêu cầu gửi lại email mới.',
+    en: 'This activation link has already been used. Please sign in or request a new email.',
+  },
+  {
     pattern: /invalid\s+activation\s+token|activation\s+(?:token|link).*(?:invalid|expired)/i,
     vi: 'Liên kết kích hoạt không hợp lệ hoặc đã hết hạn.',
     en: 'This activation link is invalid or has expired.',
   },
   {
+    pattern: /this\s+password\s+reset\s+link\s+has\s+already\s+been\s+used/i,
+    vi: 'Liên kết đặt lại mật khẩu này đã được sử dụng. Vui lòng yêu cầu liên kết mới.',
+    en: 'This password reset link has already been used. Please request a new one.',
+  },
+  {
     pattern:
-      /invalid\s+password\s+reset\s+link|reset\s+(?:token|link).*(?:invalid|expired)|invalid\s+or\s+expired\s+reset/i,
+      /invalid\s+password\s+reset\s+(?:link|token)|password\s+reset\s+(?:token|link).*(?:invalid|expired)|reset\s+(?:token|link).*(?:invalid|expired)|invalid\s+or\s+expired\s+reset/i,
     vi: 'Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.',
     en: 'This password reset link is invalid or has expired.',
   },
   {
+    pattern: /share\s+token\s+has\s+been\s+revoked|share_token_revoked\b/i,
+    vi: 'Liên kết chia sẻ này đã bị thu hồi bởi chủ sở hữu.',
+    en: 'This share link has been revoked by the owner.',
+  },
+  {
     pattern:
-      /invalid\s+(?:or\s+tampered\s+)?share\s+token|share\s+(?:link|token)\b.*(?:not\s+found|invalid|expired|structure|tampered|signature)/i,
+      /invalid\s+(?:or\s+tampered\s+)?share\s+token|share\s+(?:link|token)\b.*(?:not\s+found|invalid|expired|structure|tampered|signature|signing\s+key)/i,
     vi: 'Liên kết chia sẻ không hợp lệ hoặc đã hết hạn.',
     en: 'This share link is invalid or has expired.',
   },
@@ -992,9 +1165,59 @@ const ERROR_MAPPING_RULES: ErrorMappingRule[] = [
     en: 'Invalid class join code. Please check with your instructor.',
   },
   {
+    pattern: /class\s+name\s+already\s+exists/i,
+    vi: 'Tên lớp học này đã tồn tại. Vui lòng chọn tên khác.',
+    en: 'A class with this name already exists. Please choose another name.',
+  },
+  {
+    pattern: /class\s+name\s+cannot\s+be\s+empty/i,
+    vi: 'Tên lớp học không được để trống.',
+    en: 'Class name cannot be empty.',
+  },
+  {
+    pattern: /class\s+not\s+found/i,
+    vi: 'Không tìm thấy lớp học này.',
+    en: 'Class not found.',
+  },
+  {
+    pattern: /not\s+enrolled\s+in\s+this\s+class/i,
+    vi: 'Bạn chưa tham gia lớp học này.',
+    en: 'You are not enrolled in this class.',
+  },
+  {
+    pattern: /student\s+is\s+not\s+in\s+this\s+class/i,
+    vi: 'Sinh viên này không thuộc lớp học đã chọn.',
+    en: 'This student is not in the selected class.',
+  },
+  {
+    pattern: /student\s+not\s+found/i,
+    vi: 'Không tìm thấy tài khoản sinh viên tương ứng.',
+    en: 'Student account not found.',
+  },
+  {
+    pattern: /cannot\s+enroll\s+a\s+student\s+belonging\s+to\s+a\s+different\s+institution/i,
+    vi: 'Không thể thêm sinh viên thuộc đơn vị/trường học khác vào lớp này.',
+    en: 'Cannot enroll a student belonging to a different institution.',
+  },
+  {
     pattern: /promo\s+code\b.*already\s+exists/i,
     vi: 'Mã khuyến mãi này đã tồn tại.',
     en: 'This promo code already exists.',
+  },
+  {
+    pattern: /you\s+have\s+already\s+used\s+promo\s+code/i,
+    vi: 'Bạn đã sử dụng mã khuyến mãi này rồi.',
+    en: 'You have already used this promo code.',
+  },
+  {
+    pattern: /promo\s+code\s+must\s+be\s+exactly\s+6/i,
+    vi: 'Mã khuyến mãi phải gồm đúng 6 ký tự chữ in hoa hoặc chữ số (A–Z, 0–9).',
+    en: 'Promo code must be exactly 6 uppercase alphanumeric characters (A-Z, 0-9).',
+  },
+  {
+    pattern: /promo\s+codes?\s+cannot\s+be\s+modified|promo\s+code\s+must\s+be\s+applied/i,
+    vi: 'Không thể thay đổi mã khuyến mãi sau khi phiên thanh toán đã được khởi tạo.',
+    en: 'Promo code cannot be modified for this checkout session.',
   },
   {
     pattern: /promo\s+code\b.*(?:not\s+found|expired|invalid)/i,
@@ -1002,10 +1225,65 @@ const ERROR_MAPPING_RULES: ErrorMappingRule[] = [
     en: 'Promo code not found or expired.',
   },
   {
+    pattern: /promo\s+code\b.*(?:exhausted|inactive|minimum|applicable)/i,
+    vi: 'Mã giảm giá đã hết lượt hoặc không áp dụng cho gói cước này.',
+    en: 'This promo code is inactive, exhausted, or not eligible for this plan.',
+  },
+  {
+    pattern: /percentage\s+discount\s+must\s+be\s+between/i,
+    vi: 'Mức giảm theo phần trăm phải nằm trong khoảng từ 1% đến 100%.',
+    en: 'Percentage discount must be between 1% and 100%.',
+  },
+  {
+    pattern: /fixed\s+discount\s+must\s+be\s+between/i,
+    vi: 'Số tiền giảm cố định phải nằm trong khoảng $0.01 đến $2,000.00 USD.',
+    en: 'Fixed discount must be between $0.01 and $2,000.00 USD.',
+  },
+  {
+    pattern: /uploaded\s+document\s+file\s+is\s+empty|invalid\s+or\s+empty\s+pdf\s+file/i,
+    vi: 'Tệp tải lên đang trống hoặc không có trang nào đọc được. Vui lòng kiểm tra lại tệp.',
+    en: 'The uploaded document is empty or contains 0 readable pages. Please check your file.',
+  },
+  {
+    pattern: /only\s+pdf,\s+docx,\s+bibtex.*allowed/i,
+    vi: 'Chỉ hỗ trợ tệp PDF, Word (.docx), BibTeX (.bib) và RIS (.ris).',
+    en: 'Only PDF, DOCX, BibTeX (.bib), and RIS (.ris) files are supported.',
+  },
+  {
+    pattern: /persisted\s+document\s+file\s+not\s+found\s+on\s+disk/i,
+    vi: 'Không tìm thấy tệp gốc của tài liệu này trên máy chủ. Vui lòng tải lên lại.',
+    en: 'The original document file is no longer stored on the server. Please upload it again.',
+  },
+  {
+    pattern: /unsupported\s+bibliography\s+style|unsupported\s+format/i,
+    vi: 'Định dạng xuất hoặc chuẩn trích dẫn này không được hỗ trợ.',
+    en: 'This export format or bibliography style is not supported.',
+  },
+  {
     pattern:
-      /missing\s+%pdf-\s+header|missing\s+ooxml\s+pk|ooxml\s+security|missing\s+ty\s+-|missing\s+@entry|invalid\s+(?:pdf|docx|bibtex|ris)\s+file|corrupt/i,
+      /missing\s+%pdf-\s+header|missing\s+ooxml\s+pk|ooxml\s+security|missing\s+ty\s+-|missing\s+@entry|must\s+be\s+valid\s+utf-8|invalid\s+(?:or\s+corrupted\s+)?(?:pdf|docx|bibtex|ris)\s+file|corrupt/i,
     vi: 'Tệp không đúng định dạng chuẩn hoặc bị lỗi. Vui lòng lưu lại tệp PDF/Word và thử tải lên lại.',
     en: "This file appears damaged or isn't a valid document format. Please re-save it and try again.",
+  },
+  {
+    pattern: /this\s+password\s+is\s+too\s+common/i,
+    vi: 'Mật khẩu này quá phổ biến và dễ đoán. Vui lòng chọn mật khẩu mạnh hơn.',
+    en: 'This password is too common. Please choose a stronger password.',
+  },
+  {
+    pattern: /password\s+cannot\s+be\s+blank|password\s+contains\s+invalid\s+null/i,
+    vi: 'Mật khẩu không hợp lệ hoặc chỉ chứa khoảng trắng.',
+    en: 'Password cannot be blank or contain invalid characters.',
+  },
+  {
+    pattern: /password\s+must\s+be\s+at\s+least\s+(\d+)\s+characters/i,
+    vi: (m) => `Mật khẩu phải có ít nhất ${m[1]} ký tự.`,
+    en: (m) => `Password must be at least ${m[1]} characters long.`,
+  },
+  {
+    pattern: /new\s+password\s+must\s+be\s+different\s+from\s+current/i,
+    vi: 'Mật khẩu mới phải khác với mật khẩu hiện tại.',
+    en: 'New password must be different from your current password.',
   },
   {
     pattern: /72\s+(?:utf-?8\s+)?bytes?|72\s+byte/i,
@@ -1028,7 +1306,7 @@ const ERROR_MAPPING_RULES: ErrorMappingRule[] = [
     en: "This document exceeds your plan's page limit. Please shorten the file or upgrade your plan.",
   },
   {
-    pattern: /(?:pdf|docx|document|file)\s+(?:is\s+)?too\s+large|exceeds\s+plan\s+file\s+size\s+limit/i,
+    pattern: /(?:pdf|docx|document|file)\s+(?:is\s+)?too\s+large|exceeds\s+plan\s+file\s+size\s+limit|payload\s+too\s+large/i,
     vi: 'Tệp vượt quá dung lượng cho phép của gói hiện tại. Vui lòng nén tệp hoặc nâng cấp gói.',
     en: "This file exceeds your plan's file size limit. Please use a smaller file or upgrade your plan.",
   },
@@ -1053,9 +1331,29 @@ const ERROR_MAPPING_RULES: ErrorMappingRule[] = [
     en: 'This username is already taken.',
   },
   {
+    pattern: /username\s+cannot\s+be\s+changed\s+after\s+initial\s+setup/i,
+    vi: 'Tên đăng nhập không thể thay đổi sau khi đã thiết lập ban đầu.',
+    en: 'Username cannot be changed after initial setup.',
+  },
+  {
     pattern: /email\s+(?:address\s+)?already\s+(?:exists|registered|in\s+use)/i,
     vi: 'Email này đã được đăng ký tài khoản khác.',
     en: 'This email is already registered.',
+  },
+  {
+    pattern: /this\s+email\s+is\s+already\s+linked\s+to\s+a\s+different\s+google\s+account/i,
+    vi: 'Email này đã được liên kết với một tài khoản Google khác.',
+    en: 'This email is already linked to a different Google account.',
+  },
+  {
+    pattern: /your\s+account\s+does\s+not\s+have\s+an\s+email\s+address\s+configured|no\s+email\s+found\s+for\s+recipient/i,
+    vi: 'Tài khoản này chưa có địa chỉ email. Vui lòng bổ sung email trong Cài đặt.',
+    en: 'Your account does not have an email address configured.',
+  },
+  {
+    pattern: /current\s+password\s+is\s+required\s+to\s+change\s+your\s+email/i,
+    vi: 'Vui lòng nhập mật khẩu hiện tại để thay đổi địa chỉ email.',
+    en: 'Current password is required to change your email address.',
   },
   {
     pattern: /current\s+password\s+is\s+incorrect/i,
@@ -1063,9 +1361,25 @@ const ERROR_MAPPING_RULES: ErrorMappingRule[] = [
     en: 'Your current password is incorrect. Please try again.',
   },
   {
+    pattern: /please\s+enter\s+your\s+exact\s+username\s+to\s+confirm\s+account\s+deletion/i,
+    vi: 'Vui lòng nhập chính xác tên đăng nhập của bạn để xác nhận xóa tài khoản.',
+    en: 'Please enter your exact username to confirm account deletion.',
+  },
+  {
     pattern: /linked\s+to\s+google\s+sign-?in\s+and\s+cannot\s+be\s+changed/i,
     vi: 'Email này đang liên kết với tài khoản Google nên không thể thay đổi.',
     en: 'This email is linked to Google Sign-In and cannot be changed.',
+  },
+  {
+    pattern:
+      /could\s+not\s+reach\s+google|failed\s+to\s+retrieve\s+google|invalid\s+or\s+expired\s+google|google\s+(?:id|access)\s+token|google\s+token|invalid\s+google\s+id\s+token|missing\s+google\s+authentication\s+token/i,
+    vi: 'Xác thực Google không thành công hoặc đã hết hạn. Vui lòng thử lại.',
+    en: 'Google sign-in failed or expired. Please try again.',
+  },
+  {
+    pattern: /google\s+email\s+address\s+is\s+not\s+verified|google\s+account\s+did\s+not\s+provide/i,
+    vi: 'Tài khoản Google chưa xác minh email hoặc thiếu thông tin email hợp lệ.',
+    en: 'Your Google account email is not verified or could not be retrieved.',
   },
   {
     pattern: /cannot\s+(?:demote|deactivate)\s+the\s+last\s+active\s+admin/i,
@@ -1073,12 +1387,57 @@ const ERROR_MAPPING_RULES: ErrorMappingRule[] = [
     en: 'You cannot demote or deactivate the last active administrator.',
   },
   {
+    pattern: /cannot\s+delete\s+the\s+last\s+active\s+admin/i,
+    vi: 'Không thể xóa quản trị viên hoạt động cuối cùng.',
+    en: 'You cannot delete the last active administrator.',
+  },
+  {
+    pattern: /cannot\s+(?:deactivate\s+your\s+own\s+account|delete\s+yourself|demote\s+yourself)/i,
+    vi: 'Bạn không thể tự khóa, tự xóa hoặc tự hạ quyền tài khoản của chính mình.',
+    en: 'You cannot deactivate, delete, or demote your own account.',
+  },
+  {
+    pattern: /api\s+key\s+name\s+cannot\s+be\s+empty/i,
+    vi: 'Vui lòng nhập tên gợi nhớ cho khóa API.',
+    en: 'Please enter a name for the API key.',
+  },
+  {
+    pattern: /api\s+key\s+not\s+found|invalid,\s+expired,\s+or\s+revoked\s+api\s+key/i,
+    vi: 'Khóa API không hợp lệ, đã hết hạn hoặc đã bị thu hồi.',
+    en: 'API key is invalid, expired, or has been revoked.',
+  },
+  {
+    pattern: /maximum\s+of\s+(\d+)\s+active\s+api\s+keys/i,
+    vi: (m) => `Bạn đã đạt giới hạn tối đa ${m[1]} khóa API đang hoạt động. Vui lòng thu hồi khóa cũ trước.`,
+    en: (m) => `Maximum of ${m[1]} active API keys reached. Please revoke an unused key first.`,
+  },
+  {
     pattern: /untrusted\s+vnpay\s+return_url\s+origin|must\s+match\s+frontend_url/i,
     vi: 'Không thể mở cổng thanh toán từ địa chỉ hiện tại. Vui lòng thử lại từ tên miền chính thức.',
     en: 'Unable to open payment checkout from this address. Please try again from the official site.',
   },
   {
-    pattern: /vnp_txnref|vnp_securehash|pci-dss|payment_status=unpaid|vnpay\s+amount\s+mismatch|\[vnpay\s+code/i,
+    pattern: /payment\s+gateway\s+is\s+not\s+configured|payment\s+gateway\s+is\s+temporarily\s+unavailable/i,
+    vi: 'Cổng thanh toán hiện tạm bảo trì hoặc chưa được kích hoạt. Vui lòng thử lại sau.',
+    en: 'The payment gateway is temporarily unavailable. Please try again later.',
+  },
+  {
+    pattern: /demo\s+checkout.*(?:disabled|not\s+allowed)|vnpay\s+sandbox\s+simulator\s+is\s+disabled/i,
+    vi: 'Chế độ thanh toán thử nghiệm đã được tắt trên môi trường chính thức.',
+    en: 'Simulated demo checkout is disabled in production.',
+  },
+  {
+    pattern: /checkout\s+session\s+has\s+already\s+been\s+paid/i,
+    vi: 'Phiên thanh toán này đã được hoàn tất trước đó.',
+    en: 'This checkout session has already been paid.',
+  },
+  {
+    pattern: /no\s+active\s+paid\s+subscription|only\s+active\s+subscriptions\s+scheduled\s+for\s+cancellation|you\s+are\s+currently\s+on\s+the\s+free\s+basic\s+plan|your\s+paid\s+billing\s+period\s+has\s+already\s+expired/i,
+    vi: 'Tài khoản hiện không có gói trả phí đang hoạt động phù hợp cho thao tác này.',
+    en: 'Your account does not have an eligible active paid subscription for this action.',
+  },
+  {
+    pattern: /vnp_txnref|vnp_securehash|pci-dss|payment_status=unpaid|vnpay\s+amount\s+mismatch|\[vnpay\s+code|unsupported\s+vnpay\s+bank_code|cannot\s+create\s+a\s+vnpay|unable\s+to\s+verify\s+checkout\s+session|stripe\s+checkout\s+session|vnpay\s+sandbox\s+simulator\s+cannot\s+be\s+used/i,
     vi: 'Giao dịch thanh toán chưa hoàn tất. Vui lòng thử lại.',
     en: 'Payment could not be completed. Please try again.',
   },
@@ -1088,9 +1447,34 @@ const ERROR_MAPPING_RULES: ErrorMappingRule[] = [
     en: (m) => `You recently sent a request. Please wait ${m[1]} seconds before trying again.`,
   },
   {
+    pattern: /please\s+wait\s+(\d+)\s+seconds?\s+before\s+changing\s+your\s+email/i,
+    vi: (m) => `Bạn vừa đổi email. Vui lòng đợi ${m[1]} giây rồi thử lại.`,
+    en: (m) => `You recently changed your email. Please wait ${m[1]} seconds before trying again.`,
+  },
+  {
     pattern: /too\s+many\s+authentication\s+attempts/i,
     vi: 'Bạn đã thử quá nhiều lần. Vui lòng đợi một phút rồi thử lại.',
     en: 'Too many sign-in attempts. Please wait a minute and try again.',
+  },
+  {
+    pattern: /too\s+many\s+concurrent\s+progress\s+event\s+streams/i,
+    vi: 'Bạn đang mở quá nhiều tab theo dõi tiến trình cùng lúc. Vui lòng đóng bớt tab cũ rồi thử lại.',
+    en: 'Too many concurrent progress streams are open. Please close another tab and try again.',
+  },
+  {
+    pattern: /too\s+many\s+requests|rate\s+limit\s+exceeded/i,
+    vi: 'Bạn đang gửi yêu cầu quá nhanh. Vui lòng đợi một lát rồi thử lại.',
+    en: 'Too many requests. Please wait a moment and try again.',
+  },
+  {
+    pattern: /maximum\s+(\d+)\s+(?:items|references)\s+per\s+sandbox/i,
+    vi: (m) => `Sandbox hỗ trợ tối đa ${m[1]} tài liệu tham khảo cho mỗi lần kiểm tra.`,
+    en: (m) => `Sandbox supports up to ${m[1]} references per request.`,
+  },
+  {
+    pattern: /references_text\s+exceeds\s+maximum\s+length|claim_context\s+exceeds\s+maximum\s+length/i,
+    vi: 'Nội dung nhập vượt quá độ dài tối đa cho phép. Vui lòng rút gọn và thử lại.',
+    en: 'Input text exceeds the maximum allowed length. Please shorten it and try again.',
   },
   {
     pattern: /checkout\s+session\s+not\s+found/i,
@@ -1098,7 +1482,7 @@ const ERROR_MAPPING_RULES: ErrorMappingRule[] = [
     en: 'Checkout session not found. Please start again from the Pricing page.',
   },
   {
-    pattern: /invalid\s+authorization\s+header|invalid\s+token\s+payload|\bsession\s+not\s+found\b|token\s+expired/i,
+    pattern: /invalid\s+authorization\s+header|invalid\s+token(?:\s+payload)?|\bsession\s+not\s+found\b|token\s+expired|not\s+authenticated/i,
     vi: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
     en: 'Your session has expired. Please sign in again.',
   },
@@ -1106,6 +1490,16 @@ const ERROR_MAPPING_RULES: ErrorMappingRule[] = [
     pattern: /essay\s+not\s+found/i,
     vi: 'Không tìm thấy báo cáo này. Tài liệu có thể đã bị xóa hoặc đường dẫn không đúng.',
     en: 'Report not found. This document may have been deleted or the link is no longer valid.',
+  },
+  {
+    pattern: /verdict\s+not\s+found|invalid\s+verdict_id/i,
+    vi: 'Không tìm thấy mục trích dẫn tương ứng trong báo cáo này.',
+    en: 'Citation verdict not found for this report.',
+  },
+  {
+    pattern: /^user\s+not\s+found\.?$/i,
+    vi: 'Không tìm thấy tài khoản người dùng.',
+    en: 'User account not found.',
   },
   {
     pattern: /only\s+users\s+with\s+role\s+['"]?user['"]?\s+can\s+be\s+added\s+as\s+students/i,
@@ -1133,6 +1527,11 @@ const ERROR_MAPPING_RULES: ErrorMappingRule[] = [
     en: 'You do not have permission to access this content.',
   },
   {
+    pattern: /upstream\s+request\s+failed/i,
+    vi: 'Thư viện học thuật bên ngoài tạm thời không phản hồi. Vui lòng thử lại sau.',
+    en: 'An external scholarly library temporarily failed to respond. Please try again shortly.',
+  },
+  {
     pattern: /failed\s+to\s+fetch|networkerror|load\s+failed|err_network/i,
     vi: 'Không thể kết nối máy chủ. Vui lòng kiểm tra mạng và thử lại.',
     en: 'Unable to reach the server. Please check your connection and try again.',
@@ -1141,6 +1540,31 @@ const ERROR_MAPPING_RULES: ErrorMappingRule[] = [
     pattern: /monthly_quota_exceeded|monthly\s+quota\s+exceeded/i,
     vi: 'Bạn đã hết lượt kiểm tra trong tháng. Nâng cấp gói để tiếp tục.',
     en: 'You have reached your monthly check limit. Upgrade your plan to continue.',
+  },
+  {
+    pattern: /^processing\s+timeout\.?$/i,
+    vi: 'Quá thời gian xử lý tài liệu. Vui lòng thử kiểm tra lại.',
+    en: 'Document processing timed out. Please try again.',
+  },
+  {
+    pattern: /^(?:processing\s+failed|analysis\s+failed)\.?$/i,
+    vi: 'Quá trình phân tích tài liệu không thành công. Vui lòng thử lại.',
+    en: 'Document analysis failed. Please try again.',
+  },
+  {
+    pattern: /^upload\s+failed\.?$/i,
+    vi: 'Tải tài liệu lên thất bại. Vui lòng thử lại.',
+    en: 'Document upload failed. Please try again.',
+  },
+  {
+    pattern: /^retry\s+failed\.?$/i,
+    vi: 'Không thể khởi chạy lại phiên kiểm tra. Vui lòng thử lại.',
+    en: 'Could not retry the verification job. Please try again.',
+  },
+  {
+    pattern: /unable\s+to\s+fetch\s+processing\s+status/i,
+    vi: 'Không thể cập nhật tiến trình xử lý từ máy chủ. Vui lòng tải lại trang.',
+    en: 'Unable to fetch processing status from the server. Please refresh.',
   },
 ];
 
@@ -1156,18 +1580,42 @@ export function formatUserError(
       : 'Something went wrong. Please try again.');
 
   const raw = extractRawErrorMessage(error);
-  if (!raw.trim()) return defaultFallback;
+  const httpStatus = extractHttpStatus(error, raw);
+  const errorCode = extractRawErrorCode(error, raw);
+
+  if (errorCode && Object.prototype.hasOwnProperty.call(ERROR_CODE_TRANSLATIONS, errorCode)) {
+    return ERROR_CODE_TRANSLATIONS[errorCode][lang];
+  }
+
+  if (!raw.trim()) {
+    if (httpStatus === 429) return ERROR_CODE_TRANSLATIONS.RATE_LIMITED[lang];
+    if (httpStatus === 413) return ERROR_CODE_TRANSLATIONS.PAYLOAD_TOO_LARGE[lang];
+    return defaultFallback;
+  }
 
   const cleaned = unwrapApiAndJsonEnvelope(raw);
-  if (!cleaned) return defaultFallback;
 
-  for (const rule of ERROR_MAPPING_RULES) {
-    const match = cleaned.match(rule.pattern);
-    if (match) {
-      const target = lang === 'vi' ? rule.vi : rule.en;
-      return typeof target === 'function' ? target(match) : target;
+  // Match specific backend rules first (even if HTTP 429 carries a custom wait-seconds message)
+  if (cleaned) {
+    for (const rule of ERROR_MAPPING_RULES) {
+      const match = cleaned.match(rule.pattern);
+      if (match) {
+        const target = lang === 'vi' ? rule.vi : rule.en;
+        return typeof target === 'function' ? target(match) : target;
+      }
     }
   }
+
+  // [UPLOAD-03] Handle HTTP 429 / 413 BEFORE raw HTML gateway check so Nginx HTML 429/413
+  // responses always produce an explicit rate-limit or file-size message instead of generic fallback.
+  if (httpStatus === 429) {
+    return ERROR_CODE_TRANSLATIONS.RATE_LIMITED[lang];
+  }
+  if (httpStatus === 413) {
+    return ERROR_CODE_TRANSLATIONS.PAYLOAD_TOO_LARGE[lang];
+  }
+
+  if (!cleaned) return defaultFallback;
 
   // Never leak unparsed JSON blobs, stack traces, SQL/ORM errors, or raw HTML/gateway pages to users
   if (
@@ -1176,6 +1624,11 @@ export function formatUserError(
       cleaned,
     )
   ) {
+    if (httpStatus === 502 || httpStatus === 503 || httpStatus === 504) {
+      return lang === 'vi'
+        ? 'Máy chủ tạm thời quá tải hoặc đang khởi động lại. Vui lòng thử lại sau vài giây.'
+        : 'The server is temporarily busy or restarting. Please try again in a few seconds.';
+    }
     return defaultFallback;
   }
 
@@ -1894,6 +2347,8 @@ export function sanitizeReasoningForDisplay(
       .replace(/\bAuthor(?:s)?\s+mismatch\b/gi, 'Sai lệch tác giả')
       .replace(/\bVenue\s+mismatch\b/gi, 'Sai lệch nơi công bố')
       .replace(/\bDOI\s+mismatch\b/gi, 'Sai lệch mã DOI')
+      .replace(/\bContent\s+mismatch\b/gi, 'Sai lệch nội dung trích dẫn')
+      .replace(/\b(?:thông\s+tin|trường)\s+content\b/gi, 'nội dung trích dẫn')
       .replace(/\b(\d{4})\s+vs\.?\s+(\d{4})\b/gi, '$1 so với $2')
       .replace(/\(\s*HTTP\s+200\s+OK\s*\)/gi, '(liên kết hoạt động)')
       .replace(/\bHTTP\s+200\s+OK\b/gi, 'Liên kết hoạt động')

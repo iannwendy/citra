@@ -1,4 +1,5 @@
 import type { EssaySummary } from '@/api/client';
+import { parseDateSafe } from '@/lib/academicTaxonomy';
 
 export type EssaySortOption =
   | 'date_desc'
@@ -30,9 +31,8 @@ export function isValidEssaySortOption(value: unknown): value is EssaySortOption
 }
 
 function getUploadTimestamp(essay: EssaySummary): number | null {
-  if (!essay.uploaded_at) return null;
-  const parsed = Date.parse(essay.uploaded_at);
-  return Number.isFinite(parsed) ? parsed : null;
+  const parsed = parseDateSafe(essay.uploaded_at);
+  return parsed ? parsed.getTime() : null;
 }
 
 function getSortableCisScore(essay: EssaySummary): number | null {

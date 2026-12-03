@@ -82,7 +82,7 @@ describe('academicTaxonomy — unified verdict, mapping, CIS, dates, errors & no
         ['duplicate_reference', 'Trùng lặp', 'Duplicate'],
         ['ambiguous_mapping', 'Mơ hồ', 'Ambiguous'],
         ['style_inconsistent', 'Sai chuẩn', 'Style Issue'],
-        ['unresolved', 'Chưa xác định', 'Unresolved'],
+        ['unresolved', 'Chưa nối trong bài', 'Link Unmatched'],
         ['not_applicable', 'Không áp dụng', 'Not Applicable'],
       ] as const;
 
@@ -115,7 +115,7 @@ describe('academicTaxonomy — unified verdict, mapping, CIS, dates, errors & no
       const goodVi = getCisBand(84.9, 'vi');
       expect(goodVi.key).toBe('good');
       expect(goodVi.label).toBe('Khá tốt');
-      expect(goodVi.textClass).toContain('indigo');
+      expect(goodVi.textClass).toContain('sky');
       expect(getCisBand(70, 'en').key).toBe('good');
       expect(getCisBand(70, 'en').label).toBe('Good');
 

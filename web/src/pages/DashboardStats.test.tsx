@@ -31,7 +31,7 @@ describe('loadDashboardStats (contract C2)', () => {
     const stats = await loadDashboardStats(essays);
     expect(stats.total_documents).toBe(120);
     expect(stats.total_citations).toBe(3400);
-    expect(stats.verified_rate).toBe(90); // 900 / 1000
+    expect(stats.verified_rate).toBe(91); // Math.round(900 / 990 * 100) = 91
     expect(stats.avg_cis_score).toBe(70); // still from essay summaries
   });
 
@@ -69,7 +69,7 @@ describe('DashboardPage aggregate cards', () => {
     renderWithProviders(<DashboardPage />, { user: makeUser('admin') });
     await waitFor(() => expect(screen.getByText('120')).toBeDefined());
     expect(screen.getByText('3400')).toBeDefined();
-    expect(screen.getByText('90%')).toBeDefined();
+    expect(screen.getByText('91%')).toBeDefined();
   });
 
   it('renders client-side totals when the stats endpoint is unavailable', async () => {
