@@ -16,19 +16,20 @@ import re
 import threading
 import zipfile
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from integrity_checker.api.deps import get_current_user, get_db, require_teacher
 from integrity_checker.api.routes.auth import _SlidingWindowRateLimiter
 from integrity_checker.billing.plans import get_user_plan_policy
-from integrity_checker.db.models import Class, User
+from integrity_checker.config import get_settings
+from integrity_checker.db.models import Class, User, VerdictRecord
 from integrity_checker.db.repository import Repository
 
 router = APIRouter()
@@ -170,11 +171,44 @@ class PendingVerdictItem(BaseModel):
     cited_url: str | None = None
     html_meta: dict | None = None
     is_retracted: bool = False
+    is_overridden: bool = False
+    override_note: str | None = None
+    overridden_by: str | None = None
+    overridden_at: str | None = None
     matched_sources: list[dict] = Field(default_factory=list)
     features: dict[str, Any] = Field(default_factory=dict)
 
 
+_MAX_INT32 = 2_147_483_647
+_ClassIdPath = Annotated[int, Path(ge=1, le=_MAX_INT32)]
+_StudentIdPath = Annotated[int, Path(ge=1, le=_MAX_INT32)]
+
 _TEACHER_URL_RE = re.compile(r"https?://[^\s\]\)\,;\"'>]+", re.IGNORECASE)
+_ARXIV_ID_RE = re.compile(r"\barxiv\s*:\s*\d{4}\.\d{4,5}(?:v\d+)?\b", re.IGNORECASE)
+_DOI_STR_RE = re.compile(r"\b10\.\d{4,9}/\S+", re.IGNORECASE)
+_PAGE_RANGE_RE = re.compile(
+    r"(?:\bpp?\.?\s*|\bpages?\s*|\bvol\.?\s*|\bno\.?\s*|:\s*)\d{1,5}\s*[-–—]\s*\d{1,5}\b",
+    re.IGNORECASE,
+)
+_BARE_4DIGIT_RANGE_RE = re.compile(r"\b(?:19|20)\d{2}\s*[-–—]\s*(?:19|20)\d{2}\b")
+_PAREN_YEAR_RE = re.compile(r"\(((?:19|20)\d{2})[a-z]?\)")
+_STANDALONE_YEAR_RE = re.compile(r"(?<![\d\-–—\.])((?:19|20)\d{2})(?![\d\-–—])")
+
+_DECISION_SUPPORT_DISCLAIMER_EN = (
+    "Decision-support only — not a final grade or an automated finding of academic misconduct. "
+    "All citation integrity scores (CIS) and verification labels are evidence-based suggestions "
+    "from public scholarly databases and explainable Neuro-Symbolic rules. "
+    "`SUSPECTED_HALLUCINATION` indicates an unverified suspect only; the instructor holds final authority."
+)
+_DECISION_SUPPORT_DISCLAIMER_VI = (
+    "Chỉ hỗ trợ quyết định — không phải điểm số cuối cùng hay kết luận tự động về gian lận học thuật. "
+    "Điểm toàn vẹn trích dẫn (CIS) và các nhãn kiểm chứng chỉ là gợi ý dựa trên bằng chứng từ cơ sở dữ liệu "
+    "học thuật công khai và hệ luật Neuro-Symbolic có thể giải thích. "
+    "`SUSPECTED_HALLUCINATION` chỉ là nghi vấn cần rà soát; giảng viên là người ra quyết định cuối cùng."
+)
+_BILINGUAL_DISCLAIMER_SUMMARY = (
+    f"{_DECISION_SUPPORT_DISCLAIMER_EN} | {_DECISION_SUPPORT_DISCLAIMER_VI}"
+)
 
 _ANALYTICS_ISSUE_VERDICT_LABELS = frozenset(
     {"metadata_error", "suspected_hallucination", "unresolved"}
@@ -324,6 +358,84 @@ def _extract_cis_score_from_json(cis_json: str | None) -> float | None:
     return None
 
 
+def _coerce_valid_year(raw: Any, current_year: int) -> int | None:
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return raw if 1900 <= raw <= current_year + 1 else None
+    s = str(raw).strip()
+    if not s:
+        return None
+    m = re.fullmatch(r"((?:19|20)\d{2})[a-z]?", s)
+    if not m:
+        return None
+    yr = int(m.group(1))
+    return yr if 1900 <= yr <= current_year + 1 else None
+
+
+def _extract_cited_year_for_recency(
+    v: Any,
+    features: dict[str, Any],
+    current_year: int,
+) -> int | None:
+    """Extract cited publication year, preferring structured metadata over regex fallback."""
+    # 1. Prefer structured year fields from verdict or verdict.features
+    for key in ("cited_year", "year", "pub_year"):
+        yr = _coerce_valid_year(features.get(key), current_year)
+        if yr is not None:
+            return yr
+    for meta_key in ("cited_metadata", "citation_meta", "parsed_metadata"):
+        nested = features.get(meta_key)
+        if isinstance(nested, dict):
+            for key in ("year", "cited_year", "pub_year"):
+                yr = _coerce_valid_year(nested.get(key), current_year)
+                if yr is not None:
+                    return yr
+    for attr in ("cited_year", "year"):
+        yr = _coerce_valid_year(getattr(v, attr, None), current_year)
+        if yr is not None:
+            return yr
+
+    # 2. Fallback regex on citation_raw after stripping URLs, DOIs, arXiv IDs, and page ranges
+    raw = str(getattr(v, "citation_raw", None) or "")
+    if not raw:
+        return None
+    cleaned = _TEACHER_URL_RE.sub(" ", raw)
+    cleaned = _ARXIV_ID_RE.sub(" ", cleaned)
+    cleaned = _DOI_STR_RE.sub(" ", cleaned)
+    cleaned = _PAGE_RANGE_RE.sub(" ", cleaned)
+    cleaned = _BARE_4DIGIT_RANGE_RE.sub(" ", cleaned)
+
+    for pattern in (_PAREN_YEAR_RE, _STANDALONE_YEAR_RE):
+        for m in pattern.finditer(cleaned):
+            yr = int(m.group(1))
+            if 1900 <= yr <= current_year + 1:
+                return yr
+    return None
+
+
+def _build_zip_compliance_readme(cls: Class) -> str:
+    settings = get_settings()
+    return (
+        "=====================================================================\n"
+        "CITRA — ACADEMIC INTEGRITY DECISION-SUPPORT COMPLIANCE NOTICE\n"
+        "THÔNG BÁO TUÂN THỦ HỖ TRỢ QUYẾT ĐỊNH HỌC THUẬT (EN / VI)\n"
+        "=====================================================================\n\n"
+        f"Class: {cls.name} (ID: {cls.id})\n"
+        f"Exported At (UTC): {datetime.now(UTC).isoformat()}\n\n"
+        "[ENGLISH — DECISION-SUPPORT ONLY]\n"
+        f"{settings.disclaimer.short}\n"
+        f"{_DECISION_SUPPORT_DISCLAIMER_EN}\n\n"
+        "[TIẾNG VIỆT — CHỈ HỖ TRỢ QUYẾT ĐỊNH]\n"
+        f"{_DECISION_SUPPORT_DISCLAIMER_VI}\n\n"
+        f"{settings.disclaimer.long}\n\n"
+        "Out of Scope / Ngoài phạm vi hệ thống:\n"
+        "- NOT automated academic misconduct adjudication without human review.\n"
+        "- NOT essay grading, full-text plagiarism detection, or AI-prose detection.\n"
+        "- Repeated citations to the same valid source are NEVER treated as redundant.\n"
+    )
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -356,6 +468,7 @@ def _class_to_response(
     essay_count: int | None = None,
     student_count: int | None = None,
     teacher_username: str | None = None,
+    include_join_code: bool = True,
 ) -> ClassResponse:
     if student_count is None:
         student_count = repo.count_students_in_class(cls.id)
@@ -365,14 +478,14 @@ def _class_to_response(
     if teacher_username is None:
         teacher = repo.get_user_by_id(cls.teacher_id)
         teacher_username = teacher.username if teacher else "unknown"
-    if not cls.join_code:
+    if include_join_code and not cls.join_code:
         cls.join_code = repo._generate_join_code()
         repo.session.flush()
     return ClassResponse(
         id=cls.id,
         name=cls.name,
         description=cls.description,
-        join_code=cls.join_code,
+        join_code=cls.join_code if include_join_code else None,
         teacher_id=cls.teacher_id,
         teacher_username=teacher_username,
         created_at=cls.created_at.isoformat() if cls.created_at else "",
@@ -483,7 +596,7 @@ def create_class(
 
 @router.patch("/classes/{class_id}", response_model=ClassResponse)
 def update_class(
-    class_id: int,
+    class_id: _ClassIdPath,
     request: ClassUpdate,
     teacher: User = Depends(require_teacher),
     db: Session = Depends(get_db),
@@ -526,7 +639,7 @@ def update_class(
 
 @router.delete("/classes/{class_id}")
 def delete_class(
-    class_id: int,
+    class_id: _ClassIdPath,
     teacher: User = Depends(require_teacher),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
@@ -553,24 +666,22 @@ def delete_class(
 
 @router.delete("/classes/{class_id}/leave")
 def leave_class(
-    class_id: int,
+    class_id: _ClassIdPath,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Allow an enrolled student to leave a class while keeping prior class submissions intact."""
     repo = Repository(db)
     cls = repo.get_class(class_id)
-    if not cls:
-        raise HTTPException(status_code=404, detail="Class not found")
-    if not repo.remove_student_from_class(class_id, current_user.id):
-        raise HTTPException(status_code=404, detail="Not enrolled in this class")
+    if not cls or not repo.remove_student_from_class(class_id, current_user.id):
+        raise HTTPException(status_code=404, detail="Class not found or not enrolled.")
     repo.commit()
     return {"status": "left", "class_id": class_id}
 
 
 @router.post("/classes/{class_id}/regenerate-code", response_model=ClassResponse)
 def regenerate_class_code(
-    class_id: int,
+    class_id: _ClassIdPath,
     teacher: User = Depends(require_teacher),
     db: Session = Depends(get_db),
 ):
@@ -600,7 +711,9 @@ def list_enrolled_classes(
         classes = repo.list_classes_for_teacher(user_id)
     else:
         classes = repo.list_classes_for_student(user_id)
-    _backfill_missing_join_codes(classes, repo)
+    include_join_code = user_role != "user"
+    if include_join_code:
+        _backfill_missing_join_codes(classes, repo)
     class_ids = [c.id for c in classes]
     essay_counts = repo.count_essays_by_class_ids(class_ids)
     student_counts = repo.count_students_by_class_ids(class_ids)
@@ -616,6 +729,7 @@ def list_enrolled_classes(
                 if c.teacher_id in teachers_by_id
                 else "unknown"
             ),
+            include_join_code=include_join_code,
         )
         for c in classes
     ]
@@ -641,22 +755,29 @@ def join_class_by_code(
             status_code=404,
             detail="Invalid class join code. Please check the code with your instructor.",
         )
+    teacher_user = repo.get_user_by_id(cls.teacher_id)
+    teacher_inst = (teacher_user.institution or "").strip().lower() if teacher_user else ""
+    student_inst = (current_user.institution or "").strip().lower()
+    if teacher_inst and student_inst and teacher_inst != student_inst:
+        raise HTTPException(
+            status_code=403,
+            detail="Cannot join a class belonging to a different institution.",
+        )
     repo.add_student_to_class(cls.id, current_user.id)
     repo.commit()
-    return _class_to_response(cls, repo)
+    return _class_to_response(cls, repo, include_join_code=False)
 
 
 @router.get("/students", response_model=list[StudentInClass])
 def list_available_students(
     q: str | None = None,
-    limit: int = 20,
+    limit: Annotated[int, Query(ge=1, le=500)] = 20,
     teacher: User = Depends(require_teacher),
     db: Session = Depends(get_db),
 ):
     """List enrolled students or search users with role='user' by query >= 2 chars (Contract C1)."""
     _student_search_rate_limiter.hit(f"search:teacher:{teacher.id}")
     repo = Repository(db)
-    safe_limit = max(1, min(50, limit))
     scoped_institution = (
         teacher.institution
         if teacher.role != "admin" and (teacher.institution or "").strip()
@@ -665,7 +786,7 @@ def list_available_students(
     students = repo.search_students_for_teacher(
         teacher_id=teacher.id,
         q=q,
-        limit=safe_limit,
+        limit=limit,
         institution=scoped_institution,
         restrict_institution=(teacher.role != "admin"),
     )
@@ -674,7 +795,7 @@ def list_available_students(
 
 @router.get("/classes/{class_id}/students", response_model=list[StudentInClass])
 def list_class_students(
-    class_id: int,
+    class_id: _ClassIdPath,
     teacher: User = Depends(require_teacher),
     db: Session = Depends(get_db),
 ):
@@ -690,7 +811,7 @@ def list_class_students(
 
 @router.post("/classes/{class_id}/students", response_model=MessageResponse)
 def add_student_to_class(
-    class_id: int,
+    class_id: _ClassIdPath,
     request: AddStudentRequest,
     teacher: User = Depends(require_teacher),
     db: Session = Depends(get_db),
@@ -734,8 +855,8 @@ def add_student_to_class(
     "/classes/{class_id}/students/{student_id}", response_model=MessageResponse,
 )
 def remove_student_from_class(
-    class_id: int,
-    student_id: int,
+    class_id: _ClassIdPath,
+    student_id: _StudentIdPath,
     teacher: User = Depends(require_teacher),
     db: Session = Depends(get_db),
 ):
@@ -762,9 +883,9 @@ def remove_student_from_class(
 
 @router.get("/classes/{class_id}/essays", response_model=list[ClassEssaySummary])
 def list_class_essays(
-    class_id: int,
+    class_id: _ClassIdPath,
     limit: Annotated[int, Query(ge=1, le=500)] = 200,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
     teacher: User = Depends(require_teacher),
     db: Session = Depends(get_db),
 ):
@@ -850,22 +971,45 @@ def teacher_dashboard(
 
 @router.get("/classes/{class_id}/pending-reviews", response_model=list[PendingVerdictItem])
 def list_pending_reviews(
-    class_id: int,
+    class_id: _ClassIdPath,
+    status: Annotated[Literal["pending", "resolved", "all"], Query()] = "pending",
     limit: Annotated[int, Query(ge=1, le=500)] = 200,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
     teacher: User = Depends(require_teacher),
     db: Session = Depends(get_db),
 ):
-    """List non-overridden verdicts (``metadata_error`` or
-    ``suspected_hallucination``) across all essays owned by students
-    enrolled in this class. Used by the teacher pending-reviews UI.
+    """List pending, resolved, or all review verdicts across essays submitted to this class.
+
+    Supports ``status=pending|resolved|all`` plus bounded ``offset``/``limit`` pagination.
     """
     repo = Repository(db)
     cls = repo.get_class(class_id)
     if not cls:
         raise HTTPException(status_code=404, detail="Class not found")
     _ensure_teacher_owns_class(teacher, cls)
-    verdicts = repo.list_pending_reviews_for_class(class_id)[offset : offset + limit]
+    if status == "pending":
+        verdicts = repo.list_pending_reviews_for_class(class_id)[offset : offset + limit]
+    else:
+        essay_ids = [e.id for e in repo.get_class_essays(class_id)]
+        if not essay_ids:
+            verdicts = []
+        else:
+            q = db.query(VerdictRecord).filter(VerdictRecord.essay_id.in_(essay_ids))
+            if status == "resolved":
+                q = q.filter(VerdictRecord.is_overridden == 1)
+            else:
+                q = q.filter(
+                    or_(
+                        VerdictRecord.is_overridden == 1,
+                        VerdictRecord.label.in_(Repository._PENDING_REVIEW_LABELS),
+                    )
+                )
+            verdicts = list(
+                q.order_by(VerdictRecord.validated_at.desc())
+                .offset(offset)
+                .limit(limit)
+                .all()
+            )
     essays_by_id = repo.get_essays_by_ids({v.essay_id for v in verdicts})
     students_by_id = repo.get_users_by_ids(
         {
@@ -928,6 +1072,13 @@ def list_pending_reviews(
             features.get("is_retracted", False) or ("R-RETRACTED-PAPER" in rules)
         )
 
+        overridden_at_raw = getattr(v, "overridden_at", None)
+        overridden_at_iso = (
+            overridden_at_raw.isoformat()
+            if isinstance(overridden_at_raw, datetime)
+            else (str(overridden_at_raw) if overridden_at_raw else None)
+        )
+
         out.append(
             PendingVerdictItem(
                 verdict_id=v.id,
@@ -953,6 +1104,10 @@ def list_pending_reviews(
                 cited_url=cited_url,
                 html_meta=html_meta,
                 is_retracted=is_retracted,
+                is_overridden=bool(getattr(v, "is_overridden", False)),
+                override_note=getattr(v, "override_note", None),
+                overridden_by=getattr(v, "overridden_by", None),
+                overridden_at=overridden_at_iso,
                 matched_sources=matched_sources,
                 features=features,
             )
@@ -977,7 +1132,7 @@ def _sanitize_csv_cell(val: Any) -> Any:
 
 @router.get("/classes/{class_id}/export.csv")
 def export_class_csv(
-    class_id: int,
+    class_id: _ClassIdPath,
     teacher: User = Depends(require_teacher),
     db: Session = Depends(get_db),
 ):
@@ -1011,6 +1166,8 @@ def export_class_csv(
     )
     verdicts_by_essay = repo.get_verdicts_by_essay_ids([e.id for e in essays])
     buf = io.StringIO()
+    # Emit UTF-8 BOM so Microsoft Excel on Windows/macOS displays Vietnamese diacritics cleanly.
+    buf.write("\ufeff")
     writer = csv.writer(buf)
     writer.writerow(
         [
@@ -1064,8 +1221,8 @@ def export_class_csv(
             )
     buf.seek(0)
     return StreamingResponse(
-        iter([buf.getvalue()]),
-        media_type="text/csv",
+        iter([buf.getvalue().encode("utf-8")]),
+        media_type="text/csv; charset=utf-8",
         headers={
             "Content-Disposition": f'attachment; filename="class_{class_id}.csv"',
         },
@@ -1087,7 +1244,7 @@ def _compute_essay_cis_for_export(essay: Any, verdicts: list) -> float | None:
 
 @router.get("/classes/{class_id}/export.zip")
 def export_class_zip(
-    class_id: int,
+    class_id: _ClassIdPath,
     teacher: User = Depends(require_teacher),
     db: Session = Depends(get_db),
 ):
@@ -1288,13 +1445,19 @@ def export_class_zip(
                     ]
                 )
 
-        cis_obj = None
+        cis_obj: dict[str, Any] | None = None
         raw_cis_json = getattr(essay, "cis_json", None)
         if isinstance(raw_cis_json, str) and raw_cis_json:
             try:
-                cis_obj = json.loads(raw_cis_json)
+                parsed_cis = json.loads(raw_cis_json)
+                if isinstance(parsed_cis, dict):
+                    cis_obj = dict(parsed_cis)
             except (json.JSONDecodeError, TypeError):
                 cis_obj = None
+        if cis_obj is None:
+            cis_obj = {"score": e_cis}
+        if not str(cis_obj.get("disclaimer") or "").strip():
+            cis_obj["disclaimer"] = _BILINGUAL_DISCLAIMER_SUMMARY
 
         v_counts = {
             "total": len(verdicts),
@@ -1326,6 +1489,7 @@ def export_class_zip(
             "job_status": e_job_status,
             "cis_score": e_cis,
             "cis": cis_obj,
+            "disclaimer": _BILINGUAL_DISCLAIMER_SUMMARY,
             "verdict_counts": v_counts,
             "verdicts": [
                 {
@@ -1350,7 +1514,9 @@ def export_class_zip(
         )
 
     zip_buf = io.BytesIO()
+    compliance_readme = _build_zip_compliance_readme(cls)
     with zipfile.ZipFile(zip_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("README_COMPLIANCE.txt", compliance_readme.encode("utf-8"))
         zf.writestr("gradebook_summary.csv", gb_buf.getvalue().encode("utf-8"))
         zf.writestr("verdicts_detail.csv", vd_buf.getvalue().encode("utf-8"))
         for arc_name, json_str in essay_json_entries:
@@ -1368,7 +1534,7 @@ def export_class_zip(
 
 @router.get("/classes/{class_id}/analytics", response_model=ClassAnalyticsResponse)
 def get_class_analytics(
-    class_id: int,
+    class_id: _ClassIdPath,
     teacher: User = Depends(require_teacher),
     db: Session = Depends(get_db),
 ):
@@ -1445,19 +1611,24 @@ def get_class_analytics(
         for v in verdicts:
             raw_lbl = (v.label or "unresolved").strip().lower()
             lbl = "unresolved" if raw_lbl == "unverified" else raw_lbl
-            verdict_breakdown[lbl] = verdict_breakdown.get(lbl, 0) + 1
+            rules = _parse_str_list(getattr(v, "triggered_rules", None))
+            v_features = _parse_verdict_features(v)
 
-            # Extract year for 5-year recency ratio
-            ym = re.search(r"\b(19\d{2}|20\d{2})\b", v.citation_raw or "")
-            if ym:
-                yr = int(ym.group(1))
-                if 1900 <= yr <= current_year + 1:
-                    years_found.append(yr)
+            # Separate incomplete_metadata cleanly from metadata_error so disjoint
+            # verdict_breakdown buckets always sum to exactly 100% (no double-counting).
+            if lbl == "metadata_error" and "R-INCOMPLETE-METADATA" in rules:
+                verdict_breakdown["incomplete_metadata"] += 1
+            else:
+                verdict_breakdown[lbl] = verdict_breakdown.get(lbl, 0) + 1
+
+            # Extract cited year for exact 5-year recency ratio (structured metadata first)
+            extracted_yr = _extract_cited_year_for_recency(v, v_features, current_year)
+            if extracted_yr is not None:
+                years_found.append(extracted_yr)
 
             # Triggered issue rules: ONLY count genuine issue rules from non-verified issue
             # verdicts or genuine Layer-1 mapping issues, strictly excluding positive verification
             # / provenance rules (e.g., R-LOCAL_DB_VERIFIED, R-WELL-LINKED, R-DOI-TITLE-AUTHOR).
-            rules = _parse_str_list(getattr(v, "triggered_rules", None))
             m_status = (getattr(v, "mapping_status", None) or "").strip().lower()
             has_issue_signal = (
                 lbl in _ANALYTICS_ISSUE_VERDICT_LABELS
@@ -1468,8 +1639,6 @@ def get_class_analytics(
                     if _is_positive_or_non_issue_rule(r_str):
                         continue
                     rule_counts[r_str] = rule_counts.get(r_str, 0) + 1
-            if lbl == "metadata_error" and "R-INCOMPLETE-METADATA" in rules:
-                verdict_breakdown["incomplete_metadata"] += 1
 
             # Flagged citations for shared hallucination detector
             if lbl in ("suspected_hallucination", "metadata_error", "unresolved", "unverified"):
@@ -1502,7 +1671,8 @@ def get_class_analytics(
                     grp["occurrence_count"] += 1
 
     avg_cis = round(sum(cis_scores) / len(cis_scores), 1) if cis_scores else 0.0
-    recent_cnt = sum(1 for y in years_found if y >= current_year - 5)
+    # Exact 5-year inclusive window (e.g. 2022..2026 in 2026 => >= current_year - 4)
+    recent_cnt = sum(1 for y in years_found if y >= current_year - 4)
     recency_ratio = round((recent_cnt / len(years_found)) * 100.0, 1) if years_found else 0.0
 
     top_rules = [
