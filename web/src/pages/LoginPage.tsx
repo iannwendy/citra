@@ -5,6 +5,7 @@ import {
   useAuth,
   useDemoMode,
   resolveSafeAuthRedirect,
+  buildAuthFunnelSearch,
 } from '@/contexts/AuthContext';
 import { api } from '@/api/client';
 import { formatUserError, resolveAcademicLang } from '@/lib/academicTaxonomy';
@@ -81,9 +82,15 @@ export function LoginPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { login } = useAuth();
+  const { login, clearSessionExpired } = useAuth();
   const backendDemoMode = useDemoMode();
   const isDemoMode = backendDemoMode || import.meta.env.VITE_DEMO_MODE === 'true';
+
+  // [EDGE-05]: Consume transient sessionExpired flag once /login has mounted so
+  // subsequent guest navigation does not falsely re-append ?reason=expired.
+  useEffect(() => {
+    clearSessionExpired?.();
+  }, [clearSessionExpired]);
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -114,6 +121,7 @@ export function LoginPage() {
   const resetParam = searchParams.get('reset') === '1';
   const sessionExpiredParam = searchParams.get('reason') === 'expired';
   const safeRedirect = resolveSafeAuthRedirect(searchParams);
+  const funnelSearch = buildAuthFunnelSearch(searchParams);
   const redirectNotice = getRedirectNotice(safeRedirect, lang);
   const isEmailFormat = username.includes('@');
 
@@ -640,7 +648,7 @@ export function LoginPage() {
                 backgroundColor: 'var(--solva-btn-bg)',
                 color: 'var(--solva-btn-fg)',
               }}
-              className="group relative w-full h-[46px] px-5 rounded-[11px] font-solva-sans text-[14px] font-medium flex items-center justify-center gap-2 shadow-sm hover:shadow-md transition-all duration-200 active:scale-[0.985] disabled:opacity-55 disabled:pointer-events-none cursor-pointer select-none mt-2"
+              className="group relative w-full h-[46px] px-5 rounded-[11px] font-solva-sans text-[14px] font-medium flex items-center justify-center gap-2 shadow-sm hover:shadow-md transition-[transform,box-shadow,opacity] duration-200 active:scale-[0.985] disabled:opacity-55 disabled:pointer-events-none cursor-pointer select-none mt-2"
             >
               {loading ? (
                 <>
@@ -704,7 +712,7 @@ export function LoginPage() {
           >
             <span>{t('auth.noAccountPrompt')} </span>
             <Link
-              to="/register"
+              to={`/register${funnelSearch}`}
               style={{ color: 'var(--solva-ink)' }}
               className="font-semibold underline underline-offset-4 decoration-[#1C1A15]/35 dark:decoration-[#FBFAF6]/35 hover:decoration-current transition-colors"
             >

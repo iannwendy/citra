@@ -987,8 +987,8 @@ export function PasswordStrengthIndicator({
 
   const rules = [
     { label: t('auth.ruleMinLength'), met: hasMinLen },
-    { label: t('auth.ruleUpperOrNum'), met: hasAlphaNum },
-    { label: t('auth.ruleMatch'), met: matches },
+    { label: t('auth.ruleUpperOrNum'), met: hasAlphaNum && !isCommonWeak },
+    { label: t('auth.ruleMatch'), met: matches && !isCommonWeak },
   ];
 
   if (!password && !confirmPassword) {
@@ -1047,6 +1047,8 @@ export function PasswordStrengthIndicator({
         {rules.map((r) => (
           <div
             key={r.label}
+            data-testid="password-strength-rule"
+            data-met={r.met ? 'true' : 'false'}
             className={`flex items-center gap-1.5 text-[11px] ${
               r.met
                 ? 'text-emerald-700 dark:text-emerald-400 font-medium'

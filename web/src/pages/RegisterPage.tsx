@@ -2,12 +2,16 @@ import { useState, useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { api } from '@/api/client';
-import { resolveSafeAuthRedirect } from '@/contexts/AuthContext';
+import {
+  resolveSafeAuthRedirect,
+  buildAuthFunnelSearch,
+} from '@/contexts/AuthContext';
 import { validatePasswordClient } from '@/lib/utils';
 import { formatUserError, resolveAcademicLang } from '@/lib/academicTaxonomy';
 import {
   AuthSplitShell,
   PasswordStrengthIndicator,
+  isCommonWeakPassword,
 } from '@/components/AuthSplitShell';
 import { GoogleAuthButton } from '@/components/GoogleAuthButton';
 import {
@@ -101,6 +105,7 @@ const getSolvaInputBorderClasses = (invalid: boolean) =>
 type RegisterErrorState =
   | { kind: 'i18n'; key: string }
   | { kind: 'pw'; password: string }
+  | { kind: 'common_password' }
   | { kind: 'api'; err: unknown; fallbackVi: string; fallbackEn: string }
   | null;
 
@@ -109,6 +114,7 @@ export function RegisterPage() {
   const [searchParams] = useSearchParams();
   const lang = resolveAcademicLang(i18n.language);
   const safeRedirect = resolveSafeAuthRedirect(searchParams);
+  const funnelSearch = buildAuthFunnelSearch(searchParams);
 
   const [fullName, setFullName] = useState('');
   const [username, setUsername] = useState('');
@@ -136,17 +142,21 @@ export function RegisterPage() {
     ? ''
     : errorState.kind === 'i18n'
       ? t(errorState.key)
-      : errorState.kind === 'pw'
-        ? (() => {
-            const check = validatePasswordClient(errorState.password, lang);
-            if (check.reason === 'too_short') return t('auth.registerPasswordTooShort');
-            return check.error || t('auth.registerPasswordTooLong');
-          })()
-        : formatUserError(
-            errorState.err,
-            lang,
-            lang === 'vi' ? errorState.fallbackVi : errorState.fallbackEn,
-          );
+      : errorState.kind === 'common_password'
+        ? lang === 'vi'
+          ? 'Mật khẩu này quá phổ biến và dễ đoán. Vui lòng chọn mật khẩu mạnh hơn.'
+          : 'This password is too common. Please choose a stronger password.'
+        : errorState.kind === 'pw'
+          ? (() => {
+              const check = validatePasswordClient(errorState.password, lang);
+              if (check.reason === 'too_short') return t('auth.registerPasswordTooShort');
+              return check.error || t('auth.registerPasswordTooLong');
+            })()
+          : formatUserError(
+              errorState.err,
+              lang,
+              lang === 'vi' ? errorState.fallbackVi : errorState.fallbackEn,
+            );
   const resendMessage = resendMessageKey ? t(resendMessageKey) : '';
 
   useEffect(() => {
@@ -232,6 +242,12 @@ export function RegisterPage() {
     if (!pwCheck.valid) {
       setInvalidField('password');
       setErrorState({ kind: 'pw', password });
+      return;
+    }
+
+    if (isCommonWeakPassword(password)) {
+      setInvalidField('password');
+      setErrorState({ kind: 'common_password' });
       return;
     }
 
@@ -488,7 +504,7 @@ export function RegisterPage() {
                 </Button>
 
                 <Link
-                  to="/login"
+                  to={`/login${funnelSearch}`}
                   style={{
                     backgroundColor: 'var(--solva-btn-bg)',
                     color: 'var(--solva-btn-fg)',
@@ -972,7 +988,7 @@ export function RegisterPage() {
                     backgroundColor: 'var(--solva-btn-bg)',
                     color: 'var(--solva-btn-fg)',
                   }}
-                  className="group relative w-full h-10 px-5 rounded-[10px] font-solva-sans text-[14px] font-medium flex items-center justify-center gap-2 shadow-sm hover:shadow-md transition-all duration-200 active:scale-[0.985] disabled:opacity-55 disabled:pointer-events-none cursor-pointer select-none"
+                  className="group relative w-full h-10 px-5 rounded-[10px] font-solva-sans text-[14px] font-medium flex items-center justify-center gap-2 shadow-sm hover:shadow-md transition-[transform,box-shadow,opacity] duration-200 active:scale-[0.985] disabled:opacity-55 disabled:pointer-events-none cursor-pointer select-none"
                 >
                   {loading ? (
                     <>
@@ -1038,7 +1054,7 @@ export function RegisterPage() {
               >
                 <span>{t('auth.alreadyHaveAccount')} </span>
                 <Link
-                  to="/login"
+                  to={`/login${funnelSearch}`}
                   style={{ color: 'var(--solva-ink)' }}
                   className="font-semibold underline underline-offset-4 decoration-[#1C1A15]/35 dark:decoration-[#FBFAF6]/35 hover:decoration-current transition-colors"
                 >

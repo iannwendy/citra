@@ -16,6 +16,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { api } from '@/api/client';
 import { validatePasswordClient } from '@/lib/utils';
 import { formatUserError, resolveAcademicLang } from '@/lib/academicTaxonomy';
+import { isCommonWeakPassword } from '@/components/AuthSplitShell';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -150,6 +151,14 @@ export function GoogleOnboardingModal() {
       const pwCheck = validatePasswordClient(newPassword, lang);
       if (!pwCheck.valid) {
         setErrorState({ kind: 'pw', password: newPassword });
+        return;
+      }
+      if (isCommonWeakPassword(newPassword)) {
+        setErrorState({
+          kind: 'bilingual',
+          vi: 'Mật khẩu này quá phổ biến và dễ đoán. Vui lòng chọn mật khẩu mạnh hơn.',
+          en: 'This password is too common. Please choose a stronger password.',
+        });
         return;
       }
       if (newPassword !== confirmPassword) {

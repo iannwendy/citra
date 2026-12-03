@@ -5,9 +5,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { I18nextProvider } from 'react-i18next';
 import i18n from '@/i18n';
 import {
+  AuthContext,
   AuthProvider,
   useAuth,
+  useDemoMode,
   resolveSafeAuthRedirect,
+  buildAuthFunnelSearch,
   reportDemoMode,
   resetDemoModeCacheForTest,
   getStoredAuthToken,
@@ -31,6 +34,7 @@ import { RegisterPage } from '@/pages/RegisterPage';
 import { ActivateAccountPage } from '@/pages/ActivateAccountPage';
 import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage';
 import { ResetPasswordPage } from '@/pages/ResetPasswordPage';
+import { GoogleOnboardingModal } from '@/components/GoogleOnboardingModal';
 import {
   getDocumentTitle,
   syncRobotsMeta,
@@ -874,6 +878,138 @@ describe('Stage A — Auth P0, Routing RC-1, Selectors, Taxonomy, Client, Shell 
       );
       expect(screen.getByTestId('password-common-warning')).toBeDefined();
       expect(screen.getByTestId('password-strength-label').textContent).toMatch(/weak/i);
+      const rules = screen.getAllByTestId('password-strength-rule');
+      expect(rules.some((el) => el.getAttribute('data-met') === 'false')).toBe(true);
+    });
+
+    it('[AUTH-06]: RegisterPage, ResetPasswordPage, and GoogleOnboardingModal reject common weak passwords client-side without firing API calls', async () => {
+      const registerSpy = vi.spyOn(api, 'register');
+      const { unmount: uReg } = renderWithProviders(<RegisterPage />, {
+        initialRoute: '/register',
+      });
+      fireEvent.change(document.getElementById('full_name')!, { target: { value: 'Student' } });
+      fireEvent.change(document.getElementById('email')!, { target: { value: 's@tdtu.edu.vn' } });
+      fireEvent.change(document.getElementById('username')!, { target: { value: 'student_01' } });
+      fireEvent.change(document.getElementById('password')!, { target: { value: 'password123' } });
+      fireEvent.change(document.getElementById('confirm_password')!, { target: { value: 'password123' } });
+      fireEvent.click(screen.getByTestId('register-privacy-consent-checkbox'));
+      fireEvent.submit(document.getElementById('email')!.closest('form')!);
+      expect(document.getElementById('register-form-error')?.textContent).toContain('too common');
+      expect(registerSpy).not.toHaveBeenCalled();
+      uReg();
+
+      vi.spyOn(api, 'verifyResetToken').mockResolvedValue({
+        valid: true,
+        username: 'student_01',
+        email: 's@tdtu.edu.vn',
+        message: 'ok',
+      });
+      const resetSpy = vi.spyOn(api, 'resetPassword');
+      const { unmount: uReset } = renderWithProviders(<ResetPasswordPage />, {
+        initialRoute: '/reset-password?token=valid-reset-tok',
+      });
+      await waitFor(() => expect(document.getElementById('new_password')).not.toBeNull());
+      fireEvent.change(document.getElementById('new_password')!, { target: { value: 'password123' } });
+      fireEvent.change(document.getElementById('confirm_new_password')!, { target: { value: 'password123' } });
+      fireEvent.submit(document.getElementById('new_password')!.closest('form')!);
+      expect(document.getElementById('reset-form-error')?.textContent).toContain('too common');
+      expect(resetSpy).not.toHaveBeenCalled();
+      uReset();
+
+      const updateMeSpy = vi.spyOn(api, 'updateMe');
+      const onboardingUser = {
+        ...makeUser('user', 'basic'),
+        needs_onboarding: true,
+        privacy_consented_at: '2026-01-01T00:00:00Z',
+      };
+      renderWithProviders(<GoogleOnboardingModal />, {
+        user: onboardingUser,
+        initialRoute: '/dashboard',
+      });
+      await waitFor(() => expect(document.getElementById('onboarding-new-password')).not.toBeNull());
+      const onbPw = document.getElementById('onboarding-new-password') as HTMLInputElement;
+      const onbConfirm = document.getElementById('onboarding-confirm-password') as HTMLInputElement;
+      fireEvent.change(onbPw, { target: { value: 'password123' } });
+      fireEvent.change(onbConfirm, { target: { value: 'password123' } });
+      fireEvent.submit(onbPw.closest('form')!);
+      expect(screen.getByText(/too common/i)).toBeDefined();
+      expect(updateMeSpy).not.toHaveBeenCalled();
+    });
+
+    it('[EDGE-05], [AUTH-01], & Stage B API parity: LoginPage clears sessionExpired on mount, preserves funnel params across Login <-> Register, and client supports listPendingReviews(status), listUsers(limit/offset), & getAuthConfig fallback', async () => {
+      // 1. LoginPage calls clearSessionExpired on mount + preserves funnel search to /register
+      const clearExpiredMock = vi.fn();
+      const qc = new QueryClient();
+      const { unmount: uLogin } = render(
+        <QueryClientProvider client={qc}>
+          <I18nextProvider i18n={i18n}>
+            <ThemeProvider>
+              <ToastProvider>
+                <AuthContext.Provider
+                  value={{
+                    user: null,
+                    token: null,
+                    isAdmin: false,
+                    isLoading: false,
+                    login: vi.fn(),
+                    logout: vi.fn(),
+                    refreshUser: vi.fn(),
+                    sessionExpired: true,
+                    clearSessionExpired: clearExpiredMock,
+                  }}
+                >
+                  <MemoryRouter initialEntries={['/login?plan=pro&billing=annual&reason=expired']}>
+                    <LoginPage />
+                  </MemoryRouter>
+                </AuthContext.Provider>
+              </ToastProvider>
+            </ThemeProvider>
+          </I18nextProvider>
+        </QueryClientProvider>,
+      );
+      expect(clearExpiredMock).toHaveBeenCalledTimes(1);
+      const createAccountLink = screen.getByRole('link', { name: /create account/i });
+      expect(createAccountLink.getAttribute('href')).toBe('/register?plan=pro&billing=annual');
+      uLogin();
+
+      // 2. RegisterPage preserves ?redirect= back to /login
+      const { unmount: uReg } = renderWithProviders(<RegisterPage />, {
+        initialRoute: '/register?redirect=%2Fverification%2Freport%2F7',
+      });
+      const signInLink = screen.getByRole('link', { name: /sign in/i });
+      expect(signInLink.getAttribute('href')).toBe('/login?redirect=%2Fverification%2Freport%2F7');
+      expect(buildAuthFunnelSearch(new URLSearchParams('plan=ultra&billing=monthly&foo=bar'))).toBe(
+        '?plan=ultra&billing=monthly',
+      );
+      uReg();
+
+      // 3. Stage B API client query params: listPendingReviews(status/limit/offset) & listUsers(limit/offset)
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+      await api.listPendingReviews(7, { status: 'resolved', limit: 20, offset: 5 });
+      await api.listUsers({ limit: 50, offset: 10 });
+      expect(String(fetchSpy.mock.calls[0]?.[0])).toBe(
+        '/api/teacher/classes/7/pending-reviews?status=resolved&limit=20&offset=5',
+      );
+      expect(String(fetchSpy.mock.calls[1]?.[0])).toBe('/api/users?limit=50&offset=10');
+
+      // 4. useDemoMode falls back cleanly to api.getAuthConfig() when api.getHealth() fails
+      vi.restoreAllMocks();
+      resetDemoModeCacheForTest(null);
+      vi.spyOn(api, 'getHealth').mockRejectedValue(new Error('offline'));
+      vi.spyOn(api, 'getAuthConfig').mockResolvedValue({ demo_mode: true });
+      function DemoProbe() {
+        const isDemo = useDemoMode();
+        return <span data-testid="demo-probe">{isDemo ? 'demo' : 'prod'}</span>;
+      }
+      render(<DemoProbe />);
+      await waitFor(() =>
+        expect(screen.getByTestId('demo-probe').textContent).toBe('demo'),
+      );
     });
 
     it('[AUTH-07]: ActivateAccountPage resend form has explicit label, noValidate, empty validation, and 60s cooldown', async () => {

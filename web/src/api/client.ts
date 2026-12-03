@@ -1273,6 +1273,13 @@ export interface GoogleConfigResponse {
   demo_mode?: boolean;
 }
 
+export interface AuthConfigResponse {
+  demo_mode?: boolean;
+  demo_users_enabled?: boolean;
+  google_enabled?: boolean;
+  google_client_id?: string | null;
+}
+
 export interface GoogleLoginPayload {
   credential?: string;
   access_token?: string;
@@ -1648,6 +1655,7 @@ async function downloadAuthenticatedBlob(
 export const api = {
   // Health & public runtime configuration
   getHealth: () => authRequest<HealthResponse>('/health'),
+  getAuthConfig: () => authRequest<AuthConfigResponse>('/auth/config'),
 
   // Public authentication flows (register, activate, forgot/reset password, google oauth)
   getGoogleConfig: () =>
@@ -1696,7 +1704,13 @@ export const api = {
     }),
 
   // User management (admin)
-  listUsers: () => request<User[]>('/users'),
+  listUsers: (params?: { limit?: number; offset?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.limit !== undefined) qs.set('limit', String(params.limit));
+    if (params?.offset !== undefined) qs.set('offset', String(params.offset));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<User[]>(`/users${suffix}`);
+  },
   createUser: (data: UserCreate) =>
     request<User>('/users', {
       method: 'POST',
@@ -1836,9 +1850,14 @@ export const api = {
   getTeacherDashboard: () => request<TeacherDashboard>('/teacher/dashboard'),
   listPendingReviews: (
     classId: number,
-    params?: { limit?: number; offset?: number },
+    params?: {
+      limit?: number;
+      offset?: number;
+      status?: 'pending' | 'resolved' | 'all';
+    },
   ) => {
     const qs = new URLSearchParams();
+    if (params?.status) qs.set('status', params.status);
     if (params?.limit !== undefined) qs.set('limit', String(params.limit));
     if (params?.offset !== undefined) qs.set('offset', String(params.offset));
     const suffix = qs.toString() ? `?${qs.toString()}` : '';

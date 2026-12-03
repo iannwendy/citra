@@ -7,6 +7,7 @@ import { formatUserError, resolveAcademicLang } from '@/lib/academicTaxonomy';
 import {
   AuthSplitShell,
   PasswordStrengthIndicator,
+  isCommonWeakPassword,
 } from '@/components/AuthSplitShell';
 import {
   Eye,
@@ -33,6 +34,7 @@ import { IconSwap } from '@/components/ui/transitions';
 
 type ResetErrorState =
   | { kind: 'i18n'; key: string }
+  | { kind: 'common_password' }
   | { kind: 'api'; err: unknown; fallbackVi: string; fallbackEn: string }
   | null;
 
@@ -93,11 +95,15 @@ export function ResetPasswordPage() {
     ? ''
     : errorState.kind === 'i18n'
       ? t(errorState.key)
-      : formatUserError(
-          errorState.err,
-          lang,
-          lang === 'vi' ? errorState.fallbackVi : errorState.fallbackEn,
-        );
+      : errorState.kind === 'common_password'
+        ? lang === 'vi'
+          ? 'Mật khẩu này quá phổ biến và dễ đoán. Vui lòng chọn mật khẩu mạnh hơn.'
+          : 'This password is too common. Please choose a stronger password.'
+        : formatUserError(
+            errorState.err,
+            lang,
+            lang === 'vi' ? errorState.fallbackVi : errorState.fallbackEn,
+          );
 
   useEffect(() => {
     if (!token) {
@@ -161,6 +167,11 @@ export function ResetPasswordPage() {
             ? 'auth.registerPasswordTooShort'
             : 'auth.registerPasswordTooLong',
       });
+      return;
+    }
+
+    if (isCommonWeakPassword(newPassword)) {
+      setErrorState({ kind: 'common_password' });
       return;
     }
 

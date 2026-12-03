@@ -133,6 +133,20 @@ export function resolveSafeAuthRedirect(searchParams: URLSearchParams): string |
   return null;
 }
 
+/**
+ * Preserves post-auth redirect / pricing funnel query params (`redirect`, `plan`,
+ * `billing`) across `/login` <-> `/register` links ([AUTH-01]).
+ */
+export function buildAuthFunnelSearch(searchParams: URLSearchParams): string {
+  const next = new URLSearchParams();
+  for (const key of ['redirect', 'plan', 'billing'] as const) {
+    const val = searchParams.get(key);
+    if (val) next.set(key, val);
+  }
+  const qs = next.toString();
+  return qs ? `?${qs}` : '';
+}
+
 // --- Shared Public Demo Mode Cache ([SEC-01], Decision #1) ---
 
 let cachedDemoMode: boolean | null =
@@ -162,10 +176,13 @@ async function detectDemoModeFromBackend(): Promise<boolean> {
 
   const envMeta = import.meta.env as Record<string, unknown>;
   const isUnitTestEnv = import.meta.env.MODE === 'test' || Boolean(envMeta?.VITEST);
+  const authCfgFn = api?.getAuthConfig as unknown as Record<string, unknown> | undefined;
   const googleCfgFn = api?.getGoogleConfig as unknown as Record<string, unknown> | undefined;
   const healthFn = api?.getHealth as unknown as Record<string, unknown> | undefined;
   const hasMockedProbe = Boolean(
-    (googleCfgFn && 'mock' in googleCfgFn) || (healthFn && 'mock' in healthFn),
+    (authCfgFn && 'mock' in authCfgFn) ||
+      (googleCfgFn && 'mock' in googleCfgFn) ||
+      (healthFn && 'mock' in healthFn),
   );
   if (isUnitTestEnv && !hasMockedProbe) {
     return import.meta.env.VITE_DEMO_MODE === 'true';
@@ -177,6 +194,15 @@ async function detectDemoModeFromBackend(): Promise<boolean> {
       if (typeof health?.demo_mode === 'boolean') {
         reportDemoMode(health.demo_mode);
         return health.demo_mode;
+      }
+    } catch {
+      // Fall through to /api/auth/config fallback
+    }
+    try {
+      const authCfg = await api.getAuthConfig();
+      if (typeof authCfg?.demo_mode === 'boolean') {
+        reportDemoMode(authCfg.demo_mode);
+        return authCfg.demo_mode;
       }
     } catch {
       // Fall through to /api/auth/google/config fallback
