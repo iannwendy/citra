@@ -1920,7 +1920,7 @@ export function ClassDetailPage() {
               data-phase={editPresence.phase}
               className={`bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 shadow-2xl space-y-4 outline-none motion-reduce:animate-none ${
                 isEditClosing
-                  ? 'animate-dialog-content-out pointer-events-none'
+                  ? 'animate-modal-out pointer-events-none'
                   : 'animate-scale-in'
               }`}
               onClick={(e) => e.stopPropagation()}

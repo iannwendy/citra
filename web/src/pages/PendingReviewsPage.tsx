@@ -1660,10 +1660,17 @@ export function PendingReviewsPage() {
               </span>
             </span>
           )}
-          <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200">
+          <span
+            data-testid="pending-header-count-pill"
+            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200"
+          >
             <span
               className={`w-2 h-2 rounded-full ${
-                counts.total > 0 ? 'bg-amber-500 animate-pulse' : 'bg-emerald-500'
+                counts.total > 0
+                  ? 'bg-amber-500 animate-pulse'
+                  : statusTab === 'pending'
+                    ? 'bg-emerald-500'
+                    : 'bg-slate-400'
               }`}
             />
             <span>
@@ -1671,9 +1678,17 @@ export function PendingReviewsPage() {
                 ? lang === 'vi'
                   ? `${counts.total} mục trên ${totalPaperCount} bài nộp`
                   : `${counts.total} ${counts.total === 1 ? 'item' : 'items'} across ${totalPaperCount} ${totalPaperCount === 1 ? 'paper' : 'papers'}`
-                : lang === 'vi'
-                  ? 'Đã xem xét xong'
-                  : 'All reviewed'}
+                : statusTab === 'resolved'
+                  ? lang === 'vi'
+                    ? 'Chưa có trích dẫn nào đã duyệt'
+                    : 'No reviewed citations yet'
+                  : statusTab === 'all'
+                    ? lang === 'vi'
+                      ? 'Chưa có trích dẫn nào'
+                      : 'No citations yet'
+                    : lang === 'vi'
+                      ? 'Đã xem xét xong'
+                      : 'All reviewed'}
             </span>
           </span>
         </div>
@@ -1730,36 +1745,64 @@ export function PendingReviewsPage() {
                         { value: counts.incomplete, color: '#fb923c' },
                         { value: counts.uncertain, color: '#94a3b8' },
                       ]
-                    : [{ value: 1, color: '#10b981' }]
+                    : [
+                        {
+                          value: 1,
+                          color: statusTab === 'pending' ? '#10b981' : '#94a3b8',
+                        },
+                      ]
                 }
                 centerContent={
                   counts.total > 0 ? (
                     <span className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
                       <NumberPopIn value={counts.total} />
                     </span>
-                  ) : (
+                  ) : statusTab === 'pending' ? (
                     <SuccessCheck size={20} className="text-emerald-500" />
+                  ) : (
+                    <span className="text-lg font-bold font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                      0
+                    </span>
                   )
                 }
               />
               <div className="min-w-0 flex-1 space-y-1">
-                <p className="text-sm font-sans font-semibold text-slate-900 dark:text-slate-100">
+                <p
+                  data-testid="pending-summary-title"
+                  className="text-sm font-sans font-semibold text-slate-900 dark:text-slate-100"
+                >
                   {counts.total > 0
                     ? lang === 'vi'
                       ? 'Phân loại mức độ ưu tiên'
                       : 'Priority Summary'
-                    : lang === 'vi'
-                      ? 'Hoàn tất xem xét!'
-                      : 'All Reviewed!'}
+                    : statusTab === 'resolved'
+                      ? lang === 'vi'
+                        ? 'Chưa có trích dẫn nào đã duyệt'
+                        : 'No reviewed citations yet'
+                      : statusTab === 'all'
+                        ? lang === 'vi'
+                          ? 'Chưa có trích dẫn nào'
+                          : 'No citations found'
+                        : lang === 'vi'
+                          ? 'Hoàn tất xem xét!'
+                          : 'All Reviewed!'}
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                   {counts.total > 0
                     ? lang === 'vi'
                       ? 'Chọn một nhóm bên dưới để lọc và ưu tiên kiểm tra các trích dẫn cần chú ý trước.'
                       : 'Choose a category below to filter and focus on similar citation issues first.'
-                    : lang === 'vi'
-                      ? 'Tất cả trích dẫn cần chú ý trong lớp đã được giảng viên xem xét.'
-                      : 'All flagged citations across your classes have been reviewed.'}
+                    : statusTab === 'resolved'
+                      ? lang === 'vi'
+                        ? 'Các trích dẫn bạn đã xác nhận hoặc đánh dấu sẽ hiển thị tại đây để tra cứu hoặc hoàn tác.'
+                        : 'Citations you approve or flag will appear here so you can audit or revert decisions.'
+                      : statusTab === 'all'
+                        ? lang === 'vi'
+                          ? 'Khi sinh viên nộp bài vào lớp này, các trích dẫn cần rà soát và đã duyệt sẽ hiển thị tại đây.'
+                          : 'Once students submit papers in this class, flagged and reviewed citations will appear here.'
+                        : lang === 'vi'
+                          ? 'Tất cả trích dẫn cần chú ý trong lớp đã được giảng viên xem xét.'
+                          : 'All flagged citations across your classes have been reviewed.'}
                 </p>
               </div>
             </Card>
@@ -1983,20 +2026,51 @@ export function PendingReviewsPage() {
                 <span>{t('common.loading')}</span>
               </div>
             ) : reviews.length === 0 ? (
-              <div className="p-12 text-center space-y-2">
-                <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/70 dark:border-emerald-800/70 flex items-center justify-center mx-auto text-emerald-700 dark:text-emerald-400">
-                  <SuccessCheck size={22} />
-                </div>
-                <p className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                  {lang === 'vi'
-                    ? 'Không có trích dẫn nào cần xem xét'
-                    : 'No citations awaiting review'}
-                </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {lang === 'vi'
-                    ? 'Hiện chưa có trích dẫn nào cần giảng viên kiểm tra thủ công.'
-                    : 'No citations need manual review right now.'}
-                </p>
+              <div
+                data-testid="pending-empty-state"
+                className="p-12 text-center space-y-2"
+              >
+                {statusTab === 'pending' ? (
+                  <>
+                    <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/70 dark:border-emerald-800/70 flex items-center justify-center mx-auto text-emerald-700 dark:text-emerald-400">
+                      <SuccessCheck size={22} />
+                    </div>
+                    <p className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                      {lang === 'vi'
+                        ? 'Không có trích dẫn nào cần xem xét'
+                        : 'No citations awaiting review'}
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {lang === 'vi'
+                        ? 'Hiện chưa có trích dẫn nào cần giảng viên kiểm tra thủ công.'
+                        : 'No citations need manual review right now.'}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 flex items-center justify-center mx-auto text-slate-500 dark:text-slate-400">
+                      <ClipboardCheck className="h-5 w-5" />
+                    </div>
+                    <p className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                      {statusTab === 'resolved'
+                        ? lang === 'vi'
+                          ? 'Chưa có trích dẫn nào đã duyệt'
+                          : 'No reviewed citations yet'
+                        : lang === 'vi'
+                          ? 'Chưa có trích dẫn nào trong lớp'
+                          : 'No flagged or reviewed citations yet'}
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {statusTab === 'resolved'
+                        ? lang === 'vi'
+                          ? 'Chuyển sang tab Chờ duyệt để kiểm tra các trích dẫn đang chờ xử lý.'
+                          : 'Switch to Pending to review citations awaiting lecturer judgment.'
+                        : lang === 'vi'
+                          ? 'Các trích dẫn cần kiểm tra từ bài nộp của sinh viên sẽ xuất hiện tại đây.'
+                          : 'Flagged and reviewed citations from student submissions will appear here.'}
+                    </p>
+                  </>
+                )}
               </div>
             ) : filteredReviews.length === 0 ? (
               <div className="p-10 text-center space-y-3">

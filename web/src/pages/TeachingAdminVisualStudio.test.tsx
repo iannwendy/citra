@@ -678,9 +678,9 @@ describe('Visual Action Studio Redesign — 6 Teaching & Admin Pages', () => {
       expect(container.textContent).toContain('Institution / Class');
       expect(container.textContent).toContain('Role Distribution');
       expect(container.textContent).toContain('Plan Tier Distribution');
-      // Ultra bar uses amber-500 instead of violet-500 (reserved for Admin role)
+      // Ultra bar uses unified Violet matching ULTRA tier badge ([VISUAL-03])
       expect(screen.getByTestId('plan-tier-distribution-bar').innerHTML).toContain(
-        'bg-amber-500',
+        'bg-violet-600',
       );
 
       // Plan Tier filter narrows cleanly to Pro

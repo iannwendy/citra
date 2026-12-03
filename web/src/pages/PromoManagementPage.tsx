@@ -1442,7 +1442,7 @@ export function PromoManagementPage() {
               data-phase={formPresence.phase}
               className={`w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl my-auto outline-none motion-reduce:animate-none ${
                 isFormClosing
-                  ? 'animate-dialog-content-out pointer-events-none'
+                  ? 'animate-modal-out pointer-events-none'
                   : 'animate-scale-in'
               }`}
             >
@@ -2093,7 +2093,7 @@ export function PromoManagementPage() {
               data-phase={deletePresence.phase}
               className={`w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4 outline-none motion-reduce:animate-none ${
                 isDeleteClosing
-                  ? 'animate-dialog-content-out pointer-events-none'
+                  ? 'animate-modal-out pointer-events-none'
                   : 'animate-scale-in'
               }`}
             >

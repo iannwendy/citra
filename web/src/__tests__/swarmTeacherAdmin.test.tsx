@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Routes, Route, useLocation } from 'react-router-dom';
 import {
@@ -196,6 +197,34 @@ describe('Stage B — Teacher Classroom & Admin Control Portals (Swarm Regressio
           limit: 51,
           offset: 0,
         }),
+      );
+    });
+
+    it('[TEACHER-04] never displays false "All Reviewed!" on an empty Resolved tab', async () => {
+      vi.spyOn(api, 'listMyClasses').mockResolvedValue([makeClassFixture({ id: 20, name: 'Class 20' })]);
+      vi.spyOn(api, 'listPendingReviews').mockImplementation(async (_cid, opts) => {
+        if (opts?.status === 'resolved') return [];
+        return [makePendingItem({ verdict_id: 601, class_id: 20 })];
+      });
+
+      renderWithProviders(<PendingReviewsPage />, {
+        user: makeUser('teacher', 'pro'),
+      });
+
+      await screen.findByTestId('pending-review-row-601');
+      fireEvent.click(screen.getByTestId('pending-status-tab-resolved'));
+
+      const emptyState = await screen.findByTestId('pending-empty-state');
+      expect(emptyState.textContent).toContain('No reviewed citations yet');
+      expect(emptyState.textContent).not.toContain('No citations awaiting review');
+      expect(screen.getByTestId('pending-summary-title').textContent).toBe(
+        'No reviewed citations yet',
+      );
+      expect(screen.getByTestId('pending-header-count-pill').textContent).toContain(
+        'No reviewed citations yet',
+      );
+      expect(screen.getByTestId('pending-header-count-pill').textContent).not.toContain(
+        'All reviewed',
       );
     });
 
@@ -593,15 +622,39 @@ describe('Stage B — Teacher Classroom & Admin Control Portals (Swarm Regressio
       });
       unmountAdd();
 
-      // CreateClassDialog wires initialFocusRef + useExitPresence data-phase ([TEACHER-07/MOTION-02])
-      renderWithProviders(
-        <CreateClassDialog open={true} onClose={vi.fn()} onCreated={vi.fn()} />,
-        { user: makeUser('teacher', 'pro') },
-      );
-      const dialog = screen.getByRole('dialog');
-      expect(dialog.getAttribute('data-phase')).toBe('open');
-      const nameInput = screen.getByLabelText(/Class Name/i);
-      await waitFor(() => expect(document.activeElement).toBe(nameInput));
+      // CreateClassDialog wires initialFocusRef + useExitPresence data-phase & uses animate-modal-out (not animate-dialog-content-out) on close
+      function ControlledCreateDialog() {
+        const [open, setOpen] = useState(true);
+        return (
+          <CreateClassDialog
+            open={open}
+            onClose={() => setOpen(false)}
+            onCreated={vi.fn()}
+          />
+        );
+      }
+      const motionFlag = globalThis as { __CITRA_ENABLE_TEST_MOTION__?: boolean };
+      motionFlag.__CITRA_ENABLE_TEST_MOTION__ = true;
+      try {
+        renderWithProviders(<ControlledCreateDialog />, {
+          user: makeUser('teacher', 'pro'),
+        });
+        const dialog = screen.getByRole('dialog');
+        expect(dialog.getAttribute('data-phase')).toBe('open');
+        const nameInput = screen.getByLabelText(/Class Name/i);
+        await waitFor(() => expect(document.activeElement).toBe(nameInput));
+
+        fireEvent.click(screen.getByRole('button', { name: /Cancel/i }));
+        const closingDialog = await waitFor(() => {
+          const el = screen.getByRole('dialog');
+          expect(el.getAttribute('data-phase')).toBe('closing');
+          return el;
+        });
+        expect(closingDialog.className).toContain('animate-modal-out');
+        expect(closingDialog.className).not.toContain('animate-dialog-content-out');
+      } finally {
+        delete motionFlag.__CITRA_ENABLE_TEST_MOTION__;
+      }
     });
   });
 
@@ -832,17 +885,24 @@ describe('Stage B — Teacher Classroom & Admin Control Portals (Swarm Regressio
 
       await waitFor(() => expect(listUsersSpy).toHaveBeenCalledTimes(1));
 
-      // [SEAM-06] Pro segment uses bg-primary (never bg-indigo-600)
+      // [SEAM-06 & VISUAL-03] Pro uses bg-primary, Ultra uses unified Violet (bg-violet-600, not amber-500), bars use transition-[width]
       const distBar = screen.getByTestId('plan-tier-distribution-bar');
       expect(distBar.innerHTML).toContain('bg-primary');
+      expect(distBar.innerHTML).toContain('bg-violet-600');
+      expect(distBar.innerHTML).toContain('transition-[width]');
       expect(distBar.innerHTML).not.toContain('bg-indigo-600');
+      expect(distBar.innerHTML).not.toContain('bg-amber-500');
 
       // Title Case "Total Users"
       expect(screen.getByText('Total Users')).toBeDefined();
 
-      // [VISUAL-03] ULTRA badge in table is Violet
+      // [VISUAL-03] ULTRA badge in table is Violet; normal finite quota bar uses bg-primary (not dark bg-indigo-500)
       const ultraBadge = screen.getByTestId('user-tier-badge-10');
       expect(ultraBadge.className).toContain('bg-violet-600');
+      const finiteQuotaBar = screen.getByTestId('user-quota-bar-11');
+      expect(finiteQuotaBar.className).toContain('bg-primary');
+      expect(finiteQuotaBar.className).toContain('transition-[width]');
+      expect(finiteQuotaBar.className).not.toContain('bg-indigo-500');
 
       // Sorting & Refresh & Pagination ([ADMIN-05])
       const sortBtn = screen.getByTestId('users-sort-name');

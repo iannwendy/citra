@@ -362,21 +362,21 @@ export function AccountManagementPage() {
               {basicCount > 0 && (
                 <div
                   style={{ width: `${(basicCount / safeTotalUsers) * 100}%` }}
-                  className="bg-slate-400 h-full transition-all"
+                  className="bg-slate-400 h-full transition-[width]"
                   title={`Basic: ${basicCount}`}
                 />
               )}
               {proCount > 0 && (
                 <div
                   style={{ width: `${(proCount / safeTotalUsers) * 100}%` }}
-                  className="bg-primary h-full transition-all"
+                  className="bg-primary h-full transition-[width]"
                   title={`Pro: ${proCount}`}
                 />
               )}
               {ultraCount > 0 && (
                 <div
                   style={{ width: `${(ultraCount / safeTotalUsers) * 100}%` }}
-                  className="bg-amber-500 h-full transition-all"
+                  className="bg-violet-600 dark:bg-violet-500 h-full transition-[width]"
                   title={`Ultra: ${ultraCount}`}
                 />
               )}
@@ -397,7 +397,7 @@ export function AccountManagementPage() {
                 </strong>
               </span>
               <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
+                <span className="w-2 h-2 rounded-full bg-violet-600 dark:bg-violet-500 shrink-0" />
                 Ultra:{' '}
                 <strong className="font-mono text-slate-800 dark:text-slate-200">
                   {ultraCount}
@@ -679,7 +679,7 @@ export function AccountManagementPage() {
                     ? 'bg-rose-500'
                     : clampedQuotaPct >= 80
                       ? 'bg-amber-500'
-                      : 'bg-indigo-500';
+                      : 'bg-primary';
                 const formattedLogin = u.last_login_at
                   ? formatLocalizedDate(u.last_login_at, lang)
                   : lang === 'vi'
@@ -776,7 +776,7 @@ export function AccountManagementPage() {
                             <div
                               data-testid={`user-quota-bar-${u.id}`}
                               style={{ width: `${clampedQuotaPct}%` }}
-                              className={`h-full rounded-full transition-all ${quotaBarColor}`}
+                              className={`h-full rounded-full transition-[width] ${quotaBarColor}`}
                             />
                           </div>
                         )}
