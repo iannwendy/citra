@@ -412,7 +412,7 @@ describe('Report Page UI/UX Redesign (Non-Tech Clarity & Progressive Disclosure)
       expect(docBtn.getAttribute('aria-selected')).toBe('true');
       expect(citationsBtn.getAttribute('aria-selected')).toBe('false');
       expect(stage.getAttribute('data-direction')).toBe('1');
-      expect(screen.getByText('Chế độ xem tài liệu')).toBeDefined();
+      expect(await screen.findByText('Chế độ xem tài liệu')).toBeDefined();
       expect(container.textContent).not.toContain('document_inspector.tei');
       expect(container.textContent).not.toContain('document_inspector.docx');
 
@@ -423,7 +423,7 @@ describe('Report Page UI/UX Redesign (Non-Tech Clarity & Progressive Disclosure)
       expect(consistencyBtn.getAttribute('aria-selected')).toBe('true');
       expect(docBtn.getAttribute('aria-selected')).toBe('false');
       expect(stage.getAttribute('data-direction')).toBe('1');
-      expect(screen.getByText('Trích dẫn thiếu tham khảo')).toBeDefined();
+      expect(await screen.findByText('Trích dẫn thiếu tham khảo')).toBeDefined();
       expect(container.textContent).not.toContain('bipartite_consistency.py');
 
       // 3. Click Tab 1 ("Danh mục trích dẫn") -> slides causally backward (-1) back to Citations inspector
@@ -465,7 +465,7 @@ describe('Report Page UI/UX Redesign (Non-Tech Clarity & Progressive Disclosure)
       await waitFor(() =>
         expect(screen.getByTestId('mode-document-btn').getAttribute('aria-selected')).toBe('true'),
       );
-      expect(screen.getByText('Chế độ xem tài liệu')).toBeDefined();
+      expect(await screen.findByText('Chế độ xem tài liệu')).toBeDefined();
       unmount();
 
       // Basic user sees locked tabs in the exact same pinned bar and opens UpgradeModal on click
@@ -528,7 +528,7 @@ describe('Report Page UI/UX Redesign (Non-Tech Clarity & Progressive Disclosure)
       fireEvent.click(graphBtn);
       expect(graphBtn.getAttribute('aria-selected')).toBe('true');
       expect(citationsBtn.getAttribute('aria-selected')).toBe('false');
-      expect(screen.getByTestId('citation-graph-view')).toBeDefined();
+      expect(await screen.findByTestId('citation-graph-view')).toBeDefined();
 
       // Network ref cards have NO border-l-4 curved stripe
       const refCard0 = screen.getByTestId('graph-ref-card-0');

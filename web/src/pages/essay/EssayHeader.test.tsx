@@ -61,18 +61,14 @@ describe('EssayHeader export controls (plan-based, not role-based)', () => {
     await waitFor(() => expect(btn.getAttribute('aria-busy')).toBe('false'));
   });
 
-  it('disables Auto-Healed .DOCX for PDF uploads with an explanatory tooltip', () => {
+  it('enables Updated Bibliography .DOCX for PDF uploads for Pro users ([EXPORT-05])', async () => {
     const spy = vi.spyOn(api, 'downloadAutoHealedDocx').mockResolvedValue(undefined);
     renderHeader(makeUser('user', 'pro'), 'paper.pdf');
     const btn = screen.getByTestId('export-healed-docx-btn') as HTMLButtonElement;
-    expect(btn.disabled).toBe(true);
-    expect(btn.getAttribute('title')).toMatch(
-      /only available for documents uploaded as Word \(\.docx\) files/i,
-    );
-    expect(btn.getAttribute('title')).not.toMatch(/auto-healed/i);
-    expect(screen.getByRole('tooltip').textContent).toMatch(/\.docx/);
+    expect(btn.disabled).toBe(false);
+    expect(btn.getAttribute('title') || '').not.toMatch(/auto-healed/i);
     fireEvent.click(btn);
-    expect(spy).not.toHaveBeenCalled();
+    await waitFor(() => expect(spy).toHaveBeenCalledWith(42, 'apa', 'paper.pdf'));
   });
 
   it('enables Auto-Healed .DOCX for .docx uploads and picks the IEEE style when relevant', async () => {
@@ -109,16 +105,15 @@ describe('BibliographyRemediationModal Auto-Healed .DOCX', () => {
     } as never);
   });
 
-  it('disables the healed export with a hint for PDF essays', async () => {
+  it('enables Updated Bibliography .DOCX export for PDF essays ([EXPORT-05])', async () => {
     const spy = vi.spyOn(api, 'downloadAutoHealedDocx').mockResolvedValue(undefined);
     renderWithProviders(
       <BibliographyRemediationModal open essayId={1} filename="a.pdf" lang="en" onClose={() => {}} />,
     );
     const btn = (await screen.findByTestId('download-auto-healed-docx-btn')) as HTMLButtonElement;
-    expect(btn.disabled).toBe(true);
-    expect(screen.getByTestId('auto-healed-docx-hint').textContent).toMatch(/\.docx/);
+    expect(btn.disabled).toBe(false);
     fireEvent.click(btn);
-    expect(spy).not.toHaveBeenCalled();
+    await waitFor(() => expect(spy).toHaveBeenCalledWith(1, 'apa', 'a.pdf'));
   });
 
   it('shows an inline error when the healed export fails for a .docx essay', async () => {
