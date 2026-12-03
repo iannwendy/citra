@@ -439,6 +439,7 @@ def override_verdict(
     was_already_overridden = bool(getattr(existing_verdict, "is_overridden", False))
     original_label = existing_verdict.label
     original_mapping_status = existing_verdict.mapping_status or "matched"
+    prev_note = (getattr(existing_verdict, "override_note", None) or "").strip()
     now_dt = datetime.now(UTC)
     now_iso = now_dt.isoformat()
 
@@ -477,7 +478,6 @@ def override_verdict(
         body.new_mapping_status is not None
         and original_mapping_status != body.new_mapping_status
     )
-    prev_note = (getattr(existing_verdict, "override_note", None) or "").strip()
     new_note = (body.reason or "").strip()
     note_changed = prev_note != new_note
     if original_label is not None and (
@@ -570,6 +570,29 @@ def revert_verdict_override(
     )
     if existing_verdict is None:
         raise HTTPException(status_code=404, detail="Verdict not found for this essay")
+
+    # Idempotent no-op when verdict is not currently overridden (prevents spurious audit rows on double-click)
+    if not getattr(existing_verdict, "is_overridden", False):
+        citations = repo.get_citations(essay_id)
+        cit_meta = None
+        cit_type = "unknown"
+        for c in citations:
+            if c.raw_text == existing_verdict.citation_raw:
+                cit_type = c.citation_type
+                cit_meta = {
+                    "numeric_index": getattr(c, "numeric_index", None),
+                    "sub_index": getattr(c, "sub_index", None),
+                    "composite_label": getattr(c, "composite_label", None),
+                    "url": getattr(c, "url", None),
+                }
+                break
+        return _build_verdict_schema(
+            existing_verdict,
+            citation_id=f"v{existing_verdict.id}",
+            citation_type=cit_type,
+            cit_meta=cit_meta,
+            audit_info=None,
+        )
 
     prev_label = str(existing_verdict.label or "unresolved")
     prev_mapping_status = str(existing_verdict.mapping_status or "matched")

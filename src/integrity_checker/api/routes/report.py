@@ -1196,6 +1196,39 @@ def _extract_document_diagnostics(
     }
 
 
+_BASIC_PUBLIC_CLASSIFICATION_RULES: frozenset[str] = frozenset({
+    "R-INCOMPLETE-METADATA",
+    "R-URL-CONTENT-MISMATCH",
+    "R-WAYBACK-ARCHIVED",
+    "R-RETRACTED-PAPER",
+    "R-URL-RESOURCE",
+    "R-CHIMERIC-DOI-MISMATCH",
+    "R-CROSS-LINGUAL-TITLE-MATCH",
+    "R-CROSS-LINGUAL-ALIGNMENT",
+    "R-LEGAL-DOCUMENT",
+    "R-VN-LEGAL-FORMAT",
+    "R-VN-LEGAL-VERIFIED",
+    "R-VN-LEGAL-MISMATCH",
+    "R-VN-LEGAL-SUPERSEDED",
+    "R-VN-LEGAL-FABRICATED",
+    "R-LEGAL-STATUTE-VERIFIED",
+    "R-LEGAL-STATUTE-ERROR",
+    "R-WIKIDATA-STANDARD-VERIFIED",
+    "R-TECH-STANDARD",
+    "R-TECH-STANDARD-VERIFIED",
+})
+
+
+def _is_basic_public_classification_rule(rule: str) -> bool:
+    """Return True if a rule drives free Layer-1/2 display badges rather than Pro rule-engine trace."""
+    r_up = str(rule or "").strip().upper()
+    if not r_up:
+        return False
+    if r_up in _BASIC_PUBLIC_CLASSIFICATION_RULES:
+        return True
+    return "LEGAL" in r_up or "STANDARD" in r_up or r_up.startswith("R-CROSS-LINGUAL-")
+
+
 _PRO_ONLY_FEATURE_KEYS: tuple[str, ...] = (
     "occurrence_alignments",
     "evidence_sentences",
@@ -1482,9 +1515,12 @@ def _json_response(
         archive_url_val = features_dict.get("archive_url")
 
         if is_basic_redacted:
-            # [RBAC-01] Calibrated per #57: redact Pro-exclusive deep trace & coordinate fields
-            # while keeping free Layer-1/Layer-2 diff fields intact (matched_sources, mismatched_fields, etc.).
-            out_triggered_rules: list[str] = []
+            # [RBAC-01] Calibrated per #57: preserve public display-classification rules
+            # (incomplete metadata, retraction, URL/legal/standard/cross-lingual/chimeric badges)
+            # while stripping Pro-exclusive rule-engine trace rules and deep coordinate fields.
+            out_triggered_rules = [
+                r for r in triggered_rules_list if _is_basic_public_classification_rule(r)
+            ]
             out_features = {
                 k: val
                 for k, val in features_dict.items()
@@ -1653,8 +1689,8 @@ def _json_response(
                     "has_scholarly_candidate", True
                 ),
                 # NEW v1.16 — surrounding PDF text (borrowed from the in-text
-                # occurrence that cites this entry, when there is one).
-                "context": getattr(c, "context", None),
+                # occurrence that cites this entry, when there is one; redacted for Basic users).
+                "context": None if is_basic_redacted else getattr(c, "context", None),
                 # NEW v1.8 — "cited in text" indicator for the References tab
                 "cited_in_text_count": in_text_by_ref.get(
                     ref_link_by_record_id.get(c.id, ""), {"count": 0}
@@ -2098,10 +2134,10 @@ def _generate_pdf_bytes(
     resource = 0
     for v in verdicts:
         v_rules_summary = _load_verdict_rules(v)
-        if "R-INCOMPLETE-METADATA" in v_rules_summary:
+        v_lbl_summary = _normalize_verdict_label(v)
+        if v_lbl_summary == "metadata_error" and "R-INCOMPLETE-METADATA" in v_rules_summary:
             incomplete_meta += 1
             continue
-        v_lbl_summary = _normalize_verdict_label(v)
         if v_lbl_summary == "verified":
             verified += 1
         elif v_lbl_summary == "metadata_error":
@@ -2252,7 +2288,7 @@ def _generate_pdf_bytes(
 
         v_rules = _load_verdict_rules(v)
         norm_lbl = _normalize_verdict_label(v)
-        if "R-INCOMPLETE-METADATA" in v_rules:
+        if norm_lbl == "metadata_error" and "R-INCOMPLETE-METADATA" in v_rules:
             source_status = "Thiếu thông tin" if is_vi else "Incomplete Details"
             src_style = status_warn_style
         else:

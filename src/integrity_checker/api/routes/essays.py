@@ -4883,6 +4883,7 @@ async def verify_sandbox_citations_instant(
         )
 
     parsed_citations = parsed_citations[:20]
+    layer1_statuses = layer1_statuses[:20]
     include_remediation = not (policy.tier == "basic" and current_user.role == "user")
     return await _execute_instant_citations_verification(
         pipeline=pipeline,
