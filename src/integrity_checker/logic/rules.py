@@ -499,6 +499,290 @@ def has_polarity_or_catastrophic_content_conflict(features: MatchFeatures) -> bo
     return False
 
 
+def _is_bibliography_only_or_uncited(
+    features: MatchFeatures,
+    mapping_status: CitationMappingStatus | None = None,
+) -> bool:
+    """Return True for standalone .bib/.ris bibliography-only citations or uncited reference entries."""
+    if getattr(features, "context_source", "") == "bibliography_only":
+        return True
+    if mapping_status is not None and getattr(mapping_status, "value", str(mapping_status)) == "uncited_reference":
+        return True
+    return False
+
+
+_BARE_ID_CHECK_RE = re.compile(
+    r"^(?:(?:https?://)?(?:dx\.)?doi\.org/|doi\s*:\s*)?10\.\d{4,9}/\S+$"
+    r"|^(?:https?://)?arxiv\.org/(?:abs|pdf)/\d{4}\.\d{4,5}(?:v\d+)?(?:\.pdf)?$"
+    r"|^arXiv\s*:\s*\d{4}\.\d{4,5}(?:v\d+)?\.?$",
+    re.IGNORECASE,
+)
+
+
+def _is_bare_identifier_citation(
+    citation_raw: str | None,
+    citation_title: str | None,
+    citation_authors: Sequence[Any] | None,
+    citation_doi: str | None,
+) -> bool:
+    """Return True when the input is purely a bare arXiv ID or bare DOI with no cited title/authors."""
+    if citation_authors:
+        return False
+    raw_clean = re.sub(r"^\s*\[\s*\d+\s*\]\s*", "", (citation_raw or "").strip()).rstrip(".,;")
+    title_clean = (citation_title or "").strip().rstrip(".,;")
+    has_id_raw = bool(raw_clean and _BARE_ID_CHECK_RE.fullmatch(raw_clean))
+    has_only_id_title = not title_clean or bool(_BARE_ID_CHECK_RE.fullmatch(title_clean))
+    if has_id_raw and has_only_id_title:
+        return True
+    if (
+        not raw_clean
+        and citation_doi
+        and str(citation_doi).strip()
+        and has_only_id_title
+    ):
+        return True
+    return False
+
+
+_CANONICAL_CONFERENCE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "iclr",
+        re.compile(
+            r"\biclr\b|international\s+conference\s+on\s+learning\s+representations",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "neurips",
+        re.compile(
+            r"\b(?:neurips|nips)\b|(?:advances\s+in\s+)?neural\s+information\s+processing\s+systems",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "icml",
+        re.compile(
+            r"\bicml\b|international\s+conference\s+on\s+machine\s+learning",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "cvpr",
+        re.compile(
+            r"\bcvpr\b|computer\s+vision\s+and\s+pattern\s+recognition",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "iccv",
+        re.compile(
+            r"\biccv\b|international\s+conference\s+on\s+computer\s+vision",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "eccv",
+        re.compile(
+            r"\beccv\b|european\s+conference\s+on\s+computer\s+vision",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "emnlp",
+        re.compile(
+            r"\bemnlp\b|empirical\s+methods\s+in\s+natural\s+language\s+processing",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "naacl",
+        re.compile(
+            r"\bnaacl(?:-hlt)?\b|north\s+american\s+chapter\s+of\s+the\s+association\s+for\s+computational\s+linguistics",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "eacl",
+        re.compile(
+            r"\beacl\b|european\s+chapter\s+of\s+the\s+association\s+for\s+computational\s+linguistics",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "aacl",
+        re.compile(
+            r"\baacl\b|asia[\s\-]+pacific\s+chapter\s+of\s+the\s+association\s+for\s+computational\s+linguistics",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "coling",
+        re.compile(
+            r"\bcoling\b|international\s+conference\s+on\s+computational\s+linguistics",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "aaai",
+        re.compile(
+            r"\baaai\b|aaai\s+conference\s+on\s+artificial\s+intelligence",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "ijcai",
+        re.compile(
+            r"\bijcai\b|international\s+joint\s+conference\s+on\s+artificial\s+intelligence",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "kdd",
+        re.compile(
+            r"\b(?:sig)?kdd\b|knowledge\s+discovery\s+and\s+data\s+mining",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "sigir",
+        re.compile(
+            r"\bsigir\b|research\s+and\s+development\s+in\s+information\s+retrieval",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "www",
+        re.compile(
+            r"\bwww\b|the\s+web\s+conference|international\s+world\s+wide\s+web\s+conference",
+            re.IGNORECASE,
+        ),
+    ),
+)
+
+_ACL_CHAPTER_OR_JOURNAL_QUAL_RE = re.compile(
+    r"\b(?:naacl|eacl|aacl|tacl|emnlp|conll|semeval|ijcnlp|north\s+american|european\s+chapter|asia[\s\-]+pacific|transactions\s+of\s+the\s+association)\b",
+    re.IGNORECASE,
+)
+_ACL_MAIN_CONF_RE = re.compile(
+    r"\bacl\b|annual\s+meeting\s+of\s+the\s+association\s+for\s+computational\s+linguistics",
+    re.IGNORECASE,
+)
+
+
+def _canonical_conference_families(venue: str | None) -> set[str]:
+    """Map a conference acronym or full proceedings title to canonical conference family keys."""
+    if not venue or not str(venue).strip():
+        return set()
+    v_str = str(venue).strip()
+    families: set[str] = set()
+    for fam, pat in _CANONICAL_CONFERENCE_PATTERNS:
+        if pat.search(v_str):
+            families.add(fam)
+    if _ACL_MAIN_CONF_RE.search(v_str) and not _ACL_CHAPTER_OR_JOURNAL_QUAL_RE.search(v_str):
+        families.add("acl")
+    return families
+
+
+_CLAIM_CONCESSIVE_LEAD_RE = re.compile(
+    r"^\s*(?:unlike|whereas|while|although|though|even\s+though|however|"
+    r"in\s+contrast|conversely|despite|subsequent\s+work|later\s+studies|recent\s+work)\b",
+    re.IGNORECASE,
+)
+_CLAIM_SUPERIORITY_RE = re.compile(
+    r"(?P<lhs>[^.;:]{2,140}?)\b(?:(?:significantly|substantially|consistently|greatly|far|dramatically)\s+)?"
+    r"(?:outperforms?|beats?|surpasses?|exceeds?|(?:is|are)\s+superior\s+to|performs?\s+better\s+than|(?:is|are)\s+better\s+than)\b"
+    r"(?P<rhs>[^.;:]{2,140})",
+    re.IGNORECASE,
+)
+_CLAIM_INFERIORITY_RE = re.compile(
+    r"(?P<lhs>[^.;:]{2,140}?)\b(?:is|are)?\s*(?:inferior\s+to|worse\s+than|outperformed\s+by|underperforms?)\b"
+    r"(?P<rhs>[^.;:]{2,140})",
+    re.IGNORECASE,
+)
+_CLAIM_PROPERTY_NEG_RE = re.compile(
+    r"\b(?:cannot|can't|can\s+not|unable\s+to|fails?\s+to|does\s+not|do\s+not|never|not|impossible\s+to)\b"
+    r"(?:\s+\w+){0,4}\s+(?P<prop>paralleliz\w*|bidirectional\w*|converg\w*|generaliz\w*|scal\w*|improv\w*)",
+    re.IGNORECASE,
+)
+
+
+def detect_claim_abstract_contradiction(
+    claim_text: str | None,
+    abstract: str | None,
+    source_title: str | None = None,
+) -> bool:
+    """Detect strong directional polarity or comparative-superiority inversions between an
+    in-text claim and a matched paper's abstract (e.g., claiming LSTM/CNN outperforms
+    Transformer or cannot be parallelized while citing Vaswani 2017)."""
+    if not claim_text or not abstract or len(abstract.strip()) < 40:
+        return False
+    claim_clean = " ".join(claim_text.split()).strip()
+    abs_clean = " ".join(abstract.split()).strip()
+    if len(claim_clean) < 15 or _CLAIM_CONCESSIVE_LEAD_RE.search(claim_clean):
+        return False
+
+    claim_low = claim_clean.lower()
+    abs_low = abs_clean.lower()
+    title_low = (source_title or "").lower()
+
+    # Skip verbatim quotes lifted directly from the abstract
+    if len(claim_low) >= 35 and claim_low[:35] in abs_low:
+        return False
+
+    # 1) Direct property negation inversion (e.g., abstract affirms "more parallelizable"
+    #    while claim states "cannot be parallelized").
+    for m_neg in _CLAIM_PROPERTY_NEG_RE.finditer(claim_low):
+        prop_stem = m_neg.group("prop")[:7]
+        if prop_stem and prop_stem in abs_low:
+            # Ensure the abstract itself does not negate that same property
+            if not re.search(
+                rf"\b(?:cannot|can't|not|no|unable\s+to|fails?\s+to|never)\b(?:\s+\w+){{0,4}}\s+{re.escape(prop_stem)}",
+                abs_low,
+            ):
+                return True
+
+    # 2) Comparative baseline-vs-proposed superiority inversion
+    baseline_terms: set[str] = set()
+    proposed_terms: set[str] = set()
+    if (
+        re.search(r"dispensing\s+with\s+[^.;]{0,80}\brecurren", abs_low)
+        or re.search(r"based\s+solely\s+on\s+attention", abs_low)
+    ):
+        baseline_terms.update(
+            {
+                "recurrent", "recurrence", "lstm", "lstms", "rnn", "rnns",
+                "convolutional", "convolution", "convolutions", "cnn", "cnns",
+            }
+        )
+        proposed_terms.update(
+            {"transformer", "transformers", "attention", "attention-only", "self-attention"}
+        )
+
+    if "bidirectional" in abs_low and "bert" in f"{title_low} {abs_low}":
+        baseline_terms.update({"unidirectional", "left-to-right"})
+        proposed_terms.update({"bert", "bidirectional"})
+
+    if "residual" in f"{title_low} {abs_low}" and re.search(r"plain\s+net", abs_low):
+        baseline_terms.update({"plain", "unreferenced"})
+        proposed_terms.update({"residual", "resnet", "resnets"})
+
+    if baseline_terms and proposed_terms:
+        def _has_any(seg: str, vocab: set[str]) -> bool:
+            return any(re.search(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])", seg) for term in vocab)
+
+        for clause in re.split(r"[.;]+", claim_low):
+            for m_sup in _CLAIM_SUPERIORITY_RE.finditer(clause):
+                lhs, rhs = m_sup.group("lhs"), m_sup.group("rhs")
+                if _has_any(lhs, baseline_terms) and not _has_any(lhs, proposed_terms) and _has_any(rhs, proposed_terms):
+                    return True
+            for m_inf in _CLAIM_INFERIORITY_RE.finditer(clause):
+                lhs, rhs = m_inf.group("lhs"), m_inf.group("rhs")
+                if _has_any(lhs, proposed_terms) and not _has_any(lhs, baseline_terms) and _has_any(rhs, baseline_terms):
+                    return True
+
+    return False
+
+
 def is_explicit_or_named_refutation_context(
     features: MatchFeatures,
     citation_authors: Sequence[Any] | None = None,
@@ -507,6 +791,8 @@ def is_explicit_or_named_refutation_context(
 ) -> bool:
     """Return True when context is a cleanly linked explicit in-text citation, or an implicit/mismatched
     body passage that explicitly names the work's author AND states a direct polarity refutation."""
+    if _is_bibliography_only_or_uncited(features, mapping_status):
+        return False
     is_in_text_mismatch = bool(
         mapping_status is not None and getattr(mapping_status, "value", str(mapping_status)) == "in_text_mismatch"
     )
@@ -1891,9 +2177,11 @@ class SymbolicRules:
         candidate_venue: str | None,
         *,
         citation_doi: str | None = None,
+        candidate_doi: str | None = None,
         candidate_external_ids: dict[str, Any] | None = None,
         doi_exact_match: bool = False,
         is_known_paper: bool = False,
+        local_db_only: bool = False,
     ) -> bool:
         """Return True if `citation_venue` and `candidate_venue` represent two incompatible explicit scholarly venues."""
         if not citation_venue or not candidate_venue:
@@ -1907,6 +2195,14 @@ class SymbolicRules:
                 re.I,
             )
         )
+        # Canonical ML/NLP/CV conference acronyms (ICLR, NeurIPS/NIPS, ICML, ACL, EMNLP, CVPR, etc.)
+        # must always match their full proceedings titles without false R-VENUE-MISMATCH.
+        c_conf_fams = _canonical_conference_families(cv_clean)
+        b_conf_fams = _canonical_conference_families(bv_clean)
+        if c_conf_fams and b_conf_fams and (c_conf_fams & b_conf_fams):
+            return False
+
+        cand_is_arxiv = bool(candidate_doi and "10.48550/arxiv" in str(candidate_doi).lower())
         if (
             len(cv_clean) < 3
             or len(bv_clean) < 3
@@ -1915,6 +2211,12 @@ class SymbolicRules:
             or _NON_VENUE_WRAPPER_RE.search(cv_clean)
             or (_NON_VENUE_WRAPPER_RE.search(bv_clean) and not c_is_bogus_venue)
             or (citation_doi and "10.48550/arxiv" in str(citation_doi).lower())
+            or (local_db_only and cand_is_arxiv and not c_is_bogus_venue)
+            or (
+                local_db_only
+                and not c_is_bogus_venue
+                and "drops schloss dagstuhl" in bv_clean.lower()
+            )
             or "vn_standard_code" in (candidate_external_ids or {})
         ):
             return False
@@ -1925,7 +2227,7 @@ class SymbolicRules:
         v_sim = vn.similarity(cv_clean, bv_clean)
         if v_sim >= 0.35:
             return False
-        if c_is_bogus_venue and v_sim < 0.15:
+        if c_is_bogus_venue and v_sim < 0.35:
             return True
 
         _explicit_venue_re = re.compile(
@@ -2092,14 +2394,39 @@ class SymbolicRules:
                     re.I,
                 )
             )
+            is_local_db_only_res = bool(
+                "R-LOCAL_DB_ONLY" in outcome.triggered_rules
+                or (
+                    best_cand.source_name in _NON_LIVE_SOURCES
+                    and not any(
+                        s not in _NON_LIVE_SOURCES
+                        for s in (getattr(source, "sources_succeeded", None) or [])
+                    )
+                )
+            )
+            cand_is_arxiv_doi = bool(
+                best_cand.doi and "10.48550/arxiv" in str(best_cand.doi).lower()
+            )
+            c_conf_fams_post = _canonical_conference_families(cv_clean)
+            b_conf_fams_post = _canonical_conference_families(bv_clean)
+            same_canonical_conf_post = bool(
+                c_conf_fams_post and b_conf_fams_post and (c_conf_fams_post & b_conf_fams_post)
+            )
             if (
                 len(cv_clean) >= 3
                 and len(bv_clean) >= 3
+                and not same_canonical_conf_post
                 and cv_clean.lower() not in {"ieee", "acm"}
                 and bv_clean.lower() not in {"ieee", "acm"}
                 and not _NON_VENUE_WRAPPER_RE.search(cv_clean)
                 and (not _NON_VENUE_WRAPPER_RE.search(bv_clean) or c_is_bogus_venue)
                 and not (citation_doi and "10.48550/arxiv" in str(citation_doi).lower())
+                and not (is_local_db_only_res and cand_is_arxiv_doi and not c_is_bogus_venue)
+                and not (
+                    is_local_db_only_res
+                    and not c_is_bogus_venue
+                    and "drops schloss dagstuhl" in bv_clean.lower()
+                )
                 and "vn_standard_code" not in (best_cand.external_ids or {})
             ):
                 vn = VenueNormalizer()
@@ -2113,8 +2440,10 @@ class SymbolicRules:
                     cv_clean,
                     bv_clean,
                     citation_doi=citation_doi,
+                    candidate_doi=best_cand.doi,
                     candidate_external_ids=best_cand.external_ids,
                     doi_exact_match=bool(features.doi_exact_match),
+                    local_db_only=is_local_db_only_res,
                 ):
                     outcome.label = ValidationLabel.METADATA_ERROR
                     outcome.confidence = min(outcome.confidence, 0.72)
@@ -2768,13 +3097,16 @@ class SymbolicRules:
             (best and best.abstract and len(str(best.abstract).strip()) >= 40)
             or _is_mock_test_source
         )
+        is_bib_only_or_uncited = _is_bibliography_only_or_uncited(features, mapping_status)
         is_explicit_in_text_ctx = is_explicit_or_named_refutation_context(
             features,
             citation_authors=citation_authors,
             candidate_authors=(best.authors if best else None),
             mapping_status=mapping_status,
         )
-        can_enforce_content_mismatch = bool(has_substantive_abstract and is_explicit_in_text_ctx)
+        can_enforce_content_mismatch = bool(
+            not is_bib_only_or_uncited and has_substantive_abstract and is_explicit_in_text_ctx
+        )
         has_contradiction_risk_veto = bool(
             can_enforce_content_mismatch
             and getattr(features, "stance_label", "") == "contradiction_risk"
@@ -2794,6 +3126,40 @@ class SymbolicRules:
                 )
             )
         )
+        is_bare_identifier = _is_bare_identifier_citation(
+            _eff_raw,
+            citation_title,
+            citation_authors,
+            citation_doi,
+        )
+
+        # --- Rule 0-bare: Bare resolvable arXiv ID / DOI (no cited title or authors) → VERIFIED ---
+        # Never accuse a bare identifier like "arXiv:1706.03762" or "10.18653/v1/N19-1423" of
+        # R-CHIMERIC-DOI-MISMATCH / 99% hallucination when the identifier resolves cleanly.
+        if (
+            is_bare_identifier
+            and doi_match
+            and best is not None
+            and getattr(best, "found", True)
+        ):
+            triggered_rules.append("R-BARE-IDENTIFIER-VERIFIED")
+            if _has_live_source(source, verified_sources):
+                triggered_rules.append("R-DOI-TITLE-AUTHOR")
+            elif best.source_name in _NON_LIVE_SOURCES:
+                triggered_rules.append("R-LOCAL_DB_VERIFIED")
+            resolved_title = best.title or (citation_doi or _eff_raw)
+            return RuleOutcome(
+                label=ValidationLabel.VERIFIED,
+                confidence=max(0.0, 0.88 - style_penalty - provenance_penalty),
+                reasoning=(
+                    f"Resolved bare identifier ('{citation_doi or _eff_raw}') to canonical scholarly work "
+                    f"'{resolved_title}' (incomplete bibliographic format — resolved directly from identifier)."
+                    f"{provenance_note}"
+                ),
+                triggered_rules=triggered_rules,
+                mismatched_fields=[],
+                style_penalty=style_penalty,
+            )
         has_explicit_title_year_conflict = _has_explicit_title_year_conflict(
             citation_title,
             best.title if best else None,
@@ -3452,6 +3818,7 @@ class SymbolicRules:
         if (
             doi_match
             and _has_live_source(source, verified_sources)
+            and not is_bare_identifier
             and not is_cross_lingual_title
             and not (not citation_authors and author_sim == 0.0 and title_sim >= 0.85)
             and not _titleless_exempt_from_chimeric
@@ -3774,7 +4141,7 @@ class SymbolicRules:
                 )
             )
         )
-        if content_alignment_score > 0 and not is_missing_reference:
+        if content_alignment_score > 0 and not is_missing_reference and not is_bib_only_or_uncited:
             if (
                 content_is_aligned
                 and getattr(features, "stance_label", "") != "contradiction_risk"
@@ -3820,7 +4187,11 @@ class SymbolicRules:
         if local_meta_err:
             return local_meta_err
 
-        if (content_alignment_score > 0 or has_contradiction_risk_veto) and not is_missing_reference:
+        if (
+            (content_alignment_score > 0 or has_contradiction_risk_veto)
+            and not is_missing_reference
+            and not is_bib_only_or_uncited
+        ):
             # Rule: Low content alignment / claim contradiction + high fuzzy title & author match
             # Only applies when candidate has a substantive abstract and context is explicit in-text
             if (

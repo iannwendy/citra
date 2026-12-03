@@ -23,6 +23,7 @@ from integrity_checker.logic.rules import (
     _has_contradictory_title_tokens,
     _has_explicit_title_year_conflict,
     _is_fake_url,
+    detect_claim_abstract_contradiction,
     has_polarity_or_catastrophic_content_conflict,
     is_explicit_or_named_refutation_context,
 )
@@ -45,6 +46,55 @@ if TYPE_CHECKING:
     from integrity_checker.linking.statuses import CitationMappingStatus, StyleProfile
 
 logger = get_logger(__name__)
+
+_BIB_ONLY_SOURCES = frozenset({"bibtex", "ris"})
+_BIB_ONLY_PATTERNS = frozenset({"bibtex_entry", "bibtex_in_text", "ris_entry", "ris_in_text"})
+
+
+def _is_bibliography_only_citation(
+    citation: Citation,
+    features: MatchFeatures | None = None,
+) -> bool:
+    """Return True when a citation originated from a standalone .bib/.ris upload (no prose essay body)."""
+    if getattr(citation, "_context_source", "") == "bibliography_only":
+        return True
+    if features is not None and getattr(features, "context_source", "") == "bibliography_only":
+        return True
+    if (getattr(citation, "source", "") or "").strip().lower() in _BIB_ONLY_SOURCES:
+        return True
+    if (getattr(citation, "matched_pattern", "") or "").strip().lower() in _BIB_ONLY_PATTERNS:
+        return True
+    return False
+
+
+def _is_uncited_reference(mapping_status: CitationMappingStatus | None) -> bool:
+    """Return True when a bibliography reference was never cited in the document body."""
+    return bool(
+        mapping_status is not None
+        and getattr(mapping_status, "value", str(mapping_status)) == "uncited_reference"
+    )
+
+
+def _clear_non_prose_alignment_features(
+    features: MatchFeatures,
+    *,
+    context_source: str | None = None,
+) -> None:
+    """Reset prose claim/stance alignment fields when no genuine in-text prose context applies."""
+    features.content_alignment_score = 0.0
+    features.content_alignment_confidence = ""
+    features.content_is_aligned = False
+    features.title_context_sim = 0.0
+    features.abstract_context_sim = 0.0
+    features.best_evidence_sentence = ""
+    features.best_evidence_score = 0.0
+    features.best_cited_sentence = ""
+    features.citation_intent = ""
+    features.stance_label = ""
+    features.occurrence_alignments = []
+    features.cross_lingual_detected = bool(getattr(features, "cross_lingual_title_detected", False))
+    if context_source is not None:
+        features.context_source = context_source
 
 # Precompiled module-level web/non-scholarly resource patterns (avoid re-compiling per citation)
 _WEB_RESOURCE_PATTERNS: tuple[re.Pattern[str], ...] = (
@@ -336,16 +386,24 @@ class NeuroSymbolicChecker:
         is_known, paper_info = RetrievalOrchestrator.is_known_paper(citation)
         if is_known and paper_info:
             return None
-        effective_context = (
-            citation_context
-            if citation_context is not None
-            else getattr(citation, "context", None)
-        )
+        is_bib_only = _is_bibliography_only_citation(citation)
+        if is_bib_only:
+            citation._context_source = "bibliography_only"  # type: ignore[attr-defined]
+            effective_context = None
+        else:
+            effective_context = (
+                citation_context
+                if citation_context is not None
+                else getattr(citation, "context", None)
+            )
         computed = self.feature_calculator.compute(citation, source, effective_context)
         if computed is not None:
-            self._evaluate_cross_lingual_context_alignment(
-                citation, source, computed, effective_context
-            )
+            if is_bib_only:
+                _clear_non_prose_alignment_features(computed, context_source="bibliography_only")
+            else:
+                self._evaluate_cross_lingual_context_alignment(
+                    citation, source, computed, effective_context
+                )
         return computed
 
     def _build_html_meta_dict(
@@ -445,11 +503,25 @@ class NeuroSymbolicChecker:
         # like "see https://github.com/foo/bar.") by stripping trailing
         # `.,;:)]"'` before matching the URL prefix.
         import re
-        effective_context = (
-            citation_context
-            if citation_context is not None
-            else getattr(citation, "context", None)
-        )
+        is_bib_only = _is_bibliography_only_citation(citation, precomputed_features)
+        is_uncited_ref = _is_uncited_reference(mapping_status)
+        if is_bib_only:
+            citation._context_source = "bibliography_only"  # type: ignore[attr-defined]
+            effective_context = None
+            if precomputed_features is not None:
+                _clear_non_prose_alignment_features(
+                    precomputed_features, context_source="bibliography_only"
+                )
+        elif is_uncited_ref:
+            effective_context = None
+            if precomputed_features is not None:
+                _clear_non_prose_alignment_features(precomputed_features)
+        else:
+            effective_context = (
+                citation_context
+                if citation_context is not None
+                else getattr(citation, "context", None)
+            )
         raw_text = citation.raw_text or ""
         stripped_text = raw_text.strip()
         stripped_no_idx = re.sub(
@@ -1001,9 +1073,14 @@ class NeuroSymbolicChecker:
                             html_meta=getattr(source, "html_meta", None),
                         )
                         features = self.feature_calculator.compute(citation, enhanced_source, effective_context)
-                        self._evaluate_cross_lingual_context_alignment(
-                            citation, enhanced_source, features, effective_context
-                        )
+                        if is_bib_only:
+                            _clear_non_prose_alignment_features(features, context_source="bibliography_only")
+                        elif is_uncited_ref:
+                            _clear_non_prose_alignment_features(features)
+                        else:
+                            self._evaluate_cross_lingual_context_alignment(
+                                citation, enhanced_source, features, effective_context
+                            )
                         features.html_meta = hm_dict_early
                         features.html_meta_title_sim = hm_title_sim_early
                         features.has_scholarly_candidate = True
@@ -1050,6 +1127,8 @@ class NeuroSymbolicChecker:
                             if (
                                 self.enable_content_alignment
                                 and effective_context
+                                and not is_bib_only
+                                and not is_uncited_ref
                                 and getattr(features, "cross_lingual_detected", False)
                                 and getattr(features, "content_is_aligned", False)
                                 and "R-CROSS-LINGUAL-ALIGNMENT" not in kp_rules
@@ -1078,304 +1157,364 @@ class NeuroSymbolicChecker:
                             )
                     # Otherwise fall through to normal verification of the real matching / chimeric candidate
                 else:
-                    # Title matches known paper → check DOI/year/venue consistency before VERIFIED
-                    agreeing_other_cands = [
-                        c
-                        for c in other_cands
-                        if (
-                            known_doi
-                            and c.doi
-                            and FeatureCalculator._doi_matches(str(c.doi), str(known_doi))
-                        )
-                        or (
-                            c.title
-                            and title_similarity(c.title, known_title) >= 0.80
-                            and (
-                                not known_authors
-                                or author_match_score(known_authors, list(c.authors or [])) >= 0.50
-                            )
-                        )
-                    ]
-                    if not known_candidate.venue:
-                        for ag_c in agreeing_other_cands:
-                            if ag_c.venue and "arxiv" not in ag_c.venue.lower():
-                                known_candidate.venue = ag_c.venue
-                                break
-                        if not known_candidate.venue:
-                            for ag_c in agreeing_other_cands:
-                                if ag_c.venue:
-                                    known_candidate.venue = ag_c.venue
-                                    break
-                    if not known_candidate.abstract or len(str(known_candidate.abstract).strip()) < 40:
-                        for ag_c in agreeing_other_cands:
-                            if ag_c.abstract and len(str(ag_c.abstract).strip()) >= 40:
-                                known_candidate.abstract = ag_c.abstract
-                                break
-                    inherited_full_authors = False
-                    for ag_c in agreeing_other_cands:
-                        if not ag_c.authors:
-                            continue
-                        is_strictly_fuller = len(ag_c.authors) > len(known_candidate.authors or [])
-                        is_live_complete = (
-                            ag_c.source_name not in ("local_db", "known_papers", "serpapi")
-                            and len(ag_c.authors) >= len(known_candidate.authors or [])
-                        )
-                        if (is_strictly_fuller or is_live_complete) and not (
-                            known_candidate.authors
-                            and author_match_details(known_candidate.authors, ag_c.authors).only_cited
-                        ):
-                            known_candidate.authors = list(ag_c.authors)
-                            inherited_full_authors = True
-                            break
-
-                    enhanced_source = SourceResult(
-                        citation_raw=source.citation_raw,
-                        candidates=[known_candidate] + agreeing_other_cands,
-                        sources_queried=["known_papers"] + other_queried,
-                        sources_succeeded=["known_papers"] + other_succeeded,
-                        sources_failed=source.sources_failed,
-                        api_exhausted=source.api_exhausted,
-                        url_status=source.url_status,
-                        url_status_code=source.url_status_code,
-                        archive_url=getattr(source, "archive_url", None),
-                        is_retracted=getattr(source, "is_retracted", False),
-                        html_meta=getattr(source, "html_meta", None),
-                    )
-                    features = self.feature_calculator.compute(citation, enhanced_source, effective_context)
-                    self._evaluate_cross_lingual_context_alignment(
-                        citation, enhanced_source, features, effective_context
-                    )
-                    features.html_meta = hm_dict_early
-                    features.html_meta_title_sim = hm_title_sim_early
-                    features.has_scholarly_candidate = True
-                    known_rules = ["R-KNOWN-PAPER"]
-                    kp_mismatched: list[str] = []
-                    kp_has_substantive_abs = bool(
-                        known_candidate.abstract and len(str(known_candidate.abstract).strip()) >= 40
-                    )
-                    kp_explicit_ctx = is_explicit_or_named_refutation_context(
-                        features,
-                        citation_authors=citation.authors,
-                        candidate_authors=known_candidate.authors,
-                        mapping_status=mapping_status,
-                    )
-                    kp_verified_exact_doi = bool(
-                        citation.doi
-                        and str(citation.doi).strip()
-                        and (
-                            (known_doi and FeatureCalculator._doi_matches(str(citation.doi).strip(), str(known_doi).strip()))
-                            or any(
-                                c.doi and FeatureCalculator._doi_matches(str(citation.doi).strip(), str(c.doi))
-                                for c in agreeing_other_cands
-                            )
-                        )
-                    )
-                    if (
-                        self.enable_content_alignment
-                        and effective_context
-                        and kp_has_substantive_abs
-                        and kp_explicit_ctx
-                        and getattr(features, "stance_label", "") == "contradiction_risk"
-                        and (
-                            not kp_verified_exact_doi
-                            or has_polarity_or_catastrophic_content_conflict(features)
-                        )
-                    ):
-                        known_rules.append("R-CONTENT-MISMATCH")
-                        kp_mismatched.append("content")
-                    if (
-                        self.enable_content_alignment
-                        and effective_context
-                        and getattr(features, "cross_lingual_detected", False)
-                        and getattr(features, "content_is_aligned", False)
-                    ):
-                        known_rules.append("R-CROSS-LINGUAL-ALIGNMENT")
-
-                    if citation.doi and str(citation.doi).strip():
-                        cit_doi_str = str(citation.doi).strip()
-                        kp_doi_str = str(known_doi).strip() if known_doi else ""
-                        is_fab_kp_doi = self.rules._is_fabricated_doi(cit_doi_str)
-                        matches_kp_doi = bool(
-                            kp_doi_str and FeatureCalculator._doi_matches(cit_doi_str, kp_doi_str)
-                        )
-                        matches_agreeing_doi = any(
-                            c.doi and FeatureCalculator._doi_matches(cit_doi_str, str(c.doi))
-                            for c in agreeing_other_cands
-                        )
-                        has_doi_lookup_failure = any(
-                            "no results" in str(err).lower() or "does not exist" in str(err).lower()
-                            for err in (source.sources_failed or {}).values()
-                        )
-                        is_valid_arxiv_pub_pair = bool(
-                            kp_doi_str
-                            and ("10.48550/arxiv" in cit_doi_str.lower())
-                            != ("10.48550/arxiv" in kp_doi_str.lower())
-                            and not is_fab_kp_doi
-                            and not has_doi_lookup_failure
-                        )
-                        if is_fab_kp_doi or (
-                            kp_doi_str
-                            and not matches_kp_doi
-                            and not matches_agreeing_doi
-                            and not is_valid_arxiv_pub_pair
-                        ):
-                            kp_mismatched.append("doi")
-                            features.doi_exact_match = False
-                            features.has_doi_conflict = True  # type: ignore[attr-defined]
-                            if "R-DOI-CONFLICT" not in known_rules:
-                                known_rules.append("R-DOI-CONFLICT")
-
-                    if (
-                        citation_title
-                        and known_title
-                        and not is_chapter_in_known_book
-                        and not getattr(features, "cross_lingual_title_detected", False)
-                    ):
-                        kp_title_sim = self.feature_calculator._compute_title_similarity(
+                    # Before locking onto `_KNOWN_PAPERS`, verify `other_cands` does not already
+                    # match a DIFFERENT real paper by the same (author, year) (e.g., two seminal
+                    # works by the same lead author in one year with distinct DOIs/arXiv IDs).
+                    _kp_t_sim_pre = (
+                        self.feature_calculator._compute_title_similarity(
                             citation_title, known_title, is_raw_fallback=False
                         )
-                        kp_contra_title = _has_contradictory_title_tokens(
-                            citation_title,
-                            citation.raw_text,
-                            known_title,
-                            citation_venue=citation.venue,
-                        )
-                        kp_year_conflict = _has_explicit_title_year_conflict(
-                            citation_title, known_title
-                        )
-                        # Official code-repository citations of seminal ML software libraries often carry
-                        # the GitHub/PyPI README tagline after the canonical software name before ":"
-                        # (e.g., "Transformers: State-of-the-art Machine Learning for PyTorch..." with
-                        # github.com/huggingface/transformers) alongside exact authors & year.
-                        cit_url_low = (citation.url or "").lower()
-                        is_official_repo_tagline = bool(
-                            cit_url_low
-                            and any(
-                                host in cit_url_low
-                                for host in (
-                                    "github.com/",
-                                    "gitlab.com/",
-                                    "bitbucket.org/",
-                                    "huggingface.co/",
-                                    "pypi.org/",
-                                )
+                        if (citation_title and known_title)
+                        else 1.0
+                    )
+                    _has_distinct_real_sibling = bool(
+                        citation_title
+                        and _kp_t_sim_pre < 0.85
+                        and any(
+                            cand.found
+                            and cand.title
+                            and self.feature_calculator._compute_title_similarity(
+                                citation_title, cand.title, is_raw_fallback=False
                             )
-                            and source.url_status != "dead_link"
-                            and not _is_fake_url(citation.url or "")[0]
-                            and ":" in citation_title
-                            and ":" in known_title
-                            and citation_title.split(":", 1)[0].strip().lower()
-                            == known_title.split(":", 1)[0].strip().lower()
-                            and bool(citation.authors)
-                            and bool(known_candidate.authors)
-                            and not author_match_details(
-                                citation.authors, known_candidate.authors
-                            ).only_cited
-                            and (features.year_distance <= self.rules.year_tolerance or features.year_distance >= 900)
-                        )
-                        if (
-                            not is_official_repo_tagline
+                            >= 0.85
                             and (
-                                kp_year_conflict
-                                or kp_title_sim < 0.85
-                                or (kp_contra_title and kp_title_sim < 0.92)
+                                not citation.authors
+                                or author_match_score(citation.authors, list(cand.authors or [])) >= 0.50
                             )
-                        ):
-                            kp_mismatched.append("title")
-                            if "R-TITLE-MISMATCH" not in known_rules:
-                                known_rules.append("R-TITLE-MISMATCH")
-
-                    if (
-                        0 < features.year_distance < 900
-                        and features.year_distance > self.rules.year_tolerance
-                    ):
-                        kp_mismatched.append("year")
-
-                    if citation.venue and known_candidate.venue:
-                        if self.rules.check_explicit_venue_conflict(
-                            citation.venue,
-                            known_candidate.venue,
-                            citation_doi=citation.doi,
-                            candidate_external_ids=known_candidate.external_ids,
-                            doi_exact_match=bool(features.doi_exact_match),
-                            is_known_paper=True,
-                        ):
-                            kp_mismatched.append("venue")
-                            if "R-VENUE-MISMATCH" not in known_rules:
-                                known_rules.append("R-VENUE-MISMATCH")
-
-                    if citation.authors and known_candidate.authors:
-                        if inherited_full_authors:
-                            if (
-                                bool(
-                                    author_match_details(
-                                        citation.authors, known_candidate.authors
-                                    ).only_cited
+                            and (
+                                (
+                                    citation.doi
+                                    and cand.doi
+                                    and FeatureCalculator._doi_matches(str(citation.doi), str(cand.doi))
+                                    and (not known_doi or not FeatureCalculator._doi_matches(str(citation.doi), str(known_doi)))
                                 )
-                                and features.author_jaccard < self.rules.author_jaccard_verified
-                            ):
-                                kp_mismatched.append("author")
-                        elif len(known_candidate.authors) >= 2 and len(citation.authors) >= 2:
-                            prefix_cited = citation.authors[: len(known_candidate.authors)]
-                            if bool(
-                                author_match_details(prefix_cited, known_candidate.authors).only_cited
-                            ):
-                                kp_mismatched.append("author")
-
-                    if kp_mismatched:
-                        err_reason = (
-                            f"Matched known seminal paper '{paper_info.get('title')}', "
-                            f"but cited metadata conflicts on {', '.join(kp_mismatched)}."
+                                or (
+                                    self.feature_calculator._compute_title_similarity(
+                                        citation_title, cand.title, is_raw_fallback=False
+                                    )
+                                    >= _kp_t_sim_pre + 0.15
+                                )
+                            )
+                            for cand in other_cands
                         )
+                    )
+                    if not _has_distinct_real_sibling:
+                        # Title matches known paper → check DOI/year/venue consistency before VERIFIED
+                        agreeing_other_cands = [
+                            c
+                            for c in other_cands
+                            if (
+                                known_doi
+                                and c.doi
+                                and FeatureCalculator._doi_matches(str(c.doi), str(known_doi))
+                            )
+                            or (
+                                c.title
+                                and title_similarity(c.title, known_title) >= 0.80
+                                and (
+                                    not known_authors
+                                    or author_match_score(known_authors, list(c.authors or [])) >= 0.50
+                                )
+                            )
+                        ]
+                        if not known_candidate.venue:
+                            for ag_c in agreeing_other_cands:
+                                if ag_c.venue and "arxiv" not in ag_c.venue.lower():
+                                    known_candidate.venue = ag_c.venue
+                                    break
+                            if not known_candidate.venue:
+                                for ag_c in agreeing_other_cands:
+                                    if ag_c.venue:
+                                        known_candidate.venue = ag_c.venue
+                                        break
+                        if not known_candidate.abstract or len(str(known_candidate.abstract).strip()) < 40:
+                            for ag_c in agreeing_other_cands:
+                                if ag_c.abstract and len(str(ag_c.abstract).strip()) >= 40:
+                                    known_candidate.abstract = ag_c.abstract
+                                    break
+                        inherited_full_authors = False
+                        for ag_c in agreeing_other_cands:
+                            if not ag_c.authors:
+                                continue
+                            is_strictly_fuller = len(ag_c.authors) > len(known_candidate.authors or [])
+                            is_live_complete = (
+                                ag_c.source_name not in ("local_db", "known_papers", "serpapi")
+                                and len(ag_c.authors) >= len(known_candidate.authors or [])
+                            )
+                            if (is_strictly_fuller or is_live_complete) and not (
+                                known_candidate.authors
+                                and author_match_details(known_candidate.authors, ag_c.authors).only_cited
+                            ):
+                                known_candidate.authors = list(ag_c.authors)
+                                inherited_full_authors = True
+                                break
+
+                        enhanced_source = SourceResult(
+                            citation_raw=source.citation_raw,
+                            candidates=[known_candidate] + agreeing_other_cands,
+                            sources_queried=["known_papers"] + other_queried,
+                            sources_succeeded=["known_papers"] + other_succeeded,
+                            sources_failed=source.sources_failed,
+                            api_exhausted=source.api_exhausted,
+                            url_status=source.url_status,
+                            url_status_code=source.url_status_code,
+                            archive_url=getattr(source, "archive_url", None),
+                            is_retracted=getattr(source, "is_retracted", False),
+                            html_meta=getattr(source, "html_meta", None),
+                        )
+                        features = self.feature_calculator.compute(citation, enhanced_source, effective_context)
+                        if is_bib_only:
+                            _clear_non_prose_alignment_features(features, context_source="bibliography_only")
+                        elif is_uncited_ref:
+                            _clear_non_prose_alignment_features(features)
+                        else:
+                            self._evaluate_cross_lingual_context_alignment(
+                                citation, enhanced_source, features, effective_context
+                            )
+                        features.html_meta = hm_dict_early
+                        features.html_meta_title_sim = hm_title_sim_early
+                        features.has_scholarly_candidate = True
+                        known_rules = ["R-KNOWN-PAPER"]
+                        kp_mismatched: list[str] = []
+                        kp_has_substantive_abs = bool(
+                            known_candidate.abstract and len(str(known_candidate.abstract).strip()) >= 40
+                        )
+                        kp_explicit_ctx = is_explicit_or_named_refutation_context(
+                            features,
+                            citation_authors=citation.authors,
+                            candidate_authors=known_candidate.authors,
+                            mapping_status=mapping_status,
+                        )
+                        kp_verified_exact_doi = bool(
+                            citation.doi
+                            and str(citation.doi).strip()
+                            and (
+                                (known_doi and FeatureCalculator._doi_matches(str(citation.doi).strip(), str(known_doi).strip()))
+                                or any(
+                                    c.doi and FeatureCalculator._doi_matches(str(citation.doi).strip(), str(c.doi))
+                                    for c in agreeing_other_cands
+                                )
+                            )
+                        )
+                        kp_claim_contradicts = False
+                        if (
+                            self.enable_content_alignment
+                            and effective_context
+                            and not is_bib_only
+                            and not is_uncited_ref
+                            and kp_has_substantive_abs
+                            and kp_explicit_ctx
+                        ):
+                            kp_claim_text = (
+                                getattr(features, "best_cited_sentence", "") or effective_context
+                            )
+                            kp_claim_contradicts = detect_claim_abstract_contradiction(
+                                kp_claim_text,
+                                known_candidate.abstract,
+                                known_candidate.title,
+                            )
+                            if kp_claim_contradicts:
+                                features.stance_label = "contradiction_risk"
+                                features.content_is_aligned = False
+                            if getattr(features, "stance_label", "") == "contradiction_risk" and (
+                                kp_claim_contradicts
+                                or not kp_verified_exact_doi
+                                or has_polarity_or_catastrophic_content_conflict(features)
+                            ):
+                                known_rules.append("R-CONTENT-MISMATCH")
+                                kp_mismatched.append("content")
+                        if (
+                            self.enable_content_alignment
+                            and effective_context
+                            and not is_bib_only
+                            and not is_uncited_ref
+                            and getattr(features, "cross_lingual_detected", False)
+                            and getattr(features, "content_is_aligned", False)
+                        ):
+                            known_rules.append("R-CROSS-LINGUAL-ALIGNMENT")
+
+                        if citation.doi and str(citation.doi).strip():
+                            cit_doi_str = str(citation.doi).strip()
+                            kp_doi_str = str(known_doi).strip() if known_doi else ""
+                            is_fab_kp_doi = self.rules._is_fabricated_doi(cit_doi_str)
+                            matches_kp_doi = bool(
+                                kp_doi_str and FeatureCalculator._doi_matches(cit_doi_str, kp_doi_str)
+                            )
+                            matches_agreeing_doi = any(
+                                c.doi and FeatureCalculator._doi_matches(cit_doi_str, str(c.doi))
+                                for c in agreeing_other_cands
+                            )
+                            has_doi_lookup_failure = any(
+                                "no results" in str(err).lower() or "does not exist" in str(err).lower()
+                                for err in (source.sources_failed or {}).values()
+                            )
+                            is_valid_arxiv_pub_pair = bool(
+                                kp_doi_str
+                                and ("10.48550/arxiv" in cit_doi_str.lower())
+                                != ("10.48550/arxiv" in kp_doi_str.lower())
+                                and not is_fab_kp_doi
+                                and not has_doi_lookup_failure
+                            )
+                            if is_fab_kp_doi or (
+                                kp_doi_str
+                                and not matches_kp_doi
+                                and not matches_agreeing_doi
+                                and not is_valid_arxiv_pub_pair
+                            ):
+                                kp_mismatched.append("doi")
+                                features.doi_exact_match = False
+                                features.has_doi_conflict = True  # type: ignore[attr-defined]
+                                if "R-DOI-CONFLICT" not in known_rules:
+                                    known_rules.append("R-DOI-CONFLICT")
+
+                        if (
+                            citation_title
+                            and known_title
+                            and not is_chapter_in_known_book
+                            and not getattr(features, "cross_lingual_title_detected", False)
+                        ):
+                            kp_title_sim = self.feature_calculator._compute_title_similarity(
+                                citation_title, known_title, is_raw_fallback=False
+                            )
+                            kp_contra_title = _has_contradictory_title_tokens(
+                                citation_title,
+                                citation.raw_text,
+                                known_title,
+                                citation_venue=citation.venue,
+                            )
+                            kp_year_conflict = _has_explicit_title_year_conflict(
+                                citation_title, known_title
+                            )
+                            cit_url_low = (citation.url or "").lower()
+                            is_official_repo_tagline = bool(
+                                cit_url_low
+                                and any(
+                                    host in cit_url_low
+                                    for host in (
+                                        "github.com/",
+                                        "gitlab.com/",
+                                        "bitbucket.org/",
+                                        "huggingface.co/",
+                                        "pypi.org/",
+                                    )
+                                )
+                                and source.url_status != "dead_link"
+                                and not _is_fake_url(citation.url or "")[0]
+                                and ":" in citation_title
+                                and ":" in known_title
+                                and citation_title.split(":", 1)[0].strip().lower()
+                                == known_title.split(":", 1)[0].strip().lower()
+                                and bool(citation.authors)
+                                and bool(known_candidate.authors)
+                                and not author_match_details(
+                                    citation.authors, known_candidate.authors
+                                ).only_cited
+                                and (features.year_distance <= self.rules.year_tolerance or features.year_distance >= 900)
+                            )
+                            if (
+                                not is_official_repo_tagline
+                                and (
+                                    kp_year_conflict
+                                    or kp_title_sim < 0.85
+                                    or (kp_contra_title and kp_title_sim < 0.92)
+                                )
+                            ):
+                                kp_mismatched.append("title")
+                                if "R-TITLE-MISMATCH" not in known_rules:
+                                    known_rules.append("R-TITLE-MISMATCH")
+
+                        if (
+                            0 < features.year_distance < 900
+                            and features.year_distance > self.rules.year_tolerance
+                        ):
+                            kp_mismatched.append("year")
+
+                        if citation.venue and known_candidate.venue:
+                            if self.rules.check_explicit_venue_conflict(
+                                citation.venue,
+                                known_candidate.venue,
+                                citation_doi=citation.doi,
+                                candidate_doi=known_candidate.doi,
+                                candidate_external_ids=known_candidate.external_ids,
+                                doi_exact_match=bool(features.doi_exact_match),
+                                is_known_paper=True,
+                            ):
+                                kp_mismatched.append("venue")
+                                if "R-VENUE-MISMATCH" not in known_rules:
+                                    known_rules.append("R-VENUE-MISMATCH")
+
+                        if citation.authors and known_candidate.authors:
+                            if inherited_full_authors:
+                                if (
+                                    bool(
+                                        author_match_details(
+                                            citation.authors, known_candidate.authors
+                                        ).only_cited
+                                    )
+                                    and features.author_jaccard < self.rules.author_jaccard_verified
+                                ):
+                                    kp_mismatched.append("author")
+                            elif len(known_candidate.authors) >= 2 and len(citation.authors) >= 2:
+                                prefix_cited = citation.authors[: len(known_candidate.authors)]
+                                if bool(
+                                    author_match_details(prefix_cited, known_candidate.authors).only_cited
+                                ):
+                                    kp_mismatched.append("author")
+
+                        if kp_mismatched:
+                            err_reason = (
+                                f"Matched known seminal paper '{paper_info.get('title')}', "
+                                f"but cited metadata conflicts on {', '.join(kp_mismatched)}."
+                            )
+                            return self._apply_dead_link_exception(
+                                CitationVerdict(
+                                    citation=citation,
+                                    label=ValidationLabel.METADATA_ERROR,
+                                    confidence=0.78,
+                                    matched_source=enhanced_source,
+                                    features=features,
+                                    reasoning=self._enhance_reasoning_with_neural(
+                                        err_reason,
+                                        features,
+                                        known_rules,
+                                        source=enhanced_source,
+                                        citation_context=effective_context,
+                                    ),
+                                    triggered_rules=known_rules,
+                                    mismatched_fields=kp_mismatched,
+                                ),
+                                enhanced_source,
+                            )
+
+                        known_note = (
+                            "APIs failed but paper is well-documented."
+                            if (source.sources_failed or source.api_exhausted)
+                            else "Verified against curated canonical scholarly registry."
+                        )
+                        base_reason = (
+                            f"Known seminal paper verified via known papers database: '{paper_info.get('title')}'. "
+                            f"{known_note}"
+                        )
+
                         return self._apply_dead_link_exception(
                             CitationVerdict(
                                 citation=citation,
-                                label=ValidationLabel.METADATA_ERROR,
-                                confidence=0.78,
+                                label=ValidationLabel.VERIFIED,
+                                confidence=0.90,
                                 matched_source=enhanced_source,
                                 features=features,
                                 reasoning=self._enhance_reasoning_with_neural(
-                                    err_reason,
+                                    base_reason,
                                     features,
                                     known_rules,
                                     source=enhanced_source,
                                     citation_context=effective_context,
                                 ),
                                 triggered_rules=known_rules,
-                                mismatched_fields=kp_mismatched,
+                                mismatched_fields=[],
                             ),
                             enhanced_source,
                         )
-
-                    known_note = (
-                        "APIs failed but paper is well-documented."
-                        if (source.sources_failed or source.api_exhausted)
-                        else "Verified against curated canonical scholarly registry."
-                    )
-                    base_reason = (
-                        f"Known seminal paper verified via known papers database: '{paper_info.get('title')}'. "
-                        f"{known_note}"
-                    )
-
-                    return self._apply_dead_link_exception(
-                        CitationVerdict(
-                            citation=citation,
-                            label=ValidationLabel.VERIFIED,
-                            confidence=0.90,
-                            matched_source=enhanced_source,
-                            features=features,
-                            reasoning=self._enhance_reasoning_with_neural(
-                                base_reason,
-                                features,
-                                known_rules,
-                                source=enhanced_source,
-                                citation_context=effective_context,
-                            ),
-                            triggered_rules=known_rules,
-                            mismatched_fields=[],
-                        ),
-                        enhanced_source,
-                    )
             elif citation.citation_type != CitationType.REFERENCE_LIST and not citation.doi:
                 # Citation has no title (bare in-text callout) → VERIFIED via known paper
                 if not known_candidate.abstract or len(str(known_candidate.abstract).strip()) < 40:
@@ -1397,9 +1536,14 @@ class NeuroSymbolicChecker:
                     html_meta=getattr(source, "html_meta", None),
                 )
                 features = self.feature_calculator.compute(citation, enhanced_source, effective_context)
-                self._evaluate_cross_lingual_context_alignment(
-                    citation, enhanced_source, features, effective_context
-                )
+                if is_bib_only:
+                    _clear_non_prose_alignment_features(features, context_source="bibliography_only")
+                elif is_uncited_ref:
+                    _clear_non_prose_alignment_features(features)
+                else:
+                    self._evaluate_cross_lingual_context_alignment(
+                        citation, enhanced_source, features, effective_context
+                    )
                 features.html_meta = hm_dict_early
                 features.html_meta_title_sim = hm_title_sim_early
                 features.has_scholarly_candidate = True
@@ -1413,9 +1557,28 @@ class NeuroSymbolicChecker:
                     candidate_authors=known_candidate.authors,
                     mapping_status=mapping_status,
                 )
+                kp_intext_contradicts = False
                 if (
                     self.enable_content_alignment
                     and effective_context
+                    and not is_bib_only
+                    and not is_uncited_ref
+                    and kp_intext_has_abs
+                    and kp_intext_explicit
+                ):
+                    kp_intext_contradicts = detect_claim_abstract_contradiction(
+                        getattr(features, "best_cited_sentence", "") or effective_context,
+                        known_candidate.abstract,
+                        known_candidate.title,
+                    )
+                    if kp_intext_contradicts:
+                        features.stance_label = "contradiction_risk"
+                        features.content_is_aligned = False
+                if (
+                    self.enable_content_alignment
+                    and effective_context
+                    and not is_bib_only
+                    and not is_uncited_ref
                     and kp_intext_has_abs
                     and kp_intext_explicit
                     and getattr(features, "stance_label", "") == "contradiction_risk"
@@ -1447,6 +1610,8 @@ class NeuroSymbolicChecker:
                 if (
                     self.enable_content_alignment
                     and effective_context
+                    and not is_bib_only
+                    and not is_uncited_ref
                     and getattr(features, "cross_lingual_detected", False)
                     and getattr(features, "content_is_aligned", False)
                 ):
@@ -1487,9 +1652,28 @@ class NeuroSymbolicChecker:
             if precomputed_features is not None
             else self.feature_calculator.compute(citation, source, effective_context)
         )
-        self._evaluate_cross_lingual_context_alignment(
-            citation, source, features, effective_context
-        )
+        if is_bib_only:
+            _clear_non_prose_alignment_features(features, context_source="bibliography_only")
+        elif is_uncited_ref:
+            _clear_non_prose_alignment_features(features)
+        else:
+            self._evaluate_cross_lingual_context_alignment(
+                citation, source, features, effective_context
+            )
+            best_for_contra = source.best_candidate() if source and source.candidates else None
+            if (
+                self.enable_content_alignment
+                and effective_context
+                and best_for_contra is not None
+                and best_for_contra.abstract
+                and detect_claim_abstract_contradiction(
+                    getattr(features, "best_cited_sentence", "") or effective_context,
+                    best_for_contra.abstract,
+                    best_for_contra.title,
+                )
+            ):
+                features.stance_label = "contradiction_risk"
+                features.content_is_aligned = False
         features.html_meta = hm_dict_early
         features.html_meta_title_sim = hm_title_sim_early
         has_found_scholarly_cand = any(
@@ -1552,10 +1736,14 @@ class NeuroSymbolicChecker:
 
         final_rules = list(outcome.triggered_rules)
         has_active_ctx = bool(
-            effective_context
-            or getattr(features, "context_source", "") == "implicit_body_discovery"
-            or getattr(features, "best_cited_sentence", "")
-            or float(getattr(features, "content_alignment_score", 0.0) or 0.0) > 0.0
+            not is_bib_only
+            and not is_uncited_ref
+            and (
+                effective_context
+                or getattr(features, "context_source", "") == "implicit_body_discovery"
+                or getattr(features, "best_cited_sentence", "")
+                or float(getattr(features, "content_alignment_score", 0.0) or 0.0) > 0.0
+            )
         )
         if (
             self.enable_content_alignment
