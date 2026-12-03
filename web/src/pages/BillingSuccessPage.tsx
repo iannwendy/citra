@@ -16,7 +16,11 @@ import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { formatLimit } from '@/lib/quotaDisplay';
-import { formatUserError, resolveAcademicLang } from '@/lib/academicTaxonomy';
+import {
+  formatLocalizedDateTime,
+  formatUserError,
+  resolveAcademicLang,
+} from '@/lib/academicTaxonomy';
 import {
   SCHOLARLY_APIS_LABEL,
   SYMBOLIC_RULES_COUNT,
@@ -261,6 +265,15 @@ export function BillingSuccessPage() {
     transaction?.payment_method === 'vnpay' ||
     transaction?.payment_mode?.startsWith('vnpay') ||
     Boolean(transaction?.vnp_txn_ref);
+  const isVNPaySandbox =
+    isVNPay && Boolean(transaction?.payment_mode?.toLowerCase().includes('sandbox'));
+  const paidDateStr = formatLocalizedDateTime(
+    transaction?.paid_at || transaction?.created_at || null,
+    lang,
+  );
+  const invoiceCode = transaction
+    ? transaction.vnp_txn_ref || `INV-${String(transaction.id).padStart(4, '0')}`
+    : '';
   const amountVnd =
     transaction?.amount_vnd ??
     Math.round((transaction?.amount_usd ?? 0) * (transaction?.usd_to_vnd_rate ?? 25000));
@@ -338,7 +351,7 @@ export function BillingSuccessPage() {
             className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 p-4 text-left space-y-2.5 text-xs"
             data-testid="billing-receipt-box"
           >
-            <div className="flex items-center justify-between font-mono text-slate-500 pb-2 border-b border-slate-200 dark:border-slate-700">
+            <div className="flex items-center justify-between gap-2 flex-wrap font-mono text-slate-500 pb-2 border-b border-slate-200 dark:border-slate-700">
               <span>
                 {isVNPay
                   ? lang === 'vi'
@@ -348,9 +361,23 @@ export function BillingSuccessPage() {
                     ? 'BIÊN LAI THANH TOÁN STRIPE'
                     : 'STRIPE PAYMENT RECEIPT'}
               </span>
-              <Badge className="bg-emerald-600 text-white text-[10px]">
-                {lang === 'vi' ? 'ĐÃ THANH TOÁN' : 'PAID'}
-              </Badge>
+              <div className="flex items-center gap-1.5">
+                {isVNPaySandbox && (
+                  <Badge
+                    variant="outline"
+                    data-testid="receipt-vnpay-sandbox-badge"
+                    className="bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-700 text-[10px] font-bold uppercase"
+                  >
+                    SANDBOX
+                  </Badge>
+                )}
+                <Badge
+                  variant="outline"
+                  className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800 text-[10px] font-bold"
+                >
+                  {lang === 'vi' ? 'ĐÃ THANH TOÁN' : 'PAID'}
+                </Badge>
+              </div>
             </div>
             <div className="flex items-center justify-between">
               <span className="text-slate-500">{lang === 'vi' ? 'Gói đăng ký:' : 'Plan:'}</span>
@@ -405,7 +432,20 @@ export function BillingSuccessPage() {
                       : `${transaction.card_brand || 'VISA'} •••• ${transaction.card_last4 || '4242'}`}
               </span>
             </div>
-            {isVNPay && transaction.vnp_txn_ref && (
+            {paidDateStr && paidDateStr !== '—' && (
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">
+                  {lang === 'vi' ? 'Thời gian thanh toán:' : 'Payment date:'}
+                </span>
+                <span
+                  className="font-mono text-slate-700 dark:text-slate-300"
+                  data-testid="receipt-paid-date"
+                >
+                  {paidDateStr}
+                </span>
+              </div>
+            )}
+            {isVNPay && transaction.vnp_txn_ref ? (
               <div className="flex items-center justify-between text-[11px] font-mono text-slate-500 pt-1 border-t border-slate-200/70 dark:border-slate-700/70">
                 <span>{lang === 'vi' ? 'Mã tham chiếu giao dịch:' : 'Transaction reference:'}</span>
                 <span data-testid="receipt-vnp-txn-ref">
@@ -415,6 +455,13 @@ export function BillingSuccessPage() {
                     : ''}
                 </span>
               </div>
+            ) : (
+              invoiceCode && (
+                <div className="flex items-center justify-between text-[11px] font-mono text-slate-500 pt-1 border-t border-slate-200/70 dark:border-slate-700/70">
+                  <span>{lang === 'vi' ? 'Mã hóa đơn:' : 'Invoice ID:'}</span>
+                  <span data-testid="receipt-invoice-id">{invoiceCode}</span>
+                </div>
+              )
             )}
           </div>
         )}

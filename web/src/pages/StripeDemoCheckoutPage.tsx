@@ -31,12 +31,14 @@ import {
   api,
   type CheckoutSessionDetails,
   type PaymentMethodType,
+  type VNPayMode,
   type VNPayPaymentUrlResponse,
 } from '@/api/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useExitPresence } from '@/hooks/useExitPresence';
 import { useModalA11y } from '@/hooks/useModalA11y';
 
 /* ============================================================
@@ -268,6 +270,14 @@ function sanitizeCheckoutFeature(feature: string, lang: 'vi' | 'en', planTier: s
     }
   }
   if (
+    /unlimited\s+citations?/i.test(feature) ||
+    /không giới hạn\s+(?:số lượng\s+)?trích dẫn/i.test(feature)
+  ) {
+    return lang === 'vi'
+      ? 'Tối đa 2.000 trích dẫn / bài (hạn mức hợp lý)'
+      : 'Up to 2,000 citations / paper (fair-use cap)';
+  }
+  if (
     planTier === 'ultra' &&
     (/unlimited\s+(?:uploads|checks|pdf|manuscripts)/i.test(feature) ||
       /không giới hạn\s+(?:lượt|tài liệu|bản thảo|tải)/i.test(feature))
@@ -277,6 +287,48 @@ function sanitizeCheckoutFeature(feature: string, lang: 'vi' | 'en', planTier: s
       : 'Up to 1,000 manuscript checks / month';
   }
   return feature;
+}
+
+export interface ResolvedVNPayCheckoutState {
+  enabled: boolean;
+  mode: VNPayMode;
+  isSandbox: boolean;
+}
+
+export function resolveVNPayCheckoutState(
+  details: CheckoutSessionDetails | null,
+  isSandboxMode: boolean,
+): ResolvedVNPayCheckoutState {
+  if (!details) {
+    return { enabled: false, mode: 'disabled', isSandbox: false };
+  }
+
+  const explicitEnabled =
+    details.vnpay_enabled !== undefined
+      ? Boolean(details.vnpay_enabled)
+      : details.vnpay?.enabled !== undefined
+        ? Boolean(details.vnpay.enabled)
+        : details.supported_payment_methods
+          ? details.supported_payment_methods.includes('vnpay')
+          : true;
+
+  const rawMode = details.vnpay_mode ?? details.vnpay?.mode;
+  let mode: VNPayMode;
+  if (!explicitEnabled || rawMode === 'disabled') {
+    mode = 'disabled';
+  } else if (
+    rawMode === 'live' ||
+    rawMode === 'sandbox' ||
+    rawMode === 'simulated_sandbox'
+  ) {
+    mode = rawMode;
+  } else {
+    mode = isSandboxMode ? 'simulated_sandbox' : 'sandbox';
+  }
+
+  const enabled = explicitEnabled && mode !== 'disabled';
+  const isSandbox = enabled && (mode === 'sandbox' || mode === 'simulated_sandbox');
+  return { enabled, mode, isSandbox };
 }
 
 function formatCheckoutPlanName(
@@ -408,6 +460,7 @@ export function StripeDemoCheckoutPage() {
 
   // Interactive Apple Pay / Google Pay Wallet Modal state
   const [walletModalMethod, setWalletModalMethod] = useState<'apple_pay' | 'google_pay' | null>(null);
+  const [lastWalletModalMethod, setLastWalletModalMethod] = useState<'apple_pay' | 'google_pay'>('apple_pay');
   const [walletSelectedCard, setWalletSelectedCard] = useState<{
     brand: CardBrand;
     last4: string;
@@ -423,6 +476,8 @@ export function StripeDemoCheckoutPage() {
   const [vnpayBankCode, setVnpayBankCode] = useState<string>('NCB');
   const [vnpayGatewayData, setVnpayGatewayData] = useState<VNPayPaymentUrlResponse | null>(null);
   const [vnpayModalOpen, setVnpayModalOpen] = useState(false);
+  const vnpayModalPresence = useExitPresence(vnpayModalOpen && Boolean(vnpayGatewayData), 150);
+  const walletModalPresence = useExitPresence(walletModalMethod !== null, 150);
   // Accessible dialog semantics (Escape, focus trap/restore) for the custom
   // VNPay gateway + wallet sheets. Escape is ignored while a payment submits.
   const vnpayDialog = useModalA11y<HTMLDivElement>(vnpayModalOpen, () => setVnpayModalOpen(false), {
@@ -572,9 +627,31 @@ export function StripeDemoCheckoutPage() {
     };
   }, [sessionId, planParam, billingParam, lang, navigate]);
 
+  const isSandboxMode =
+    isDemoEvaluatorMode() || details?.payment_mode === 'stripe_demo';
+  const vnpayState = resolveVNPayCheckoutState(details, isSandboxMode);
+
+  useEffect(() => {
+    if (details && !vnpayState.enabled && paymentMethod === 'vnpay') {
+      setPaymentMethod('card');
+      setError(null);
+    }
+  }, [details, vnpayState.enabled, paymentMethod]);
+
+  const handleSelectPaymentMethod = (nextMethod: PaymentMethodType) => {
+    if (nextMethod === 'vnpay' && !vnpayState.enabled) {
+      return;
+    }
+    setPaymentMethod(nextMethod);
+    // [BILLING-02]: Always clear stale validation error when switching payment tabs
+    setError(null);
+    setVnpayModalError(null);
+  };
+
   const handleCardNumberChange = (raw: string) => {
     const formatted = formatCardNumber(raw);
     setCardNumber(formatted);
+    if (error) setError(null);
     const digits = formatted.replace(/\D/g, '');
     if (digits.length >= 1) {
       setCardBrand(detectCardBrand(digits));
@@ -583,6 +660,7 @@ export function StripeDemoCheckoutPage() {
 
   const handleExpiryChange = (raw: string) => {
     setExpiry(formatExpiryInput(raw));
+    if (error) setError(null);
   };
 
   const handleAutofillTestCard = (brand: CardBrand) => {
@@ -794,6 +872,7 @@ export function StripeDemoCheckoutPage() {
 
   const handleOpenWalletSheet = (method: 'apple_pay' | 'google_pay') => {
     setError(null);
+    setLastWalletModalMethod(method);
     setWalletModalMethod(method);
   };
 
@@ -810,7 +889,7 @@ export function StripeDemoCheckoutPage() {
     overrideBankCode?: string,
     overrideChannel?: 'atm' | 'qr' | 'intcard',
   ) => {
-    if (!sessionId) return;
+    if (!sessionId || !vnpayState.enabled) return;
     setError(null);
     setVnpayModalError(null);
     setSubmitting(true);
@@ -964,8 +1043,6 @@ export function StripeDemoCheckoutPage() {
         ? 'CITRA Việt Nam'
         : 'CITRA'
       : details.merchant_name;
-  const isSandboxMode =
-    isDemoEvaluatorMode() || details.payment_mode === 'stripe_demo';
   const showEvaluatorPromoHints = isDemoEvaluatorMode();
   const displayPlanName = formatCheckoutPlanName(
     details.plan_tier,
@@ -1091,7 +1168,7 @@ export function StripeDemoCheckoutPage() {
                     className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-500/15 border border-sky-200/90 dark:border-sky-400/30 text-[#005BAA] dark:text-sky-200 text-xs font-mono font-medium"
                     data-testid="checkout-vnd-amount-display"
                   >
-                    <VNPayLogo active />
+                    {vnpayState.enabled && <VNPayLogo active />}
                     <span>≈ {formatVnd(amountVnd)}</span>
                     <span className="text-[10px] text-sky-700/75 dark:text-sky-300/70">
                       (1 USD = {formatVnd(usdToVndRate)})
@@ -1314,7 +1391,9 @@ export function StripeDemoCheckoutPage() {
                 <span>
                   {lang === 'vi'
                     ? 'Quy đổi thẻ quốc tế (USD):'
-                    : 'VNPay Gateway Equivalent (VND):'}
+                    : vnpayState.enabled
+                      ? 'VNPay Gateway Equivalent (VND):'
+                      : 'Estimated Equivalent (VND):'}
                 </span>
                 <span data-testid="checkout-total-vnd-line" className="whitespace-nowrap">
                   {lang === 'vi' ? (
@@ -1354,8 +1433,14 @@ export function StripeDemoCheckoutPage() {
             <span className="flex items-center gap-1.5">
               <Lock className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
               {lang === 'vi' ? 'Xử lý bởi' : 'Powered by'}{' '}
-              <strong className="text-slate-900 dark:text-white">Stripe</strong> &amp;{' '}
-              <strong className="text-[#005BAA] dark:text-sky-300">VNPAY</strong>
+              <strong className="text-slate-900 dark:text-white">Stripe</strong>
+              {vnpayState.enabled && (
+                <>
+                  {' '}
+                  &amp;{' '}
+                  <strong className="text-[#005BAA] dark:text-sky-300">VNPAY</strong>
+                </>
+              )}
             </span>
             <span className="font-mono text-[10px]">
               {lang === 'vi' ? 'Bảo mật chuẩn ngân hàng' : 'Bank-grade security'}
@@ -1377,7 +1462,7 @@ export function StripeDemoCheckoutPage() {
                     : 'Payment Method'}
                 </h2>
                 <div className="flex items-center gap-1 flex-wrap">
-                  <VNPayLogo active={paymentMethod === 'vnpay'} />
+                  {vnpayState.enabled && <VNPayLogo active={paymentMethod === 'vnpay'} />}
                   <VisaLogo active={paymentMethod === 'card' && cardBrand === 'visa'} />
                   <MastercardLogo active={paymentMethod === 'card' && cardBrand === 'mastercard'} />
                   <AmexLogo active={paymentMethod === 'card' && cardBrand === 'amex'} />
@@ -1402,28 +1487,48 @@ export function StripeDemoCheckoutPage() {
                     ? 'Thanh toán nhanh 1 chạm'
                     : 'Express One-Click Checkout'}
                 </span>
-                <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400">
-                  {lang === 'vi' ? 'VNPAY-QR · Sinh trắc học' : 'VNPAY-QR · Biometric'}
+                <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-400">
+                  {vnpayState.enabled
+                    ? lang === 'vi'
+                      ? 'VNPAY-QR · Sinh trắc học'
+                      : 'VNPAY-QR · Biometric'
+                    : lang === 'vi'
+                      ? 'Ví điện tử · Sinh trắc học'
+                      : 'Wallets · Biometric'}
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                {/* Express VNPAY-QR / ATM Button */}
-                <button
-                  type="button"
-                  data-testid="express-vnpay-btn"
-                  disabled={submitting}
-                  onClick={() => {
-                    setPaymentMethod('vnpay');
-                    void handleLaunchVNPayGateway('NCB', 'atm');
-                  }}
-                  className="h-11 rounded-xl bg-gradient-to-r from-[#005BAA] to-[#0072CE] hover:from-[#004A8F] hover:to-[#005BAA] text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer active:scale-[0.99] px-3"
-                >
-                  <QrCode className="w-4 h-4 shrink-0" />
-                  <span className="tracking-tight font-sans font-bold">
-                    VNPAY-QR / ATM
-                  </span>
-                </button>
+              <div
+                className={`grid grid-cols-1 gap-2.5 ${
+                  vnpayState.enabled ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
+                }`}
+              >
+                {/* Express VNPAY-QR / ATM Button — ONLY rendered when VNPay is enabled */}
+                {vnpayState.enabled && (
+                  <button
+                    type="button"
+                    data-testid="express-vnpay-btn"
+                    disabled={submitting}
+                    onClick={() => {
+                      handleSelectPaymentMethod('vnpay');
+                      void handleLaunchVNPayGateway('NCB', 'atm');
+                    }}
+                    className="h-11 rounded-xl bg-gradient-to-r from-[#005BAA] to-[#0072CE] hover:from-[#004A8F] hover:to-[#005BAA] text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer active:scale-[0.99] px-3"
+                  >
+                    <QrCode className="w-4 h-4 shrink-0" />
+                    <span className="tracking-tight font-sans font-bold">
+                      VNPAY-QR / ATM
+                    </span>
+                    {vnpayState.isSandbox && (
+                      <span
+                        data-testid="express-vnpay-sandbox-badge"
+                        className="px-1.5 py-0.5 rounded bg-white/20 border border-white/30 text-[9px] font-mono font-bold uppercase tracking-wider leading-none"
+                      >
+                        {t('checkout.vnpaySandboxBadge')}
+                      </span>
+                    )}
+                  </button>
+                )}
 
                 {/* Apple Pay Button */}
                 <button
@@ -1476,7 +1581,7 @@ export function StripeDemoCheckoutPage() {
                 role="tab"
                 aria-selected={paymentMethod === 'card'}
                 data-testid="method-tab-card"
-                onClick={() => setPaymentMethod('card')}
+                onClick={() => handleSelectPaymentMethod('card')}
                 className={`py-2 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                   paymentMethod === 'card'
                     ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-300 shadow-sm ring-1 ring-indigo-500/20 dark:ring-indigo-400/35'
@@ -1491,16 +1596,27 @@ export function StripeDemoCheckoutPage() {
                 type="button"
                 role="tab"
                 aria-selected={paymentMethod === 'vnpay'}
+                aria-disabled={!vnpayState.enabled}
+                disabled={!vnpayState.enabled}
+                title={
+                  !vnpayState.enabled
+                    ? t('checkout.vnpayTemporarilyDisabled')
+                    : undefined
+                }
                 data-testid="method-tab-vnpay"
-                onClick={() => setPaymentMethod('vnpay')}
-                className={`py-2 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  paymentMethod === 'vnpay'
-                    ? 'bg-white dark:bg-slate-900 text-[#005BAA] dark:text-sky-300 shadow-sm ring-1 ring-[#005BAA]/25 dark:ring-sky-400/45'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                onClick={() => handleSelectPaymentMethod('vnpay')}
+                className={`py-2 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                  !vnpayState.enabled
+                    ? 'opacity-60 cursor-not-allowed text-slate-500 dark:text-slate-400'
+                    : paymentMethod === 'vnpay'
+                      ? 'bg-white dark:bg-slate-900 text-[#005BAA] dark:text-sky-300 shadow-sm ring-1 ring-[#005BAA]/25 dark:ring-sky-400/45 cursor-pointer'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer'
                 }`}
               >
-                <VNPayLogo active={paymentMethod === 'vnpay'} />
-                <span className="truncate">VNPay</span>
+                <VNPayLogo active={vnpayState.enabled && paymentMethod === 'vnpay'} />
+                <span className="truncate">
+                  {vnpayState.enabled ? 'VNPay' : t('checkout.vnpayUnavailableBadge')}
+                </span>
               </button>
 
               <button
@@ -1508,7 +1624,7 @@ export function StripeDemoCheckoutPage() {
                 role="tab"
                 aria-selected={paymentMethod === 'apple_pay'}
                 data-testid="method-tab-apple-pay"
-                onClick={() => setPaymentMethod('apple_pay')}
+                onClick={() => handleSelectPaymentMethod('apple_pay')}
                 className={`py-2 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                   paymentMethod === 'apple_pay'
                     ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm ring-1 ring-slate-300 dark:ring-slate-600'
@@ -1524,7 +1640,7 @@ export function StripeDemoCheckoutPage() {
                 role="tab"
                 aria-selected={paymentMethod === 'google_pay'}
                 data-testid="method-tab-google-pay"
-                onClick={() => setPaymentMethod('google_pay')}
+                onClick={() => handleSelectPaymentMethod('google_pay')}
                 className={`py-2 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                   paymentMethod === 'google_pay'
                     ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm ring-1 ring-slate-300 dark:ring-slate-600'
@@ -1668,9 +1784,10 @@ export function StripeDemoCheckoutPage() {
                       id="card-cvc"
                       data-testid="stripe-cvc-input"
                       value={cvc}
-                      onChange={(e) =>
-                        setCvc(e.target.value.replace(/\D/g, '').slice(0, 4))
-                      }
+                      onChange={(e) => {
+                        setCvc(e.target.value.replace(/\D/g, '').slice(0, 4));
+                        if (error) setError(null);
+                      }}
                       placeholder="424"
                       autoComplete="cc-csc"
                       inputMode="numeric"
@@ -1695,9 +1812,10 @@ export function StripeDemoCheckoutPage() {
                     id="cardholder-name"
                     data-testid="stripe-cardholder-input"
                     value={cardholderName}
-                    onChange={(e) =>
-                      setCardholderName(e.target.value.toUpperCase())
-                    }
+                    onChange={(e) => {
+                      setCardholderName(e.target.value.toUpperCase());
+                      if (error) setError(null);
+                    }}
                     placeholder={lang === 'vi' ? 'HO TEN IN TREN THE' : 'FULL NAME ON CARD'}
                     autoComplete="cc-name"
                     className="text-sm h-11 rounded-xl uppercase"
@@ -1724,7 +1842,7 @@ export function StripeDemoCheckoutPage() {
                       data-testid="stripe-billing-country-select"
                       value={billingCountry}
                       onChange={(e) => setBillingCountry(e.target.value)}
-                      className="w-full h-11 px-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      className="w-full h-11 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     >
                       {BILLING_COUNTRIES.map((c) => (
                         <option key={c.code} value={c.code}>
@@ -1748,7 +1866,10 @@ export function StripeDemoCheckoutPage() {
                       id="billing-zip"
                       data-testid="stripe-billing-zip-input"
                       value={billingZip}
-                      onChange={(e) => setBillingZip(e.target.value.slice(0, 12))}
+                      onChange={(e) => {
+                        setBillingZip(e.target.value.slice(0, 12));
+                        if (error) setError(null);
+                      }}
                       placeholder="700000"
                       autoComplete="postal-code"
                       className="font-mono text-sm h-11 rounded-xl"
@@ -1780,7 +1901,7 @@ export function StripeDemoCheckoutPage() {
                   )}
                 </Button>
               </form>
-            ) : paymentMethod === 'vnpay' ? (
+            ) : paymentMethod === 'vnpay' && vnpayState.enabled ? (
               /* Dedicated VNPay Payment Gateway Panel */
               <div
                 className="p-4 sm:p-5 rounded-2xl border border-[#005BAA]/30 dark:border-sky-400/35 bg-gradient-to-b from-sky-50/70 to-white dark:from-slate-900 dark:to-slate-950 space-y-4"
@@ -1805,6 +1926,14 @@ export function StripeDemoCheckoutPage() {
                             ? 'Cổng thanh toán VNPAY-QR & ATM'
                             : 'VNPAY-QR & Domestic ATM Gateway'}
                         </h3>
+                        {vnpayState.isSandbox && (
+                          <span
+                            data-testid="vnpay-sandbox-badge"
+                            className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/70 border border-amber-300/90 dark:border-amber-700/80 text-amber-800 dark:text-amber-300 font-mono text-[10px] font-bold uppercase tracking-wider"
+                          >
+                            {t('checkout.vnpaySandboxBadge')}
+                          </span>
+                        )}
                       </div>
                       <p className="text-[11px] text-slate-600 dark:text-slate-300">
                         {lang === 'vi'
@@ -1814,6 +1943,17 @@ export function StripeDemoCheckoutPage() {
                     </div>
                   </div>
                 </div>
+
+                {/* Transparent Sandbox Bank Hint when VNPay Sandbox is active (User Decision #3) */}
+                {vnpayState.isSandbox && (
+                  <div
+                    data-testid="vnpay-sandbox-hint"
+                    className="rounded-xl bg-amber-50/85 dark:bg-amber-950/40 border border-amber-200/90 dark:border-amber-800/70 px-3 py-2.5 text-[11px] leading-relaxed text-amber-900 dark:text-amber-200 flex items-start gap-2"
+                  >
+                    <ShieldCheck className="h-4 w-4 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5" />
+                    <span>{t('checkout.vnpaySandboxHint')}</span>
+                  </div>
+                )}
 
                 {/* VND Exchange Breakdown Box */}
                 <div className="p-3 rounded-xl bg-sky-50/90 dark:bg-slate-950/90 border border-sky-200/80 dark:border-slate-700 text-slate-900 dark:text-white flex items-center justify-between gap-2 flex-wrap">
@@ -1966,8 +2106,8 @@ export function StripeDemoCheckoutPage() {
                   </div>
                 )}
 
-                {/* Collapsible VNPay Test Card Guide (only in Demo/Sandbox mode) */}
-                {isSandboxMode && (
+                {/* Collapsible VNPay Test Card Guide (in Demo or VNPay Sandbox mode) */}
+                {(isSandboxMode || vnpayState.isSandbox) && (
                   <details className="group rounded-xl bg-slate-50/90 dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-700 px-3 py-2.5 text-[11px] text-slate-700 dark:text-slate-200">
                     <summary className="list-none flex items-center justify-between gap-2 font-medium cursor-pointer select-none">
                       <span>
@@ -2112,12 +2252,15 @@ export function StripeDemoCheckoutPage() {
           Implements official NCB ATM card + OTP flow & VNPAY-QR scan
           with live HMAC-SHA512 signed URL inspection and ReturnURL verification.
           ============================================================ */}
-      {vnpayModalOpen &&
+      {vnpayModalPresence.mounted &&
         vnpayGatewayData &&
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            className="fixed inset-0 z-[100] bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+            data-phase={vnpayModalPresence.phase}
+            className={`fixed inset-0 z-[100] bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 transition-opacity duration-150 ${
+              vnpayModalPresence.phase === 'closing' ? 'opacity-0 pointer-events-none' : 'opacity-100'
+            }`}
             data-testid="vnpay-gateway-modal"
             onClick={(e) => {
               if (e.target === e.currentTarget && !submitting) {
@@ -2127,7 +2270,9 @@ export function StripeDemoCheckoutPage() {
           >
             <div
               {...vnpayDialog.dialogProps}
-              className="w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-4 outline-none"
+              className={`w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-4 outline-none transition-transform duration-150 ${
+                vnpayModalPresence.phase === 'closing' ? 'scale-95' : 'scale-100'
+              }`}
             >
               {/* Mobile Drag Handle Pill */}
               <div className="sm:hidden w-10 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 mx-auto -mt-1 mb-1" />
@@ -2138,8 +2283,8 @@ export function StripeDemoCheckoutPage() {
                   <div className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 shadow-sm font-black text-xs tracking-tight flex items-center gap-0.5">
                     <span className="text-[#ED1C24]">VN</span>
                     <span className="text-[#005BAA] dark:text-[#3898FF]">PAY</span>
-                    <span className="ml-1 text-[9px] font-mono text-emerald-600 dark:text-emerald-400">
-                      GATEWAY
+                    <span className="ml-1 text-[9px] font-mono text-emerald-700 dark:text-emerald-400">
+                      {vnpayState.isSandbox ? t('checkout.vnpaySandboxBadge') : 'GATEWAY'}
                     </span>
                   </div>
                   <div>
@@ -2244,8 +2389,8 @@ export function StripeDemoCheckoutPage() {
 
               {vnpayModalTab === 'atm' ? (
                 <div className="space-y-3">
-                  {/* 1-Click Test Card Helper (only in Demo/Test Mode) */}
-                  {isSandboxMode && (
+                  {/* 1-Click Test Card Helper (in Demo or VNPay Sandbox Mode) */}
+                  {(isSandboxMode || vnpayState.isSandbox) && (
                     <div className="space-y-1.5">
                       <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block">
                         {lang === 'vi'
@@ -2364,8 +2509,8 @@ export function StripeDemoCheckoutPage() {
                           ? 'Mã xác thực OTP'
                           : 'OTP Verification Code'}
                       </Label>
-                      {isSandboxMode && (
-                        <span className="text-[10px] font-mono text-emerald-600">
+                      {(isSandboxMode || vnpayState.isSandbox) && (
+                        <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-400">
                           {lang === 'vi' ? 'Mã thử nghiệm: 123456' : 'Test code: 123456'}
                         </span>
                       )}
@@ -2443,10 +2588,10 @@ export function StripeDemoCheckoutPage() {
                   </div>
 
                   <p className="text-xs text-slate-600 dark:text-slate-400 max-w-xs mx-auto">
-                    {isSandboxMode
+                    {isSandboxMode || vnpayState.isSandbox
                       ? lang === 'vi'
-                        ? 'Đây là cổng thanh toán mô phỏng — nhấn nút bên dưới để xác nhận thanh toán thử nghiệm.'
-                        : 'This is a test checkout — click below to confirm the test QR payment.'
+                        ? 'Đây là cổng thanh toán thử nghiệm — nhấn nút bên dưới để xác nhận thanh toán không trừ tiền thật.'
+                        : 'This is a sandbox checkout — click below to confirm the test QR payment with no real charge.'
                       : lang === 'vi'
                         ? 'Mở ứng dụng ngân hàng để quét mã VNPAY-QR, sau đó nhấn xác nhận bên dưới.'
                         : 'Open your banking app to scan the VNPAY-QR code, then click confirm below.'}
@@ -2503,11 +2648,16 @@ export function StripeDemoCheckoutPage() {
           Rendered via createPortal to document.body so it sits above
           all AppLayout headers/footers on mobile & desktop viewports.
           ============================================================ */}
-      {walletModalMethod &&
+      {walletModalPresence.mounted &&
         typeof document !== 'undefined' &&
-        createPortal(
+        (() => {
+          const activeWalletMethod = walletModalMethod ?? lastWalletModalMethod;
+          return createPortal(
           <div
-            className="fixed inset-0 z-[100] bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fade-in"
+            data-phase={walletModalPresence.phase}
+            className={`fixed inset-0 z-[100] bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fade-in transition-opacity duration-150 ${
+              walletModalPresence.phase === 'closing' ? 'opacity-0 pointer-events-none' : 'opacity-100'
+            }`}
             data-testid="wallet-payment-modal"
             onClick={(e) => {
               if (e.target === e.currentTarget && !submitting) {
@@ -2517,7 +2667,9 @@ export function StripeDemoCheckoutPage() {
           >
             <div
               {...walletDialog.dialogProps}
-              className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-4 sm:space-y-5 outline-none"
+              className={`w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-4 sm:space-y-5 outline-none transition-transform duration-150 ${
+                walletModalPresence.phase === 'closing' ? 'scale-95' : 'scale-100'
+              }`}
             >
               {/* Mobile Drag Handle Pill */}
               <div className="sm:hidden w-10 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 mx-auto -mt-1 mb-1" />
@@ -2526,7 +2678,7 @@ export function StripeDemoCheckoutPage() {
               <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
                 <div className="flex items-center gap-2">
                   <div className="w-9 h-9 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 flex items-center justify-center">
-                    {walletModalMethod === 'apple_pay' ? (
+                    {activeWalletMethod === 'apple_pay' ? (
                       <AppleLogoSvg className="w-5 h-5" />
                     ) : (
                       <GooglePaySvg className="w-5 h-5" />
@@ -2537,7 +2689,7 @@ export function StripeDemoCheckoutPage() {
                       id={walletDialog.titleId}
                       className="font-display text-base font-bold text-slate-900 dark:text-white"
                     >
-                      {walletModalMethod === 'apple_pay'
+                      {activeWalletMethod === 'apple_pay'
                         ? 'Apple Pay'
                         : 'Google Pay'}
                     </h3>
@@ -2646,7 +2798,7 @@ export function StripeDemoCheckoutPage() {
               {/* Biometric Confirmation */}
               <div className="flex flex-col items-center gap-3 pt-1">
                 <div className="w-11 h-11 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-                  {walletModalMethod === 'apple_pay' ? (
+                  {activeWalletMethod === 'apple_pay' ? (
                     <Fingerprint className="w-5 h-5" />
                   ) : (
                     <Smartphone className="w-5 h-5" />
@@ -2688,7 +2840,8 @@ export function StripeDemoCheckoutPage() {
             </div>
           </div>,
           document.body,
-        )}
+          );
+        })()}
 
       {/* ============================================================
           POST-PAYMENT LUXURY LOADING & "WELCOME TO PLAN" CELEBRATION OVERLAY
