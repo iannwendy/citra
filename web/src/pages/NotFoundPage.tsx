@@ -48,7 +48,14 @@ export function NotFoundPage(): JSX.Element {
   const isVi = lang === 'vi';
 
   const toggleLanguage = () => {
-    void i18n.changeLanguage(isVi ? 'en' : 'vi');
+    const next = isVi ? 'en' : 'vi';
+    void i18n.changeLanguage(next);
+    try {
+      localStorage.setItem('i18nextLng', next);
+      localStorage.setItem('citra_lang', next);
+    } catch {
+      // Ignore storage errors in restricted browsing contexts
+    }
   };
 
   const headingTypography = isVi
@@ -221,7 +228,8 @@ export function NotFoundPage(): JSX.Element {
       {/* Main 404 Editorial Recovery View */}
       <main
         id="not-found-main-content"
-        className="flex-1 flex items-center px-5 sm:px-6 lg:px-[40px] py-[40px] sm:py-[64px]"
+        tabIndex={-1}
+        className="flex-1 flex items-center px-5 sm:px-6 lg:px-[40px] py-[40px] sm:py-[64px] focus:outline-none"
       >
         <div className="max-w-[1040px] w-full mx-auto flex flex-col gap-[36px] sm:gap-[48px]">
           <div className="flex flex-col items-start gap-[20px] max-w-[700px]">

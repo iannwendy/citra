@@ -364,7 +364,7 @@ function buildDataMappingRows(demoEvaluatorMode: boolean): DataMappingRow[] {
       fieldsEn:
         'Authenticated session token, one-way hashed password, hashed personal API key prefix, ephemeral login rate-limit counter, and browser theme/language preferences.',
       schemaFields: [
-        'jwt_token',
+        'token',
         'password_hash',
         'key_prefix',
         'theme',
@@ -865,20 +865,31 @@ function PrivacySectionSubnav({ lang }: { lang: Lang }) {
       className="sticky top-[64px] lg:top-[76px] z-40 border-b backdrop-blur-md"
     >
       <div className="max-w-[1280px] mx-auto px-5 sm:px-6 lg:px-8 xl:px-[40px] h-[42px] flex items-center justify-between gap-3">
-        <div className="flex items-center flex-nowrap gap-1 sm:gap-1.5 min-w-0 flex-1 overflow-x-auto scrollbar-none pr-3 xl:pr-0">
-          {sectionLinks.map((item) => {
-            const Icon = item.icon;
-            return (
-              <a
-                key={item.href}
-                href={item.href}
-                className="inline-flex items-center gap-1.5 h-[30px] px-2.5 rounded-[7px] font-solva-sans text-[13px] font-medium whitespace-nowrap shrink-0 text-[var(--solva-muted)] hover:bg-[#F4F2EC] dark:hover:bg-[#1E1C17] hover:text-[#1C1A15] dark:hover:text-[#FBFAF6] transition-colors"
-              >
-                <Icon className="w-3.5 h-3.5 opacity-75 shrink-0" />
-                <span>{item.shortLabel}</span>
-              </a>
-            );
-          })}
+        <div className="relative min-w-0 flex-1">
+          <div className="flex items-center flex-nowrap gap-1 sm:gap-1.5 min-w-0 overflow-x-auto scrollbar-none pr-8 xl:pr-0">
+            {sectionLinks.map((item) => {
+              const Icon = item.icon;
+              return (
+                <a
+                  key={item.href}
+                  href={item.href}
+                  className="inline-flex items-center gap-1.5 h-[30px] px-2.5 rounded-[7px] font-solva-sans text-[13px] font-medium whitespace-nowrap shrink-0 text-[var(--solva-muted)] hover:bg-[#F4F2EC] dark:hover:bg-[#1E1C17] hover:text-[#1C1A15] dark:hover:text-[#FBFAF6] transition-colors"
+                >
+                  <Icon className="w-3.5 h-3.5 opacity-75 shrink-0" />
+                  <span>{item.shortLabel}</span>
+                </a>
+              );
+            })}
+          </div>
+          <div
+            aria-hidden="true"
+            data-testid="privacy-subnav-fade-mask"
+            style={{
+              background:
+                'linear-gradient(to left, var(--solva-bg) 20%, transparent)',
+            }}
+            className="pointer-events-none absolute right-0 top-0 bottom-0 w-9 xl:hidden"
+          />
         </div>
 
         <span
@@ -1500,6 +1511,11 @@ export function PrivacyPolicyPage(): JSX.Element {
 
   useEffect(() => {
     if (heroPaused) return;
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReducedMotion) return;
     const timer = window.setInterval(() => {
       setActiveHeroStep((prev) => (prev + 1) % 3);
     }, 3600);
@@ -1535,7 +1551,11 @@ export function PrivacyPolicyPage(): JSX.Element {
         isAuthenticated={isAuthenticated}
       />
 
-      <main id="privacy-main-content" className="pt-[64px] lg:pt-[76px]">
+      <main
+        id="privacy-main-content"
+        tabIndex={-1}
+        className="pt-[64px] lg:pt-[76px] focus:outline-none"
+      >
         <PrivacySectionSubnav lang={lang} />
 
         {/* ============================================================
@@ -1837,7 +1857,8 @@ export function PrivacyPolicyPage(): JSX.Element {
               </SolvaScrollReveal>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-[16px] items-stretch">
+            {/* [RESP-02]: Switch to lg:grid-cols-3 so 768x1024 iPad VI badges never clip/overflow */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-[16px] items-stretch">
               <SolvaScrollReveal delayMs={0} yOffset={18} blurPx={0} className="h-full">
                 <div
                   style={{
@@ -2362,11 +2383,16 @@ export function PrivacyPolicyPage(): JSX.Element {
                 </div>
               </SolvaStickyStackCard>
 
+              {/* [LEGAL-01]: Non-sticky anchor sentinel directly BEFORE Sticky Card 1 so footer #cookies jumps land cleanly */}
+              <div
+                id="cookies"
+                aria-hidden="true"
+                className="scroll-mt-[132px] h-0 -mb-[24px]"
+              />
               {/* Sticky Card 1: Cookies & Browser Storage (`#cookies`) */}
               <SolvaStickyStackCard index={1} total={3} baseTopDesktop={132} baseTopMobile={118}>
                 <div
-                  id="cookies"
-                  className="scroll-mt-[172px] grid grid-cols-1 lg:grid-cols-12 items-center gap-6"
+                  className="grid grid-cols-1 lg:grid-cols-12 items-center gap-6"
                 >
                   <div className="lg:col-span-7 p-4 sm:p-7 space-y-4">
                     <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-[6px] bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 font-mono text-[11px] font-semibold">
@@ -2440,11 +2466,16 @@ export function PrivacyPolicyPage(): JSX.Element {
                 </div>
               </SolvaStickyStackCard>
 
+              {/* [LEGAL-01]: Non-sticky anchor sentinel directly BEFORE Sticky Card 2 so footer #retention jumps land cleanly */}
+              <div
+                id="retention"
+                aria-hidden="true"
+                className="scroll-mt-[132px] h-0 -mb-[24px]"
+              />
               {/* Sticky Card 2: Retention & Complete File Deletion (`#retention`) */}
               <SolvaStickyStackCard index={2} total={3} baseTopDesktop={132} baseTopMobile={118}>
                 <div
-                  id="retention"
-                  className="scroll-mt-[200px] grid grid-cols-1 lg:grid-cols-12 items-center gap-6"
+                  className="grid grid-cols-1 lg:grid-cols-12 items-center gap-6"
                 >
                   <div className="lg:col-span-7 p-4 sm:p-7 space-y-4">
                     <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-[6px] bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 font-mono text-[11px] font-semibold">
@@ -2939,6 +2970,41 @@ export function PrivacyPolicyPage(): JSX.Element {
                       : 'Completed within 20 days (or 30 days with third parties); complex cases allow at most one (01) prior-notified extension under Article 5.6 of Decree 356/2025/ND-CP.'}
                   </li>
                 </ul>
+              </div>
+            </SolvaScrollReveal>
+
+            {/* [LEGAL-02]: Explicit Bilingual Academic Decision-Support & Human-in-the-Loop Clause */}
+            <SolvaScrollReveal delayMs={55} yOffset={18} blurPx={0}>
+              <div
+                id="decision-support-guardrail"
+                data-testid="privacy-decision-support-clause"
+                style={{
+                  backgroundColor: 'var(--solva-surface)',
+                  borderColor: 'var(--solva-border)',
+                }}
+                className="scroll-mt-[136px] rounded-[16px] border p-6 sm:p-8 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3
+                    style={{ color: 'var(--solva-ink)' }}
+                    className="font-solva-sans text-[18px] sm:text-[20px] font-medium"
+                  >
+                    {isVi
+                      ? 'Nguyên tắc Hỗ trợ Quyết định Học thuật & Không Xử lý Kỷ luật Tự động'
+                      : 'Academic Decision-Support Principle & No Automated Disciplinary Profiling'}
+                  </h3>
+                  <span className="verdict-badge verdict-badge-verified px-2.5 py-0.5 text-[11px] font-mono">
+                    {isVi ? 'CON NGƯỜI QUYẾT ĐỊNH' : 'HUMAN-IN-THE-LOOP'}
+                  </span>
+                </div>
+                <p
+                  style={{ color: 'var(--solva-muted)' }}
+                  className="font-solva-sans text-[14.5px] sm:text-[15px] leading-[23px]"
+                >
+                  {isVi
+                    ? 'Chỉ số toàn vẹn trích dẫn (CIS) và mọi nhãn đối chiếu thư mục trên CITRA chỉ đóng vai trò công cụ hỗ trợ ra quyết định (decision-support), tuyệt đối không phải quyết định xử lý tự động hay lập hồ sơ đánh giá đạo đức học thuật. Quyền đánh giá cuối cùng luôn thuộc về tác giả, giảng viên hướng dẫn và hội đồng khoa học, đi kèm cơ chế xác nhận thủ công có ghi nhận lý do minh bạch.'
+                    : 'Citation Integrity Scores (CIS) and verification labels generated by CITRA serve strictly as academic decision-support aids — never as automated disciplinary profiling or sole automated grading decisions. Authors, thesis advisors, and academic review committees always retain final scholarly judgment, supported by transparent manual review approvals.'}
+                </p>
               </div>
             </SolvaScrollReveal>
 

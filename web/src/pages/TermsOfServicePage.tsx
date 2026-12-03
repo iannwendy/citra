@@ -171,7 +171,16 @@ function getTermsSections(lang: Lang): TermsSectionItem[] {
           </>,
           'Khi có cập nhật quan trọng về điều khoản hoặc quyền lợi gói cước, CITRA sẽ thông báo rõ ràng trên hệ thống kèm phiên bản hiệu lực mới.',
           'Đơn vị phát triển & vận hành học thuật: Nhóm nghiên cứu CITRA tại Trường Đại học Tôn Đức Thắng (19 Nguyễn Hữu Thọ, phường Tân Hưng, TP. Hồ Chí Minh).',
-          'Liên hệ hỗ trợ học thuật, gói dịch vụ và pháp lý dữ liệu: privacy@citra.io.vn.',
+          <>
+            Liên hệ hỗ trợ học thuật, gói dịch vụ và pháp lý dữ liệu:{' '}
+            <a
+              href="mailto:privacy@citra.io.vn"
+              className="underline underline-offset-4 text-[var(--solva-ink)] hover:opacity-80 transition-opacity"
+            >
+              privacy@citra.io.vn
+            </a>
+            .
+          </>,
         ],
         calloutTitle: 'Đồng bộ cùng Chính sách Bảo vệ Dữ liệu Cá nhân',
         calloutBody: (
@@ -301,7 +310,16 @@ function getTermsSections(lang: Lang): TermsSectionItem[] {
         </>,
         'Material updates to these terms are announced clearly with an updated version identifier.',
         'Academic research & operational base: CITRA Research Group, Ton Duc Thang University (19 Nguyen Huu Tho Street, Tan Hung Ward, Ho Chi Minh City, Vietnam).',
-        'Direct contact for academic support, institutional plans, or legal inquiries: privacy@citra.io.vn.',
+        <>
+          Direct contact for academic support, institutional plans, or legal inquiries:{' '}
+          <a
+            href="mailto:privacy@citra.io.vn"
+            className="underline underline-offset-4 text-[var(--solva-ink)] hover:opacity-80 transition-opacity"
+          >
+            privacy@citra.io.vn
+          </a>
+          .
+        </>,
       ],
       calloutTitle: 'Paired with our Personal Data Protection Policy',
       calloutBody: (
@@ -871,20 +889,35 @@ export function TermsOfServicePage(): JSX.Element {
         }}
         className="sticky top-[64px] lg:top-[76px] z-40 mt-[64px] lg:mt-[76px] border-b backdrop-blur-md"
       >
-        <div className="max-w-[1200px] mx-auto px-5 sm:px-6 lg:px-[40px] h-[44px] flex items-center gap-2 overflow-x-auto no-scrollbar">
-          {sections.map((sec) => (
-            <a
-              key={sec.id}
-              href={`#${sec.id}`}
-              className="inline-flex items-center h-[30px] px-3 rounded-full font-solva-sans text-[12.5px] font-medium whitespace-nowrap shrink-0 text-[var(--solva-muted)] hover:text-[var(--solva-ink)] hover:bg-[var(--solva-surface)] transition-colors"
-            >
-              {sec.shortNav}
-            </a>
-          ))}
+        <div className="relative max-w-[1200px] mx-auto px-5 sm:px-6 lg:px-[40px] h-[44px] flex items-center">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pr-8 lg:pr-0 min-w-0 flex-1">
+            {sections.map((sec) => (
+              <a
+                key={sec.id}
+                href={`#${sec.id}`}
+                className="inline-flex items-center h-[30px] px-3 rounded-full font-solva-sans text-[12.5px] font-medium whitespace-nowrap shrink-0 text-[var(--solva-muted)] hover:text-[var(--solva-ink)] hover:bg-[var(--solva-surface)] transition-colors"
+              >
+                {sec.shortNav}
+              </a>
+            ))}
+          </div>
+          <div
+            aria-hidden="true"
+            data-testid="terms-subnav-fade-mask"
+            style={{
+              background:
+                'linear-gradient(to left, var(--solva-bg) 20%, transparent)',
+            }}
+            className="pointer-events-none absolute right-5 sm:right-6 top-0 bottom-0 w-9 lg:hidden"
+          />
         </div>
       </div>
 
-      <main id="terms-main-content" className="px-5 sm:px-6 lg:px-[40px] pt-[36px] sm:pt-[48px] lg:pt-[64px]">
+      <main
+        id="terms-main-content"
+        tabIndex={-1}
+        className="px-5 sm:px-6 lg:px-[40px] pt-[36px] sm:pt-[48px] lg:pt-[64px] focus:outline-none"
+      >
         <div className="max-w-[1200px] mx-auto flex flex-col gap-[36px] sm:gap-[48px] lg:gap-[64px]">
           {/* Editorial Hero */}
           <section id="terms-hero" className="flex flex-col gap-[28px]">
@@ -1086,10 +1119,92 @@ export function TermsOfServicePage(): JSX.Element {
                       </ul>
 
                       {sec.id === 'billing-quotas' && (
-                        <div className="pt-1 flex flex-wrap items-center gap-3">
-                          <SolvaButton to="/pricing" variant="outline">
-                            {isVi ? 'Xem Bảng giá & Hạn mức' : 'Compare Plans & Quotas'}
-                          </SolvaButton>
+                        <div className="space-y-4 pt-1">
+                          {/* [LEGAL-03]: Explicit Refund, Mid-Cycle Upgrade Proration & Billing Dispute Clauses */}
+                          <div
+                            data-testid="terms-refund-proration-clause"
+                            style={{
+                              backgroundColor: 'var(--solva-bg)',
+                              borderColor: 'var(--solva-border)',
+                            }}
+                            className="rounded-[12px] border p-4 sm:p-5 space-y-2.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <h3
+                                style={{ color: 'var(--solva-ink)' }}
+                                className="font-solva-sans text-[14.5px] font-semibold"
+                              >
+                                {isVi
+                                  ? 'Hoàn tiền, Khấu trừ Nâng cấp Giữa kỳ (Proration) & Đối soát Khiếu nại'
+                                  : 'Refund Eligibility, Mid-Cycle Upgrade Proration & Billing Disputes'}
+                              </h3>
+                              <span
+                                style={{
+                                  backgroundColor: 'var(--solva-surface)',
+                                  borderColor: 'var(--solva-border)',
+                                  color: 'var(--solva-muted)',
+                                }}
+                                className="px-2 py-0.5 rounded-[5px] border font-mono text-[10px] font-semibold uppercase"
+                              >
+                                {isVi ? 'HOÀN TIỀN · PRORATION' : 'REFUNDS & PRORATION'}
+                              </span>
+                            </div>
+                            <ul
+                              style={{ color: 'var(--solva-muted)' }}
+                              className="space-y-1.5 font-solva-sans text-[13.5px] sm:text-[14px] leading-[21px]"
+                            >
+                              <li>
+                                <strong style={{ color: 'var(--solva-ink)' }}>
+                                  {isVi ? 'Chính sách hoàn tiền (7 ngày): ' : '7-day refund window: '}
+                                </strong>
+                                {isVi
+                                  ? 'Yêu cầu hoàn tiền cho giao dịch trùng lặp hoặc chu kỳ Pro/Ultra mới chưa phát sinh lượt kiểm tra trả phí được tiếp nhận trong vòng 07 ngày kể từ ngày thanh toán.'
+                                  : 'Refund requests for duplicate charges or unused newly started Pro/Ultra cycles are eligible within 7 calendar days of payment.'}
+                              </li>
+                              <li>
+                                <strong style={{ color: 'var(--solva-ink)' }}>
+                                  {isVi ? 'Khấu trừ khi nâng cấp giữa kỳ (Pro → Ultra): ' : 'Mid-cycle upgrade proration (Pro → Ultra): '}
+                                </strong>
+                                {isVi
+                                  ? 'Khi nâng cấp từ Pro lên Ultra hoặc chuyển chu kỳ tháng sang năm giữa kỳ, phần thời gian chưa sử dụng của gói hiện tại được quy đổi khấu trừ minh bạch vào hóa đơn nâng cấp.'
+                                  : 'When upgrading mid-cycle from Pro to Ultra or switching from monthly to annual billing, unused remaining days are credited proportionally toward the upgraded plan.'}
+                              </li>
+                              <li>
+                                <strong style={{ color: 'var(--solva-ink)' }}>
+                                  {isVi ? 'Tiếp nhận khiếu nại thanh toán Stripe / VNPay: ' : 'Stripe & VNPay billing dispute SLA: '}
+                                </strong>
+                                {isVi ? (
+                                  <>
+                                    Mọi sai lệch biên lai hoặc tra soát cổng thanh toán vui lòng gửi kèm mã giao dịch tới{' '}
+                                    <a
+                                      href="mailto:privacy@citra.io.vn"
+                                      className="underline underline-offset-4 text-[var(--solva-ink)] hover:opacity-80"
+                                    >
+                                      privacy@citra.io.vn
+                                    </a>{' '}
+                                    (xác nhận tiếp nhận trong 02 ngày làm việc, xử lý đối soát trong tối đa 07 ngày làm việc).
+                                  </>
+                                ) : (
+                                  <>
+                                    Send receipt discrepancies or gateway disputes with your transaction ID to{' '}
+                                    <a
+                                      href="mailto:privacy@citra.io.vn"
+                                      className="underline underline-offset-4 text-[var(--solva-ink)] hover:opacity-80"
+                                    >
+                                      privacy@citra.io.vn
+                                    </a>{' '}
+                                    (acknowledged within 2 business days; reconciled within 7 business days).
+                                  </>
+                                )}
+                              </li>
+                            </ul>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-3">
+                            <SolvaButton to="/pricing" variant="outline">
+                              {isVi ? 'Xem Bảng giá & Hạn mức' : 'Compare Plans & Quotas'}
+                            </SolvaButton>
+                          </div>
                         </div>
                       )}
 

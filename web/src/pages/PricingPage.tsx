@@ -31,7 +31,7 @@ import {
   Users,
   GraduationCap,
 } from 'lucide-react';
-import { api, type BillingCycle, type PlanTier } from '@/api/client';
+import { api, type BillingCycle, type PlanCatalogItem, type PlanTier } from '@/api/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRole } from '@/hooks/useRole';
 import { getQuotaView } from '@/lib/quotaDisplay';
@@ -72,13 +72,102 @@ import {
    ============================================================ */
 
 type LocalizedQuotaValue = boolean | { en: string; vi: string };
+type RoleBadgeKey = 'lecturer' | 'admin';
 
 interface ComparisonRow {
   category_en: string;
   category_vi: string;
+  roleBadges?: RoleBadgeKey[];
   basic: LocalizedQuotaValue;
   pro: LocalizedQuotaValue;
   ultra: LocalizedQuotaValue;
+}
+
+interface TierQuotaSpec {
+  monthly_price_usd: number;
+  annual_price_usd: number;
+  annual_monthly_equiv_usd: number;
+  annual_savings_usd: number;
+  max_uploads_per_month: number;
+  max_file_size_mb: number;
+  max_pages_per_pdf: number;
+  max_citations_per_essay: number;
+  max_batch_files: number;
+  max_classes: number;
+  history_retention_days: number;
+}
+
+const DEFAULT_PLAN_QUOTAS: Record<PlanTier, TierQuotaSpec> = {
+  basic: {
+    monthly_price_usd: 0,
+    annual_price_usd: 0,
+    annual_monthly_equiv_usd: 0,
+    annual_savings_usd: 0,
+    max_uploads_per_month: 3,
+    max_file_size_mb: 5,
+    max_pages_per_pdf: 15,
+    max_citations_per_essay: 30,
+    max_batch_files: 1,
+    max_classes: 0,
+    history_retention_days: 7,
+  },
+  pro: {
+    monthly_price_usd: 20,
+    annual_price_usd: 192,
+    annual_monthly_equiv_usd: 16,
+    annual_savings_usd: 48,
+    max_uploads_per_month: 50,
+    max_file_size_mb: 25,
+    max_pages_per_pdf: 100,
+    max_citations_per_essay: 200,
+    max_batch_files: 10,
+    max_classes: 3,
+    history_retention_days: 365,
+  },
+  ultra: {
+    monthly_price_usd: 200,
+    annual_price_usd: 1920,
+    annual_monthly_equiv_usd: 160,
+    annual_savings_usd: 480,
+    max_uploads_per_month: 1000,
+    max_file_size_mb: 100,
+    max_pages_per_pdf: 500,
+    max_citations_per_essay: 2000,
+    max_batch_files: 50,
+    max_classes: -1,
+    history_retention_days: -1,
+  },
+};
+
+function formatInt(n: number, lang: Lang): string {
+  return n.toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-US');
+}
+
+function renderRoleBadgePills(roleBadges: RoleBadgeKey[] | undefined, lang: Lang, keyPrefix: string) {
+  if (!roleBadges || roleBadges.length === 0) return null;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1 ml-1.5 align-middle">
+      {roleBadges.map((role) => (
+        <span
+          key={`${keyPrefix}-${role}`}
+          data-testid={`pricing-role-pill-${role}`}
+          className={`inline-flex items-center px-1.5 py-0.5 rounded-[5px] border font-mono text-[10px] font-semibold leading-none whitespace-nowrap ${
+            role === 'admin'
+              ? 'bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/30'
+              : 'bg-sky-500/10 text-sky-800 dark:text-sky-300 border-sky-500/30'
+          }`}
+        >
+          {role === 'admin'
+            ? lang === 'vi'
+              ? 'Quản trị'
+              : 'Admin'
+            : lang === 'vi'
+              ? 'Giảng viên'
+              : 'Lecturer'}
+        </span>
+      ))}
+    </span>
+  );
 }
 
 function resolveComparisonValue(value: LocalizedQuotaValue, lang: Lang): boolean | string {
@@ -86,120 +175,157 @@ function resolveComparisonValue(value: LocalizedQuotaValue, lang: Lang): boolean
   return lang === 'vi' ? value.vi : value.en;
 }
 
-const COMPARISON_MATRIX: ComparisonRow[] = [
-  {
-    category_en: 'Monthly Paper Checks (PDF, Word, Zotero/Mendeley)',
-    category_vi: 'Số lượt kiểm tra bài viết (PDF, Word, file Zotero/Mendeley) / tháng',
-    basic: { en: '3 papers / mo', vi: '3 bài viết / tháng' },
-    pro: { en: '50 papers / mo', vi: '50 bài viết / tháng' },
-    ultra: { en: 'Up to 1,000 / mo', vi: 'Tối đa 1.000 / tháng' },
-  },
-  {
-    category_en: 'Maximum File Size per Upload',
-    category_vi: 'Dung lượng tệp tải lên tối đa',
-    basic: { en: '5 MB', vi: '5 MB' },
-    pro: { en: '25 MB', vi: '25 MB' },
-    ultra: { en: '100 MB', vi: '100 MB' },
-  },
-  {
-    category_en: 'Maximum Pages per Paper',
-    category_vi: 'Số trang tối đa mỗi bài viết',
-    basic: { en: '15 pages', vi: '15 trang' },
-    pro: { en: '100 pages', vi: '100 trang' },
-    ultra: { en: '500 pages', vi: '500 trang' },
-  },
-  {
-    category_en: 'Citations Verified per Paper',
-    category_vi: 'Số trích dẫn kiểm chứng mỗi tài liệu',
-    basic: { en: 'Up to 30', vi: 'Tối đa 30 trích dẫn' },
-    pro: { en: 'Up to 200', vi: 'Tối đa 200 trích dẫn' },
-    ultra: { en: 'Unlimited', vi: 'Không giới hạn' },
-  },
-  {
-    category_en: 'Simultaneous Multi-File Upload (PDF / Word)',
-    category_vi: 'Tải lên và kiểm tra đồng thời nhiều tệp (PDF / Word)',
-    basic: false,
-    pro: { en: 'Up to 10 files', vi: 'Tối đa 10 tệp / lần' },
-    ultra: { en: 'Up to 50 files', vi: 'Tối đa 50 tệp / lần' },
-  },
-  {
-    category_en: 'Academic Libraries & Legal Registry',
-    category_vi: 'Thư viện học thuật & Văn bản pháp luật VN',
-    basic: {
-      en: 'Crossref, OpenAlex & Vietnam Legal Registry',
-      vi: 'Crossref, OpenAlex & Văn bản pháp luật VN',
+function buildComparisonMatrix(quotas: Record<PlanTier, TierQuotaSpec>): ComparisonRow[] {
+  const { basic, pro, ultra } = quotas;
+  const ultraCitationsEn =
+    ultra.max_citations_per_essay > 0
+      ? `Up to ${ultra.max_citations_per_essay.toLocaleString('en-US')} / paper`
+      : 'Up to 2,000 / paper';
+  const ultraCitationsVi =
+    ultra.max_citations_per_essay > 0
+      ? `Tối đa ${ultra.max_citations_per_essay.toLocaleString('vi-VN')} trích dẫn / bài`
+      : 'Tối đa 2.000 trích dẫn / bài';
+
+  return [
+    {
+      category_en: 'Monthly Paper Checks (PDF, Word, Zotero/Mendeley)',
+      category_vi: 'Số lượt kiểm tra bài viết (PDF, Word, file Zotero/Mendeley) / tháng',
+      basic: {
+        en: `${basic.max_uploads_per_month} papers / mo`,
+        vi: `${basic.max_uploads_per_month} bài viết / tháng`,
+      },
+      pro: {
+        en: `${pro.max_uploads_per_month} papers / mo`,
+        vi: `${pro.max_uploads_per_month} bài viết / tháng`,
+      },
+      ultra: {
+        en: `Up to ${ultra.max_uploads_per_month.toLocaleString('en-US')} / mo`,
+        vi: `Tối đa ${ultra.max_uploads_per_month.toLocaleString('vi-VN')} / tháng`,
+      },
     },
-    pro: {
-      en: '15+ Academic Libraries (PubMed, arXiv, DOAJ, DBLP, DataCite, Web Archive, Retraction Watch)',
-      vi: '15+ thư viện học thuật quốc tế (PubMed, arXiv, DOAJ, DBLP, DataCite, Kho lưu trữ web, Retraction Watch)',
+    {
+      category_en: 'Maximum File Size per Upload',
+      category_vi: 'Dung lượng tệp tải lên tối đa',
+      basic: { en: `${basic.max_file_size_mb} MB`, vi: `${basic.max_file_size_mb} MB` },
+      pro: { en: `${pro.max_file_size_mb} MB`, vi: `${pro.max_file_size_mb} MB` },
+      ultra: { en: `${ultra.max_file_size_mb} MB`, vi: `${ultra.max_file_size_mb} MB` },
     },
-    ultra: {
-      en: 'All 15+ Libraries + Extended Google Scholar Discovery',
-      vi: 'Toàn bộ 15+ thư viện + Tra cứu mở rộng Google Scholar',
+    {
+      category_en: 'Maximum Pages per Paper',
+      category_vi: 'Số trang tối đa mỗi bài viết',
+      basic: { en: `${basic.max_pages_per_pdf} pages`, vi: `${basic.max_pages_per_pdf} trang` },
+      pro: { en: `${pro.max_pages_per_pdf} pages`, vi: `${pro.max_pages_per_pdf} trang` },
+      ultra: { en: `${ultra.max_pages_per_pdf} pages`, vi: `${ultra.max_pages_per_pdf} trang` },
     },
-  },
-  {
-    category_en: 'Automated Reference Formatting (APA, IEEE, Harvard, Zotero/BibTeX)',
-    category_vi: 'Tự động định dạng danh mục tham khảo (Chuẩn APA / IEEE / Harvard & khóa luận ĐH)',
-    basic: false,
-    pro: true,
-    ultra: true,
-  },
-  {
-    category_en: 'Verify Cited Paper Abstracts Match Your Claims',
-    category_vi: 'Kiểm tra bài báo gốc có khớp với ý bạn trích dẫn không',
-    basic: false,
-    pro: true,
-    ultra: true,
-  },
-  {
-    category_en: 'Interactive PDF Source-to-Page Highlight Reader',
-    category_vi: 'Trình đọc đối chiếu trang PDF & đánh dấu vị trí trích dẫn',
-    basic: false,
-    pro: true,
-    ultra: true,
-  },
-  {
-    category_en: 'Interactive Citation Network & Step-by-Step Explanations',
-    category_vi: 'Sơ đồ mạng lưới trích dẫn & giải thích lý do từng bước',
-    basic: false,
-    pro: true,
-    ultra: true,
-  },
-  {
-    category_en: 'Report Export Formats',
-    category_vi: 'Định dạng xuất báo cáo kiểm tra',
-    basic: { en: 'Interactive Web Report', vi: 'Báo cáo trực tuyến đầy đủ' },
-    pro: {
-      en: 'Word, PDF, spreadsheet (CSV) & Zotero/LaTeX citation files',
-      vi: 'Word, PDF, bảng tính Excel (CSV) & file trích dẫn cho Zotero/LaTeX',
+    {
+      category_en: 'Citations Verified per Paper',
+      category_vi: 'Số trích dẫn kiểm chứng mỗi tài liệu',
+      basic: {
+        en: `Up to ${basic.max_citations_per_essay}`,
+        vi: `Tối đa ${basic.max_citations_per_essay} trích dẫn`,
+      },
+      pro: {
+        en: `Up to ${pro.max_citations_per_essay}`,
+        vi: `Tối đa ${pro.max_citations_per_essay} trích dẫn`,
+      },
+      ultra: { en: ultraCitationsEn, vi: ultraCitationsVi },
     },
-    ultra: {
-      en: 'Word, PDF, CSV, Zotero/LaTeX files + Full-Class Archive (.ZIP)',
-      vi: 'Word, PDF, CSV, file Zotero/LaTeX + Trọn bộ cả lớp (.ZIP)',
+    {
+      category_en: 'Simultaneous Multi-File Upload (PDF / Word)',
+      category_vi: 'Tải lên và kiểm tra đồng thời nhiều tệp (PDF / Word)',
+      basic: false,
+      pro: {
+        en: `Up to ${pro.max_batch_files} files`,
+        vi: `Tối đa ${pro.max_batch_files} tệp / lần`,
+      },
+      ultra: {
+        en: `Up to ${ultra.max_batch_files} files`,
+        vi: `Tối đa ${ultra.max_batch_files} tệp / lần`,
+      },
     },
-  },
-  {
-    category_en: 'Classroom Cohorts (CITRA-XXXX) & Instructor Review',
-    category_vi: 'Quản lý lớp học (CITRA-XXXX), thống kê bài nộp & giảng viên duyệt kết luận',
-    basic: { en: 'Join Classes via Code', vi: 'Tham gia lớp học bằng mã' },
-    pro: {
-      en: 'Up to 3 Cohorts + Analytics & Verdict Review',
-      vi: 'Tối đa 3 lớp học + Thống kê & Duyệt kết luận',
+    {
+      category_en: 'Academic Libraries & Legal Registry',
+      category_vi: 'Thư viện học thuật & Văn bản pháp luật VN',
+      basic: {
+        en: 'Crossref, OpenAlex & Vietnam Legal Registry',
+        vi: 'Crossref, OpenAlex & Văn bản pháp luật VN',
+      },
+      pro: {
+        en: '15+ Academic Libraries (PubMed, arXiv, DOAJ, DBLP, DataCite, Web Archive, Retraction Watch)',
+        vi: '15+ thư viện học thuật quốc tế (PubMed, arXiv, DOAJ, DBLP, DataCite, Kho lưu trữ web, Retraction Watch)',
+      },
+      ultra: {
+        en: 'All 15+ Libraries + Extended Google Scholar Discovery',
+        vi: 'Toàn bộ 15+ thư viện + Tra cứu mở rộng Google Scholar',
+      },
     },
-    ultra: {
-      en: 'Unlimited Cohorts & Citation Review Log',
-      vi: 'Không giới hạn lớp học & Nhật ký duyệt trích dẫn',
+    {
+      category_en: 'Automated Reference Formatting (APA, IEEE, Harvard, Zotero/BibTeX)',
+      category_vi: 'Tự động định dạng danh mục tham khảo (Chuẩn APA / IEEE / Harvard & khóa luận ĐH)',
+      basic: false,
+      pro: true,
+      ultra: true,
     },
-  },
-  {
-    category_en: 'Verification Report History Retention',
-    category_vi: 'Thời gian lưu trữ lịch sử báo cáo',
-    basic: { en: '7 days', vi: '7 ngày' },
-    pro: { en: '1 year', vi: '1 năm' },
-    ultra: { en: 'Lifetime Retention', vi: 'Lưu trữ vĩnh viễn' },
-  },
-];
+    {
+      category_en: 'Verify Cited Paper Abstracts Match Your Claims',
+      category_vi: 'Kiểm tra bài báo gốc có khớp với ý bạn trích dẫn không',
+      basic: false,
+      pro: true,
+      ultra: true,
+    },
+    {
+      category_en: 'Interactive PDF Source-to-Page Highlight Reader',
+      category_vi: 'Trình đọc đối chiếu trang PDF & đánh dấu vị trí trích dẫn',
+      basic: false,
+      pro: true,
+      ultra: true,
+    },
+    {
+      category_en: 'Interactive Citation Network & Step-by-Step Explanations',
+      category_vi: 'Sơ đồ mạng lưới trích dẫn & giải thích lý do từng bước',
+      basic: false,
+      pro: true,
+      ultra: true,
+    },
+    {
+      category_en: 'Report Export Formats',
+      category_vi: 'Định dạng xuất báo cáo kiểm tra',
+      basic: { en: 'Interactive Web Report', vi: 'Báo cáo trực tuyến đầy đủ' },
+      pro: {
+        en: 'Word, PDF, spreadsheet (CSV) & Zotero/LaTeX citation files',
+        vi: 'Word, PDF, bảng tính Excel (CSV) & file trích dẫn cho Zotero/LaTeX',
+      },
+      ultra: {
+        en: 'Word, PDF, CSV, Zotero/LaTeX files + Full-Class Archive (.ZIP)',
+        vi: 'Word, PDF, CSV, file Zotero/LaTeX + Trọn bộ cả lớp (.ZIP)',
+      },
+    },
+    {
+      category_en: 'Classroom Cohorts (CITRA-XXXX), Verdict Review & Audit Log',
+      category_vi: 'Quản lý lớp học (CITRA-XXXX), duyệt kết luận & nhật ký kiểm toán',
+      roleBadges: ['lecturer', 'admin'],
+      basic: { en: 'Join Classes via Code', vi: 'Tham gia lớp học bằng mã' },
+      pro: {
+        en: `Up to ${pro.max_classes} Cohorts + Analytics & Verdict Review`,
+        vi: `Tối đa ${pro.max_classes} lớp học + Thống kê & Duyệt kết luận`,
+      },
+      ultra: {
+        en: 'Unlimited Cohorts & Citation Review Log',
+        vi: 'Không giới hạn lớp học & Nhật ký duyệt trích dẫn',
+      },
+    },
+    {
+      category_en: 'Verification Report History Retention',
+      category_vi: 'Thời gian lưu trữ lịch sử báo cáo',
+      basic: {
+        en: `${basic.history_retention_days > 0 ? basic.history_retention_days : 7} days`,
+        vi: `${basic.history_retention_days > 0 ? basic.history_retention_days : 7} ngày`,
+      },
+      pro: { en: '1 year', vi: '1 năm' },
+      ultra: { en: 'Lifetime Retention', vi: 'Lưu trữ vĩnh viễn' },
+    },
+  ];
+}
 
 const FEDERATED_SOURCES = [
   'Crossref',
@@ -312,15 +438,65 @@ export function PricingPage() {
   const [billingCycle, setBillingCycle] = useState<BillingCycle>(
     initialBillingParam === 'monthly' ? 'monthly' : 'annual',
   );
+  const [catalogQuotas, setCatalogQuotas] =
+    useState<Record<PlanTier, TierQuotaSpec>>(DEFAULT_PLAN_QUOTAS);
   const [loadingTier, setLoadingTier] = useState<'pro' | 'ultra' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const canceled = searchParams.get('canceled') === '1';
 
+  // [PRICING-02]: Hydrate live tier prices & quotas from GET /api/billing/plans with static fallback
   useEffect(() => {
+    let active = true;
+    const fetchCatalog = async () => {
+      try {
+        if (typeof api.getBillingPlans !== 'function') return;
+        const res = await api.getBillingPlans();
+        if (!active || !res || !Array.isArray(res.plans) || res.plans.length === 0) return;
+        setCatalogQuotas((prev) => {
+          const next: Record<PlanTier, TierQuotaSpec> = { ...prev };
+          res.plans.forEach((p: PlanCatalogItem) => {
+            if (p.tier === 'basic' || p.tier === 'pro' || p.tier === 'ultra') {
+              next[p.tier] = {
+                monthly_price_usd: p.monthly_price_usd ?? prev[p.tier].monthly_price_usd,
+                annual_price_usd: p.annual_price_usd ?? prev[p.tier].annual_price_usd,
+                annual_monthly_equiv_usd:
+                  p.annual_monthly_equiv_usd ?? prev[p.tier].annual_monthly_equiv_usd,
+                annual_savings_usd: p.annual_savings_usd ?? prev[p.tier].annual_savings_usd,
+                max_uploads_per_month:
+                  p.max_uploads_per_month ?? prev[p.tier].max_uploads_per_month,
+                max_file_size_mb: p.max_file_size_mb ?? prev[p.tier].max_file_size_mb,
+                max_pages_per_pdf: p.max_pages_per_pdf ?? prev[p.tier].max_pages_per_pdf,
+                max_citations_per_essay:
+                  p.max_citations_per_essay ?? prev[p.tier].max_citations_per_essay,
+                max_batch_files: p.max_batch_files ?? prev[p.tier].max_batch_files,
+                max_classes: p.max_classes ?? prev[p.tier].max_classes,
+                history_retention_days:
+                  p.history_retention_days ?? prev[p.tier].history_retention_days,
+              };
+            }
+          });
+          return next;
+        });
+      } catch {
+        // Keep static fallback silently when offline or unmocked in unit tests
+      }
+    };
+    void fetchCatalog();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // [PRICING-03]: Explicit ?billing=monthly|annual URL query ALWAYS takes precedence over user.billing_cycle
+  useEffect(() => {
+    if (initialBillingParam === 'monthly' || initialBillingParam === 'annual') {
+      setBillingCycle(initialBillingParam);
+      return;
+    }
     if (user?.billing_cycle === 'monthly' || user?.billing_cycle === 'annual') {
       setBillingCycle(user.billing_cycle);
     }
-  }, [user?.billing_cycle]);
+  }, [initialBillingParam, user?.billing_cycle]);
 
   const toggleLanguage = () => {
     const next = lang === 'en' ? 'vi' : 'en';
@@ -377,8 +553,14 @@ export function PricingPage() {
     }
   };
 
-  const proPrice = billingCycle === 'annual' ? 16 : 20;
-  const ultraPrice = billingCycle === 'annual' ? 160 : 200;
+  const basicQuota = catalogQuotas.basic;
+  const proQuota = catalogQuotas.pro;
+  const ultraQuota = catalogQuotas.ultra;
+  const comparisonMatrix = buildComparisonMatrix(catalogQuotas);
+  const proPrice =
+    billingCycle === 'annual' ? proQuota.annual_monthly_equiv_usd : proQuota.monthly_price_usd;
+  const ultraPrice =
+    billingCycle === 'annual' ? ultraQuota.annual_monthly_equiv_usd : ultraQuota.monthly_price_usd;
   const demoEvaluatorMode = isDemoEvaluatorMode();
   const [mobileCompareTier, setMobileCompareTier] = useState<PlanTier>('pro');
   const { containerRef: billingToggleRef, pillStyle: billingPill } =
@@ -386,6 +568,9 @@ export function PricingPage() {
   const { containerRef: compareTabsRef, pillStyle: comparePill } =
     useSlidingPill<HTMLDivElement>(mobileCompareTier);
   const PricingMainTag = user ? 'div' : 'main';
+  const isActiveBasic = Boolean(user && !adminLocked && planTier === 'basic');
+  const isActivePro = Boolean(user && !adminLocked && planTier === 'pro');
+  const isActiveUltra = Boolean(user && (adminLocked || planTier === 'ultra'));
   const isCurrentUltra = Boolean(
     user &&
       planTier === 'ultra' &&
@@ -396,9 +581,10 @@ export function PricingPage() {
       planTier === 'pro' &&
       (!user.billing_cycle || user.billing_cycle === billingCycle),
   );
+  // [RESP-10]: Use md:grid-cols-2 on tablet (768-1023px) so cards form balanced 2-column layout instead of tall vertical stack
   const tierGridClass = user
-    ? 'w-full grid grid-cols-1 gap-y-[16px] xl:grid-cols-3 xl:gap-x-[16px] xl:gap-y-0 items-stretch'
-    : 'w-full grid grid-cols-1 gap-y-[16px] lg:grid-cols-3 lg:gap-x-[16px] lg:gap-y-0 items-stretch';
+    ? 'w-full grid grid-cols-1 md:grid-cols-2 gap-4 xl:grid-cols-3 xl:gap-x-[16px] xl:gap-y-0 items-stretch'
+    : 'w-full grid grid-cols-1 md:grid-cols-2 gap-4 lg:grid-cols-3 lg:gap-x-[16px] lg:gap-y-0 items-stretch';
   const subgridSpan5Class = user
     ? 'xl:row-span-5 xl:grid xl:grid-rows-subgrid'
     : 'lg:row-span-5 lg:grid lg:grid-rows-subgrid';
@@ -437,7 +623,11 @@ export function PricingPage() {
         />
       )}
 
-      <PricingMainTag id="pricing-main-content">
+      <PricingMainTag
+        id="pricing-main-content"
+        tabIndex={-1}
+        className="focus:outline-none"
+      >
         {/* ============================================================
             SECTION 1: HERO & INTERACTIVE BILLING CYCLE SELECTOR + 3 TIERS
             ============================================================ */}
@@ -492,7 +682,7 @@ export function PricingPage() {
                   className="font-solva-sans text-[14.5px] sm:text-[15px] font-normal leading-[22px] max-w-[660px]"
                 >
                   {lang === 'vi'
-                    ? 'Bắt đầu miễn phí với gói Basic cho tiểu luận môn học, hoặc nâng cấp lên Pro & Ultra để tra cứu hơn 15 thư viện học thuật quốc tế (Crossref, OpenAlex, PubMed, arXiv, DOAJ, DataCite, Retraction Watch...), kiểm tra bài báo gốc có khớp với ý bạn viết không và xuất báo cáo Word/PDF gọn đẹp.'
+                    ? 'Bắt đầu miễn phí với gói Basic cho tiểu luận môn học, hoặc nâng cấp lên Pro & Ultra để tra cứu hơn 15 thư viện học thuật quốc tế (Crossref, OpenAlex, PubMed, arXiv, DOAJ, DataCite, Retraction Watch...), kiểm tra bài báo gốc có khớp với ý bạn viết không và xuất báo cáo Word/PDF chuẩn mực.'
                     : 'Start free with Basic for course essays, or upgrade to Pro & Ultra to cross-check citations across 15+ trusted academic libraries (Crossref, OpenAlex, PubMed, arXiv, DOAJ, DataCite, Retraction Watch), verify source abstracts match your claims, and export clean Word/PDF reports.'}
                 </p>
               </SolvaScrollReveal>
@@ -649,7 +839,7 @@ export function PricingPage() {
                           </>
                         )}
                       </span>
-                      <span className="px-2 py-0.5 rounded-[6px] bg-emerald-600 text-white text-[11px] font-mono font-semibold leading-none whitespace-nowrap shrink-0">
+                      <span className="px-2 py-0.5 rounded-[6px] bg-emerald-700 text-white text-[11px] font-mono font-semibold leading-none whitespace-nowrap shrink-0">
                         {lang === 'vi' ? 'Tiết kiệm 20%' : 'Save 20%'}
                       </span>
                     </button>
@@ -707,10 +897,15 @@ export function PricingPage() {
                 <div
                   style={{
                     backgroundColor: 'var(--solva-surface)',
-                    borderColor: 'var(--solva-border)',
+                    borderColor: isActiveBasic ? undefined : 'var(--solva-border)',
                   }}
-                  className={`relative rounded-[16px] border p-[8px] sm:p-[10px] flex flex-col overflow-hidden h-full ${subgridSpan5Class}`}
+                  className={`relative rounded-[16px] ${
+                    isActiveBasic
+                      ? 'border-2 border-emerald-600/75 dark:border-emerald-400/65 ring-2 ring-emerald-500/20'
+                      : 'border'
+                  } p-[8px] sm:p-[10px] flex flex-col overflow-hidden h-full ${subgridSpan5Class}`}
                   data-testid="plan-card-basic"
+                  data-active-tier={isActiveBasic ? 'true' : 'false'}
                 >
                   {/* Row 1: Top Architectural Gallery Header Band */}
                   <div className="relative min-h-[100px] sm:min-h-[104px] rounded-t-[11px] px-4 sm:px-5 py-3.5 flex flex-col justify-between bg-gradient-to-b from-[#ECE9E0]/90 via-[#F4F2EC]/55 to-transparent dark:from-[#26231C]/90 dark:via-[#1E1C17]/55 dark:to-transparent">
@@ -725,6 +920,14 @@ export function PricingPage() {
                       >
                         {lang === 'vi' ? 'MẶC ĐỊNH' : 'DEFAULT'}
                       </span>
+                      {isActiveBasic && (
+                        <span
+                          data-testid="active-tier-badge-basic"
+                          className="inline-flex items-center px-2 py-1 rounded-[6px] bg-emerald-500/[0.14] text-emerald-800 border border-emerald-700/30 dark:text-emerald-300 dark:border-emerald-400/35 font-mono text-[10px] font-semibold leading-none whitespace-nowrap shrink-0"
+                        >
+                          {lang === 'vi' ? 'Gói hiện tại' : 'Current Plan'}
+                        </span>
+                      )}
                     </div>
                     <span
                       style={{ color: 'var(--solva-muted)' }}
@@ -829,17 +1032,17 @@ export function PricingPage() {
                       <ul className="space-y-[9px]">
                         {(lang === 'vi'
                           ? [
-                              '3 lượt kiểm tra bài viết (PDF, Word, file Zotero/Mendeley) / tháng',
-                              'Dung lượng tối đa 5 MB / tệp tải lên',
-                              'Tối đa 15 trang & 30 trích dẫn mỗi tài liệu',
+                              `${formatInt(basicQuota.max_uploads_per_month, 'vi')} lượt kiểm tra bài viết (PDF, Word, file Zotero/Mendeley) / tháng`,
+                              `Dung lượng tối đa ${basicQuota.max_file_size_mb} MB / tệp tải lên`,
+                              `Tối đa ${basicQuota.max_pages_per_pdf} trang & ${basicQuota.max_citations_per_essay} trích dẫn mỗi tài liệu`,
                               'Tự động đối chiếu trích dẫn trong bài với danh mục tham khảo',
                               'Xác thực xuất bản qua Crossref, OpenAlex & Văn bản pháp luật VN',
                               'Điểm toàn vẹn trích dẫn & phân loại chi tiết từng lỗi sai lệch',
                             ]
                           : [
-                              '3 paper checks (PDF, Word, Zotero/Mendeley) / month',
-                              'Maximum 5 MB file size per upload',
-                              'Up to 15 pages & 30 citations per document',
+                              `${formatInt(basicQuota.max_uploads_per_month, 'en')} paper checks (PDF, Word, Zotero/Mendeley) / month`,
+                              `Maximum ${basicQuota.max_file_size_mb} MB file size per upload`,
+                              `Up to ${basicQuota.max_pages_per_pdf} pages & ${basicQuota.max_citations_per_essay} citations per document`,
                               'Automated in-text to bibliography cross-checking',
                               'Verified against Crossref, OpenAlex & Vietnam Legal Registry',
                               'Citation integrity score & structured issue breakdown',
@@ -927,10 +1130,14 @@ export function PricingPage() {
                   <div
                     style={{
                       backgroundColor: 'var(--solva-surface)',
-                      borderColor: 'var(--solva-ink)',
                     }}
-                    className={`relative rounded-[16px] border-2 p-[8px] sm:p-[10px] flex flex-col overflow-hidden h-full shadow-[0_12px_36px_rgba(28,26,21,0.08)] ${subgridSpan5Class}`}
+                    className={`relative rounded-[16px] border-2 ${
+                      isActivePro
+                        ? 'border-emerald-600/80 dark:border-emerald-400/70 ring-2 ring-emerald-500/20'
+                        : 'border-[#1C1A15] dark:border-[#FBFAF6]/40'
+                    } p-[8px] sm:p-[10px] flex flex-col overflow-hidden h-full shadow-[0_12px_36px_rgba(28,26,21,0.08)] ${subgridSpan5Class}`}
                     data-testid="plan-card-pro"
+                    data-active-tier={isActivePro ? 'true' : 'false'}
                   >
                     {/* Row 1: Top Gallery Floral Painting Banner (`/solva/pricing-floral.webp`) */}
                     <div className="relative min-h-[100px] sm:min-h-[104px] rounded-t-[11px] overflow-hidden px-3.5 sm:px-4 py-3.5 flex flex-col justify-between">
@@ -941,7 +1148,7 @@ export function PricingPage() {
                         <img
                           src="/solva/pricing-floral.webp"
                           alt=""
-                          loading="eager"
+                          loading="lazy"
                           decoding="async"
                           {...({ fetchpriority: 'low' } as Record<string, string>)}
                           className="w-full h-full object-cover object-center"
@@ -962,11 +1169,23 @@ export function PricingPage() {
                             {lang === 'vi' ? '02 · PHỔ BIẾN NHẤT' : '02 · MOST POPULAR'}
                           </span>
                         </span>
-                        {billingCycle === 'annual' && (
-                          <span className="inline-flex items-center px-2 py-1 rounded-[6px] bg-[#FBFAF6] text-emerald-800 border border-emerald-700/25 dark:bg-[#141310] dark:text-emerald-300 dark:border-emerald-400/30 shadow-sm font-mono text-[10px] font-semibold leading-none whitespace-nowrap shrink-0">
-                            {lang === 'vi' ? 'Tiết kiệm 1.200.000 ₫/năm' : 'Save $48/yr'}
-                          </span>
-                        )}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {isActivePro && (
+                            <span
+                              data-testid="active-tier-badge-pro"
+                              className="inline-flex items-center px-2 py-1 rounded-[6px] bg-emerald-700 text-white shadow-sm font-mono text-[10px] font-semibold leading-none whitespace-nowrap shrink-0"
+                            >
+                              {lang === 'vi' ? 'Gói hiện tại' : 'Current Plan'}
+                            </span>
+                          )}
+                          {billingCycle === 'annual' && (
+                            <span className="inline-flex items-center px-2 py-1 rounded-[6px] bg-[#FBFAF6] text-emerald-800 border border-emerald-700/25 dark:bg-[#141310] dark:text-emerald-300 dark:border-emerald-400/30 shadow-sm font-mono text-[10px] font-semibold leading-none whitespace-nowrap shrink-0">
+                              {lang === 'vi'
+                                ? 'Tiết kiệm 1.200.000 ₫/năm'
+                                : `Save $${proQuota.annual_savings_usd}/yr`}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
 
@@ -1009,7 +1228,7 @@ export function PricingPage() {
                           className="font-solva-sans text-[15px] leading-[22.5px]"
                         >
                           {lang === 'vi'
-                            ? 'Kiểm tra toàn diện khóa luận, luận văn thạc sĩ và bài báo khoa học trên hơn 15 thư viện học thuật cùng xuất báo cáo Word/PDF gọn đẹp.'
+                            ? 'Kiểm tra toàn diện khóa luận, luận văn thạc sĩ và bài báo khoa học trên hơn 15 thư viện học thuật cùng xuất báo cáo Word/PDF chuẩn mực.'
                             : 'Comprehensive citation verification across 15+ trusted academic libraries for full-length theses, research papers, and faculty grading.'}
                         </p>
                       </div>
@@ -1107,32 +1326,74 @@ export function PricingPage() {
                         <ul className="space-y-[9px]">
                           {(lang === 'vi'
                             ? [
-                                '50 bài viết (PDF, Word, file Zotero/Mendeley) mỗi tháng',
-                                'Tối đa 25 MB & 100 trang / bài (trọn vẹn Khóa luận & Luận văn Thạc sĩ)',
-                                'Kiểm chứng tới 200 trích dẫn / bài & tải lên đồng thời 10 tệp',
-                                'Tra cứu hơn 15 thư viện học thuật quốc tế (PubMed, arXiv, DOAJ, DBLP, DataCite...)',
-                                'Cảnh báo bài báo đã bị tạp chí thu hồi (Retraction Watch) & tìm lại bản lưu trữ web',
-                                'Kiểm tra bài báo gốc có khớp với ý bạn trích dẫn không',
-                                'Kiểm chứng trích dẫn chéo đa ngôn ngữ (Tiếng Việt ↔ Tiếng Anh)',
-                                'Mở khóa trình đọc đối chiếu trang PDF, giải thích rõ lý do & sơ đồ trích dẫn',
-                                'Tự động định dạng danh mục (APA, IEEE, Harvard) & xuất báo cáo Word, PDF, Excel (CSV)',
-                                'Quản lý tới 3 lớp học & quyền giảng viên duyệt kết luận',
+                                {
+                                  text: `${formatInt(proQuota.max_uploads_per_month, 'vi')} bài viết (PDF, Word, file Zotero/Mendeley) mỗi tháng`,
+                                },
+                                {
+                                  text: `Tối đa ${proQuota.max_file_size_mb} MB & ${proQuota.max_pages_per_pdf} trang / bài (trọn vẹn Khóa luận & Luận văn Thạc sĩ)`,
+                                },
+                                {
+                                  text: `Kiểm chứng tới ${formatInt(proQuota.max_citations_per_essay, 'vi')} trích dẫn / bài & tải lên đồng thời ${proQuota.max_batch_files} tệp`,
+                                },
+                                {
+                                  text: 'Tra cứu hơn 15 thư viện học thuật quốc tế (PubMed, arXiv, DOAJ, DBLP, DataCite...)',
+                                },
+                                {
+                                  text: 'Cảnh báo bài báo đã bị tạp chí thu hồi (Retraction Watch) & tìm lại bản lưu trữ web',
+                                },
+                                {
+                                  text: 'Kiểm tra bài báo gốc có khớp với ý bạn trích dẫn không',
+                                },
+                                {
+                                  text: 'Kiểm chứng trích dẫn chéo đa ngôn ngữ (Tiếng Việt ↔ Tiếng Anh)',
+                                },
+                                {
+                                  text: 'Mở khóa trình đọc đối chiếu trang PDF, giải thích rõ lý do & sơ đồ trích dẫn',
+                                },
+                                {
+                                  text: 'Tự động định dạng danh mục (APA, IEEE, Harvard) & xuất báo cáo Word, PDF, Excel (CSV)',
+                                },
+                                {
+                                  text: `Quản lý tới ${proQuota.max_classes} lớp học & quyền giảng viên duyệt kết luận`,
+                                  roles: ['lecturer'] as RoleBadgeKey[],
+                                },
                               ]
                             : [
-                                '50 paper checks (PDF, Word, Zotero/Mendeley) / month',
-                                'Up to 25 MB & 100 pages per document (Full Bachelor & Master Theses)',
-                                'Up to 200 citations per document & multi-file upload (up to 10 files)',
-                                'Full 15+ academic libraries (PubMed, arXiv, DOAJ, DBLP, DataCite & Europe PMC)',
-                                'Retracted paper alerts (Retraction Watch) & broken link archive lookup',
-                                'Verify cited paper abstracts match your claims',
-                                'Cross-lingual citation verification (Vietnamese ↔ English)',
-                                'Interactive PDF source-to-page reader, step-by-step explanations & citation map',
-                                'One-click reference formatting (APA, IEEE, Harvard) & Word, PDF, CSV export',
-                                'Manage up to 3 classroom cohorts & instructor verdict review',
+                                {
+                                  text: `${formatInt(proQuota.max_uploads_per_month, 'en')} paper checks (PDF, Word, Zotero/Mendeley) / month`,
+                                },
+                                {
+                                  text: `Up to ${proQuota.max_file_size_mb} MB & ${proQuota.max_pages_per_pdf} pages per document (Full Bachelor & Master Theses)`,
+                                },
+                                {
+                                  text: `Up to ${formatInt(proQuota.max_citations_per_essay, 'en')} citations per document & multi-file upload (up to ${proQuota.max_batch_files} files)`,
+                                },
+                                {
+                                  text: 'Full 15+ academic libraries (PubMed, arXiv, DOAJ, DBLP, DataCite & Europe PMC)',
+                                },
+                                {
+                                  text: 'Retracted paper alerts (Retraction Watch) & broken link archive lookup',
+                                },
+                                {
+                                  text: 'Verify cited paper abstracts match your claims',
+                                },
+                                {
+                                  text: 'Cross-lingual citation verification (Vietnamese ↔ English)',
+                                },
+                                {
+                                  text: 'Interactive PDF source-to-page reader, step-by-step explanations & citation map',
+                                },
+                                {
+                                  text: 'One-click reference formatting (APA, IEEE, Harvard) & Word, PDF, CSV export',
+                                },
+                                {
+                                  text: `Manage up to ${proQuota.max_classes} classroom cohorts & instructor verdict review`,
+                                  roles: ['lecturer'] as RoleBadgeKey[],
+                                },
                               ]
                           ).map((feat) => (
                             <li
-                              key={feat}
+                              key={feat.text}
                               className="flex items-start gap-[9px] font-solva-sans text-[14px] leading-[21px]"
                             >
                               <CheckCircle2
@@ -1143,7 +1404,8 @@ export function PricingPage() {
                                 style={{ color: 'var(--solva-ink)' }}
                                 className="font-medium"
                               >
-                                {feat}
+                                {feat.text}
+                                {renderRoleBadgePills(feat.roles, lang, 'pro-card')}
                               </span>
                             </li>
                           ))}
@@ -1249,10 +1511,15 @@ export function PricingPage() {
                 <div
                   style={{
                     backgroundColor: 'var(--solva-surface)',
-                    borderColor: 'var(--solva-border)',
+                    borderColor: isActiveUltra ? undefined : 'var(--solva-border)',
                   }}
-                  className={`relative rounded-[16px] border p-[8px] sm:p-[10px] flex flex-col overflow-hidden h-full ${subgridSpan5Class}`}
+                  className={`relative rounded-[16px] ${
+                    isActiveUltra
+                      ? 'border-2 border-emerald-600/75 dark:border-emerald-400/65 ring-2 ring-emerald-500/20'
+                      : 'border'
+                  } p-[8px] sm:p-[10px] flex flex-col overflow-hidden h-full ${subgridSpan5Class}`}
                   data-testid="plan-card-ultra"
+                  data-active-tier={isActiveUltra ? 'true' : 'false'}
                 >
                   {/* Row 1: Top Architectural Gallery Header Band */}
                   <div className="relative min-h-[100px] sm:min-h-[104px] rounded-t-[11px] px-3.5 sm:px-4 py-3.5 flex flex-col justify-between bg-gradient-to-b from-[#E8E3D6]/95 via-[#F4F2EC]/55 to-transparent dark:from-[#2A261E]/95 dark:via-[#1E1C17]/55 dark:to-transparent">
@@ -1267,15 +1534,27 @@ export function PricingPage() {
                       >
                         {lang === 'vi' ? 'QUY MÔ LỚN' : 'INSTITUTIONAL'}
                       </span>
-                      {billingCycle === 'annual' ? (
-                        <span className="inline-flex items-center px-2 py-1 rounded-[6px] bg-[#FBFAF6] text-emerald-800 border border-emerald-700/25 dark:bg-[#141310] dark:text-emerald-300 dark:border-emerald-400/30 shadow-sm font-mono text-[10px] font-semibold leading-none whitespace-nowrap shrink-0">
-                          {lang === 'vi' ? 'Tiết kiệm 12.000.000 ₫/năm' : 'Save $480/yr'}
-                        </span>
-                      ) : user && planTier === 'ultra' && user.billing_cycle === 'annual' ? (
-                        <span className="inline-flex items-center px-2 py-1 rounded-[6px] bg-emerald-500/[0.12] text-emerald-800 border border-emerald-700/25 dark:text-emerald-300 dark:border-emerald-400/30 font-mono text-[10px] font-semibold leading-none whitespace-nowrap shrink-0">
-                          {lang === 'vi' ? 'Đang dùng gói Ultra (Năm)' : 'Active: Ultra (Annual)'}
-                        </span>
-                      ) : null}
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {isActiveUltra && (
+                          <span
+                            data-testid="active-tier-badge-ultra"
+                            className="inline-flex items-center px-2 py-1 rounded-[6px] bg-emerald-500/[0.14] text-emerald-800 border border-emerald-700/30 dark:text-emerald-300 dark:border-emerald-400/35 font-mono text-[10px] font-semibold leading-none whitespace-nowrap shrink-0"
+                          >
+                            {lang === 'vi' ? 'Gói hiện tại' : 'Current Plan'}
+                          </span>
+                        )}
+                        {billingCycle === 'annual' ? (
+                          <span className="inline-flex items-center px-2 py-1 rounded-[6px] bg-[#FBFAF6] text-emerald-800 border border-emerald-700/25 dark:bg-[#141310] dark:text-emerald-300 dark:border-emerald-400/30 shadow-sm font-mono text-[10px] font-semibold leading-none whitespace-nowrap shrink-0">
+                            {lang === 'vi'
+                              ? 'Tiết kiệm 12.000.000 ₫/năm'
+                              : `Save $${ultraQuota.annual_savings_usd}/yr`}
+                          </span>
+                        ) : user && planTier === 'ultra' && user.billing_cycle === 'annual' ? (
+                          <span className="inline-flex items-center px-2 py-1 rounded-[6px] bg-emerald-500/[0.12] text-emerald-800 border border-emerald-700/25 dark:text-emerald-300 dark:border-emerald-400/30 font-mono text-[10px] font-semibold leading-none whitespace-nowrap shrink-0">
+                            {lang === 'vi' ? 'Đang dùng gói Ultra (Năm)' : 'Active: Ultra (Annual)'}
+                          </span>
+                        ) : null}
+                      </div>
                     </div>
                     <span
                       style={{ color: 'var(--solva-muted)' }}
@@ -1427,32 +1706,71 @@ export function PricingPage() {
                       <ul className="space-y-[9px]">
                         {(lang === 'vi'
                           ? [
-                              'Hạn mức cấp đơn vị lên tới 1.000 bài viết / tháng',
-                              'Tối đa 100 MB & 500 trang / bài (Luận án Tiến sĩ & Sách chuyên khảo)',
-                              'Không giới hạn số lượng trích dẫn trong mỗi tài liệu',
-                              'Tra cứu mở rộng qua Google Scholar cho sách chuyên khảo & ấn phẩm hiếm',
-                              'Kiểm tra đường dẫn & mã DOI còn mở được không theo thời gian thực',
-                              'Rà soát hàng loạt công suất lớn: tối đa 50 bài nộp PDF/Word cùng lúc',
-                              'Không giới hạn lớp học, sinh viên & tải trọn bộ báo cáo cả lớp (.ZIP)',
-                              'Lưu trữ lịch sử báo cáo vĩnh viễn & luồng xử lý ưu tiên 24/7',
+                              {
+                                text: `Hạn mức cấp đơn vị lên tới ${formatInt(ultraQuota.max_uploads_per_month, 'vi')} bài viết / tháng`,
+                              },
+                              {
+                                text: `Tối đa ${ultraQuota.max_file_size_mb} MB & ${ultraQuota.max_pages_per_pdf} trang / bài (Luận án Tiến sĩ & Sách chuyên khảo)`,
+                              },
+                              {
+                                text: `Kiểm chứng tối đa ${formatInt(ultraQuota.max_citations_per_essay, 'vi')} trích dẫn / tài liệu (hạn mức sử dụng công bằng)`,
+                              },
+                              {
+                                text: 'Tra cứu mở rộng qua Google Scholar cho sách chuyên khảo & ấn phẩm hiếm',
+                              },
+                              {
+                                text: 'Kiểm tra trạng thái hoạt động của đường dẫn & mã DOI theo thời gian thực',
+                              },
+                              {
+                                text: `Rà soát hàng loạt công suất lớn: tối đa ${ultraQuota.max_batch_files} bài nộp PDF/Word cùng lúc`,
+                              },
+                              {
+                                text: 'Không giới hạn lớp học, sinh viên & tải trọn bộ báo cáo cả lớp (.ZIP)',
+                                roles: ['lecturer'] as RoleBadgeKey[],
+                              },
+                              {
+                                text: 'Lưu trữ lịch sử báo cáo dài hạn & nhật ký duyệt trích dẫn minh bạch',
+                                roles: ['admin'] as RoleBadgeKey[],
+                              },
                             ]
                           : [
-                              'Institutional volume up to 1,000 papers / month',
-                              'Up to 100 MB & 500 pages per document (Doctoral Dissertations & Books)',
-                              'Unlimited citations verified per paper',
-                              'Extended Google Scholar discovery for rare monographs & regional literature',
-                              'Real-time live DOI & web link availability checks',
-                              'Bulk cohort verification: upload up to 50 papers at once',
-                              'Unlimited classroom cohorts, students & full-cohort archive export (.ZIP)',
-                              'Lifetime report retention & 24/7 priority processing queue',
+                              {
+                                text: `Institutional volume up to ${formatInt(ultraQuota.max_uploads_per_month, 'en')} papers / month`,
+                              },
+                              {
+                                text: `Up to ${ultraQuota.max_file_size_mb} MB & ${ultraQuota.max_pages_per_pdf} pages per document (Doctoral Dissertations & Books)`,
+                              },
+                              {
+                                text: `Up to ${formatInt(ultraQuota.max_citations_per_essay, 'en')} citations verified per paper (generous institutional cap)`,
+                              },
+                              {
+                                text: 'Extended Google Scholar discovery for rare monographs & regional literature',
+                              },
+                              {
+                                text: 'Real-time live DOI & web link availability checks',
+                              },
+                              {
+                                text: `Bulk cohort verification: upload up to ${ultraQuota.max_batch_files} papers at once`,
+                              },
+                              {
+                                text: 'Unlimited classroom cohorts, students & full-cohort archive export (.ZIP)',
+                                roles: ['lecturer'] as RoleBadgeKey[],
+                              },
+                              {
+                                text: 'Lifetime report retention & tamper-evident citation review audit log',
+                                roles: ['admin'] as RoleBadgeKey[],
+                              },
                             ]
                         ).map((feat) => (
                           <li
-                            key={feat}
+                            key={feat.text}
                             className="flex items-start gap-[9px] font-solva-sans text-[14px] leading-[21px]"
                           >
                             <CheckCircle2 className="w-[16px] h-[16px] text-emerald-600 dark:text-emerald-400 mt-[2.5px] shrink-0" />
-                            <span style={{ color: 'var(--solva-ink)' }}>{feat}</span>
+                            <span style={{ color: 'var(--solva-ink)' }}>
+                              {feat.text}
+                              {renderRoleBadgePills(feat.roles, lang, 'ultra-card')}
+                            </span>
                           </li>
                         ))}
                       </ul>
@@ -1825,7 +2143,7 @@ export function PricingPage() {
                   }}
                   className="rounded-[12px] border divide-y w-full max-w-full"
                 >
-                  {COMPARISON_MATRIX.map((row) => {
+                  {comparisonMatrix.map((row) => {
                     const resolved = resolveComparisonValue(row[mobileCompareTier], lang);
                     const categoryLabel = lang === 'vi' ? row.category_vi : row.category_en;
                     const isLongString = typeof resolved === 'string' && resolved.length > 22;
@@ -1845,6 +2163,7 @@ export function PricingPage() {
                           className="font-solva-sans text-[13.5px] font-medium leading-[19.5px] min-w-0 break-words"
                         >
                           {categoryLabel}
+                          {renderRoleBadgePills(row.roleBadges, lang, 'mobile-matrix')}
                         </span>
 
                         {typeof resolved === 'boolean' ? (
@@ -2030,18 +2349,21 @@ export function PricingPage() {
                           className="border-b font-mono uppercase text-[11px] shadow-[0_1px_0_var(--solva-border)]"
                         >
                           <th
+                            scope="col"
                             style={{ backgroundColor: 'var(--solva-surface)' }}
                             className="w-[34%] py-3.5 pr-3 xl:pr-4 font-semibold"
                           >
                             {lang === 'vi' ? 'Danh mục tính năng' : 'Feature / Quota'}
                           </th>
                           <th
+                            scope="col"
                             style={{ backgroundColor: 'var(--solva-surface)' }}
                             className="w-[18%] py-3.5 px-2.5 xl:px-4 text-center font-semibold"
                           >
                             {lang === 'vi' ? 'Basic (0 ₫)' : 'Basic ($0)'}
                           </th>
                           <th
+                            scope="col"
                             style={{
                               backgroundColor: 'var(--solva-bg)',
                               color: 'var(--solva-ink)',
@@ -2053,6 +2375,7 @@ export function PricingPage() {
                               : `Pro ($${proPrice}/mo)`}
                           </th>
                           <th
+                            scope="col"
                             style={{
                               backgroundColor: 'var(--solva-surface)',
                               color: 'var(--solva-ink)',
@@ -2069,7 +2392,7 @@ export function PricingPage() {
                         style={{ borderColor: 'var(--solva-border)' }}
                         className="divide-y"
                       >
-                        {COMPARISON_MATRIX.map((row) => {
+                        {comparisonMatrix.map((row) => {
                           const basicVal = resolveComparisonValue(row.basic, lang);
                           const proVal = resolveComparisonValue(row.pro, lang);
                           const ultraVal = resolveComparisonValue(row.ultra, lang);
@@ -2085,6 +2408,7 @@ export function PricingPage() {
                                 className="py-3.5 pr-3 xl:pr-4 font-medium break-words"
                               >
                                 {lang === 'vi' ? row.category_vi : row.category_en}
+                                {renderRoleBadgePills(row.roleBadges, lang, 'desktop-matrix')}
                               </td>
                               <td
                                 style={{ color: 'var(--solva-muted)' }}
@@ -2179,9 +2503,13 @@ export function PricingPage() {
                 <div className="lg:col-span-5">
                   <SolvaPainterlyFrame
                     paintingSrc="/solva/usecase-4-bg.webp"
-                    alt="Impressionist botanical painting backdrop for cohort thesis audit"
+                    alt={
+                      lang === 'vi'
+                        ? 'Nền tranh thực vật trường phái Ấn tượng cho mô phỏng rà soát khóa luận'
+                        : 'Impressionist botanical painting backdrop for cohort thesis audit'
+                    }
                     radiusClass="rounded-[10px]"
-                    className="w-full min-h-[360px] sm:min-h-[400px] lg:h-[440px] p-4 sm:p-6 flex items-center justify-center"
+                    className="w-full min-h-[468px] lg:min-h-[468px] lg:h-auto h-full p-4 sm:p-6 flex items-center justify-center"
                   >
                     <div className="w-full flex items-center justify-center">
                       <CohortBatchAuditWidget lang={lang} />
@@ -2230,8 +2558,8 @@ export function PricingPage() {
                         className="font-solva-sans text-[14px] leading-[21px]"
                       >
                         {lang === 'vi'
-                          ? 'Kiểm định trên 120.000 bài báo khoa học thực tế'
-                          : 'Empirically benchmarked across 120,000 scholarly papers'}
+                          ? 'Kiểm định trên 120.000 trích dẫn học thuật thực tế'
+                          : 'Empirically benchmarked across 120,000 academic citations'}
                       </div>
                     </div>
                   </div>
@@ -2458,6 +2786,14 @@ function PricingSolvaHeader({
   const mobileDrawerPresence = useExitPresence(mobileMenuOpen, 150);
   const [headerEntered, setHeaderEntered] = useState(false);
   const [headerSettled, setHeaderSettled] = useState(false);
+  const [isScrolled, setIsScrolled] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => setIsScrolled(window.scrollY > 12);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   useEffect(() => {
     let raf1 = 0;
@@ -2539,7 +2875,7 @@ function PricingSolvaHeader({
           },
           {
             title: 'Độ tin cậy thực tế',
-            desc: 'Chính xác 99,67% trên 120.000 bài báo',
+            desc: 'Chính xác 99,67% trên 120.000 trích dẫn',
             href: '/#benchmark-120k',
             icon: Sparkles,
           },
@@ -2571,7 +2907,7 @@ function PricingSolvaHeader({
           },
           {
             title: 'Proven Accuracy',
-            desc: '99.67% accuracy across 120,000 papers',
+            desc: '99.67% accuracy across 120,000 citations',
             href: '/#benchmark-120k',
             icon: Sparkles,
           },
@@ -2585,18 +2921,24 @@ function PricingSolvaHeader({
 
   return (
     <header
+      data-scrolled={isScrolled ? 'true' : 'false'}
       style={{
-        backgroundColor: 'var(--solva-bg)',
+        backgroundColor: isScrolled
+          ? 'color-mix(in srgb, var(--solva-bg) 88%, transparent)'
+          : 'var(--solva-bg)',
+        borderColor: isScrolled ? 'var(--solva-border)' : 'transparent',
         opacity: headerEntered ? 1 : 0.001,
         transform: headerEntered ? 'translate3d(0, 0, 0)' : 'translate3d(0, -12px, 0)',
         filter: headerEntered ? 'none' : 'blur(2.5px)',
         transition: headerSettled
-          ? 'background-color 200ms ease'
-          : 'opacity 620ms cubic-bezier(0.22, 1, 0.36, 1), transform 620ms cubic-bezier(0.22, 1, 0.36, 1), filter 520ms cubic-bezier(0.22, 1, 0.36, 1), background-color 200ms ease',
+          ? 'background-color 200ms ease, border-color 200ms ease, box-shadow 200ms ease'
+          : 'opacity 620ms cubic-bezier(0.22, 1, 0.36, 1), transform 620ms cubic-bezier(0.22, 1, 0.36, 1), filter 520ms cubic-bezier(0.22, 1, 0.36, 1), background-color 200ms ease, border-color 200ms ease',
         willChange: headerSettled ? 'transform' : 'transform, opacity, filter',
         backfaceVisibility: 'hidden',
       }}
-      className="fixed top-0 left-0 right-0 z-50"
+      className={`fixed top-0 left-0 right-0 z-50 border-b ${
+        isScrolled ? 'backdrop-blur-md shadow-[0_1px_12px_rgba(28,26,21,0.06)]' : ''
+      }`}
     >
       <div className="max-w-[1280px] mx-auto px-5 sm:px-6 lg:px-8 xl:px-[40px] h-[64px] lg:h-[76px] flex items-center justify-between flex-nowrap gap-2 xl:gap-4">
         {/* Left: Brand Logo (+ Tablet Home Pill on sm..lg) */}
@@ -2645,7 +2987,6 @@ function PricingSolvaHeader({
           <div
             ref={dropdownContainerRef}
             className="relative shrink-0"
-            onMouseLeave={() => setDropdownOpen(false)}
           >
             <button
               ref={dropdownTriggerRef}
