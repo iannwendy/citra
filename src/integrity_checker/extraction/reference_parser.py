@@ -252,6 +252,63 @@ _URL_BOUNDARY_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Standalone scholarly identifiers (bare arXiv IDs or DOIs) that are valid
+# single-reference entries even though they may be <= 20 characters long.
+_BARE_SCHOLARLY_ID_RE = re.compile(
+    r"^(?:(?:https?://)?(?:dx\.)?doi\.org/|doi\s*:\s*)?10\.\d{4,9}/\S+$"
+    r"|^(?:https?://)?arxiv\.org/(?:abs|pdf)/\d{4}\.\d{4,5}(?:v\d+)?(?:\.pdf)?$"
+    r"|^arXiv\s*:\s*\d{4}\.\d{4,5}(?:v\d+)?\.?$",
+    re.IGNORECASE,
+)
+
+# Protect arXiv:YYMM.NNNNN tokens from mid-ID splitting by year-boundary regexes
+# (e.g., arXiv:1706.03762 or arXiv:2005.14165).
+_ARXIV_ID_PROTECT_RE = re.compile(
+    r"\barXiv\s*:\s*\d{4}\.\d{4,5}(?:v\d+)?",
+    re.IGNORECASE,
+)
+
+
+_ARXIV_SENTINEL_RE = re.compile(r"^__ARXIV_[A-J]{4}__\.?$")
+
+
+def _is_valid_ref_chunk(chunk: str) -> bool:
+    """Return True if a candidate reference chunk should be kept (len > 20, VN legal, or bare DOI/arXiv)."""
+    s = chunk.strip()
+    if not s:
+        return False
+    return bool(
+        len(s) > 20
+        or is_vn_legal_reference(s)
+        or _BARE_SCHOLARLY_ID_RE.fullmatch(s.rstrip(".,;"))
+        or _ARXIV_SENTINEL_RE.fullmatch(s)
+    )
+
+
+def _mask_arxiv_ids(text: str) -> tuple[str, list[str]]:
+    """Replace arXiv:YYMM.NNNNN tokens with dotless/digitless sentinels during year-boundary splitting."""
+    saved: list[str] = []
+
+    def _repl(match: re.Match[str]) -> str:
+        idx = len(saved)
+        saved.append(match.group(0))
+        # Use letters-only index (A, B, ...) so no regex looking for 4-digit years or dots can match it
+        tag = f"ARXIVTOKEN{idx:04d}END"
+        return f"__ARXIV_{''.join(chr(ord('A') + int(d)) for d in f'{idx:04d}')}__" if tag else match.group(0)
+
+    return _ARXIV_ID_PROTECT_RE.sub(_repl, text), saved
+
+
+def _unmask_arxiv_ids(text: str, saved: list[str]) -> str:
+    """Restore masked arXiv:YYMM.NNNNN tokens after splitting."""
+    if not saved:
+        return text
+    out = text
+    for idx, original in enumerate(saved):
+        sentinel = f"__ARXIV_{''.join(chr(ord('A') + int(d)) for d in f'{idx:04d}')}__"
+        out = out.replace(sentinel, original)
+    return out
+
 
 def _is_essay_title_entry(entry: str) -> bool:
     """Check if a reference entry is actually an essay title or header, not a citation.
@@ -340,6 +397,12 @@ def _is_fake_entry(entry: str) -> bool:
 
     # TDTU §2.6.1 Vietnamese legal documents (e.g. "1. Hiến pháp 2013.") are valid references
     if is_vn_legal_reference(text_stripped):
+        return False
+
+    # Standalone bare scholarly identifiers (e.g. "arXiv:1706.03762", "10.18653/v1/N19-1423")
+    if _BARE_SCHOLARLY_ID_RE.fullmatch(
+        re.sub(r"^\s*\[\s*\d+\s*\]\s*", "", text_stripped).rstrip(".,;")
+    ):
         return False
 
     # Skip very short entries unless they have explicit Author (Year) Title structure or numbered index
@@ -726,6 +789,12 @@ class ReferenceListParser:
         if len(dot_numbered_split) >= 2:
             return dot_numbered_split
 
+        # 3c. Preserve explicit blank-line (`\n\n+`) paragraph boundaries BEFORE year-boundary
+        # flattening so distinct pasted/spaced references never merge across blank lines.
+        para_entries = self._split_blank_line_paragraphs(text)
+        if len(para_entries) >= 2:
+            return para_entries
+
         # 4. Merge wrapped lines + year-marker boundary split
         entries = self._split_by_year_boundary(text)
         if len(entries) >= 2:
@@ -734,12 +803,108 @@ class ReferenceListParser:
         # 5. Fallback: blank-line split
         merged = text.replace("\r\n", "\n").replace("\r", "\n")
         parts = re.split(r"\n\s*\n", merged)
-        result = [p.strip() for p in parts if len(p.strip()) > 20]
+        result = [p.strip() for p in parts if _is_valid_ref_chunk(p)]
         if len(result) >= 2:
             return result
 
         # 6. Chỉ 1 entry
-        return [text] if len(text) > 20 else []
+        return [text.strip()] if _is_valid_ref_chunk(text) else []
+
+    def _split_blank_line_paragraphs(self, text: str) -> list[str]:
+        """Split on blank-line (`\\n\\n+`) boundaries first, preserving distinct paragraphs.
+
+        Coalesces a paragraph into the preceding one ONLY when it is clearly a PDF page-break
+        wrap continuation (previous block has no sentence/identifier terminator and the next
+        block does not start a new reference or bare scholarly identifier). Each surviving
+        paragraph is still inspected with `_split_by_year_boundary` in case it bundles multiple
+        single-newline entries.
+        """
+        normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+        if not re.search(r"\n[ \t]*\n+", normalized):
+            return []
+
+        raw_blocks = [
+            b.strip()
+            for b in re.split(r"\n[ \t]*\n+", normalized)
+            if b.strip() and not _BIB_HEADER_LINE_RE.match(b.strip())
+        ]
+        if len(raw_blocks) < 2:
+            return []
+
+        _cont_head_re = re.compile(
+            r"^(?:[a-zà-ỹ](?!rXiv\s*:|oi\s*:|ttp|ww\.)|\(\s*(?:(?:18|19|20)\d{2}[a-z]?|n\.?\s*d\.?)\s*\)|"
+            r"(?:vol\.?|no\.?|pp?\.?|pages?|in\s+proceedings|proceedings\s+of|retrieved\s+from|"
+            r"available\s+(?:at|from)|accessed\s+|truy\s+cập)\b)",
+            re.IGNORECASE,
+        )
+        _clean_end_re = re.compile(
+            r'(?:[.)"\u201d!?]|https?://\S+|doi\.org/\S+|\b10\.\d{4,9}/\S+|\barXiv\s*:\s*\d{4}\.\d{4,5}(?:v\d+)?\.?)\s*$',
+            re.IGNORECASE,
+        )
+
+        coalesced: list[str] = []
+        for blk in raw_blocks:
+            blk_stripped = blk.strip()
+            is_bare_id = bool(_BARE_SCHOLARLY_ID_RE.fullmatch(blk_stripped.rstrip(".,;")))
+            is_new_start = bool(
+                is_bare_id
+                or is_vn_legal_reference(blk_stripped)
+                or _INLINE_ENTRY_START_RE.match(blk_stripped)
+                or re.match(r"^(?:\[\d+\]|\d{1,3}\s*[\.\)]\s+\S|https?://|www\.)", blk_stripped, re.IGNORECASE)
+            )
+            if coalesced:
+                prev = coalesced[-1]
+                prev_is_bare_id = bool(_BARE_SCHOLARLY_ID_RE.fullmatch(prev.rstrip(".,;")))
+                prev_complete = bool(prev_is_bare_id or _clean_end_re.search(prev))
+                is_continuation = bool(
+                    not is_bare_id
+                    and (
+                        (not prev_complete and not is_new_start)
+                        or (
+                            _cont_head_re.match(blk_stripped)
+                            and not is_new_start
+                            and not prev_is_bare_id
+                        )
+                        or (
+                            len(prev) <= 20
+                            and not prev_is_bare_id
+                            and not is_vn_legal_reference(prev)
+                            and not is_new_start
+                        )
+                    )
+                )
+                if is_continuation:
+                    coalesced[-1] = f"{prev}\n{blk_stripped}"
+                    continue
+            coalesced.append(blk_stripped)
+
+        if len(coalesced) < 2:
+            return []
+
+        expanded: list[str] = []
+        for para in coalesced:
+            if _BARE_SCHOLARLY_ID_RE.fullmatch(para.rstrip(".,;")):
+                expanded.append(para)
+                continue
+            sub = self._split_by_year_boundary(para)
+            if len(sub) >= 2 and all(
+                _is_valid_ref_chunk(s)
+                and (
+                    _BARE_SCHOLARLY_ID_RE.fullmatch(s.strip().rstrip(".,;"))
+                    or is_vn_legal_reference(s)
+                    or _INLINE_ENTRY_START_RE.match(s.strip())
+                    or re.search(
+                        r"\b(?:18|19|20)\d{2}[a-z]?\b|\bn\.?\s*d\.?\b",
+                        s,
+                        re.IGNORECASE,
+                    )
+                )
+                for s in sub
+            ):
+                expanded.extend(sub)
+            elif _is_valid_ref_chunk(para):
+                expanded.append(para)
+        return expanded if len(expanded) >= 2 else []
 
     def _split_sequential_dot_numbered(
         self, text: str, *, allow_wider_gaps: bool = False
@@ -1235,6 +1400,7 @@ class ReferenceListParser:
         """Tach entries bang URL/DOI boundaries va inline APA/legal entry starts.
 
         Algorithm:
+            0. Protect `arXiv:YYMM.NNNNN` identifiers from mid-ID year/period splitting.
             1. Rejoin hyphen-broken line wraps (PDF splits long URLs as
                ".../how-to-develop-\\nhealthcare-...") WITHOUT inserting a
                space, so the URL stays a single token.
@@ -1243,6 +1409,14 @@ class ReferenceListParser:
             4. Split each chunk further on inline APA / Vietnamese legal entry boundaries.
             5. Neu 2+ entries -> tra ve. Fallback -> newline/year markers.
         """
+        masked_text, saved_arxiv_ids = _mask_arxiv_ids(text)
+        raw_entries = self._split_by_year_boundary_core(masked_text)
+        if not saved_arxiv_ids:
+            return raw_entries
+        return [_unmask_arxiv_ids(e, saved_arxiv_ids) for e in raw_entries]
+
+    def _split_by_year_boundary_core(self, text: str) -> list[str]:
+        """Internal implementation of `_split_by_year_boundary` with arXiv IDs pre-masked."""
         # Step 0: Detect unnumbered ACL ("Authors. YYYY. Title.") or plainnat ("Authors. Title. Venue, YYYY.")
         # line structures BEFORE flattening newlines so entries without URLs are never glued together.
         if "\n" in text and not _STRICT_VN_DIACRITIC_RE.search(text):
@@ -1908,6 +2082,49 @@ class ReferenceListParser:
         )
         if alpha_key_m:
             entry = entry[alpha_key_m.end() :].strip()
+
+        # Bare scholarly identifier (e.g., "arXiv:1706.03762", "10.18653/v1/N19-1423",
+        # "https://doi.org/10.18653/v1/N19-1423", "[1] arXiv:1706.03762"):
+        # Parse cleanly BEFORE numeric_index extraction so leading "10." in a bare DOI is
+        # never misread as numeric index 10 and title stays None instead of echoing the raw ID.
+        bare_bracket_m = re.match(r"^\s*\[\s*(\d+)\s*\]\s*(.+)$", entry)
+        bare_num_idx = int(bare_bracket_m.group(1)) if bare_bracket_m else None
+        bare_body = (bare_bracket_m.group(2) if bare_bracket_m else entry).strip()
+        bare_clean = bare_body.rstrip(".,;")
+        if _BARE_SCHOLARLY_ID_RE.fullmatch(bare_clean):
+            bare_arxiv_m = re.search(
+                r"(?:arXiv\s*:\s*|arxiv\.org/(?:abs|pdf)/)(\d{4}\.\d{4,5})(?:v\d+)?(?:\.pdf)?",
+                bare_clean,
+                re.IGNORECASE,
+            )
+            bare_url = (
+                bare_clean
+                if bare_clean.lower().startswith(("http://", "https://"))
+                else None
+            )
+            bare_doi: str | None
+            if bare_arxiv_m:
+                bare_doi = f"10.48550/arXiv.{bare_arxiv_m.group(1)}"
+            else:
+                bare_doi_m = re.search(r"(10\.\d{4,9}/\S+)", bare_clean)
+                bare_doi = bare_doi_m.group(1).rstrip(".,;)]>\"'") if bare_doi_m else None
+            return Citation(
+                raw_text=original_entry_raw,
+                citation_type=CitationType.REFERENCE_LIST,
+                style=CitationStyle.UNKNOWN,
+                page_num=page_num,
+                matched_pattern="bare_identifier",
+                order_index=order_index,
+                numeric_index=bare_num_idx,
+                title=None,
+                title_normalized=None,
+                authors=[],
+                year=None,
+                venue=None,
+                doi=bare_doi,
+                url=bare_url,
+                confidence=0.85,
+            )
 
         # FIX: Extract numeric_index first if entry starts with [N], (N), N., or "N Author (Year)" prefix
         numeric_index = None
@@ -3377,7 +3594,9 @@ def _build_bib_ris_citation_pair(
         source=source_tag,
         grobid_ref_id=ref_id,
         is_grobid_linked=True,
+        context=None,
     )
+    ref_citation._context_source = "bibliography_only"  # type: ignore[attr-defined]
 
     in_text_citation = Citation(
         raw_text=in_text_raw,
@@ -3397,7 +3616,9 @@ def _build_bib_ris_citation_pair(
         source=source_tag,
         grobid_ref_id=ref_id,
         is_grobid_linked=True,
+        context=None,
     )
+    in_text_citation._context_source = "bibliography_only"  # type: ignore[attr-defined]
     return ref_citation, in_text_citation
 
 

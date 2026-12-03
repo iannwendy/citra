@@ -575,10 +575,21 @@ class CitationExtractor:
                         raw,
                         flags=re.IGNORECASE,
                     )
+                    # Scope IEEE numeric bracket filters strictly to numeric-only brackets so
+                    # bracketed author-year citations like [Nguyen, 2099], [Nguyen, 2024], and
+                    # [Vaswani et al., 2017] are never dropped by the >= 300 year/buffer filter.
+                    is_numeric_only_bracket = bool(
+                        citation_type == CitationType.NUMERIC
+                        or re.fullmatch(
+                            r"\[\s*\d+[a-z]?(?:\s*(?:[-–—−,;]\s*|\s*\]\s*[-–—−,;]\s*\[\s*|\s+)(?:\d+[a-z]?|[a-z]))*\s*\]",
+                            raw_without_page,
+                            re.IGNORECASE,
+                        )
+                    )
                     bracket_tokens = re.findall(r"(\d+)([a-z]?)", raw_without_page)
                     bracket_nums = [int(n) for n, _ in bracket_tokens]
                     bracket_pairs = [(int(n), sub) for n, sub in bracket_tokens]
-                    if bracket_nums:
+                    if bracket_nums and is_numeric_only_bracket:
                         # 1) Never allow a range across different parent numbers when suffixes are attached
                         # (e.g. [10k-50k], [10k]-[50k], [1a-2b]); valid composite ranges share a parent ([14a-c], [14a-14c]).
                         if any(
@@ -681,7 +692,8 @@ class CitationExtractor:
                             full_line_b,
                         )
                         or (
-                            len(bracket_nums) == 1
+                            is_numeric_only_bracket
+                            and len(bracket_nums) == 1
                             and re.search(
                                 r"\b(?:Figure|Fig\.?|Table|Tab\.?|Equation|Eq\.?|Formula|Section|Sec\.?|Chapter|Chap\.?|Step|Algorithm|Alg\.?|Theorem|Lemma|Appendix|Hình|Bảng|Mục|Chương|Bước|Công\s+thức|Phương\s+trình|Định\s+lý|Bổ\s+đề|Thuật\s+toán|Phụ\s+lục)\s*$",
                                 context_prefix_b,
@@ -690,7 +702,7 @@ class CitationExtractor:
                         )
                     ):
                         continue
-                    if any(sub for _, sub in bracket_pairs):
+                    if is_numeric_only_bracket and any(sub for _, sub in bracket_pairs):
                         if (
                             not line_suffix_b.strip()
                             and re.search(r"[=≈≡≤≥→↔⇌]", line_prefix_b)
@@ -720,7 +732,7 @@ class CitationExtractor:
                         ):
                             continue
                     # Reject math/code vector assignments, dict hyperparameter grids (straight or curly quotes), function array args, and Vietnamese math intervals/tensor shapes
-                    if (
+                    if is_numeric_only_bracket and (
                         (
                             len(bracket_nums) >= 2
                             and re.search(
@@ -738,7 +750,11 @@ class CitationExtractor:
                         continue
                     # Reject corpus/lexical frequency counts in brackets right after quoted terms
                     # e.g. 'led by "cố lên" [730], "hãy chia sẻ" [75], "cười chết" [6], "chết cười" [3], "hãy đi khám" [3]'
-                    if len(bracket_nums) == 1 and re.search(r"[\'\"\u2018\u2019\u201c\u201d]\s*$", line_prefix_b):
+                    if (
+                        is_numeric_only_bracket
+                        and len(bracket_nums) == 1
+                        and re.search(r"[\'\"\u2018\u2019\u201c\u201d]\s*$", line_prefix_b)
+                    ):
                         quote_freq_win = re.sub(
                             r"\s+",
                             " ",

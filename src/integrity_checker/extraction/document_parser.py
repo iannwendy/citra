@@ -472,6 +472,9 @@ class DocumentParser:
         else:
             mem_ext_base = 0
         all_citations = parse_bib_or_ris_content(raw_text, ext)
+        for cit in all_citations:
+            cit.context = None
+            cit._context_source = "bibliography_only"  # type: ignore[attr-defined]
         body_citations = [
             c
             for c in all_citations
@@ -485,9 +488,15 @@ class DocumentParser:
         if tracemalloc.is_tracing():
             _, peak_ext = tracemalloc.get_traced_memory()
             extracting_peak_mb = max(0.0, (peak_ext - mem_ext_base) / (1024.0 * 1024.0))
-        body_text = "\n".join(c.raw_text for c in body_citations)
-        bib_text = "References\n" + "\n".join(c.raw_text for c in references)
-        page_text = f"{body_text}\n\n{bib_text}".strip() or raw_text
+        # Standalone .bib/.ris uploads have no prose essay body; never synthesize
+        # misleading concatenated "(Author, Year)" prose that poisons semantic alignment.
+        body_text = ""
+        bib_text = (
+            "References\n" + "\n".join(c.raw_text for c in references)
+            if references
+            else raw_text
+        )
+        page_text = bib_text.strip() or raw_text
         parser_name = "bibtex" if ext == ".bib" else "ris"
 
         text_doc = Document(
@@ -497,6 +506,8 @@ class DocumentParser:
             metadata={
                 "is_scanned_pdf": False,
                 "file_format": ext.lstrip("."),
+                "bibliography_only": True,
+                "context_source": "bibliography_only",
                 "_step_telemetry": {
                     "parsing_ms": max(0.001, (t_after_read - t0) * 1000.0),
                     "extracting_ms": max(0.001, (t_after_extract - t_after_read) * 1000.0),

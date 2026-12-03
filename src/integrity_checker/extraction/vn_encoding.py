@@ -26,10 +26,25 @@ _PROTECTED_SPAN_RE = re.compile(
     r"\b10\.\d{4,9}/[-._;()/:A-Za-z0-9]+|"
     r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b|"
     r"(?<=\d)\s*\u00b5(?:m|g|l|L|s|A|V|W|F|H|M|mol)\b|"
-    r"\u00a7(?=\s*\d)"
+    r"(?<![A-Za-z])\u00b5(?=\s*[=<>≤≥≈±\d])|"
+    r"(?<=\d)\s*[\u00d7\u00f7\u00b7]\s*(?=\d)|"
+    r"(?<=[\]\)\d])\s*\u00d7\s*(?=\d)|"
+    r"(?<=\s)\u00d7\s*(?=\d)|"
+    r"[\u00a7\u00b6](?=\s*\d)"
     r")"
 )
 _TRAILING_SPAN_PUNCT = ".,;:"
+
+# Non-letter Latin-1 math/punctuation symbols that collide with TCVN3 slots (e.g.
+# 0xD7 '×' -> 'ì', 0xF7 '÷' -> 'ữ', 0xB5 'µ' -> 'à', 0xB6 '¶' -> 'ả', 0xB9 '¹' -> 'ạ').
+_TCVN3_AMBIGUOUS_MATH_SYM = frozenset(
+    {
+        "\u00a1", "\u00a2", "\u00a3", "\u00a4", "\u00a5", "\u00a6", "\u00a7",
+        "\u00a8", "\u00a9", "\u00ab", "\u00ac", "\u00ad", "\u00ae", "\u00b5",
+        "\u00b6", "\u00b7", "\u00b8", "\u00b9", "\u00bb", "\u00bc", "\u00bd",
+        "\u00be", "\u00d7", "\u00f7",
+    }
+)
 
 # ============================================================================
 # 1. Authoritative TCVN 5712:1993 (VN3 / TCVN3 / ABC / .VnTime) Mapping Table
@@ -802,8 +817,43 @@ class VietnameseLegacyTranscoder:
                 gained_accented = after_accented - before_accented
                 ratio_delta = after_ratio - before_ratio
 
+                # Guard against English/arXiv math & symbol lines (e.g., ResNet Table 1
+                # "3×3, 64  56×56  1.8×10^9", "M×N  N×N  M×M", "µ = 0.1, µ = 0.2", "a¹ b¹ c¹")
+                # where isolated or repeated math symbols map to TCVN3 vowel slots ('ì', 'ữ', 'à', 'ạ').
+                before_multi_acc = sum(
+                    1
+                    for tok in before_tokens
+                    if len(tok) >= 2 and is_valid_vietnamese_syllable(tok) == (True, True)
+                )
+                after_multi_acc = sum(
+                    1
+                    for tok in after_tokens
+                    if len(tok) >= 2 and is_valid_vietnamese_syllable(tok) == (True, True)
+                )
+                gained_multi_acc = after_multi_acc - before_multi_acc
+
+                is_tcvn3_math_symbol_only = False
+                if enc == "tcvn3":
+                    changed_legacy_chars = {
+                        ch
+                        for ch in masked_line
+                        if ch in _TCVN3_FULL_MAP and _TCVN3_FULL_MAP[ch] != ch
+                    }
+                    if (
+                        len(changed_legacy_chars) == 1
+                        and next(iter(changed_legacy_chars)) in _TCVN3_AMBIGUOUS_MATH_SYM
+                    ):
+                        is_tcvn3_math_symbol_only = True
+
                 # Primary strict phonotactic gate (no font hint needed)
-                passes_strict = gained_accented >= 3 and ratio_delta >= 0.45
+                passes_strict = (
+                    gained_accented >= 3
+                    and ratio_delta >= 0.45
+                    and (
+                        enc != "tcvn3"
+                        or (gained_multi_acc >= 2 and not is_tcvn3_math_symbol_only)
+                    )
+                )
 
                 # Bilingual paragraph gate (e.g., Vietnamese TCVN3/VNI sentence or authors + English title
                 # inside a single DOCX paragraph): requires >= 4 gained accented syllables AND every
@@ -812,6 +862,10 @@ class VietnameseLegacyTranscoder:
                     not passes_strict
                     and gained_accented >= 4
                     and (after_valid - before_valid) >= 4
+                    and (
+                        enc != "tcvn3"
+                        or (gained_multi_acc >= 2 and not is_tcvn3_math_symbol_only)
+                    )
                     and _validate_hinted_line_chunks(masked_line, decoded_masked, enc)
                 )
 
@@ -823,6 +877,7 @@ class VietnameseLegacyTranscoder:
                     min_after_ratio = 1.0 if len(after_tokens) <= 3 else 0.85
                     if (
                         gained_accented >= 1
+                        and (enc != "tcvn3" or gained_multi_acc >= 1)
                         and after_valid > before_valid
                         and after_ratio >= min_after_ratio
                         and _validate_hinted_line_chunks(masked_line, decoded_masked, enc)
