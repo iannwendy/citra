@@ -121,6 +121,12 @@ function buildTraceSteps(verdict: Verdict, lang: 'vi' | 'en'): TraceStep[] {
       lang === 'vi' ? `Khớp ý nghĩa tiêu đề: ${pct}%` : `Title meaning match: ${pct}%`,
     );
   }
+  if (f?.title_context_sim !== undefined && f.title_context_sim > 0) {
+    const pct = Math.round(f.title_context_sim * 100);
+    featureParts.push(
+      lang === 'vi' ? `Ngữ cảnh → Tiêu đề: ${pct}%` : `Context → Title: ${pct}%`,
+    );
+  }
   if (f?.author_jaccard !== undefined) {
     const pct = Math.round(f.author_jaccard * 100);
     featureParts.push(
@@ -491,16 +497,22 @@ export function hasNeuralAlignmentData(verdict: Verdict): boolean {
 
   const alignScore = f.content_alignment_score ?? 0;
   const crossTitleSim = f.cross_lingual_title_sim ?? 0;
-  const titleSim = Math.max(
+  const titleContextSim = f.title_context_sim ?? 0;
+  const directTitleSim = Math.max(
     f.title_sim_semantic ?? 0,
-    f.title_context_sim ?? 0,
     f.title_sim_fuzzy ?? 0,
     crossTitleSim,
     extF.semantic_similarity ?? 0,
   );
   const evidenceSentence = f.best_evidence_sentence || '';
 
-  return !(alignScore <= 0 && titleSim <= 0 && !evidenceSentence && !hasCrossLingual);
+  return !(
+    alignScore <= 0 &&
+    titleContextSim <= 0 &&
+    directTitleSim <= 0 &&
+    !evidenceSentence &&
+    !hasCrossLingual
+  );
 }
 
 export function NeuralAlignmentPanel({
@@ -535,13 +547,15 @@ export function NeuralAlignmentPanel({
 
   const alignScore = f.content_alignment_score ?? 0;
   const crossTitleSim = f.cross_lingual_title_sim ?? 0;
-  const titleSim = Math.max(
+  const titleContextSim = f.title_context_sim ?? 0;
+  const directTitleSim = Math.max(
     f.title_sim_semantic ?? 0,
-    f.title_context_sim ?? 0,
     f.title_sim_fuzzy ?? 0,
     crossTitleSim,
     extF.semantic_similarity ?? 0,
   );
+  const hasContextToTitleScore =
+    f.title_context_sim !== undefined && f.title_context_sim !== null && f.title_context_sim > 0;
   const abstractSim = f.abstract_context_sim ?? 0;
   const evidenceSim = f.best_evidence_score ?? 0;
   const citedSentence = f.best_cited_sentence || verdict.context || '';
@@ -662,18 +676,27 @@ export function NeuralAlignmentPanel({
         </div>
       </div>
 
-      {/* 3 Sub-Score Bars */}
+      {/* 3 Sub-Score Bars — Keep Context -> Title distinct from Title Match ([REPORT-05]) */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         {[
+          hasContextToTitleScore
+            ? {
+                testId: 'neural-metric-context-title',
+                label: lang === 'vi' ? 'Ngữ cảnh → Tiêu đề' : 'Context → Title',
+                val: titleContextSim,
+              }
+            : {
+                testId: 'neural-metric-title-match',
+                label: lang === 'vi' ? 'Độ khớp tiêu đề' : 'Title Match',
+                val: directTitleSim,
+              },
           {
-            label: lang === 'vi' ? 'Độ khớp tiêu đề' : 'Title Match',
-            val: titleSim,
-          },
-          {
+            testId: 'neural-metric-abstract',
             label: lang === 'vi' ? 'Độ khớp tóm tắt' : 'Abstract Alignment',
             val: abstractSim,
           },
           {
+            testId: 'neural-metric-passage',
             label: lang === 'vi' ? 'Độ khớp dẫn chứng' : 'Supporting Passage',
             val: evidenceSim || alignScore,
           },
@@ -681,7 +704,8 @@ export function NeuralAlignmentPanel({
           const pct = Math.round(Math.max(0, Math.min(1, metric.val)) * 100);
           return (
             <div
-              key={metric.label}
+              key={metric.testId}
+              data-testid={metric.testId}
               className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 p-2.5"
             >
               <div className="flex items-center justify-between text-[11px] font-medium mb-1.5">

@@ -1,4 +1,12 @@
-import { useState, useMemo, useEffect, useRef, type ReactNode } from 'react';
+import {
+  Suspense,
+  useState,
+  useMemo,
+  useEffect,
+  useRef,
+  useCallback,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { useParams, Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -12,10 +20,7 @@ import {
 } from '@/api/client';
 import { EssayHeader } from './essay/EssayHeader';
 import { type ReportWorkspaceMode } from './essay/EssayActionBar';
-import { DocumentInspectorWorkspace } from './DocumentInspectorPage';
-import { OrphanConsistencyWorkspace } from './OrphanDetectionPage';
 import { OverrideControls } from '@/components/OverrideControls';
-import { CitationGraphView, EvidenceGraph } from '@/components/CitationGraph';
 import { UpgradeModal } from '@/components/UpgradeModal';
 import { BibliographyRemediationModal } from '@/components/BibliographyRemediationModal';
 import {
@@ -29,13 +34,20 @@ import { useEssayReport, useOverrideVerdict } from '@/hooks/useEssayReport';
 import { useToast } from '@/contexts/ToastContext';
 import { copyTextToClipboard } from '@/lib/clipboard';
 import { isDocxFilename } from '@/lib/fileKind';
+import { lazyWithRetry } from '@/lib/lazyWithRetry';
+import {
+  getEffectiveVerdictKey as selectEffectiveVerdictKey,
+  isActionableVerdict as selectIsActionableVerdict,
+  isReportUnscannable as selectIsReportUnscannable,
+  matchesVietnameseSearch,
+  selectReportIssueSummary,
+} from '@/lib/reportSelectors';
 import { toSafeDoiHref, toSafeExternalHref } from '@/lib/utils';
 import {
   extractObservedWebMeta,
   getCitationMarkerLabel,
   getSourceDisplayName,
   isLegalStatuteVerdict,
-  isUrlResource,
 } from '@/lib/verdictExplanation';
 import {
   normalizeVerdictKey,
@@ -77,6 +89,7 @@ import {
   X,
   ArrowLeft,
   ArrowUpDown,
+  RefreshCw,
 } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import {
@@ -89,8 +102,42 @@ import {
   useSlidingPill,
 } from '@/components/ui/transitions';
 
+// Lazy-load secondary report sub-workspaces so Report overview stays lean (~200 KB savings, [PERF-05])
+const DocumentInspectorWorkspace = lazyWithRetry(() =>
+  import('./DocumentInspectorPage').then((m) => ({
+    default: m.DocumentInspectorWorkspace,
+  })),
+);
+const OrphanConsistencyWorkspace = lazyWithRetry(() =>
+  import('./OrphanDetectionPage').then((m) => ({
+    default: m.OrphanConsistencyWorkspace,
+  })),
+);
+const CitationGraphView = lazyWithRetry(() =>
+  import('@/components/CitationGraph').then((m) => ({
+    default: m.CitationGraphView,
+  })),
+);
+const EvidenceGraph = lazyWithRetry(() =>
+  import('@/components/CitationGraph').then((m) => ({
+    default: m.EvidenceGraph,
+  })),
+);
+
+function WorkspaceTabFallback({ lang }: { lang: 'vi' | 'en' }) {
+  return (
+    <div
+      data-testid="workspace-tab-loading"
+      className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-950 p-10 flex items-center justify-center gap-3 text-xs sm:text-sm text-slate-600 dark:text-slate-400"
+    >
+      <Loader2 className="h-5 w-5 animate-spin text-slate-600 dark:text-slate-300" />
+      <span>{lang === 'vi' ? 'Đang tải không gian xem...' : 'Loading workspace view...'}</span>
+    </div>
+  );
+}
+
 /* ============================================================
-   Shared Single-Definition Bucket Counters & Persistent Report Nav (BUG-02, BUG-19, BUG-21)
+   Shared Single-Definition Bucket Counters & Persistent Report Nav (RC-4, [REPORT-01/09])
    ============================================================ */
 
 export type ReportNavLayer =
@@ -102,32 +149,11 @@ export type ReportNavLayer =
   | 'trace';
 
 export function getEffectiveVerdictKey(v: Verdict): ValidationLabel {
-  if (isUrlResource(v)) return 'resource';
-  return normalizeVerdictKey(v.label) as ValidationLabel;
+  return selectEffectiveVerdictKey(v);
 }
 
 export function isActionableIssueVerdict(v: Verdict): boolean {
-  const key = getEffectiveVerdictKey(v);
-  const rules = v.triggered_rules ?? [];
-  const urlSt = v.url_status ?? v.features?.url_status ?? null;
-  const hasUrlError =
-    urlSt === 'dead_link' ||
-    urlSt === 'fake_domain' ||
-    rules.includes('R-URL-CONTENT-MISMATCH') ||
-    rules.includes('R-DEAD-URL') ||
-    rules.includes('R-BROKEN-LINK') ||
-    rules.includes('R-FAKE-URL');
-  const hasMappingIssue =
-    Boolean(v.mapping_status) && v.mapping_status !== 'matched';
-
-  if (key === 'resource') {
-    return hasUrlError || hasMappingIssue;
-  }
-  if (key === 'verified') {
-    return hasUrlError || hasMappingIssue;
-  }
-  // suspected_hallucination, metadata_error, unresolved
-  return true;
+  return selectIsActionableVerdict(v);
 }
 
 export function computeReportBucketCounts(verdicts: Verdict[]) {
@@ -164,15 +190,7 @@ export function computeReportBucketCounts(verdicts: Verdict[]) {
 }
 
 export function isReportUnscannable(report: AnalysisReport): boolean {
-  const diag = report.document_diagnostics;
-  return Boolean(
-    report.cis?.is_unscannable ||
-      (diag?.is_scanned_pdf && report.verdicts.length === 0) ||
-      (!report.filename.toLowerCase().endsWith('.docx') &&
-        report.num_pages > 0 &&
-        report.verdicts.length === 0 &&
-        (report.extracted_citations?.length ?? 0) === 0),
-  );
+  return selectIsReportUnscannable(report);
 }
 
 function filterValidBridgedConcepts(concepts?: string[] | null): string[] {
@@ -240,46 +258,19 @@ export function ReportSummaryAndNavBar({
   const canConsistency = has('view_orphan_detection');
   const canTrace = has('view_logic_trace');
 
-  const counts = useMemo(
-    () => computeReportBucketCounts(report.verdicts ?? []),
-    [report.verdicts],
-  );
-  const unscannable = isReportUnscannable(report);
+  const issueSummary = useMemo(() => selectReportIssueSummary(report), [report]);
+  const unscannable = issueSummary.isUnscannable;
+  const hasZeroCitations = issueSummary.hasZeroCitations;
+  const isNeutralNoScore = unscannable || hasZeroCitations;
   const cisScore = report.cis?.score ?? 0;
 
   const hasCriticalIssue = useMemo(() => {
-    if (counts.suspected_hallucination > 0) return true;
-    return (report.verdicts ?? []).some((v) => {
-      const urlSt = v.url_status ?? v.features?.url_status;
-      const rules = v.triggered_rules ?? [];
-      return (
-        urlSt === 'dead_link' ||
-        urlSt === 'fake_domain' ||
-        rules.includes('R-DEAD-URL') ||
-        rules.includes('R-BROKEN-LINK') ||
-        rules.includes('R-FAKE-URL')
-      );
-    });
-  }, [counts.suspected_hallucination, report.verdicts]);
+    if (issueSummary.suspectedHallucinationCount > 0) return true;
+    return issueSummary.brokenLinksCount > 0;
+  }, [issueSummary.suspectedHallucinationCount, issueSummary.brokenLinksCount]);
 
-  const linkingIssueCount = useMemo(() => {
-    const ls = report.linking_summary;
-    if (ls) {
-      return (
-        (ls.missing_reference ?? 0) +
-        (ls.uncited_reference ?? 0) +
-        (ls.in_text_mismatch ?? 0) +
-        (ls.ambiguous_mapping ?? 0) +
-        (ls.duplicate_reference ?? 0) +
-        (ls.style_inconsistent ?? 0)
-      );
-    }
-    return (report.verdicts ?? []).filter(
-      (v) => Boolean(v.mapping_status) && v.mapping_status !== 'matched',
-    ).length;
-  }, [report.linking_summary, report.verdicts]);
-
-  const consistencyAllMatched = linkingIssueCount === 0;
+  const linkingIssueCount = issueSummary.linkingIssuesCount;
+  const consistencyAllMatched = issueSummary.isCleanConsistency;
   const effectiveLayer: ReportWorkspaceMode =
     activeLayer === 'issues' || activeLayer === 'trace' ? 'debugger' : activeLayer;
 
@@ -290,17 +281,23 @@ export function ReportSummaryAndNavBar({
         className:
           'bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
       }
-    : {
-        text: cisBand.label,
-        className: cisBand.badgeClass,
-      };
+    : hasZeroCitations
+      ? {
+          text: lang === 'vi' ? 'Chưa có trích dẫn' : 'No Citations',
+          className:
+            'bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
+        }
+      : {
+          text: cisBand.label,
+          className: cisBand.badgeClass,
+        };
 
-  const cisRingColor = unscannable
+  const cisRingColor = isNeutralNoScore
     ? '#94a3b8'
     : cisBand.key === 'excellent'
       ? '#10b981'
       : cisBand.key === 'good'
-        ? '#6366f1'
+        ? '#0284c7'
         : cisBand.key === 'review'
           ? '#f59e0b'
           : '#ef4444';
@@ -308,9 +305,32 @@ export function ReportSummaryAndNavBar({
   const { containerRef: tabListRef, pillStyle } = useSlidingPill<HTMLDivElement>(
     `${effectiveLayer}-${lang}-${canDocument}-${canConsistency}-${canTrace}`,
   );
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const syncTabScrollMasks = useCallback(() => {
+    const el = tabListRef.current;
+    if (!el) return;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    setCanScrollLeft(el.scrollLeft > 4);
+    setCanScrollRight(maxScroll - el.scrollLeft > 4);
+  }, [tabListRef]);
+
+  useEffect(() => {
+    syncTabScrollMasks();
+    const el = tabListRef.current;
+    if (!el) return;
+    const activeEl = el.querySelector<HTMLElement>('[data-pill-active="true"]');
+    if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+      activeEl.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+    }
+    const onResize = () => syncTabScrollMasks();
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [effectiveLayer, lang, tabListRef, syncTabScrollMasks]);
 
   const tabBase =
-    't-tab relative z-10 inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs sm:text-[13px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0';
+    't-tab relative z-10 inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-lg text-xs sm:text-[13px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0';
   const activeTabCls = pillStyle.ready
     ? 'text-slate-950 dark:text-white'
     : 'bg-white dark:bg-slate-900 text-slate-950 dark:text-white shadow-sm';
@@ -324,16 +344,16 @@ export function ReportSummaryAndNavBar({
   };
 
   return (
-    <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 px-4 py-3 sm:px-5 shadow-sm flex flex-wrap items-center justify-between gap-3.5">
+    <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 px-3.5 py-2.5 sm:px-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
       <div
         data-testid="report-health-summary"
-        className="flex flex-wrap items-center gap-3.5 min-w-0"
+        className="flex flex-wrap items-center gap-3 min-w-0"
       >
         <ScoreRing
           data-testid="cis-score-ring"
-          value={unscannable ? 0 : cisScore}
-          size={40}
-          thickness={4.2}
+          value={isNeutralNoScore ? 0 : cisScore}
+          size={38}
+          thickness={4}
           color={cisRingColor}
         />
         <div className="flex flex-col justify-center">
@@ -343,9 +363,9 @@ export function ReportSummaryAndNavBar({
             </span>
             <span
               data-testid="report-cis-score-value"
-              className="text-lg sm:text-[19px] font-extrabold tracking-tight tabular-nums text-slate-900 dark:text-white leading-none"
+              className="text-base sm:text-[18px] font-extrabold tracking-tight tabular-nums text-slate-900 dark:text-white leading-none"
             >
-              {unscannable ? (
+              {isNeutralNoScore ? (
                 'N/A'
               ) : (
                 <SubtleNumber value={formatCisScore(cisScore)} />
@@ -359,32 +379,45 @@ export function ReportSummaryAndNavBar({
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400 mt-1 leading-tight">
-            <span>
-              <strong className="text-slate-900 dark:text-slate-200">
-                {counts.verified}
-              </strong>{' '}
-              {lang === 'vi' ? 'đã xác minh' : 'verified'}
-            </span>
-            {counts.attentionCount > 0 && (
+            {isNeutralNoScore ? (
+              <span data-testid="report-zero-citations-kpi">
+                {lang === 'vi'
+                  ? '0 trích dẫn được tìm thấy'
+                  : '0 citations extracted'}
+              </span>
+            ) : (
               <>
-                <span>•</span>
-                <span className="font-semibold text-amber-700 dark:text-amber-400">
-                  {counts.attentionCount}{' '}
-                  {lang === 'vi'
-                    ? 'cần kiểm tra'
-                    : counts.attentionCount === 1
-                      ? 'needs review'
-                      : 'need review'}
+                <span>
+                  <strong className="text-slate-900 dark:text-slate-200">
+                    {issueSummary.verifiedCount}
+                  </strong>{' '}
+                  {lang === 'vi' ? 'đã xác minh' : 'verified'}
                 </span>
-              </>
-            )}
-            {counts.resource > 0 && (
-              <>
-                <span>•</span>
-                <span className="text-violet-700 dark:text-violet-300 font-medium">
-                  {counts.resource}{' '}
-                  {lang === 'vi' ? 'nguồn web / văn bản' : 'web / legal'}
-                </span>
+                {issueSummary.actionableVerdictCount > 0 && (
+                  <>
+                    <span>•</span>
+                    <span
+                      data-testid="header-needs-review-kpi"
+                      className="font-semibold text-amber-700 dark:text-amber-400"
+                    >
+                      {issueSummary.actionableVerdictCount}{' '}
+                      {lang === 'vi'
+                        ? 'cần kiểm tra'
+                        : issueSummary.actionableVerdictCount === 1
+                          ? 'needs review'
+                          : 'need review'}
+                    </span>
+                  </>
+                )}
+                {issueSummary.resourceCount > 0 && (
+                  <>
+                    <span>•</span>
+                    <span className="text-violet-700 dark:text-violet-300 font-medium">
+                      {issueSummary.resourceCount}{' '}
+                      {lang === 'vi' ? 'nguồn web / văn bản' : 'web / legal'}
+                    </span>
+                  </>
+                )}
               </>
             )}
           </div>
@@ -393,14 +426,30 @@ export function ReportSummaryAndNavBar({
         {quietRevisionSlot}
       </div>
 
-      {/* Unified 4-Tab Horizontally Scrollable Task Navigation Bar */}
-      <div
-        ref={tabListRef}
-        data-testid="report-view-tablist"
-        role="tablist"
-        aria-label={lang === 'vi' ? 'Chế độ xem báo cáo' : 'Report views'}
-        className="t-tabs relative flex items-center gap-1 p-1 rounded-xl bg-slate-100/90 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 overflow-x-auto scrollbar-none max-w-full flex-nowrap"
-      >
+      {/* Unified 4-Tab Single-Row Horizontally Scrollable Navigation Bar (Conflict Resolution #6) */}
+      <div className="relative max-w-full min-w-0">
+        {canScrollLeft && (
+          <div
+            aria-hidden="true"
+            data-testid="tablist-scroll-fade-left"
+            className="pointer-events-none absolute inset-y-1 left-1 w-6 rounded-l-lg bg-gradient-to-r from-slate-100/95 dark:from-slate-800/95 to-transparent z-20"
+          />
+        )}
+        {canScrollRight && (
+          <div
+            aria-hidden="true"
+            data-testid="tablist-scroll-fade-right"
+            className="pointer-events-none absolute inset-y-1 right-1 w-6 rounded-r-lg bg-gradient-to-l from-slate-100/95 dark:from-slate-800/95 to-transparent z-20"
+          />
+        )}
+        <div
+          ref={tabListRef}
+          onScroll={syncTabScrollMasks}
+          data-testid="report-view-tablist"
+          role="tablist"
+          aria-label={lang === 'vi' ? 'Chế độ xem báo cáo' : 'Report views'}
+          className="t-tabs relative flex items-center gap-1 p-1 rounded-xl bg-slate-100/90 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 overflow-x-auto scrollbar-none max-w-full flex-nowrap"
+        >
         <span
           aria-hidden="true"
           data-testid="report-tabs-sliding-pill"
@@ -429,7 +478,7 @@ export function ReportSummaryAndNavBar({
           >
             <FileText className="h-3.5 w-3.5 shrink-0" />
             <span>{lang === 'vi' ? 'Trích dẫn' : 'Citations'}</span>
-            {counts.actionableIssues > 0 && (
+            {issueSummary.actionableVerdictCount > 0 && (
               <span
                 data-testid="citations-issue-badge"
                 data-severity={hasCriticalIssue ? 'critical' : 'warning'}
@@ -439,7 +488,7 @@ export function ReportSummaryAndNavBar({
                     : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
                 }`}
               >
-                {counts.actionableIssues}
+                {issueSummary.actionableVerdictCount}
               </span>
             )}
           </button>
@@ -456,7 +505,7 @@ export function ReportSummaryAndNavBar({
           >
             <FileText className="h-3.5 w-3.5 shrink-0" />
             <span>{lang === 'vi' ? 'Trích dẫn' : 'Citations'}</span>
-            {counts.actionableIssues > 0 && (
+            {issueSummary.actionableVerdictCount > 0 && (
               <span
                 data-testid="citations-issue-badge"
                 data-severity={hasCriticalIssue ? 'critical' : 'warning'}
@@ -466,13 +515,13 @@ export function ReportSummaryAndNavBar({
                     : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
                 }`}
               >
-                {counts.actionableIssues}
+                {issueSummary.actionableVerdictCount}
               </span>
             )}
           </Link>
         )}
 
-        {/* Tab 2: In Document */}
+        {/* Tab 2: In Document (VI mobile: Bài viết) */}
         {canDocument ? (
           onChangeWorkspaceMode ? (
             <button
@@ -487,7 +536,14 @@ export function ReportSummaryAndNavBar({
               }`}
             >
               <Microscope className="h-3.5 w-3.5 shrink-0" />
-              <span>{lang === 'vi' ? 'Trong bài' : 'In Document'}</span>
+              {lang === 'vi' ? (
+                <>
+                  <span className="sm:hidden">Bài viết</span>
+                  <span className="hidden sm:inline">Trong bài</span>
+                </>
+              ) : (
+                <span>In Document</span>
+              )}
             </button>
           ) : (
             <Link
@@ -501,7 +557,14 @@ export function ReportSummaryAndNavBar({
               }`}
             >
               <Microscope className="h-3.5 w-3.5 shrink-0" />
-              <span>{lang === 'vi' ? 'Trong bài' : 'In Document'}</span>
+              {lang === 'vi' ? (
+                <>
+                  <span className="sm:hidden">Bài viết</span>
+                  <span className="hidden sm:inline">Trong bài</span>
+                </>
+              ) : (
+                <span>In Document</span>
+              )}
             </Link>
           )
         ) : (
@@ -519,11 +582,18 @@ export function ReportSummaryAndNavBar({
             className={`${tabBase} text-slate-400 dark:text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-400`}
           >
             <Lock className="h-3 w-3 shrink-0" />
-            <span>{lang === 'vi' ? 'Trong bài' : 'In Document'}</span>
+            {lang === 'vi' ? (
+              <>
+                <span className="sm:hidden">Bài viết</span>
+                <span className="hidden sm:inline">Trong bài</span>
+              </>
+            ) : (
+              <span>In Document</span>
+            )}
           </button>
         )}
 
-        {/* Tab 3: Citation Link Check */}
+        {/* Tab 3: Citation Link Check (VI mobile: Khớp nối) */}
         {canConsistency ? (
           onChangeWorkspaceMode ? (
             <button
@@ -538,20 +608,27 @@ export function ReportSummaryAndNavBar({
               }`}
             >
               <ListChecks className="h-3.5 w-3.5 shrink-0" />
-              <span>{lang === 'vi' ? 'Khớp trích dẫn' : 'Link Check'}</span>
-              {consistencyAllMatched ? (
-                <span
-                  data-testid="consistency-matched-dot"
-                  className="h-2 w-2 rounded-full bg-emerald-500 shrink-0"
-                />
+              {lang === 'vi' ? (
+                <>
+                  <span className="sm:hidden">Khớp nối</span>
+                  <span className="hidden sm:inline">Khớp trích dẫn</span>
+                </>
               ) : (
+                <span>Link Check</span>
+              )}
+              {linkingIssueCount > 0 ? (
                 <span
                   data-testid="consistency-issue-badge"
                   className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
                 >
                   {linkingIssueCount}
                 </span>
-              )}
+              ) : consistencyAllMatched ? (
+                <span
+                  data-testid="consistency-matched-dot"
+                  className="h-2 w-2 rounded-full bg-emerald-500 shrink-0"
+                />
+              ) : null}
             </button>
           ) : (
             <Link
@@ -565,20 +642,27 @@ export function ReportSummaryAndNavBar({
               }`}
             >
               <ListChecks className="h-3.5 w-3.5 shrink-0" />
-              <span>{lang === 'vi' ? 'Khớp trích dẫn' : 'Link Check'}</span>
-              {consistencyAllMatched ? (
-                <span
-                  data-testid="consistency-matched-dot"
-                  className="h-2 w-2 rounded-full bg-emerald-500 shrink-0"
-                />
+              {lang === 'vi' ? (
+                <>
+                  <span className="sm:hidden">Khớp nối</span>
+                  <span className="hidden sm:inline">Khớp trích dẫn</span>
+                </>
               ) : (
+                <span>Link Check</span>
+              )}
+              {linkingIssueCount > 0 ? (
                 <span
                   data-testid="consistency-issue-badge"
                   className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
                 >
                   {linkingIssueCount}
                 </span>
-              )}
+              ) : consistencyAllMatched ? (
+                <span
+                  data-testid="consistency-matched-dot"
+                  className="h-2 w-2 rounded-full bg-emerald-500 shrink-0"
+                />
+              ) : null}
             </Link>
           )
         ) : (
@@ -596,7 +680,14 @@ export function ReportSummaryAndNavBar({
             className={`${tabBase} text-slate-400 dark:text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-400`}
           >
             <Lock className="h-3 w-3 shrink-0" />
-            <span>{lang === 'vi' ? 'Khớp trích dẫn' : 'Link Check'}</span>
+            {lang === 'vi' ? (
+              <>
+                <span className="sm:hidden">Khớp nối</span>
+                <span className="hidden sm:inline">Khớp trích dẫn</span>
+              </>
+            ) : (
+              <span>Link Check</span>
+            )}
           </button>
         )}
 
@@ -650,6 +741,7 @@ export function ReportSummaryAndNavBar({
             <span>{lang === 'vi' ? 'Sơ đồ' : 'Network'}</span>
           </button>
         )}
+        </div>
       </div>
     </div>
   );
@@ -1308,11 +1400,179 @@ function stripUrlAccessBoilerplate(text: string): string {
     .trim();
 }
 
+function dehyphenateDisplayText(text: string): string {
+  if (!text) return '';
+  return text
+    .replace(/([A-Za-zÀ-ỹ]{2,})-\s*[\r\n]+\s*([a-zà-ỹ]{2,})/g, '$1$2')
+    .replace(/([A-Za-zÀ-ỹ]{2,})-\s+([a-zà-ỹ]{2,})/g, '$1$2')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function toSafeWaybackAwareHref(raw?: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === '—') return null;
+  const upgraded = /^http:\/\/web\.archive\.org\//i.test(trimmed)
+    ? trimmed.replace(/^http:\/\//i, 'https://')
+    : trimmed;
+  return toSafeExternalHref(upgraded);
+}
+
+/**
+ * Splits a bibliographic string into major segments on sentence periods while
+ * protecting single-letter author initials ("Ankur P. Parikh", "J. Q. Smith")
+ * and "et al." so surname extraction never truncates on middle initials ([REPORT-12]).
+ */
+function splitCitationSegments(text: string): string[] {
+  const PLACEHOLDER = '\uE000';
+  const protectedText = text
+    .replace(/\bet\s+al\.(?=\s)/gi, (m) => m.replace('.', PLACEHOLDER))
+    .replace(/\b([A-ZÀ-Ỹ])\.(?=\s+[A-ZÀ-Ỹ])/g, `$1${PLACEHOLDER}`)
+    .replace(/\b(Jr|Sr|Dr|Prof|Vol|No|pp|ed|eds)\.(?=\s)/gi, `$1${PLACEHOLDER}`);
+  return protectedText
+    .split(/\.\s+/)
+    .map((s) => s.replace(new RegExp(PLACEHOLDER, 'g'), '.').trim())
+    .filter(Boolean);
+}
+
+interface InlineDiffPiece {
+  text: string;
+  changed: boolean;
+}
+
+const NON_DIFFABLE_PLACEHOLDERS = new Set([
+  '',
+  '—',
+  '— not in published record',
+  '— không có ở bản gốc',
+  'not listed on this web page',
+  'trang web không ghi thông tin này',
+  'no published record found',
+  'không tìm thấy dữ liệu gốc',
+]);
+
+function computeInlineTokenDiffPieces(
+  citedText: string,
+  publishedText: string,
+  side: 'cited' | 'published',
+): InlineDiffPiece[] | null {
+  const cClean = citedText.trim();
+  const pClean = publishedText.trim();
+  if (
+    NON_DIFFABLE_PLACEHOLDERS.has(cClean.toLowerCase()) ||
+    NON_DIFFABLE_PLACEHOLDERS.has(pClean.toLowerCase()) ||
+    cClean === pClean
+  ) {
+    return null;
+  }
+
+  const normalizeTok = (t: string) =>
+    t
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '');
+
+  const tokenize = (s: string) => s.split(/(\s+)/).filter((part) => part.length > 0);
+  const cRaw = tokenize(citedText);
+  const pRaw = tokenize(publishedText);
+
+  const cWords: Array<{ rawIdx: number; norm: string }> = [];
+  cRaw.forEach((tok, idx) => {
+    if (!/^\s+$/.test(tok)) cWords.push({ rawIdx: idx, norm: normalizeTok(tok) || tok.toLowerCase() });
+  });
+  const pWords: Array<{ rawIdx: number; norm: string }> = [];
+  pRaw.forEach((tok, idx) => {
+    if (!/^\s+$/.test(tok)) pWords.push({ rawIdx: idx, norm: normalizeTok(tok) || tok.toLowerCase() });
+  });
+
+  if (cWords.length === 0 || pWords.length === 0 || cWords.length > 90 || pWords.length > 90) {
+    return [{ text: side === 'cited' ? citedText : publishedText, changed: true }];
+  }
+
+  const m = cWords.length;
+  const n = pWords.length;
+  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0));
+  for (let i = m - 1; i >= 0; i -= 1) {
+    for (let j = n - 1; j >= 0; j -= 1) {
+      dp[i][j] =
+        cWords[i].norm === pWords[j].norm
+          ? dp[i + 1][j + 1] + 1
+          : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+
+  const matchedC = new Set<number>();
+  const matchedP = new Set<number>();
+  let i = 0;
+  let j = 0;
+  while (i < m && j < n) {
+    if (cWords[i].norm === pWords[j].norm) {
+      matchedC.add(cWords[i].rawIdx);
+      matchedP.add(pWords[j].rawIdx);
+      i += 1;
+      j += 1;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      i += 1;
+    } else {
+      j += 1;
+    }
+  }
+
+  const targetTokens = side === 'cited' ? cRaw : pRaw;
+  const matchedIndices = side === 'cited' ? matchedC : matchedP;
+  const hasAnyDiff = targetTokens.some(
+    (tok, idx) => !/^\s+$/.test(tok) && !matchedIndices.has(idx),
+  );
+  if (!hasAnyDiff) return null;
+
+  return targetTokens.map((tok, idx) => ({
+    text: tok,
+    changed: !/^\s+$/.test(tok) && !matchedIndices.has(idx),
+  }));
+}
+
+function renderInlineTokenDiff(
+  citedText: string,
+  publishedText: string,
+  side: 'cited' | 'published',
+  testIdPrefix: string,
+): ReactNode {
+  const pieces = computeInlineTokenDiffPieces(citedText, publishedText, side);
+  if (!pieces) {
+    return <SoftTextSwap text={side === 'cited' ? citedText : publishedText} />;
+  }
+  const markClass =
+    side === 'cited'
+      ? 'bg-rose-100/85 dark:bg-rose-950/75 text-rose-900 dark:text-rose-200 rounded px-0.5 font-semibold'
+      : 'bg-emerald-100/85 dark:bg-emerald-950/75 text-emerald-900 dark:text-emerald-200 rounded px-0.5 font-semibold';
+
+  return (
+    <span data-testid={`${testIdPrefix}-${side}`}>
+      {pieces.map((piece, idx) =>
+        piece.changed ? (
+          <mark
+            key={idx}
+            data-testid={`${testIdPrefix}-${side}-diff-token`}
+            className={markClass}
+          >
+            {piece.text}
+          </mark>
+        ) : (
+          <span key={idx}>{piece.text}</span>
+        ),
+      )}
+    </span>
+  );
+}
+
 function parseRawCitationMeta(
   rawText: string,
   options?: { missingAuthors?: boolean },
 ): MetadataFields {
-  const cleaned = rawText
+  const cleaned = dehyphenateDisplayText(rawText)
     .replace(/^\s*(?:\[\s*\d+[a-z]?\s*\]|\(\s*[a-z]\s*\)|\d+[a-z]?[.)])\s*/i, '')
     .replace(/^\s*\(\s*[a-z]\s*\)\s*/i, '')
     .trim();
@@ -1397,43 +1657,57 @@ function parseRawCitationMeta(
         .replace(/[.,]+$/, '')
         .trim();
     } else {
-      // IEEE or general style: Authors, "Title," Venue, Year. OR Authors. Title. Venue, Year.
-      const segments = (withoutUrls || cleaned)
-        .split(/\.\s+/)
-        .map((s) => s.trim())
-        .filter(Boolean);
-      if (segments.length >= 2) {
-        const firstSeg = segments[0]
-          .replace(/^(?:\[\s*\d+[a-z]?\s*\]|\(\s*[a-z]\s*\)|\d+[a-z]?[.)])\s*/i, '')
-          .trim();
-        if (looksLikeTitleSentence(firstSeg)) {
-          if (!title) title = firstSeg.replace(/^[“"]|[”".,]+$/g, '').trim();
-          venue = stripUrlAccessBoilerplate(segments.slice(1).join('. ')).trim();
-        } else {
-          authors = firstSeg;
-          if (!title) {
-            title = stripUrlAccessBoilerplate(segments[1])
-              .replace(/^[“"]|[”".,]+$/g, '')
-              .trim();
-          }
-          if (segments.length >= 3) {
-            venue = stripUrlAccessBoilerplate(segments.slice(2).join('. ')).trim();
-          }
+      // ACL / EMNLP style: "Ankur P. Parikh, ... . 2016. Title. Venue."
+      const aclMatch = (withoutUrls || cleaned).match(
+        /^(.+?)\.\s*((?:19|20)\d{2})[a-z]?\.\s*(.+)$/,
+      );
+      if (aclMatch && !looksLikeTitleSentence(aclMatch[1])) {
+        authors = aclMatch[1].trim().replace(/[.,]+$/, '');
+        const afterYearSegments = splitCitationSegments(aclMatch[3]);
+        if (!title && afterYearSegments[0]) {
+          title = stripUrlAccessBoilerplate(afterYearSegments[0])
+            .replace(/^[“"]|[”".,]+$/g, '')
+            .trim();
+        }
+        if (afterYearSegments.length >= 2) {
+          venue = stripUrlAccessBoilerplate(afterYearSegments.slice(1).join('. ')).trim();
         }
       } else {
-        const commaParts = (withoutUrls || cleaned).split(/,\s+/);
-        if (commaParts.length >= 2 && !looksLikeTitleSentence(commaParts[0])) {
-          authors = commaParts[0].trim();
-          if (!title) {
-            title = stripUrlAccessBoilerplate(commaParts.slice(1).join(', '))
-              .replace(/[.,]+$/, '')
-              .slice(0, 140);
+        // IEEE or general style: Authors, "Title," Venue, Year. OR Authors. Title. Venue, Year.
+        const segments = splitCitationSegments(withoutUrls || cleaned);
+        if (segments.length >= 2) {
+          const firstSeg = segments[0]
+            .replace(/^(?:\[\s*\d+[a-z]?\s*\]|\(\s*[a-z]\s*\)|\d+[a-z]?[.)])\s*/i, '')
+            .trim();
+          if (looksLikeTitleSentence(firstSeg)) {
+            if (!title) title = firstSeg.replace(/^[“"]|[”".,]+$/g, '').trim();
+            venue = stripUrlAccessBoilerplate(segments.slice(1).join('. ')).trim();
+          } else {
+            authors = firstSeg;
+            if (!title) {
+              title = stripUrlAccessBoilerplate(segments[1])
+                .replace(/^[“"]|[”".,]+$/g, '')
+                .trim();
+            }
+            if (segments.length >= 3) {
+              venue = stripUrlAccessBoilerplate(segments.slice(2).join('. ')).trim();
+            }
           }
         } else {
-          title = (withoutUrls || cleaned)
-            .replace(/,?\s*ngày\s+\d{1,2}[/-]\d{1,2}[/-](?:19|20)\d{2}\.?$/i, '')
-            .replace(/[.,]+$/, '')
-            .slice(0, 180);
+          const commaParts = (withoutUrls || cleaned).split(/,\s+/);
+          if (commaParts.length >= 2 && !looksLikeTitleSentence(commaParts[0])) {
+            authors = commaParts[0].trim();
+            if (!title) {
+              title = stripUrlAccessBoilerplate(commaParts.slice(1).join(', '))
+                .replace(/[.,]+$/, '')
+                .slice(0, 140);
+            }
+          } else {
+            title = (withoutUrls || cleaned)
+              .replace(/,?\s*ngày\s+\d{1,2}[/-]\d{1,2}[/-](?:19|20)\d{2}\.?$/i, '')
+              .replace(/[.,]+$/, '')
+              .slice(0, 180);
+          }
         }
       }
     }
@@ -1842,7 +2116,10 @@ function getLinkBadgeVisuals(
             ? 'Trang web tồn tại nhưng hạn chế truy cập tự động — vui lòng bấm mở trực tiếp'
             : 'Website exists but restricts automated preview — please open it directly',
       };
-    case 'archived_alive':
+    case 'archived_alive': {
+      const safeArchiveUrl = toSafeWaybackAwareHref(
+        verdict.archive_url ?? verdict.features?.archive_url,
+      );
       return {
         status,
         text: lang === 'vi' ? 'Bản lưu trữ web' : 'Web Archive',
@@ -1850,9 +2127,10 @@ function getLinkBadgeVisuals(
           'bg-amber-50 text-amber-800 border border-amber-300 dark:bg-amber-950/70 dark:text-amber-300 dark:border-amber-800 font-semibold',
         title:
           lang === 'vi'
-            ? `Trang gốc hiện không còn mở được, nhưng đã tìm thấy bản lưu trữ trên Internet Archive${verdict.archive_url ? ` (${verdict.archive_url})` : ''}`
-            : `The original link no longer opens, but a saved copy was found on Internet Archive${verdict.archive_url ? ` (${verdict.archive_url})` : ''}`,
+            ? `Trang gốc hiện không còn mở được, nhưng đã tìm thấy bản lưu trữ trên Internet Archive${safeArchiveUrl ? ` (${safeArchiveUrl})` : ''}`
+            : `The original link no longer opens, but a saved snapshot was found on Internet Archive${safeArchiveUrl ? ` (${safeArchiveUrl})` : ''}`,
       };
+    }
     case 'dead_link':
       return {
         status,
@@ -1933,6 +2211,10 @@ function buildLocalizedReasoning(verdict: Verdict, lang: 'vi' | 'en'): string {
     venue: 'nơi công bố',
     doi: 'mã DOI',
     url: 'đường dẫn',
+    content: 'nội dung trích dẫn',
+    claim: 'nội dung trích dẫn',
+    context: 'ngữ cảnh trích dẫn',
+    stance: 'mức độ phù hợp nội dung',
     retracted: 'trạng thái rút bài',
     retracted_paper: 'trạng thái rút bài',
   };
@@ -1944,6 +2226,10 @@ function buildLocalizedReasoning(verdict: Verdict, lang: 'vi' | 'en'): string {
     venue: 'venue',
     doi: 'DOI',
     url: 'link',
+    content: 'cited claim content',
+    claim: 'cited claim',
+    context: 'citation context',
+    stance: 'claim alignment',
     retracted: 'retraction status',
     retracted_paper: 'retraction status',
   };
@@ -2047,6 +2333,11 @@ function buildLocalizedReasoning(verdict: Verdict, lang: 'vi' | 'en'): string {
         const legalSrc =
           sources[0] || 'Thư viện văn bản pháp luật Việt Nam';
         mainText = `Văn bản quy phạm pháp luật đã được xác nhận trên ${legalSrc}. Mục này không ảnh hưởng đến điểm trích dẫn của bạn.${brokenLinkSentenceVi}`;
+      } else if (urlStatus === 'archived_alive' || observedWeb?.isArchived) {
+        const archivedTitleVi = observedWeb?.title
+          ? ` ("${observedWeb.title}"${observedWeb.venue ? ` · ${observedWeb.venue}` : ''})`
+          : '';
+        mainText = `Trang gốc hiện không còn mở trực tiếp, nhưng đã được xác minh qua bản lưu trữ Internet Archive (Wayback Machine)${archivedTitleVi}. Mục này không ảnh hưởng đến điểm trích dẫn của bạn.`;
       } else if (observedWeb?.title) {
         mainText = `Đây là nguồn trang web ("${observedWeb.title}"${observedWeb.venue ? ` · ${observedWeb.venue}` : ''}) chứ không phải bài báo học thuật, nên không ảnh hưởng đến điểm trích dẫn của bạn.${brokenLinkSentenceVi}`;
       } else {
@@ -2139,6 +2430,11 @@ function buildLocalizedReasoning(verdict: Verdict, lang: 'vi' | 'en'): string {
     if (isLegalStatute) {
       const legalSrcEn = sources[0] || 'Vietnamese Legal Registry';
       mainTextEn = `Official legal or regulatory document verified against the ${legalSrcEn}. Legal references do not affect your citation score.${brokenLinkSentenceEn}`;
+    } else if (urlStatus === 'archived_alive' || observedWeb?.isArchived) {
+      const archivedTitleEn = observedWeb?.title
+        ? ` ("${observedWeb.title}"${observedWeb.venue ? ` · ${observedWeb.venue}` : ''})`
+        : '';
+      mainTextEn = `The original URL is no longer directly reachable, but this citation was verified via an archived snapshot on the Internet Archive (Wayback Machine)${archivedTitleEn}. It does not affect your citation score.`;
     } else if (observedWeb?.title) {
       mainTextEn = `Recognized as a live web page ("${observedWeb.title}"${observedWeb.venue ? ` · ${observedWeb.venue}` : ''}) rather than a journal article. It does not affect your citation score.${brokenLinkSentenceEn}`;
     } else {
@@ -2303,7 +2599,9 @@ function enrichVerdictItem(
         );
 
   const citedMeta: MetadataFields = {
-    title: matchedRef?.title || parsedFallback.title || verdict.citation_raw,
+    title: dehyphenateDisplayText(
+      matchedRef?.title || parsedFallback.title || verdict.citation_raw,
+    ),
     authors: resolvedCitedAuthors.length > 0 ? resolvedCitedAuthors.join(', ') : '—',
     year:
       (matchedRef?.year ? String(matchedRef.year) : parsedFallback.year) || '—',
@@ -2406,65 +2704,30 @@ function enrichVerdictItem(
 
   let retrievedMeta: MetadataFields | null = null;
   if (hasCanonicalRecord && bestSource) {
-    const isVerifiedLike =
-      verdict.label === 'verified' || (isLegalRule && verdict.label === 'resource');
-    const sourceDisplay = formatEssaySourceDisplay(
-      bestSource.source,
-      lang,
-      verdict,
-      bestSource,
-    );
+    // NEVER echo citedMeta into PUBLISHED RECORD ([REPORT-02]):
+    // If the external source record lacks a field, keep it '—' so the UI displays
+    // "— Not in published record" rather than fabricating agreement.
+    const normalizedBestUrl =
+      toSafeWaybackAwareHref(bestSource.url) ||
+      (bestSource.doi
+        ? bestSource.doi.startsWith('http')
+          ? toSafeWaybackAwareHref(bestSource.doi) || bestSource.doi
+          : `https://doi.org/${bestSource.doi}`
+        : '—');
     retrievedMeta = {
-      title:
-        bestSource.title ||
-        ((matchedFieldsSet.has('title') || isVerifiedLike) &&
-        !mismatchedFieldsSet.has('title')
-          ? citedMeta.title
-          : '—'),
+      title: bestSource.title ? dehyphenateDisplayText(bestSource.title) : '—',
       authors:
         bestSource.authors && bestSource.authors.length > 0
           ? bestSource.authors.map(normalizeAuthorDisplay).join(', ')
-          : matchedFieldsSet.has('authors') && !mismatchedFieldsSet.has('authors')
-            ? citedMeta.authors
-            : mismatchedFieldsSet.has('authors') || mismatchedFieldsSet.has('author')
-              ? lang === 'vi'
-                ? 'Khác danh sách tác giả gốc'
-                : 'Author list discrepancy in source'
-              : citedMeta.authors !== '—' && isVerifiedLike
-                ? citedMeta.authors
-                : '—',
+          : '—',
       year: bestSource.year
         ? String(bestSource.year)
-        : mismatchedFieldsSet.has('year')
-          ? inferredActualYear ||
-            (lang === 'vi' ? 'Lệch năm xuất bản' : 'Year mismatch in source')
-          : matchedFieldsSet.has('year') || isVerifiedLike
-            ? citedMeta.year
-            : '—',
-      venue:
-        bestSource.venue ||
-        ((matchedFieldsSet.has('venue') || isVerifiedLike) &&
-        !mismatchedFieldsSet.has('venue')
-          ? citedMeta.venue !== '—'
-            ? citedMeta.venue
-            : sourceDisplay
-          : bestSource.source
-            ? sourceDisplay
-            : '—'),
-      doi:
-        bestSource.doi ||
-        (Boolean(verdict.features?.doi_exact_match) || matchedFieldsSet.has('doi')
-          ? citedMeta.doi
-          : '—'),
-      url:
-        bestSource.url ||
-        (bestSource.doi
-          ? bestSource.doi.startsWith('http')
-            ? bestSource.doi
-            : `https://doi.org/${bestSource.doi}`
-          : citedMeta.url !== '—' && isVerifiedLike
-            ? citedMeta.url
-            : '—'),
+        : mismatchedFieldsSet.has('year') && inferredActualYear
+          ? inferredActualYear
+          : '—',
+      venue: bestSource.venue && bestSource.venue.trim() ? bestSource.venue.trim() : '—',
+      doi: bestSource.doi && bestSource.doi.trim() ? bestSource.doi.trim() : '—',
+      url: normalizedBestUrl,
     };
   } else if (isLegalRule && verdict.label === 'resource' && mismatchedFieldsSet.size === 0) {
     // Format-verified statutory citation without external matched_sources row
@@ -2480,6 +2743,10 @@ function enrichVerdictItem(
       url: citedMeta.url,
     };
   } else if (useObservedWebMeta && observedWeb) {
+    const safeObservedUrl =
+      toSafeWaybackAwareHref(observedWeb.url) ||
+      (verdict.archive_url ? toSafeWaybackAwareHref(verdict.archive_url) : null) ||
+      '—';
     retrievedMeta = {
       title: observedWeb.title || undeclaredWebText,
       authors:
@@ -2489,7 +2756,7 @@ function enrichVerdictItem(
       year: observedWeb.year ? String(observedWeb.year) : undeclaredWebText,
       venue: observedWeb.venue || undeclaredWebText,
       doi: observedWeb.doi || '—',
-      url: observedWeb.url || (citedMeta.url !== '—' ? citedMeta.url : '—'),
+      url: safeObservedUrl,
     };
   }
 
@@ -2663,31 +2930,54 @@ function enrichVerdictItem(
       return { status: 'missing', label: 'Provided' };
     }
     if (!retrievedMeta) return unmatchedNeutralStatus();
+    if (retrievedMeta.title === '—') {
+      if (mismatchedFieldsSet.has('title')) {
+        return { status: 'mismatch', label: 'Mismatch' };
+      }
+      return { status: 'missing', label: 'Not in record' };
+    }
     if (isLegalRule && verdict.label === 'resource' && !mismatchedFieldsSet.has('title')) {
       return { status: 'match', label: 'Match' };
     }
+    const normCitedTitle = normalizeWebText(citedMeta.title);
+    const normRetTitle = normalizeWebText(retrievedMeta.title);
+    const lexicalTitleSim = computeWebTextSim(citedMeta.title, retrievedMeta.title);
+    if (normCitedTitle && normRetTitle && normCitedTitle === normRetTitle) {
+      return { status: 'match', label: '100% Match' };
+    }
+    // Never mark wildly different titles as Match even if verdict.label === 'verified' ([REPORT-02])
+    const effectiveTitleSim =
+      explicitTitleSim !== null
+        ? Math.max(explicitTitleSim, lexicalTitleSim)
+        : lexicalTitleSim;
     if (mismatchedFieldsSet.has('title')) {
-      if (titleSim >= 0.5) {
-        return { status: 'partial', label: `${Math.round(titleSim * 100)}% Match` };
+      if (effectiveTitleSim >= 0.5) {
+        return { status: 'partial', label: `${Math.round(effectiveTitleSim * 100)}% Match` };
       }
       return { status: 'mismatch', label: 'Mismatch' };
     }
-    if (titleSim >= 0.98) {
+    if (lexicalTitleSim < 0.35 && (explicitTitleSim ?? lexicalTitleSim) < 0.5) {
+      return {
+        status: 'mismatch',
+        label: effectiveTitleSim > 0 ? `${Math.round(effectiveTitleSim * 100)}% Match` : 'Mismatch',
+      };
+    }
+    if (effectiveTitleSim >= 0.98) {
       return { status: 'match', label: '100% Match' };
     }
     if (
-      titleSim >= 0.85 ||
-      (!hasExplicitTitleSim && matchedFieldsSet.has('title')) ||
-      verdict.label === 'verified'
+      effectiveTitleSim >= 0.85 ||
+      (!hasExplicitTitleSim && matchedFieldsSet.has('title') && lexicalTitleSim >= 0.5) ||
+      (verdict.label === 'verified' && effectiveTitleSim >= 0.5)
     ) {
       return { status: 'match', label: 'Match' };
     }
-    if (titleSim >= 0.5) {
-      return { status: 'partial', label: `${Math.round(titleSim * 100)}% Match` };
+    if (effectiveTitleSim >= 0.5) {
+      return { status: 'partial', label: `${Math.round(effectiveTitleSim * 100)}% Match` };
     }
     return {
       status: 'mismatch',
-      label: titleSim > 0 ? `${Math.round(titleSim * 100)}% Match` : 'Mismatch',
+      label: effectiveTitleSim > 0 ? `${Math.round(effectiveTitleSim * 100)}% Match` : 'Mismatch',
     };
   };
 
@@ -2707,6 +2997,12 @@ function enrichVerdictItem(
     }
     if (citedMeta.authors === '—') return { status: 'missing' };
     if (!retrievedMeta) return unmatchedNeutralStatus();
+    if (retrievedMeta.authors === '—') {
+      if (mismatchedFieldsSet.has('authors') || mismatchedFieldsSet.has('author')) {
+        return { status: 'mismatch', label: 'Mismatch' };
+      }
+      return { status: 'missing', label: 'Not in record' };
+    }
     if (
       isLegalRule &&
       verdict.label === 'resource' &&
@@ -2716,27 +3012,39 @@ function enrichVerdictItem(
     ) {
       return { status: 'match', label: 'Match' };
     }
+    // Compare normalized authors directly before trusting low token jaccard
+    // (prevents identical "World Health Organization" from being marked Mismatch, [REPORT-02])
+    const normCitedAuthors = normalizeWebText(citedMeta.authors);
+    const normRetAuthors = normalizeWebText(retrievedMeta.authors);
+    const lexicalAuthorSim = computeWebAuthorSim(citedMeta.authors, retrievedMeta.authors);
+    if (normCitedAuthors && normRetAuthors && normCitedAuthors === normRetAuthors) {
+      return { status: 'match', label: '100% Match' };
+    }
+    const effectiveAuthorSim = Math.max(authorSim, lexicalAuthorSim);
+    if (lexicalAuthorSim >= 0.85 && !isChimericDoi) {
+      return { status: 'match', label: 'Match' };
+    }
     if (mismatchedFieldsSet.has('authors') || mismatchedFieldsSet.has('author')) {
-      return authorSim >= 0.45
-        ? { status: 'partial', label: `${Math.round(authorSim * 100)}% Match` }
+      return effectiveAuthorSim >= 0.45
+        ? { status: 'partial', label: `${Math.round(effectiveAuthorSim * 100)}% Match` }
         : { status: 'mismatch', label: 'Mismatch' };
     }
-    if (authorSim >= 0.98) {
+    if (effectiveAuthorSim >= 0.98) {
       return { status: 'match', label: '100% Match' };
     }
     if (
-      authorSim >= 0.85 ||
-      (!hasExplicitAuthorSim && matchedFieldsSet.has('authors')) ||
-      verdict.label === 'verified'
+      effectiveAuthorSim >= 0.85 ||
+      (!hasExplicitAuthorSim && matchedFieldsSet.has('authors') && lexicalAuthorSim >= 0.45) ||
+      (verdict.label === 'verified' && effectiveAuthorSim >= 0.45)
     ) {
       return { status: 'match', label: 'Match' };
     }
-    if (authorSim >= 0.45) {
-      return { status: 'partial', label: `${Math.round(authorSim * 100)}% Match` };
+    if (effectiveAuthorSim >= 0.45) {
+      return { status: 'partial', label: `${Math.round(effectiveAuthorSim * 100)}% Match` };
     }
     return {
       status: 'mismatch',
-      label: authorSim > 0 ? `${Math.round(authorSim * 100)}% Match` : 'Mismatch',
+      label: effectiveAuthorSim > 0 ? `${Math.round(effectiveAuthorSim * 100)}% Match` : 'Mismatch',
     };
   };
 
@@ -2767,14 +3075,15 @@ function enrichVerdictItem(
     ) {
       return { status: 'mismatch', label: 'Mismatch' };
     }
-    if (retrievedMeta.year !== '—') {
-      const citedYr = parseInt(citedMeta.year, 10);
-      const retYr = parseInt(retrievedMeta.year, 10);
-      if (!Number.isNaN(citedYr) && !Number.isNaN(retYr)) {
-        return citedYr === retYr
-          ? { status: 'match', label: '100% Match' }
-          : { status: 'mismatch', label: 'Mismatch' };
-      }
+    if (retrievedMeta.year === '—') {
+      return { status: 'missing', label: 'Not in record' };
+    }
+    const citedYr = parseInt(citedMeta.year, 10);
+    const retYr = parseInt(retrievedMeta.year, 10);
+    if (!Number.isNaN(citedYr) && !Number.isNaN(retYr)) {
+      return citedYr === retYr
+        ? { status: 'match', label: '100% Match' }
+        : { status: 'mismatch', label: 'Mismatch' };
     }
     if (
       matchedFieldsSet.has('year') ||
@@ -2804,23 +3113,19 @@ function enrichVerdictItem(
     }
     if (!retrievedMeta) return unmatchedNeutralStatus();
     if (mismatchedFieldsSet.has('venue')) return { status: 'mismatch', label: 'Mismatch' };
+    if (retrievedMeta.venue === '—') {
+      return { status: 'missing', label: 'Not in record' };
+    }
     if (isLegalRule && verdict.label === 'resource' && !hasLegalMismatch) {
       return { status: 'match', label: 'Match' };
     }
     if (citedMeta.venue === '—') return { status: 'missing' };
 
-    const hasExplicitBestVenue = Boolean(bestSource?.venue && bestSource.venue.trim());
     const lexicalVenueSim = computeAcademicVenueSim(citedMeta.venue, retrievedMeta.venue);
     const effectiveVenueSim = Math.max(verdict.features?.venue_sim ?? 0, lexicalVenueSim);
 
     if (BOGUS_VENUE_RE.test(citedMeta.venue) && effectiveVenueSim < 0.5) {
       return { status: 'mismatch', label: 'Mismatch' };
-    }
-
-    if (!hasExplicitBestVenue && retrievedMeta.venue !== citedMeta.venue) {
-      return verdict.label === 'verified'
-        ? { status: 'match', label: 'Match' }
-        : { status: 'partial', label: 'Indexed' };
     }
 
     const citedIsPreprint = PREPRINT_VENUE_RE.test(citedMeta.venue);
@@ -2863,19 +3168,18 @@ function enrichVerdictItem(
     if (citedMeta.doi === '—' && (!retrievedMeta || retrievedMeta.doi === '—')) {
       return { status: 'missing' };
     }
+    // Chimeric DOI resolves to a real but completely different paper ([REPORT-02])
+    if (isChimericDoi) {
+      return { status: 'mismatch', label: 'DOI points to different paper' };
+    }
     if (!retrievedMeta) {
       if (mismatchedFieldsSet.has('doi') || hasDoiRuleConflict) {
         return { status: 'mismatch', label: 'Mismatch' };
       }
       return unmatchedNeutralStatus();
     }
-    if (mismatchedFieldsSet.has('doi') || hasDoiRuleConflict) {
-      return { status: 'mismatch', label: 'Mismatch' };
-    }
-    if (citedMeta.doi === '—' && retrievedMeta.doi !== '—') {
-      return { status: 'partial', label: 'Retrieved' };
-    }
 
+    // Normalize both DOIs BEFORE comparing — never mark identical normalized DOIs Mismatch ([REPORT-02])
     const normCitedDoi = normalizeDoiForCompare(citedMeta.doi);
     const normRetrievedDoi = normalizeDoiForCompare(retrievedMeta.doi);
     if (normCitedDoi && normRetrievedDoi) {
@@ -2893,13 +3197,17 @@ function enrichVerdictItem(
       return { status: 'mismatch', label: 'Mismatch' };
     }
 
+    if (mismatchedFieldsSet.has('doi') || hasDoiRuleConflict) {
+      return { status: 'mismatch', label: 'Mismatch' };
+    }
+    if (citedMeta.doi === '—' && retrievedMeta.doi !== '—') {
+      return { status: 'partial', label: 'Retrieved' };
+    }
     if (citedMeta.doi !== '—' && Boolean(verdict.features?.doi_exact_match)) {
       return { status: 'match', label: '100% Match' };
     }
-    if (citedMeta.doi !== '—') {
-      return verdict.label === 'verified'
-        ? { status: 'partial', label: 'Provided' }
-        : { status: 'partial', label: 'Unverified' };
+    if (citedMeta.doi !== '—' && retrievedMeta.doi === '—') {
+      return { status: 'missing', label: 'Not in record' };
     }
     return { status: 'missing' };
   };
@@ -2940,6 +3248,25 @@ function enrichVerdictItem(
         label: 'Invalid Domain',
       };
     }
+    const citedUrlIsDoi = /^https?:\/\/(?:dx\.)?doi\.org\//i.test(citedMeta.url);
+    if (citedUrlIsDoi && isChimericDoi) {
+      return { status: 'mismatch', label: 'DOI points to different paper' };
+    }
+    if (citedUrlIsDoi) {
+      const doiEval = computeDoiStatus();
+      if (doiEval.status === 'match') {
+        return { status: 'match', label: 'Verified Link' };
+      }
+      if (doiEval.status === 'mismatch') {
+        return {
+          status: 'mismatch',
+          label:
+            doiEval.label === 'DOI points to different paper'
+              ? 'DOI points to different paper'
+              : 'Broken Link',
+        };
+      }
+    }
     if (mismatchedFieldsSet.has('url')) {
       return { status: 'mismatch', label: 'Broken Link' };
     }
@@ -2952,21 +3279,11 @@ function enrichVerdictItem(
     if (!retrievedMeta && isIncompleteMeta && citedMeta.url !== '—') {
       return { status: 'missing', label: 'Provided' };
     }
-    const citedUrlIsDoi = /^https?:\/\/(?:dx\.)?doi\.org\//i.test(citedMeta.url);
     if (!retrievedMeta && !isWebResourceMode) {
       if (citedUrlIsDoi && (hasDoiRuleConflict || mismatchedFieldsSet.has('doi'))) {
         return { status: 'mismatch', label: 'Broken Link' };
       }
       return unmatchedNeutralStatus();
-    }
-    if (citedUrlIsDoi) {
-      const doiEval = computeDoiStatus();
-      if (doiEval.status === 'mismatch') {
-        return { status: 'mismatch', label: 'Broken Link' };
-      }
-      if (doiEval.status === 'match') {
-        return { status: 'match', label: 'Verified Link' };
-      }
     }
     const isStrongPaperMatch =
       verdict.label === 'verified' ||
@@ -2990,34 +3307,59 @@ function enrichVerdictItem(
     return { status: 'partial', label: 'Unverified' };
   };
 
-  // Build Manuscript Context with highlighted citation
-  const rawContext =
+  // Build Manuscript Context with highlighted citation (de-hyphenated, NEVER inject synthetic [N], [REPORT-12])
+  const rawContext = dehyphenateDisplayText(
     matchedInText?.context ||
-    verdict.context ||
-    matchedRef?.context ||
-    verdict.citation_raw;
-  const highlightTarget = matchedInText?.raw_text || inTextDisplay;
-  let contextBefore = '“... ';
-  let contextHighlight = highlightTarget;
-  let contextAfter = ' ...”';
+      verdict.context ||
+      matchedRef?.context ||
+      verdict.citation_raw,
+  );
+  const highlightTarget = dehyphenateDisplayText(matchedInText?.raw_text || inTextDisplay);
+  let contextBefore = `“${rawContext}”`;
+  let contextHighlight = '';
+  let contextAfter = '';
 
-  const pos = rawContext.indexOf(highlightTarget);
+  const pos = highlightTarget ? rawContext.indexOf(highlightTarget) : -1;
+  const ciPos =
+    pos === -1 && highlightTarget
+      ? rawContext.toLowerCase().indexOf(highlightTarget.toLowerCase())
+      : pos;
   const markerPos =
-    pos === -1 && marker && marker !== '[?]'
+    ciPos === -1 && marker && marker !== '[?]'
       ? rawContext.indexOf(marker)
       : -1;
-  if (pos !== -1) {
-    contextBefore = '“' + rawContext.slice(0, pos);
-    contextHighlight = highlightTarget;
-    contextAfter = rawContext.slice(pos + highlightTarget.length) + '”';
+  if (ciPos !== -1 && highlightTarget) {
+    contextBefore = '“' + rawContext.slice(0, ciPos);
+    contextHighlight = rawContext.slice(ciPos, ciPos + highlightTarget.length);
+    contextAfter = rawContext.slice(ciPos + highlightTarget.length) + '”';
   } else if (markerPos !== -1) {
     contextBefore = '“' + rawContext.slice(0, markerPos);
     contextHighlight = marker;
     contextAfter = rawContext.slice(markerPos + marker.length) + '”';
-  } else {
-    contextBefore = `“${rawContext} `;
-    contextHighlight = marker;
-    contextAfter = '”';
+  } else if (citedMeta.year && citedMeta.year !== '—') {
+    // Try matching author-year in-text mention like "(Parikh et al., 2016)" or "Parikh (2016)"
+    const firstAuthorToken = inTextDisplay
+      .replace(/\s*\(\d{4}[a-z]?\)\s*$/, '')
+      .replace(/\s+et\s+al\.?$/i, '')
+      .trim()
+      .split(/\s+/)
+      .pop();
+    if (firstAuthorToken && firstAuthorToken.length >= 2) {
+      const escapedAuthor = firstAuthorToken.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const escapedYear = citedMeta.year.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const authorYearRe = new RegExp(
+        `\\(?${escapedAuthor}[^()]{0,36}${escapedYear}[a-z]?\\)?`,
+        'i',
+      );
+      const authorYearMatch = rawContext.match(authorYearRe);
+      if (authorYearMatch && authorYearMatch.index !== undefined) {
+        const mStart = authorYearMatch.index;
+        const mLen = authorYearMatch[0].length;
+        contextBefore = '“' + rawContext.slice(0, mStart);
+        contextHighlight = authorYearMatch[0];
+        contextAfter = rawContext.slice(mStart + mLen) + '”';
+      }
+    }
   }
 
   // Build localized explanation text (pure VI when lang==='vi', pure EN when lang==='en')
@@ -3388,14 +3730,14 @@ export function EssayPage() {
       ? numericId
       : null;
 
-  const { data: report, isLoading, error } = useEssayReport(essayId);
+  const { data: report, isLoading, isFetching, error, refetch } = useEssayReport(essayId);
   const overrideMutation = useOverrideVerdict();
   const toast = useToast();
 
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const resolveInitialMode = (): ReportWorkspaceMode => {
+  const resolveModeFromUrl = useCallback((): ReportWorkspaceMode => {
     if (location.pathname.endsWith('/document') && has('view_document_inspector')) {
       return 'document';
     }
@@ -3407,7 +3749,7 @@ export function EssayPage() {
     if (viewParam === 'consistency' && has('view_orphan_detection')) return 'consistency';
     if (viewParam === 'graph' && canViewDeepTrace) return 'graph';
     return 'debugger';
-  };
+  }, [location.pathname, searchParams, has, canViewDeepTrace]);
 
   const resolveInitialFilter = (): string =>
     location.pathname.endsWith('/issues') || searchParams.get('filter') === 'issues'
@@ -3424,21 +3766,28 @@ export function EssayPage() {
   const [filterLabel, setFilterLabel] = useState<string>(resolveInitialFilter);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [sortBy, setSortBy] = useState<'priority' | 'index_asc' | 'index_desc' | 'author_asc'>('priority');
-  const [workspaceMode, setWorkspaceMode] = useState<ReportWorkspaceMode>(resolveInitialMode);
+  const [workspaceMode, setWorkspaceMode] = useState<ReportWorkspaceMode>(resolveModeFromUrl);
+  const [showRuleIds, setShowRuleIds] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const listboxRef = useRef<HTMLDivElement | null>(null);
+
+  // Keep workspaceMode in sync with browser Back/Forward history navigation ([EDGE-07])
+  useEffect(() => {
+    setWorkspaceMode(resolveModeFromUrl());
+  }, [resolveModeFromUrl]);
+
+  // Push history entry on intentional tab switches so Back/Forward steps between tabs ([EDGE-07])
   const handleChangeWorkspaceMode = (nextMode: ReportWorkspaceMode) => {
     setWorkspaceMode(nextMode);
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        if (nextMode === 'debugger') {
-          next.delete('view');
-        } else {
-          next.set('view', nextMode);
-        }
-        return next;
-      },
-      { replace: true },
-    );
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (nextMode === 'debugger') {
+        next.delete('view');
+      } else {
+        next.set('view', nextMode);
+      }
+      return next;
+    });
   };
   const handleChangeFilterLabel = (nextFilter: string) => {
     setFilterLabel(nextFilter);
@@ -3476,10 +3825,11 @@ export function EssayPage() {
     if (prevEssayIdRef.current === essayId) return;
     prevEssayIdRef.current = essayId;
     const nextTraceFocus = resolveInitialTraceFocus();
-    setWorkspaceMode(resolveInitialMode());
+    setWorkspaceMode(resolveModeFromUrl());
     setFilterLabel(resolveInitialFilter());
     setSelectedCitationId(null);
     setSearchQuery('');
+    setShowRuleIds(false);
     setCustomRevisionDiff(null);
     setRevisionExpanded(false);
     setMobileRevisionOpen(false);
@@ -3609,13 +3959,12 @@ export function EssayPage() {
           }
         }
         if (searchQuery.trim()) {
-          const q = searchQuery.toLowerCase();
           return (
-            item.citedMeta.title.toLowerCase().includes(q) ||
-            item.citedMeta.authors.toLowerCase().includes(q) ||
-            item.inText.toLowerCase().includes(q) ||
-            item.verdict.citation_raw.toLowerCase().includes(q) ||
-            item.marker.toLowerCase().includes(q)
+            matchesVietnameseSearch(item.citedMeta.title, searchQuery) ||
+            matchesVietnameseSearch(item.citedMeta.authors, searchQuery) ||
+            matchesVietnameseSearch(item.inText, searchQuery) ||
+            matchesVietnameseSearch(item.verdict.citation_raw, searchQuery) ||
+            matchesVietnameseSearch(item.marker, searchQuery)
           );
         }
         return true;
@@ -3632,6 +3981,105 @@ export function EssayPage() {
         );
       });
   }, [enrichedItems, filterLabel, searchQuery, sortBy]);
+
+  // Fast keyboard triage: j / k / ArrowDown / ArrowUp / Home / End + `/` focuses search ([W2.1], [A11Y-06])
+  const selectFilteredByIndex = useCallback(
+    (nextIndex: number, focusOption = false) => {
+      if (filteredItems.length === 0) return;
+      const clamped = Math.max(0, Math.min(filteredItems.length - 1, nextIndex));
+      const target = filteredItems[clamped];
+      if (!target) return;
+      setSelectedCitationId(target.verdict.citation_id);
+      requestAnimationFrame(() => {
+        const optionEl = Array.from(
+          listboxRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? [],
+        ).find((el) => el.getAttribute('data-citation-id') === target.verdict.citation_id);
+        if (optionEl) {
+          if (typeof optionEl.scrollIntoView === 'function') {
+            optionEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          }
+          if (focusOption) {
+            optionEl.focus({ preventScroll: true });
+          }
+        }
+      });
+    },
+    [filteredItems],
+  );
+
+  useEffect(() => {
+    const handleTriageShortcut = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (workspaceMode !== 'debugger') return;
+      if (
+        upgradeOpen ||
+        remediationOpen ||
+        Boolean(
+          document.querySelector(
+            '[role="dialog"]:not([aria-hidden="true"]), [data-testid="bibliography-remediation-modal"], [data-testid="upgrade-modal"]',
+          ),
+        )
+      ) {
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase() ?? '';
+      const isEditable =
+        tag === 'input' ||
+        tag === 'textarea' ||
+        tag === 'select' ||
+        Boolean(target?.isContentEditable);
+      if (isEditable) return;
+
+      if (e.key === '/') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select?.();
+        return;
+      }
+
+      if (e.key === 'j' || e.key === 'k') {
+        if (filteredItems.length === 0) return;
+        e.preventDefault();
+        const currentIdx = filteredItems.findIndex(
+          (it) => it.verdict.citation_id === selectedCitationId,
+        );
+        const baseIdx = currentIdx >= 0 ? currentIdx : 0;
+        const delta = e.key === 'j' ? 1 : -1;
+        selectFilteredByIndex(baseIdx + delta, false);
+      }
+    };
+    window.addEventListener('keydown', handleTriageShortcut);
+    return () => window.removeEventListener('keydown', handleTriageShortcut);
+  }, [
+    workspaceMode,
+    upgradeOpen,
+    remediationOpen,
+    filteredItems,
+    selectedCitationId,
+    selectFilteredByIndex,
+  ]);
+
+  const handleListboxKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (filteredItems.length === 0) return;
+    const currentIdx = filteredItems.findIndex(
+      (it) => it.verdict.citation_id === selectedCitationId,
+    );
+    const baseIdx = currentIdx >= 0 ? currentIdx : 0;
+    if (e.key === 'ArrowDown' || e.key === 'j') {
+      e.preventDefault();
+      selectFilteredByIndex(baseIdx + 1, true);
+    } else if (e.key === 'ArrowUp' || e.key === 'k') {
+      e.preventDefault();
+      selectFilteredByIndex(baseIdx - 1, true);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      selectFilteredByIndex(0, true);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      selectFilteredByIndex(filteredItems.length - 1, true);
+    }
+  };
 
   async function handleOverride(
     verdict: Verdict,
@@ -3678,6 +4126,8 @@ export function EssayPage() {
         Preprint: 'Preprint',
         'Preprint DOI': 'Preprint',
         Unverified: 'Unverified',
+        'Not in record': 'Not in record',
+        'DOI points to different paper': 'DOI points to different paper',
       };
       return mapEn[label] ?? label;
     }
@@ -3708,6 +4158,8 @@ export function EssayPage() {
       Preprint: 'Bản thảo chưa xuất bản',
       'Preprint DOI': 'Bản thảo chưa xuất bản',
       Unverified: 'Chưa xác minh',
+      'Not in record': 'Không có ở bản gốc',
+      'DOI points to different paper': 'DOI trỏ sang bài khác',
     };
     return mapVi[label] ?? label;
   };
@@ -3755,10 +4207,23 @@ export function EssayPage() {
 
   if (rawErrorMessage) {
     const statusCode = (error as { status?: number } | null)?.status;
+    const errorCode =
+      (error as { errorCode?: string; code?: string } | null)?.errorCode ?? '';
+    const isNetworkFetchError =
+      error instanceof TypeError ||
+      /\bfailed to fetch\b|\bnetworkerror\b|\bload failed\b|\bnetwork request failed\b|\berr_network\b/i.test(
+        rawErrorMessage,
+      );
+    const isServer5xx = typeof statusCode === 'number' && statusCode >= 500;
     const isPipelineJobFailed =
       essayId !== null &&
+      !isNetworkFetchError &&
+      !isServer5xx &&
       (statusCode === 409 ||
-        /409|failed|thất bại|analysis failed|pipeline/i.test(rawErrorMessage));
+        errorCode === 'ESSAY_ANALYSIS_FAILED' ||
+        /\b409\b|analysis (?:job )?failed|essay processing failed|pipeline failed|phân tích.*thất bại/i.test(
+          rawErrorMessage,
+        ));
 
     if (isPipelineJobFailed) {
       return (
@@ -3782,7 +4247,7 @@ export function EssayPage() {
               <div className="flex flex-wrap items-center gap-3 pt-2">
                 <Link
                   to="/upload"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-sans font-semibold bg-indigo-600 hover:bg-indigo-700 text-white transition-colors"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-sans font-semibold bg-primary hover:bg-primary/90 text-primary-foreground transition-colors"
                 >
                   <ArrowUpRight className="h-4 w-4" />
                   {lang === 'vi' ? 'Tải lên lại' : 'Upload Again'}
@@ -3800,6 +4265,8 @@ export function EssayPage() {
       );
     }
 
+    const isRetryableLoadError = essayId !== null && (isNetworkFetchError || isServer5xx || statusCode !== 404);
+
     return (
       <div
         data-testid="essay-error-card"
@@ -3811,25 +4278,49 @@ export function EssayPage() {
           </div>
           <div className="space-y-3 flex-1 min-w-0">
             <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100">
-              {lang === 'vi' ? 'Không thể mở báo cáo' : 'Unable to Open Report'}
+              {isNetworkFetchError
+                ? lang === 'vi'
+                  ? 'Mất kết nối khi tải báo cáo'
+                  : 'Connection Interrupted'
+                : lang === 'vi'
+                  ? 'Không thể mở báo cáo'
+                  : 'Unable to Open Report'}
             </h2>
             <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed break-words">
-              {friendlyErrorMessage}
+              {isNetworkFetchError
+                ? lang === 'vi'
+                  ? 'Báo cáo của bạn đã được lưu an toàn — kết nối mạng tạm thời bị gián đoạn. Bấm Thử lại để tải lại mà không cần nộp lại bài.'
+                  : 'Your report is saved safely — a temporary network error interrupted loading. Click Retry to reload without re-uploading.'
+                : friendlyErrorMessage}
             </p>
             <div className="flex flex-wrap items-center gap-3 pt-2">
+              {isRetryableLoadError && (
+                <button
+                  type="button"
+                  data-testid="essay-error-retry-btn"
+                  disabled={isFetching}
+                  onClick={() => void refetch()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-primary hover:bg-primary/90 text-primary-foreground transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${isFetching ? 'animate-spin' : ''}`} />
+                  {lang === 'vi' ? 'Thử lại' : 'Retry'}
+                </button>
+              )}
               <Link
                 to="/history"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white transition-colors"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-colors"
               >
                 <ArrowLeft className="h-4 w-4" />
                 {lang === 'vi' ? 'Về lịch sử báo cáo' : 'Back to History'}
               </Link>
-              <Link
-                to="/upload"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-colors"
-              >
-                {lang === 'vi' ? 'Tải lên tài liệu mới' : 'Upload New Document'}
-              </Link>
+              {!isNetworkFetchError && !isServer5xx && (
+                <Link
+                  to="/upload"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-colors"
+                >
+                  {lang === 'vi' ? 'Tải lên tài liệu mới' : 'Upload New Document'}
+                </Link>
+              )}
             </div>
           </div>
         </div>
@@ -3848,22 +4339,34 @@ export function EssayPage() {
     );
   }
 
-  // Pick active citation item (defaulting to first academic issue or [1])
+  // Pick active citation item — return null when filter/search yields 0 hits so the right pane
+  // displays an explicit empty-selection state instead of stale citation [1] ([REPORT-04])
   const defaultItem =
     filteredItems.find(
       (i) =>
         i.verdict.label === 'metadata_error' ||
-        i.verdict.label === 'suspected_hallucination'
+        i.verdict.label === 'suspected_hallucination',
     ) ||
     filteredItems[0] ||
-    enrichedItems[0];
+    null;
 
   const activeItem =
-    filteredItems.find((i) => i.verdict.citation_id === selectedCitationId) ||
-    enrichedItems.find((i) => i.verdict.citation_id === selectedCitationId) ||
-    defaultItem;
+    filteredItems.length === 0
+      ? null
+      : filteredItems.find((i) => i.verdict.citation_id === selectedCitationId) ||
+        defaultItem;
 
-  const counts = computeReportBucketCounts(report.verdicts ?? []);
+  const issueSummary = selectReportIssueSummary(report);
+  const counts = {
+    all: issueSummary.totalVerdicts,
+    verified: issueSummary.verifiedCount,
+    metadata_error: issueSummary.metadataErrorCount,
+    suspected_hallucination: issueSummary.suspectedHallucinationCount,
+    unresolved: issueSummary.unresolvedSourceCount,
+    resource: issueSummary.resourceCount,
+    attentionCount: issueSummary.sourceIssuesCount,
+    actionableIssues: issueSummary.actionableVerdictCount,
+  };
 
   const activeRevisionDiff = customRevisionDiff ?? report.revision_diff ?? null;
   const isSandboxManuscript = Boolean(
@@ -3937,9 +4440,10 @@ export function EssayPage() {
       return safeDoi;
     }
     return (
-      toSafeExternalHref(item.retrievedMeta?.url) ??
-      toSafeExternalHref(item.verdict.matched_sources?.[0]?.url) ??
-      toSafeExternalHref(item.citedMeta.url)
+      toSafeWaybackAwareHref(item.verdict.archive_url ?? item.verdict.features?.archive_url) ??
+      toSafeWaybackAwareHref(item.retrievedMeta?.url) ??
+      toSafeWaybackAwareHref(item.verdict.matched_sources?.[0]?.url) ??
+      toSafeWaybackAwareHref(item.citedMeta.url)
     );
   };
 
@@ -3993,7 +4497,7 @@ export function EssayPage() {
         scannedPdfNoticeObj.description;
 
   return (
-    <div className="space-y-3.5 pb-10">
+    <div className="space-y-2.5 pb-10">
       {/* Zone 1: Compact Document Topbar */}
       <EssayHeader
         essayId={report.essay_id}
@@ -4002,6 +4506,7 @@ export function EssayPage() {
         numCitations={report.num_citations}
         numReferences={report.verdicts.length}
         styleName={formatCitationStyleLabel(report.style_profile?.style, lang)}
+        disableRemediation={issueSummary.isUnscannable || issueSummary.totalVerdicts === 0}
         onOpenRemediation={() => setRemediationOpen(true)}
       />
 
@@ -4091,12 +4596,12 @@ export function EssayPage() {
         </div>
       )}
 
-      {/* Slim Revision Progress Banner (Collapsed to 1-line pill by default on Mobile < md) */}
+      {/* Slim Revision Progress Banner (Compact editorial progress chip when cis_delta > 0, [W3.5], [REPORT-08]) */}
       {shouldShowRevisionDiff && activeRevisionDiff && !isZeroChangeRevision && (
         <div
           data-testid="revision-diff-banner"
           data-quiet-unchanged="false"
-          className="rounded-2xl border border-indigo-200/90 dark:border-indigo-800/80 bg-gradient-to-r from-emerald-50/80 via-white to-indigo-50/70 dark:from-emerald-950/30 dark:via-slate-900 dark:to-indigo-950/40 px-4 py-2.5 md:py-3 shadow-sm overflow-hidden"
+          className="rounded-2xl border border-[#E7E3D9] dark:border-[#332F26] bg-[#FBFAF6] dark:bg-[#191713] px-3.5 py-2 md:py-2.5 shadow-sm overflow-hidden"
         >
           {/* Compact 1-Line Mobile Summary Pill (< md) */}
           <button
@@ -4104,14 +4609,27 @@ export function EssayPage() {
             data-testid="mobile-revision-diff-toggle"
             aria-expanded={mobileRevisionOpen}
             onClick={() => setMobileRevisionOpen((v) => !v)}
-            className="md:hidden w-full flex items-center justify-between gap-2 text-left text-xs cursor-pointer"
+            className="md:hidden w-full flex items-center justify-between gap-2 text-left text-xs cursor-pointer min-w-0"
           >
-            <span className="inline-flex items-center gap-2 min-w-0">
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-600 text-white shrink-0">
-                <GitBranch className="h-3 w-3" />
-                {lang === 'vi' ? 'Bản trước → Bản này' : 'Previous draft → Current draft'}
-              </span>
-              <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+            <span className="inline-flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+              <span
+                data-testid={(activeRevisionDiff.cis_delta ?? 0) > 0 ? 'revision-progress-chip' : undefined}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                  (activeRevisionDiff.cis_delta ?? 0) > 0
+                    ? 'bg-emerald-700 text-white dark:bg-emerald-500/20 dark:text-emerald-300 border border-emerald-700/20 dark:border-emerald-700'
+                    : 'bg-primary text-primary-foreground'
+                }`}
+              >
+                <GitBranch className="h-3 w-3 shrink-0" />
+                {(activeRevisionDiff.cis_delta ?? 0) > 0 && (activeRevisionDiff.resolved_issues_count ?? 0) > 0
+                  ? lang === 'vi'
+                    ? `Đã khắc phục ${activeRevisionDiff.resolved_issues_count} lỗi`
+                    : `Fixed ${activeRevisionDiff.resolved_issues_count}`
+                  : lang === 'vi'
+                    ? 'So với bản trước'
+                    : 'vs. Previous'}
+              </span>{' '}
+              <span className="font-semibold text-slate-800 dark:text-slate-200 truncate min-w-0">
                 {formatCisScore(activeRevisionDiff.cis_before ?? 0)} →{' '}
                 {formatCisScore(activeRevisionDiff.cis_after ?? report.cis.score)} (
                 {(activeRevisionDiff.cis_delta ?? 0) >= 0
@@ -4120,7 +4638,7 @@ export function EssayPage() {
                 )
               </span>
             </span>
-            <span className="inline-flex items-center gap-1 text-indigo-600 dark:text-indigo-400 font-semibold shrink-0">
+            <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-300 font-semibold shrink-0">
               <span>{mobileRevisionOpen ? (lang === 'vi' ? 'Ẩn' : 'Hide') : (lang === 'vi' ? 'Xem' : 'View')}</span>
               <SymmetricChevron open={mobileRevisionOpen} size={13} />
             </span>
@@ -4128,17 +4646,38 @@ export function EssayPage() {
 
           <div
             className={`${
-              mobileRevisionOpen ? 'flex mt-2.5 pt-2.5 border-t border-indigo-200/60 dark:border-indigo-800/60' : 'hidden'
-            } md:flex flex-col lg:flex-row lg:items-center justify-between gap-3 min-w-0`}
+              mobileRevisionOpen ? 'flex mt-2.5 pt-2.5 border-t border-slate-200/70 dark:border-slate-800' : 'hidden'
+            } md:flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 min-w-0`}
           >
-            <div className="flex flex-wrap items-center gap-2.5 min-w-0 text-xs sm:text-[13px]">
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-600 text-white">
-                <GitBranch className="h-3 w-3 shrink-0" />
-                {lang === 'vi' ? 'Bản trước → Bản này' : 'Previous draft → Current draft'}
-              </span>
-              <span className="text-slate-700 dark:text-slate-300">
-                {lang === 'vi' ? 'So sánh với bản trước:' : 'Compared with previous draft:'}{' '}
-                <strong className="text-slate-900 dark:text-white">
+            <div className="flex flex-wrap items-center gap-2 min-w-0 text-xs sm:text-[13px]">
+              {(activeRevisionDiff.cis_delta ?? 0) > 0 ? (
+                <span
+                  data-testid="revision-progress-chip-desktop"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 max-w-full"
+                >
+                  <Check className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                  <span className="truncate">
+                    {(activeRevisionDiff.resolved_issues_count ?? 0) > 0
+                      ? lang === 'vi'
+                        ? `Đã khắc phục ${activeRevisionDiff.resolved_issues_count} lỗi trích dẫn · ${formatCisScore(activeRevisionDiff.cis_before ?? 0)} → ${formatCisScore(activeRevisionDiff.cis_after ?? report.cis.score)} (+${(activeRevisionDiff.cis_delta ?? 0).toFixed(1)})`
+                        : `Fixed ${activeRevisionDiff.resolved_issues_count} citation ${activeRevisionDiff.resolved_issues_count === 1 ? 'issue' : 'issues'} · ${formatCisScore(activeRevisionDiff.cis_before ?? 0)} → ${formatCisScore(activeRevisionDiff.cis_after ?? report.cis.score)} (+${(activeRevisionDiff.cis_delta ?? 0).toFixed(1)})`
+                      : lang === 'vi'
+                        ? `Tiến bộ so với bản trước · ${formatCisScore(activeRevisionDiff.cis_before ?? 0)} → ${formatCisScore(activeRevisionDiff.cis_after ?? report.cis.score)} (+${(activeRevisionDiff.cis_delta ?? 0).toFixed(1)})`
+                        : `Improved over previous draft · ${formatCisScore(activeRevisionDiff.cis_before ?? 0)} → ${formatCisScore(activeRevisionDiff.cis_after ?? report.cis.score)} (+${(activeRevisionDiff.cis_delta ?? 0).toFixed(1)})`}
+                  </span>
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-primary text-primary-foreground">
+                  <GitBranch className="h-3 w-3 shrink-0" />
+                  {lang === 'vi' ? 'Bản trước → Bản này' : 'Previous draft → Current draft'}
+                </span>
+              )}
+              <span className="text-slate-700 dark:text-slate-300 min-w-0 max-w-full inline-flex items-center gap-1 flex-wrap">
+                <span>{lang === 'vi' ? 'So sánh với bản trước:' : 'Compared with previous draft:'}</span>{' '}
+                <strong
+                  title={activeRevisionDiff.previous_filename}
+                  className="text-slate-900 dark:text-white truncate max-w-[180px] sm:max-w-[260px] inline-block align-bottom"
+                >
                   {activeRevisionDiff.previous_filename}
                 </strong>
               </span>
@@ -4468,9 +5007,9 @@ export function EssayPage() {
             <div
               data-testid="revision-diff-banner"
               data-quiet-unchanged="true"
-              className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 sm:pl-3 sm:border-l border-slate-200 dark:border-slate-800"
+              className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 sm:pl-3 sm:border-l border-slate-200 dark:border-slate-800 min-w-0 max-w-full"
             >
-              <span>
+              <span className="truncate max-w-[240px] sm:max-w-[340px]" title={activeRevisionDiff.previous_filename}>
                 {lang === 'vi'
                   ? `Không phát sinh lỗi mới so với bản trước (${activeRevisionDiff.previous_filename})`
                   : `No new issues compared to the previous draft (${activeRevisionDiff.previous_filename})`}
@@ -4531,26 +5070,30 @@ export function EssayPage() {
           data-testid="report-view-stage"
         >
           {workspaceMode === 'document' && has('view_document_inspector') ? (
-            <DocumentInspectorWorkspace
-              essayId={id ?? String(report.essay_id)}
-              report={report}
-              embedded={true}
-              onSelectVerdictInCitations={(cid) => {
-                setSelectedCitationId(cid);
-                handleChangeWorkspaceMode('debugger');
-              }}
-            />
+            <Suspense fallback={<WorkspaceTabFallback lang={lang} />}>
+              <DocumentInspectorWorkspace
+                essayId={id ?? String(report.essay_id)}
+                report={report}
+                embedded={true}
+                onSelectVerdictInCitations={(cid) => {
+                  setSelectedCitationId(cid);
+                  handleChangeWorkspaceMode('debugger');
+                }}
+              />
+            </Suspense>
           ) : workspaceMode === 'consistency' && has('view_orphan_detection') ? (
-            <OrphanConsistencyWorkspace
-              report={report}
-              embedded={true}
-              onSelectVerdictInCitations={(cid) => {
-                setSelectedCitationId(cid);
-                handleChangeWorkspaceMode('debugger');
-              }}
-            />
+            <Suspense fallback={<WorkspaceTabFallback lang={lang} />}>
+              <OrphanConsistencyWorkspace
+                report={report}
+                embedded={true}
+                onSelectVerdictInCitations={(cid) => {
+                  setSelectedCitationId(cid);
+                  handleChangeWorkspaceMode('debugger');
+                }}
+              />
+            </Suspense>
           ) : (
-            <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-950 shadow-sm overflow-hidden">
+            <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-950 shadow-sm overflow-x-clip">
               {enrichedItems.length === 0 ? (
                 <div className="p-12 text-center bg-white dark:bg-slate-950">
                   <p className="text-sm font-medium text-slate-600 dark:text-slate-400">
@@ -4560,40 +5103,53 @@ export function EssayPage() {
                   </p>
                 </div>
               ) : workspaceMode === 'graph' && canViewDeepTrace ? (
-                <CitationGraphView
-                  verdicts={report.verdicts}
-                  references={report.references}
-                  linkingSummary={report.linking_summary}
-                  selectedCitationId={selectedCitationId}
-                  onSelect={(v) => {
-                    setSelectedCitationId(v.citation_id);
-                  }}
-                  onInspectDetails={(v) => {
-                    setSelectedCitationId(v.citation_id);
-                    handleChangeWorkspaceMode('debugger');
-                  }}
-                  onOverride={canOverride ? handleOverride : undefined}
-                />
+                <Suspense fallback={<WorkspaceTabFallback lang={lang} />}>
+                  <CitationGraphView
+                    verdicts={report.verdicts}
+                    references={report.references}
+                    linkingSummary={report.linking_summary}
+                    selectedCitationId={selectedCitationId}
+                    onSelect={(v) => {
+                      setSelectedCitationId(v.citation_id);
+                    }}
+                    onInspectDetails={(v) => {
+                      setSelectedCitationId(v.citation_id);
+                      handleChangeWorkspaceMode('debugger');
+                    }}
+                    onOverride={canOverride ? handleOverride : undefined}
+                  />
+                </Suspense>
               ) : (
-                <div className="grid lg:grid-cols-12">
-                  {/* Left Pane: Exception-First Citation Queue (5 cols) */}
-                  <div className="citra-cq-citations-left lg:col-span-5 min-w-0 lg:relative lg:min-h-[680px] border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40">
-                    <div className="lg:absolute lg:inset-0 flex flex-col min-w-0">
+                <div className="grid lg:grid-cols-12 items-start">
+                  {/* Left Pane: Sticky Exception-First Citation Queue (5 cols, [REPORT-14]) */}
+                  <div
+                    data-testid="citation-queue-pane"
+                    className="citra-cq-citations-left lg:col-span-5 min-w-0 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-5rem)] flex flex-col border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40"
+                  >
+                    <div className="flex flex-col min-w-0 min-h-0 flex-1">
                       {/* Sticky Search, Sort & Filter Header */}
-                      <div className="p-3.5 sm:px-4 sm:py-3.5 border-b border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2.5 shrink-0">
+                      <div className="p-3 sm:px-4 sm:py-3 border-b border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2 shrink-0">
                         <div className="flex items-center gap-2">
-                          <div className="relative flex-1">
-                            <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                          <div className="relative flex-1 min-w-0">
+                            <Search
+                              className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                              aria-hidden="true"
+                            />
                             <input
+                              ref={searchInputRef}
                               type="text"
+                              data-testid="citation-queue-search-input"
+                              aria-label={
+                                lang === 'vi' ? 'Tìm kiếm trích dẫn' : 'Search citations'
+                              }
                               value={searchQuery}
                               onChange={(e) => setSearchQuery(e.target.value)}
                               placeholder={
                                 lang === 'vi'
-                                  ? 'Tìm tên bài, tác giả, số [7]...'
-                                  : 'Search by title, author, [#]...'
+                                  ? 'Tìm tên bài, tác giả, số [7]... (phím /)'
+                                  : 'Search title, author, [#]... (press /)'
                               }
-                              className="w-full pl-8 pr-3 py-1.5 text-xs sm:text-[13px] rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                              className="w-full pl-8 pr-3 py-1.5 text-xs sm:text-[13px] rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring,#1C1A15)]/40"
                             />
                           </div>
                           {enrichedItems.length > 20 && (
@@ -4734,8 +5290,10 @@ export function EssayPage() {
                         </div>
                       </div>
 
-                  {/* Full-Height Citation Queue List */}
+                  {/* Full-Height Citation Queue List with Roving Tabindex & Arrow/j/k Triage ([A11Y-06], [W2.1]) */}
                   <div
+                    ref={listboxRef}
+                    onKeyDown={handleListboxKeyDown}
                     className="flex-1 p-3 sm:p-3.5 space-y-2 min-h-0 max-h-[520px] lg:max-h-none overflow-y-auto"
                     role="listbox"
                     aria-label={lang === 'vi' ? 'Danh sách trích dẫn' : 'Citation list'}
@@ -4764,6 +5322,9 @@ export function EssayPage() {
                       const renderQueueCard = (cit: EnrichedCitationItem) => {
                         const isSelected =
                           activeItem?.verdict.citation_id === cit.verdict.citation_id;
+                        const isFirstFallback =
+                          !activeItem &&
+                          filteredItems[0]?.verdict.citation_id === cit.verdict.citation_id;
                         const isHallucination =
                           cit.verdict.label === 'suspected_hallucination';
                         const isMetadataError = cit.verdict.label === 'metadata_error';
@@ -4774,6 +5335,7 @@ export function EssayPage() {
                             type="button"
                             role="option"
                             aria-selected={isSelected}
+                            tabIndex={isSelected || isFirstFallback ? 0 : -1}
                             data-verdict-label={cit.verdict.label}
                             data-citation-id={cit.verdict.citation_id}
                             onClick={() => {
@@ -4883,7 +5445,7 @@ export function EssayPage() {
                                 handleChangeFilterLabel('all');
                                 setSearchQuery('');
                               }}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white transition-colors cursor-pointer"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary hover:bg-primary/90 text-primary-foreground transition-colors cursor-pointer"
                             >
                               {lang === 'vi'
                                 ? 'Xem tất cả trích dẫn'
@@ -4944,6 +5506,40 @@ export function EssayPage() {
               </div>
 
               {/* Right Pane (Desktop >= lg) OR Responsive Mobile Detail Sheet (< lg) */}
+              {!activeItem && !isBelowLg && (
+                <div
+                  data-testid="citation-detail-empty-state"
+                  className="citra-cq-citations-right lg:col-span-7 min-w-0 bg-white dark:bg-slate-950 p-8 sm:p-12 flex flex-col items-center justify-center text-center gap-3 min-h-[360px]"
+                >
+                  <div className="h-11 w-11 rounded-2xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-center text-slate-500 dark:text-slate-400">
+                    <Search className="h-5 w-5" />
+                  </div>
+                  <div className="space-y-1 max-w-sm">
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      {lang === 'vi'
+                        ? 'Không có trích dẫn nào khớp bộ lọc hiện tại'
+                        : 'No citation selected for this filter'}
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      {lang === 'vi'
+                        ? 'Xóa từ khóa tìm kiếm hoặc chọn "Tất cả" để xem chi tiết đối chiếu.'
+                        : 'Clear your search query or switch back to "All" to inspect citation details.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="detail-empty-reset-btn"
+                    onClick={() => {
+                      handleChangeFilterLabel('all');
+                      setSearchQuery('');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-primary hover:bg-primary/90 text-primary-foreground transition-colors cursor-pointer"
+                  >
+                    {lang === 'vi' ? 'Xem tất cả trích dẫn' : 'Show all citations'}
+                  </button>
+                </div>
+              )}
+
               {activeItem && (() => {
                 const detailInner = (
                   <div className="p-4 sm:p-6 flex flex-col gap-5">
@@ -5120,64 +5716,88 @@ export function EssayPage() {
                         scholarQuery,
                       )}`;
 
-                      return (
-                        <div className="flex flex-wrap items-center gap-2 pl-6">
-                          <button
-                            type="button"
-                            data-testid="copy-formatted-citation-btn"
-                            disabled={!canCopyClean}
-                            title={
-                              canCopyClean
-                                ? undefined
-                                : lang === 'vi'
-                                  ? 'Chưa tìm thấy nguồn gốc khớp để sao chép trích dẫn chuẩn'
-                                  : 'No verified source found to copy a formatted citation'
+                      const copyButtonEl = (
+                        <button
+                          key="copy-btn"
+                          type="button"
+                          data-testid="copy-formatted-citation-btn"
+                          disabled={!canCopyClean}
+                          title={
+                            canCopyClean
+                              ? undefined
+                              : lang === 'vi'
+                                ? 'Chưa tìm thấy nguồn gốc khớp để sao chép trích dẫn chuẩn'
+                                : 'No verified source found to copy a formatted citation'
+                          }
+                          onClick={() => {
+                            if (canCopyClean) {
+                              void handleCopyFormattedCitation(activeItem);
                             }
-                            onClick={() => {
-                              if (canCopyClean) {
-                                void handleCopyFormattedCitation(activeItem);
-                              }
-                            }}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-indigo-600"
-                          >
-                            <Copy className="h-3.5 w-3.5" />
-                            <span>
-                              {lang === 'vi'
-                                ? 'Chép trích dẫn chuẩn'
-                                : 'Copy Formatted Citation'}
-                            </span>
-                          </button>
+                          }}
+                          className={
+                            isUnmatchedCitation
+                              ? 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 transition-colors disabled:opacity-50 disabled:cursor-not-allowed'
+                              : 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed'
+                          }
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                          <span>
+                            {lang === 'vi'
+                              ? 'Chép trích dẫn chuẩn'
+                              : 'Copy Formatted Citation'}
+                          </span>
+                        </button>
+                      );
 
+                      const scholarButtonEl = (
+                        <a
+                          key="scholar-btn"
+                          data-testid="google-scholar-search-btn"
+                          href={scholarUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm transition-colors"
+                        >
+                          <Search className="h-3.5 w-3.5" />
+                          <span>
+                            {lang === 'vi'
+                              ? 'Tìm thử trên Google Scholar'
+                              : 'Search on Google Scholar'}
+                          </span>
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </a>
+                      );
+
+                      return (
+                        <div
+                          data-testid="citation-primary-actions"
+                          className="flex flex-wrap items-center gap-2 pl-6"
+                        >
+                          {/* Promote Google Scholar to Primary CTA #1 when source is unconfirmed ([REPORT-13]) */}
                           {isUnmatchedCitation ? (
-                            <a
-                              data-testid="google-scholar-search-btn"
-                              href={scholarUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
-                            >
-                              <Search className="h-3.5 w-3.5" />
-                              <span>
-                                {lang === 'vi'
-                                  ? 'Tìm thử trên Google Scholar'
-                                  : 'Search on Google Scholar'}
-                              </span>
-                              <ExternalLink className="h-3.5 w-3.5" />
-                            </a>
-                          ) : primarySourceUrl ? (
-                            <a
-                              data-testid="open-source-paper-btn"
-                              href={primarySourceUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
-                            >
-                              <span>
-                                {lang === 'vi' ? 'Mở nguồn gốc' : 'Open Original Source'}
-                              </span>
-                              <ExternalLink className="h-3.5 w-3.5" />
-                            </a>
-                          ) : null}
+                            <>
+                              {scholarButtonEl}
+                              {copyButtonEl}
+                            </>
+                          ) : (
+                            <>
+                              {copyButtonEl}
+                              {primarySourceUrl && (
+                                <a
+                                  data-testid="open-source-paper-btn"
+                                  href={primarySourceUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+                                >
+                                  <span>
+                                    {lang === 'vi' ? 'Mở nguồn gốc' : 'Open Original Source'}
+                                  </span>
+                                  <ExternalLink className="h-3.5 w-3.5" />
+                                </a>
+                              )}
+                            </>
+                          )}
                         </div>
                       );
                     })()}
@@ -5295,21 +5915,35 @@ export function EssayPage() {
                                     {(() => {
                                       const safeCitedUrl =
                                         key === 'url' && activeItem.citedMeta.url !== '—'
-                                          ? toSafeExternalHref(activeItem.citedMeta.url)
+                                          ? toSafeWaybackAwareHref(activeItem.citedMeta.url)
                                           : null;
-                                      return safeCitedUrl ? (
-                                        <a
-                                          href={safeCitedUrl}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="inline-flex items-center gap-1 font-mono text-indigo-600 dark:text-indigo-400 hover:underline break-all"
-                                        >
-                                          <span>{activeItem.citedMeta.url}</span>
-                                          <ExternalLink className="h-3 w-3 shrink-0" />
-                                        </a>
-                                      ) : (
-                                        <SoftTextSwap text={activeItem.citedMeta[key]} />
-                                      );
+                                      if (safeCitedUrl) {
+                                        return (
+                                          <a
+                                            href={safeCitedUrl}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="inline-flex items-center gap-1 font-mono text-indigo-600 dark:text-indigo-400 hover:underline break-all"
+                                          >
+                                            <span>{activeItem.citedMeta.url}</span>
+                                            <ExternalLink className="h-3 w-3 shrink-0" />
+                                          </a>
+                                        );
+                                      }
+                                      if (
+                                        (st === 'mismatch' || st === 'partial') &&
+                                        activeItem.retrievedMeta &&
+                                        key !== 'url' &&
+                                        activeItem.retrievedMeta[key] !== '—'
+                                      ) {
+                                        return renderInlineTokenDiff(
+                                          activeItem.citedMeta[key],
+                                          activeItem.retrievedMeta[key],
+                                          'cited',
+                                          `field-diff-${key}`,
+                                        );
+                                      }
+                                      return <SoftTextSwap text={activeItem.citedMeta[key]} />;
                                     })()}
                                   </td>
                                   <td className="py-0.5 sm:py-2.5 lg:py-0.5 xl:py-2.5 px-0 sm:px-3 lg:px-0 xl:px-3 text-slate-700 dark:text-slate-300 align-top break-words [overflow-wrap:anywhere] sm:table-cell lg:block xl:table-cell">
@@ -5320,13 +5954,26 @@ export function EssayPage() {
                                     </span>
                                     {activeItem.retrievedMeta ? (
                                       (() => {
+                                        const rawPublishedVal = activeItem.retrievedMeta[key];
+                                        if (rawPublishedVal === '—') {
+                                          return (
+                                            <span
+                                              data-testid={`field-not-in-record-${key}`}
+                                              className="text-slate-500 dark:text-slate-400 italic"
+                                            >
+                                              {lang === 'vi'
+                                                ? '— Không có ở bản gốc'
+                                                : '— Not in published record'}
+                                            </span>
+                                          );
+                                        }
                                         const safeRetrievedDoi =
-                                          key === 'doi' && activeItem.retrievedMeta.doi !== '—'
-                                            ? toSafeDoiHref(activeItem.retrievedMeta.doi)
+                                          key === 'doi'
+                                            ? toSafeDoiHref(rawPublishedVal)
                                             : null;
                                         const safeRetrievedUrl =
-                                          key === 'url' && activeItem.retrievedMeta.url !== '—'
-                                            ? toSafeExternalHref(activeItem.retrievedMeta.url)
+                                          key === 'url'
+                                            ? toSafeWaybackAwareHref(rawPublishedVal)
                                             : null;
                                         if (safeRetrievedDoi) {
                                           return (
@@ -5336,7 +5983,7 @@ export function EssayPage() {
                                               rel="noopener noreferrer"
                                               className="inline-flex items-center gap-1 font-mono text-indigo-600 dark:text-indigo-400 hover:underline break-all"
                                             >
-                                              <span>{activeItem.retrievedMeta.doi}</span>
+                                              <span>{rawPublishedVal}</span>
                                               <ExternalLink className="h-3 w-3 shrink-0" />
                                             </a>
                                           );
@@ -5350,7 +5997,7 @@ export function EssayPage() {
                                                 rel="noopener noreferrer"
                                                 className="inline-flex items-center gap-1 font-mono text-indigo-600 dark:text-indigo-400 hover:underline break-all"
                                               >
-                                                <span>{activeItem.retrievedMeta.url}</span>
+                                                <span>{safeRetrievedUrl}</span>
                                                 <ExternalLink className="h-3 w-3 shrink-0" />
                                               </a>
                                               {(activeItem.verdict.triggered_rules ?? []).includes(
@@ -5366,38 +6013,79 @@ export function EssayPage() {
                                           );
                                         }
                                         if (
-                                          activeItem.retrievedMeta[key] ===
+                                          rawPublishedVal ===
                                             'Trang web không ghi thông tin này' ||
-                                          activeItem.retrievedMeta[key] ===
+                                          rawPublishedVal ===
                                             'Not listed on this web page'
                                         ) {
                                           return (
                                             <span className="text-slate-500 dark:text-slate-400 italic">
-                                              <SoftTextSwap text={activeItem.retrievedMeta[key]} />
+                                              <SoftTextSwap text={rawPublishedVal} />
                                             </span>
                                           );
                                         }
-                                        return <SoftTextSwap text={activeItem.retrievedMeta[key]} />;
+                                        if (st === 'mismatch' || st === 'partial') {
+                                          return renderInlineTokenDiff(
+                                            activeItem.citedMeta[key],
+                                            rawPublishedVal,
+                                            'published',
+                                            `field-diff-${key}`,
+                                          );
+                                        }
+                                        return <SoftTextSwap text={rawPublishedVal} />;
                                       })()
                                     ) : key === 'url' && activeItem.linkBadge ? (
-                                      <span
-                                        className={
-                                          (activeItem.verdict.triggered_rules ?? []).includes(
-                                            'R-URL-CONTENT-MISMATCH',
-                                          )
-                                            ? 'text-amber-700 dark:text-amber-400 font-semibold'
-                                            : activeItem.linkBadge.status === 'alive' ||
-                                                activeItem.linkBadge.status === 'restricted_alive'
-                                              ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
-                                              : 'text-red-500 dark:text-red-400 font-semibold'
-                                        }
-                                      >
-                                        {activeItem.linkBadge.title}
-                                      </span>
+                                      (() => {
+                                        const safeArchiveHref =
+                                          activeItem.linkBadge.status === 'archived_alive'
+                                            ? toSafeWaybackAwareHref(
+                                                activeItem.verdict.archive_url ??
+                                                  activeItem.verdict.features?.archive_url,
+                                              )
+                                            : null;
+                                        return (
+                                          <div className="space-y-1">
+                                            <span
+                                              className={
+                                                (activeItem.verdict.triggered_rules ?? []).includes(
+                                                  'R-URL-CONTENT-MISMATCH',
+                                                )
+                                                  ? 'text-amber-700 dark:text-amber-400 font-semibold'
+                                                  : activeItem.linkBadge.status === 'alive' ||
+                                                      activeItem.linkBadge.status === 'restricted_alive'
+                                                    ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                                                    : activeItem.linkBadge.status === 'archived_alive'
+                                                      ? 'text-amber-800 dark:text-amber-300 font-semibold'
+                                                      : 'text-red-600 dark:text-red-400 font-semibold'
+                                              }
+                                            >
+                                              {activeItem.linkBadge.title}
+                                            </span>
+                                            {safeArchiveHref && (
+                                              <a
+                                                href={safeArchiveHref}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                data-testid="wayback-snapshot-link"
+                                                className="inline-flex items-center gap-1 font-mono text-[11px] text-indigo-600 dark:text-indigo-400 hover:underline break-all"
+                                              >
+                                                <span>{safeArchiveHref}</span>
+                                                <ExternalLink className="h-3 w-3 shrink-0" />
+                                              </a>
+                                            )}
+                                          </div>
+                                        );
+                                      })()
                                     ) : activeItem.verdict.label === 'resource' &&
                                       !isLegalStatuteVerdict(activeItem.verdict) ? (
                                       key === 'doi' && activeItem.citedMeta.doi === '—' ? (
                                         <span className="text-slate-500 dark:text-slate-400">—</span>
+                                      ) : activeItem.linkBadge?.status === 'archived_alive' ? (
+                                        <span className="text-amber-800 dark:text-amber-300">
+                                          {lang === 'vi'
+                                            ? 'Bản lưu trữ Internet Archive (Wayback Machine)'
+                                            : 'Archived Internet Archive (Wayback Machine) snapshot'}
+                                        </span>
                                       ) : (activeItem.verdict.url_status ??
                                           activeItem.verdict.features?.url_status) ===
                                         'restricted_alive' ? (
@@ -5435,6 +6123,81 @@ export function EssayPage() {
                                 </tr>
                               );
                             });
+                          })()}
+                          {/* Inline Claim Context Alignment row when semantic mismatch triggers METADATA_ERROR ([W3.3]) */}
+                          {(() => {
+                            const f = activeItem.verdict.features;
+                            const hasSemanticErrorTrigger =
+                              activeItem.verdict.label === 'metadata_error' &&
+                              ((activeItem.verdict.mismatched_fields ?? []).some((mf) =>
+                                ['content', 'claim', 'context', 'stance'].includes(mf.toLowerCase()),
+                              ) ||
+                                (activeItem.verdict.triggered_rules ?? []).some((r) =>
+                                  /CONTENT-MISMATCH|CLAIM-CONTRADICTION|STANCE|SEMANTIC-MISMATCH/i.test(
+                                    r,
+                                  ),
+                                ) ||
+                                f?.stance_label === 'contradiction_risk');
+                            const citedClaimSentence = dehyphenateDisplayText(
+                              f?.best_cited_sentence || activeItem.verdict.context || '',
+                            );
+                            const evidenceAbstractSentence = dehyphenateDisplayText(
+                              f?.best_evidence_sentence || '',
+                            );
+                            if (
+                              !hasSemanticErrorTrigger ||
+                              (!citedClaimSentence && !evidenceAbstractSentence)
+                            ) {
+                              return null;
+                            }
+                            const isContradiction = f?.stance_label === 'contradiction_risk';
+                            const badgeSpec: { status: FieldStatus; label: string } = {
+                              status: 'mismatch',
+                              label: isContradiction
+                                ? lang === 'vi'
+                                  ? 'Rủi ro mâu thuẫn'
+                                  : 'Contradiction Risk'
+                                : lang === 'vi'
+                                  ? 'Lệch nội dung'
+                                  : 'Context Mismatch',
+                            };
+                            return (
+                              <tr
+                                key="__claim_context_alignment__"
+                                data-testid="claim-context-alignment-row"
+                                className="flex flex-col sm:table-row lg:flex lg:flex-col xl:table-row p-3 sm:p-0 lg:p-3 xl:p-0 gap-1.5 sm:gap-0 lg:gap-1.5 xl:gap-0 bg-amber-50/70 dark:bg-amber-950/25"
+                              >
+                                <td className="py-0.5 sm:py-2.5 lg:py-0.5 xl:py-2.5 px-0 sm:px-3 lg:px-0 xl:px-3 font-semibold text-amber-900 dark:text-amber-300 align-top flex items-center justify-between sm:table-cell lg:flex xl:table-cell">
+                                  <span>
+                                    {lang === 'vi'
+                                      ? 'Đối chiếu nội dung'
+                                      : 'Claim Context Alignment'}
+                                  </span>
+                                  <span className="sm:hidden lg:inline-flex xl:hidden">
+                                    {renderFieldStatusBadge(badgeSpec)}
+                                  </span>
+                                </td>
+                                <td className="py-0.5 sm:py-2.5 lg:py-0.5 xl:py-2.5 px-0 sm:px-3 lg:px-0 xl:px-3 text-slate-900 dark:text-slate-100 font-serif leading-relaxed align-top break-words [overflow-wrap:anywhere] sm:table-cell lg:block xl:table-cell">
+                                  <span className="sm:hidden lg:block xl:hidden block font-sans text-[10px] uppercase text-slate-400 mb-0.5">
+                                    {lang === 'vi' ? 'Câu trích dẫn trong bài' : 'Cited Claim in Essay'}
+                                  </span>
+                                  {citedClaimSentence ? `“${citedClaimSentence}”` : '—'}
+                                </td>
+                                <td className="py-0.5 sm:py-2.5 lg:py-0.5 xl:py-2.5 px-0 sm:px-3 lg:px-0 xl:px-3 text-slate-700 dark:text-slate-300 font-serif leading-relaxed align-top break-words [overflow-wrap:anywhere] sm:table-cell lg:block xl:table-cell">
+                                  <span className="sm:hidden lg:block xl:hidden block font-sans text-[10px] uppercase text-slate-400 mb-0.5">
+                                    {lang === 'vi' ? 'Câu bằng chứng từ tóm tắt gốc' : 'Evidence from Published Abstract'}
+                                  </span>
+                                  {evidenceAbstractSentence
+                                    ? `“${evidenceAbstractSentence}”`
+                                    : lang === 'vi'
+                                      ? '— Chưa có câu tóm tắt tương ứng ở bản gốc'
+                                      : '— No matching abstract sentence in published record'}
+                                </td>
+                                <td className="hidden sm:table-cell lg:hidden xl:table-cell py-2.5 px-3 text-right whitespace-nowrap align-top">
+                                  {renderFieldStatusBadge(badgeSpec)}
+                                </td>
+                              </tr>
+                            );
                           })()}
                         </tbody>
                       </table>
@@ -5477,17 +6240,19 @@ export function EssayPage() {
                         </div>
                         <p className="document-content text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed line-clamp-4 break-words [overflow-wrap:anywhere]">
                           {activeItem.contextBefore}
-                          <mark
-                            className={`rounded px-1 py-0.5 font-mono font-bold ${
-                              activeItem.verdict.label === 'suspected_hallucination'
-                                ? 'bg-red-100/80 dark:bg-red-950/70 text-red-700 dark:text-red-300'
-                                : activeItem.verdict.label === 'metadata_error'
-                                  ? 'bg-amber-100/80 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
-                                  : 'bg-indigo-100/80 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300'
-                            }`}
-                          >
-                            {activeItem.contextHighlight}
-                          </mark>
+                          {activeItem.contextHighlight && (
+                            <mark
+                              className={`rounded px-1 py-0.5 font-mono font-bold ${
+                                activeItem.verdict.label === 'suspected_hallucination'
+                                  ? 'bg-red-100/80 dark:bg-red-950/70 text-red-700 dark:text-red-300'
+                                  : activeItem.verdict.label === 'metadata_error'
+                                    ? 'bg-amber-100/80 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
+                                    : 'bg-indigo-100/80 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300'
+                              }`}
+                            >
+                              {activeItem.contextHighlight}
+                            </mark>
+                          )}
                           {activeItem.contextAfter}
                         </p>
                       </div>
@@ -5522,6 +6287,7 @@ export function EssayPage() {
                       type="button"
                       data-testid="deep-verification-drawer-toggle"
                       aria-expanded={deepDrawerOpen}
+                      aria-controls="deep-verification-drawer-panel"
                       onClick={() => {
                         const nextOpen = !deepDrawerOpen;
                         setDeepDrawerOpen(nextOpen);
@@ -5560,15 +6326,14 @@ export function EssayPage() {
                       </span>
                     </button>
 
-                    <div
-                      className={`grid transition-all duration-200 ${
-                        deepDrawerOpen
-                          ? 'grid-rows-[1fr] opacity-100 border-t border-slate-200 dark:border-slate-800'
-                          : 'grid-rows-[0fr] opacity-0 pointer-events-none'
-                      }`}
+                    <AccordionExpand
+                      open={deepDrawerOpen}
+                      className={deepDrawerOpen ? 'border-t border-slate-200 dark:border-slate-800' : undefined}
                     >
-                      <div className="overflow-hidden min-h-0">
-                        <div className="p-4 bg-white dark:bg-slate-950 space-y-4">
+                      <div
+                        id="deep-verification-drawer-panel"
+                        className="p-4 bg-white dark:bg-slate-950 space-y-4"
+                      >
                           {canViewDeepTrace ? (
                             <>
                               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
@@ -5664,10 +6429,12 @@ export function EssayPage() {
                                           if (low === 'venue') return 'nơi công bố';
                                           if (low === 'doi') return 'mã DOI';
                                           if (low === 'url') return 'đường dẫn';
+                                          if (low === 'content' || low === 'claim') return 'nội dung trích dẫn';
                                           return f;
                                         }
                                         if (low === 'doi') return 'DOI';
                                         if (low === 'url') return 'URL';
+                                        if (low === 'content') return 'cited claim content';
                                         return f;
                                       };
                                       const joinedFields = src.matchedFields
@@ -5754,7 +6521,7 @@ export function EssayPage() {
                                           </p>
                                           {(() => {
                                             const safeUrl =
-                                              toSafeExternalHref(src.url) ??
+                                              toSafeWaybackAwareHref(src.url) ??
                                               toSafeDoiHref(src.doi);
                                             if (!safeUrl) return null;
                                             return (
@@ -5827,7 +6594,7 @@ export function EssayPage() {
                                   )}
                                 </TabsContent>
 
-                                {/* 5-Step Verification Trace + Plain-Language Verification Checks */}
+                                {/* 5-Step Verification Trace + Plain-Language Verification Checks (#63 Show Rule IDs toggle) */}
                                 <TabsContent value="steps" className="mt-3 space-y-4">
                                   <VerificationTraceTimeline
                                     verdict={activeItem.verdict}
@@ -5835,11 +6602,28 @@ export function EssayPage() {
                                   />
                                   {activeItem.rules.length > 0 && (
                                     <div>
-                                      <h5 className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-2">
-                                        {lang === 'vi'
-                                          ? `Tiêu chí kiểm tra chi tiết (${activeItem.rules.length})`
-                                          : `Detailed Verification Checks (${activeItem.rules.length})`}
-                                      </h5>
+                                      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                                        <h5 className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                                          {lang === 'vi'
+                                            ? `Tiêu chí kiểm tra chi tiết (${activeItem.rules.length})`
+                                            : `Detailed Verification Checks (${activeItem.rules.length})`}
+                                        </h5>
+                                        <button
+                                          type="button"
+                                          data-testid="toggle-rule-ids-btn"
+                                          aria-pressed={showRuleIds}
+                                          onClick={() => setShowRuleIds((v) => !v)}
+                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                                        >
+                                          {showRuleIds
+                                            ? lang === 'vi'
+                                              ? 'Ẩn mã quy tắc'
+                                              : 'Hide Rule IDs'
+                                            : lang === 'vi'
+                                              ? 'Hiện mã quy tắc (Nâng cao)'
+                                              : 'Show Rule IDs (Advanced)'}
+                                        </button>
+                                      </div>
                                       <div className="space-y-2.5">
                                         {activeItem.rules.map((rule) => (
                                           <div
@@ -5852,10 +6636,20 @@ export function EssayPage() {
                                                   : 'bg-red-50/50 dark:bg-red-950/30 border-red-200 dark:border-red-800/70'
                                             }`}
                                           >
-                                            <div className="flex items-start justify-between gap-2 mb-1">
-                                              <span className="font-semibold text-slate-900 dark:text-white leading-snug">
-                                                {rule.name}
-                                              </span>
+                                            <div className="flex items-start justify-between gap-2 mb-1 flex-wrap">
+                                              <div className="flex items-center gap-2 flex-wrap min-w-0">
+                                                <span className="font-semibold text-slate-900 dark:text-white leading-snug">
+                                                  {rule.name}
+                                                </span>
+                                                {showRuleIds && (
+                                                  <code
+                                                    data-testid={`rule-id-chip-${rule.code}`}
+                                                    className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white/90 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
+                                                  >
+                                                    {rule.code}
+                                                  </code>
+                                                )}
+                                              </div>
                                               <span
                                                 className={`text-[11px] font-bold shrink-0 ${
                                                   rule.status === 'passed'
@@ -5888,9 +6682,11 @@ export function EssayPage() {
                                   )}
                                 </TabsContent>
 
-                                {/* Evidence Graph */}
+                                {/* Evidence Graph (Lazy loaded) */}
                                 <TabsContent value="graph" className="mt-3">
-                                  <EvidenceGraph verdict={activeItem.verdict} />
+                                  <Suspense fallback={<WorkspaceTabFallback lang={lang} />}>
+                                    <EvidenceGraph verdict={activeItem.verdict} />
+                                  </Suspense>
                                 </TabsContent>
                               </Tabs>
 
@@ -5934,16 +6730,15 @@ export function EssayPage() {
                                   );
                                   setUpgradeOpen(true);
                                 }}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer shrink-0"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold cursor-pointer shrink-0"
                               >
-                                <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                                <Sparkles className="h-3.5 w-3.5 text-amber-300 dark:text-amber-700" />
                                 <span>{lang === 'vi' ? 'Xem gói Pro' : 'Explore Pro'}</span>
                               </button>
                             </div>
                           )}
-                        </div>
                       </div>
-                    </div>
+                    </AccordionExpand>
                   </div>
                   </div>
                 );
