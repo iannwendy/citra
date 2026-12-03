@@ -352,7 +352,7 @@ def test_subscription_cancel_and_reactivate_lifecycle() -> None:
 
 
 def test_admin_promo_code_crud_and_rbac_enforcement() -> None:
-    """Admin can generate, create, update, toggle, and delete 6-char promo codes; non-admins get 403."""
+    """Admin can generate, create, update, toggle, and delete 4-16 char promo codes; non-admins get 403."""
     client = TestClient(app)
     user_token, _ = _login_user(client, "user", "user123")
     admin_token, _ = _login_user(client, "admin", "admin123")
@@ -378,15 +378,51 @@ def test_admin_promo_code_crud_and_rbac_enforcement() -> None:
     assert len(gen_code) == 6
     assert gen_code.isalnum() and gen_code.isupper()
 
-    # 3. Invalid code lengths (<6 or >6 or non-alphanumeric) are rejected with 400
-    for invalid_code in ("SHORT", "TOOLONG7", "AB-123", "AB_123"):
+    # 3. Invalid code lengths (<4 or >16 or non-alphanumeric) are rejected ([ADMIN-04])
+    for invalid_code in ("ABC", "A1", "AB-123", "AB_123"):
         bad_resp = client.post(
             "/api/billing/admin/promos",
             json={"code": invalid_code, "discount_type": "percent", "discount_value": 20},
             headers=admin_headers,
         )
         assert bad_resp.status_code == 400
-        assert "6" in bad_resp.json()["detail"]
+        assert "4-16" in bad_resp.json()["detail"]
+
+    too_long_resp = client.post(
+        "/api/billing/admin/promos",
+        json={"code": "TOOLONGPROMOCODE1", "discount_type": "percent", "discount_value": 20},
+        headers=admin_headers,
+    )
+    assert too_long_resp.status_code in (400, 422)
+
+    # 3b. Valid 4-char and 10-16 char promo codes are accepted and validated ([ADMIN-04])
+    for valid_code in ("TDTU", "SUMMER2026", "ACADEMIC2026VIP1"):
+        r_ok = client.post(
+            "/api/billing/admin/promos",
+            json={
+                "code": valid_code.lower(),
+                "description": f"Campaign {valid_code}",
+                "discount_type": "percent",
+                "discount_value": 15.0,
+                "is_active": True,
+            },
+            headers=admin_headers,
+        )
+        assert r_ok.status_code == 201, r_ok.text
+        created = r_ok.json()
+        assert created["code"] == valid_code
+        val_ok = client.post(
+            "/api/billing/promo/validate",
+            json={"code": valid_code, "plan_tier": "pro", "billing_cycle": "annual"},
+            headers=user_headers,
+        )
+        assert val_ok.status_code == 200, val_ok.text
+        assert val_ok.json()["code"] == valid_code
+        del_ok = client.delete(
+            f"/api/billing/admin/promos/{created['id']}",
+            headers=admin_headers,
+        )
+        assert del_ok.status_code == 200
 
     # 4. Admin creates a valid 6-char promo code 'SAVE25' (lowercase input normalized to uppercase)
     create_resp = client.post(

@@ -414,7 +414,7 @@ class BillingTransaction(Base):
     billing_cycle: Mapped[str] = mapped_column(String(20), nullable=False)  # "monthly" | "annual"
     subtotal_usd: Mapped[float] = mapped_column(Float, default=0.0)
     discount_usd: Mapped[float] = mapped_column(Float, default=0.0)
-    promo_code: Mapped[str | None] = mapped_column(String(10), nullable=True, index=True)
+    promo_code: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
     amount_usd: Mapped[float] = mapped_column(Float, nullable=False)
     amount_vnd: Mapped[int | None] = mapped_column(Integer, nullable=True)
     currency: Mapped[str] = mapped_column(String(10), default="usd")
@@ -439,12 +439,12 @@ class BillingTransaction(Base):
 
 
 class PromoCode(Base):
-    """6-character promotional discount code managed by Administrators."""
+    """4-16 character promotional discount code managed by Administrators."""
 
     __tablename__ = "promo_codes"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    code: Mapped[str] = mapped_column(String(6), unique=True, nullable=False, index=True)
+    code: Mapped[str] = mapped_column(String(16), unique=True, nullable=False, index=True)
     description: Mapped[str | None] = mapped_column(String(255), nullable=True)
     discount_type: Mapped[str] = mapped_column(String(20), default="percent")  # "percent" | "fixed"
     discount_value: Mapped[float] = mapped_column(Float, nullable=False)
@@ -498,7 +498,7 @@ class PromoRedemption(Base):
     transaction_id: Mapped[int] = mapped_column(
         ForeignKey("billing_transactions.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    code: Mapped[str] = mapped_column(String(6), nullable=False)
+    code: Mapped[str] = mapped_column(String(16), nullable=False)
     discount_usd: Mapped[float] = mapped_column(Float, nullable=False)
     redeemed_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(UTC)

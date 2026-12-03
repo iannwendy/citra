@@ -68,7 +68,7 @@ _PROMO_REDEMPTION_LOCK = threading.Lock()
 _promo_validate_limiter = _SlidingWindowRateLimiter(max_attempts=20, window_seconds=60.0)
 _checkout_create_limiter = _SlidingWindowRateLimiter(max_attempts=15, window_seconds=60.0)
 
-PROMO_CODE_RE = re.compile(r"^[A-Z0-9]{6}$")
+PROMO_CODE_RE = re.compile(r"^[A-Z0-9]{4,16}$")
 VALID_PAYMENT_METHODS = ("card", "apple_pay", "google_pay", "vnpay")
 VALID_CARD_BRANDS = (
     "visa",
@@ -116,13 +116,13 @@ class CreateCheckoutSessionRequest(BaseModel):
     plan_tier: str = Field(..., max_length=20, description="Target tier: 'pro' or 'ultra'")
     billing_cycle: str = Field(default="monthly", max_length=20, description="'monthly' or 'annual'")
     force_demo: bool = Field(default=False, description="Force built-in Stripe demo sandbox")
-    promo_code: str | None = Field(default=None, max_length=16, description="Optional 6-char promo code")
+    promo_code: str | None = Field(default=None, max_length=16, description="Optional 4-16 char promo code")
 
 
 class ValidatePromoCodeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    code: str = Field(..., min_length=1, max_length=16, description="6-character promo code")
+    code: str = Field(..., min_length=1, max_length=16, description="4-16 character promo code")
     plan_tier: str = Field(default="pro", max_length=20, description="'pro' or 'ultra'")
     billing_cycle: str = Field(default="annual", max_length=20, description="'monthly' or 'annual'")
 
@@ -133,7 +133,7 @@ class ApplySessionPromoRequest(BaseModel):
     code: str | None = Field(
         default=None,
         max_length=16,
-        description="6-character promo code to apply, or empty/null to remove",
+        description="4-16 character promo code to apply, or empty/null to remove",
     )
 
 
@@ -240,7 +240,7 @@ class PromoCodeCreateRequest(BaseModel):
     code: str | None = Field(
         default=None,
         max_length=16,
-        description="6-character uppercase alphanumeric code (auto-generated if omitted)",
+        description="4-16 character uppercase alphanumeric code (auto-generated if omitted)",
     )
     description: str | None = Field(default=None, max_length=255)
     discount_type: str = Field(default="percent", max_length=20, description="'percent' or 'fixed'")
@@ -331,12 +331,12 @@ def _validate_and_calculate_promo(
     subtotal_usd: float,
     current_tx_id: int | None = None,
 ) -> tuple[PromoCode, float, float]:
-    """Validate a 6-char promo code against all business rules and return (promo, discount_usd, final_amount_usd)."""
+    """Validate a 4-16 char promo code against all business rules and return (promo, discount_usd, final_amount_usd)."""
     normalized = (raw_code or "").strip().upper()
     if not PROMO_CODE_RE.match(normalized):
         raise HTTPException(
             status_code=400,
-            detail="Promo code must be exactly 6 alphanumeric characters (A-Z, 0-9).",
+            detail="Promo code must be 4-16 uppercase alphanumeric characters (A-Z, 0-9).",
         )
 
     promo = repo.get_promo_code_by_code(normalized)
@@ -594,7 +594,7 @@ def validate_promo_code_endpoint(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Validate a 6-character promo code for a target plan & billing cycle and return discount breakdown."""
+    """Validate a 4-16 character promo code for a target plan & billing cycle and return discount breakdown."""
     _promo_validate_limiter.hit(f"promo:user:{current_user.id}")
     tier = request.plan_tier.strip().lower()
     cycle = request.billing_cycle.strip().lower()
@@ -893,7 +893,7 @@ def apply_or_remove_session_promo(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Apply or remove a 6-character promo code on a pending checkout session."""
+    """Apply or remove a 4-16 character promo code on a pending checkout session."""
     _promo_validate_limiter.hit(f"promo:user:{current_user.id}")
     repo = Repository(db)
     tx = repo.get_billing_transaction_by_session(session_id)
@@ -2451,7 +2451,7 @@ def admin_create_promo_code(
     admin_user: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Create a new 6-character promo code (Admin only)."""
+    """Create a new 4-16 character promo code (Admin only)."""
     repo = Repository(db)
     raw_code = (request.code or "").strip().upper()
     if not raw_code:
@@ -2460,7 +2460,7 @@ def admin_create_promo_code(
         if not PROMO_CODE_RE.match(raw_code):
             raise HTTPException(
                 status_code=400,
-                detail="Promo code must be exactly 6 uppercase alphanumeric characters (A-Z, 0-9).",
+                detail="Promo code must be 4-16 uppercase alphanumeric characters (A-Z, 0-9).",
             )
         code = raw_code
 
