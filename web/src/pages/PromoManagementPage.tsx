@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -18,7 +18,9 @@ import {
 } from 'lucide-react';
 import { useRole } from '@/hooks/useRole';
 import { useModalA11y } from '@/hooks/useModalA11y';
+import { useExitPresence } from '@/hooks/useExitPresence';
 import { useToast } from '@/contexts/ToastContext';
+import { copyTextToClipboard } from '@/lib/clipboard';
 import {
   api,
   type PromoCodeItem,
@@ -55,7 +57,9 @@ import {
   TableRow,
 } from '@/components/ui/table';
 
-const PROMO_REGEX = /^[A-Z0-9]{6}$/;
+const PROMO_REGEX = /^[A-Z0-9]{4,16}$/;
+const PROMO_MIN_LEN = 4;
+const PROMO_MAX_LEN = 16;
 const USD_TO_VND_RATE = 25000;
 
 function generateFallback6CharCode(): string {
@@ -212,14 +216,30 @@ export function PromoManagementPage() {
 
   // Delete confirmation state
   const [deletingPromo, setDeletingPromo] = useState<PromoCodeItem | null>(null);
+  const lastDeletingPromoRef = useRef<PromoCodeItem | null>(null);
+  if (deletingPromo) {
+    lastDeletingPromoRef.current = deletingPromo;
+  }
   const [deleting, setDeleting] = useState(false);
+
+  const codeInputRef = useRef<HTMLInputElement>(null);
+  const descriptionInputRef = useRef<HTMLInputElement>(null);
+  const deleteCancelBtnRef = useRef<HTMLButtonElement>(null);
+
+  const formPresence = useExitPresence(modalOpen, 150);
+  const isFormClosing = formPresence.phase === 'closing';
+  const deletePresence = useExitPresence(Boolean(deletingPromo), 150);
+  const isDeleteClosing = deletePresence.phase === 'closing';
+  const activeDeletingPromo = deletingPromo ?? lastDeletingPromoRef.current;
 
   const todayIso = useMemo(() => getLocalTodayIso(), []);
 
   const formDialog = useModalA11y(modalOpen, () => setModalOpen(false), {
+    initialFocusRef: editingPromo ? descriptionInputRef : codeInputRef,
     disableEscape: submitting,
   });
   const deleteDialog = useModalA11y(Boolean(deletingPromo), () => setDeletingPromo(null), {
+    initialFocusRef: deleteCancelBtnRef,
     disableEscape: deleting,
   });
 
@@ -309,7 +329,7 @@ export function PromoManagementPage() {
     setCodeError('');
     try {
       const res = await api.generateAdminPromoCode();
-      setCode(res.code.toUpperCase().slice(0, 6));
+      setCode(res.code.toUpperCase().slice(0, PROMO_MAX_LEN));
     } catch {
       setCode(generateFallback6CharCode());
     } finally {
@@ -319,18 +339,28 @@ export function PromoManagementPage() {
 
   const handleCopyCode = async (targetCode: string) => {
     try {
-      await navigator.clipboard?.writeText(targetCode);
+      const copied = await copyTextToClipboard(targetCode);
+      if (!copied) {
+        toast.error(
+          lang === 'vi' ? 'Không thể sao chép mã khuyến mãi' : 'Failed to copy promo code',
+          targetCode,
+        );
+        return;
+      }
+      setCopiedCode(targetCode);
+      toast.success(
+        lang === 'vi' ? 'Đã sao chép mã khuyến mãi' : 'Promo Code Copied',
+        targetCode,
+      );
+      setTimeout(() => {
+        setCopiedCode((prev) => (prev === targetCode ? null : prev));
+      }, 1800);
     } catch {
-      // ignore clipboard errors in headless environments
+      toast.error(
+        lang === 'vi' ? 'Không thể sao chép mã khuyến mãi' : 'Failed to copy promo code',
+        targetCode,
+      );
     }
-    setCopiedCode(targetCode);
-    toast.success(
-      lang === 'vi' ? 'Đã sao chép mã khuyến mãi' : 'Promo Code Copied',
-      targetCode,
-    );
-    setTimeout(() => {
-      setCopiedCode((prev) => (prev === targetCode ? null : prev));
-    }, 1800);
   };
 
   const handleToggleActive = async (promo: PromoCodeItem) => {
@@ -405,13 +435,13 @@ export function PromoManagementPage() {
     const normalizedCode = code.trim().toUpperCase();
     if (!editingPromo && !PROMO_REGEX.test(normalizedCode)) {
       const msg =
-        normalizedCode.length > 6
+        normalizedCode.length > PROMO_MAX_LEN
           ? lang === 'vi'
-            ? `Mã giảm giá phải gồm đúng 6 ký tự chữ in hoa hoặc số (A-Z, 0-9). Hiện đang có ${normalizedCode.length} ký tự.`
-            : `Promo code must be exactly 6 uppercase alphanumeric characters (A-Z, 0-9). Currently ${normalizedCode.length} characters.`
+            ? `Mã giảm giá phải gồm ${PROMO_MIN_LEN}–${PROMO_MAX_LEN} ký tự chữ in hoa hoặc số (A-Z, 0-9). Hiện đang có ${normalizedCode.length} ký tự.`
+            : `Promo code must be ${PROMO_MIN_LEN}–${PROMO_MAX_LEN} uppercase alphanumeric characters (A-Z, 0-9). Currently ${normalizedCode.length} characters.`
           : lang === 'vi'
-            ? 'Mã giảm giá phải gồm đúng 6 ký tự chữ in hoa hoặc số (A-Z, 0-9).'
-            : 'Promo code must be exactly 6 uppercase alphanumeric characters (A-Z, 0-9).';
+            ? `Mã giảm giá phải gồm ${PROMO_MIN_LEN}–${PROMO_MAX_LEN} ký tự chữ in hoa hoặc số (A-Z, 0-9).`
+            : `Promo code must be ${PROMO_MIN_LEN}–${PROMO_MAX_LEN} uppercase alphanumeric characters (A-Z, 0-9).`;
       setCodeError(msg);
       return;
     }
@@ -686,13 +716,13 @@ export function PromoManagementPage() {
     !editingPromo &&
     normalizedLiveCode.length > 0 &&
     /[^A-Z0-9]/.test(normalizedLiveCode);
-  const isCodeTooLong = !editingPromo && normalizedLiveCode.length > 6;
+  const isCodeTooLong = !editingPromo && normalizedLiveCode.length > PROMO_MAX_LEN;
   const inlineCodeHint = codeError
     ? codeError
     : isCodeTooLong
       ? lang === 'vi'
-        ? `Mã ưu đãi phải gồm đúng 6 ký tự (đang nhập ${normalizedLiveCode.length} ký tự).`
-        : `Promo code must be exactly 6 characters (${normalizedLiveCode.length} entered).`
+        ? `Mã ưu đãi tối đa ${PROMO_MAX_LEN} ký tự (đang nhập ${normalizedLiveCode.length} ký tự).`
+        : `Promo code can be at most ${PROMO_MAX_LEN} characters (${normalizedLiveCode.length} entered).`
       : hasInvalidCodeChars
         ? lang === 'vi'
           ? 'Chỉ cho phép chữ cái in hoa (A-Z) và chữ số (0-9).'
@@ -708,7 +738,7 @@ export function PromoManagementPage() {
             <Tag className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
           </div>
           <div className="min-w-0">
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
+            <h1 className="font-display text-2xl sm:text-3xl font-normal text-slate-900 dark:text-slate-100 tracking-tight">
               {lang === 'vi' ? 'Mã giảm giá' : 'Promo Codes'}
             </h1>
             <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
@@ -734,7 +764,7 @@ export function PromoManagementPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <Card className="lg:col-span-4 p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-sm flex items-center gap-4">
           <DonutChart
-            size={78}
+            size={84}
             thickness={10}
             segments={
               promos.length > 0
@@ -746,21 +776,26 @@ export function PromoManagementPage() {
                 : [{ value: 1, color: '#cbd5e1' }]
             }
             centerContent={
-              <span className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-                <NumberPopIn value={activeCount} />
-              </span>
+              <div data-testid="promo-donut-ratio" className="text-center leading-tight">
+                <span className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 block">
+                  {activeCount}/{promos.length}
+                </span>
+                <span className="text-[9px] font-medium text-slate-500 dark:text-slate-400 block">
+                  {lang === 'vi' ? 'đang chạy' : 'active'}
+                </span>
+              </div>
             }
           />
           <div className="min-w-0 flex-1 space-y-1">
-            <p className="text-sm font-display font-semibold text-slate-900 dark:text-slate-100">
+            <p className="text-sm font-sans font-semibold text-slate-900 dark:text-slate-100">
               {lang === 'vi' ? 'Tổng quan mã khuyến mãi' : 'Promo Overview'}
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
               {lang === 'vi'
-                ? `${activeCount} đang chạy · ${pausedCount} tạm dừng${
+                ? `${activeCount}/${promos.length} đang chạy · ${pausedCount} tạm dừng${
                     endedCount > 0 ? ` · ${endedCount} hết hạn / hết lượt` : ''
                   }`
-                : `${activeCount} active · ${pausedCount} paused${
+                : `${activeCount}/${promos.length} active · ${pausedCount} paused${
                     endedCount > 0 ? ` · ${endedCount} expired / depleted` : ''
                   }`}
             </p>
@@ -781,12 +816,12 @@ export function PromoManagementPage() {
           </Card>
 
           <Card className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col justify-between">
-            <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+            <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
               {lang === 'vi' ? 'Đang chạy' : 'Active'}
             </span>
             <p
               data-testid="kpi-active-promos"
-              className="mt-2 text-2xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400"
+              className="mt-2 text-2xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400"
             >
               <NumberPopIn value={activeCount} />
             </p>
@@ -858,8 +893,9 @@ export function PromoManagementPage() {
               />
               <button
                 type="button"
+                data-testid="promo-refresh-btn"
                 onClick={() => void loadPromos()}
-                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                className="p-2 lg:p-1.5 min-h-[40px] min-w-[40px] lg:min-h-0 lg:min-w-0 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                 title={lang === 'vi' ? 'Làm mới' : 'Refresh'}
                 aria-label={
                   lang === 'vi'
@@ -1007,7 +1043,7 @@ export function PromoManagementPage() {
                           <button
                             type="button"
                             onClick={() => void handleCopyCode(promo.code)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                            className="p-2 min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                             title={lang === 'vi' ? 'Sao chép mã' : 'Copy code'}
                             aria-label={
                               lang === 'vi'
@@ -1226,11 +1262,18 @@ export function PromoManagementPage() {
                           )}
                         </TableCell>
 
-                        {/* Discount — Clean Single Symbol */}
+                        {/* Discount — Clean Single Symbol + VI ≈ VND helper */}
                         <TableCell className="align-middle py-3.5 whitespace-nowrap">
                           <div className="inline-flex items-center px-2.5 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/70 dark:border-emerald-800/70 text-emerald-700 dark:text-emerald-300 font-mono text-xs font-bold whitespace-nowrap">
                             {formatDiscountBadge(promo)}
                           </div>
+                          {lang === 'vi' &&
+                            promo.discount_type === 'fixed' &&
+                            promo.discount_value > 0 && (
+                              <div className="text-[11px] font-mono text-slate-400 dark:text-slate-500 mt-0.5 whitespace-nowrap">
+                                {formatVndApprox(promo.discount_value)}
+                              </div>
+                            )}
                           {promo.min_amount_usd > 0 && (
                             <div className="text-[11px] text-slate-400 mt-1 whitespace-nowrap">
                               {lang === 'vi'
@@ -1377,30 +1420,41 @@ export function PromoManagementPage() {
         )}
       </div>
 
-      {/* Create / Edit Promo Code Modal (Sticky Footer + Localized Inline Validation) */}
-      {modalOpen &&
+      {/* Create / Edit Promo Code Modal (Sticky Footer + Localized Inline Validation + Exit Presence) */}
+      {formPresence.mounted &&
         typeof document !== 'undefined' &&
         createPortal(
           <div
             data-testid="promo-form-modal"
             onMouseDown={(e) => {
-              if (e.target === e.currentTarget && !submitting) setModalOpen(false);
+              if (e.target === e.currentTarget && !submitting && !isFormClosing) {
+                setModalOpen(false);
+              }
             }}
-            className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/65 backdrop-blur-sm p-4"
+            className={`fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/65 backdrop-blur-sm p-4 motion-reduce:animate-none ${
+              isFormClosing
+                ? 'animate-dialog-overlay-out pointer-events-none'
+                : 'animate-fade-in'
+            }`}
           >
             <div
               {...formDialog.dialogProps}
-              className="w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl my-auto outline-none"
+              data-phase={formPresence.phase}
+              className={`w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl my-auto outline-none motion-reduce:animate-none ${
+                isFormClosing
+                  ? 'animate-dialog-content-out pointer-events-none'
+                  : 'animate-scale-in'
+              }`}
             >
               <div className="shrink-0 flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                  <div className="w-8 h-8 rounded-xl bg-primary text-primary-foreground flex items-center justify-center shrink-0">
                     <Tag className="h-4 w-4" />
                   </div>
                   <div className="min-w-0">
                     <h2
                       id={formDialog.titleId}
-                      className="text-base font-bold text-slate-900 dark:text-slate-100 truncate"
+                      className="text-base font-semibold text-slate-900 dark:text-slate-100 truncate"
                     >
                       {editingPromo
                         ? lang === 'vi'
@@ -1416,8 +1470,8 @@ export function PromoManagementPage() {
                           ? 'Cập nhật mức giảm, giới hạn sử dụng hoặc ngày hết hạn của mã.'
                           : 'Update discount rules, usage limits, or expiration date.'
                         : lang === 'vi'
-                          ? 'Mã 6 ký tự chữ in hoa & số (A-Z, 0-9)'
-                          : '6-character uppercase alphanumeric code (A-Z, 0-9)'}
+                          ? 'Mã 4–16 ký tự chữ in hoa & số (A-Z, 0-9)'
+                          : '4–16 character uppercase alphanumeric code (A-Z, 0-9)'}
                     </p>
                   </div>
                 </div>
@@ -1460,39 +1514,40 @@ export function PromoManagementPage() {
                             ? 'Mã giảm giá (không thể đổi)'
                             : 'Promo Code (cannot be changed)'
                           : lang === 'vi'
-                            ? 'Mã giảm giá (6 ký tự) *'
-                            : 'Promo Code (6 chars) *'}
+                            ? 'Mã giảm giá (4–16 ký tự) *'
+                            : 'Promo Code (4–16 chars) *'}
                       </label>
                       {!editingPromo && (
                         <span
                           data-testid="promo-code-counter"
                           className={`text-[11px] font-mono ${
                             PROMO_REGEX.test(normalizedLiveCode)
-                              ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                              ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
                               : isCodeTooLong || hasInvalidCodeChars
                                 ? 'text-rose-600 dark:text-rose-400 font-semibold'
-                                : 'text-slate-400'
+                                : 'text-slate-500 dark:text-slate-400'
                           }`}
                         >
-                          {normalizedLiveCode.length}/6
+                          {normalizedLiveCode.length}/{PROMO_MAX_LEN}
                         </span>
                       )}
                     </div>
                     <div className="flex flex-col sm:flex-row gap-2">
                       <Input
+                        ref={codeInputRef}
                         id="promo-code-field"
                         type="text"
                         data-testid="promo-code-input"
                         value={code}
                         disabled={Boolean(editingPromo)}
-                        maxLength={16}
+                        maxLength={PROMO_MAX_LEN}
                         aria-invalid={Boolean(inlineCodeHint)}
                         onChange={(e) => {
                           setCode(e.target.value.toUpperCase().replace(/\s+/g, ''));
                           if (codeError) setCodeError('');
                           if (formError) setFormError('');
                         }}
-                        placeholder={lang === 'vi' ? 'VD: HK1206' : 'e.g. FALL26'}
+                        placeholder={lang === 'vi' ? 'VD: SUMMER2026' : 'e.g. SUMMER2026'}
                         className={`font-mono uppercase tracking-widest text-sm font-bold rounded-xl ${
                           inlineCodeHint
                             ? 'border-rose-400 focus-visible:ring-rose-500/30'
@@ -1536,6 +1591,7 @@ export function PromoManagementPage() {
                       {lang === 'vi' ? 'Mô tả chiến dịch' : 'Campaign Description'}
                     </label>
                     <Input
+                      ref={descriptionInputRef}
                       id="promo-description-field"
                       type="text"
                       data-testid="promo-description-input"
@@ -1926,7 +1982,7 @@ export function PromoManagementPage() {
                           if (expiresError) setExpiresError('');
                           if (formError) setFormError('');
                         }}
-                        className={`rounded-xl text-sm sm:px-2.5 ${
+                        className={`rounded-xl text-sm sm:px-2.5 dark:[color-scheme:dark] ${
                           expiresError
                             ? 'border-rose-400 focus-visible:ring-rose-500/30'
                             : ''
@@ -2015,28 +2071,40 @@ export function PromoManagementPage() {
         )}
 
       {/* Delete Confirmation Modal */}
-      {deletingPromo &&
+      {deletePresence.mounted &&
+        activeDeletingPromo &&
         typeof document !== 'undefined' &&
         createPortal(
           <div
             data-testid="promo-delete-modal"
             onMouseDown={(e) => {
-              if (e.target === e.currentTarget && !deleting) setDeletingPromo(null);
+              if (e.target === e.currentTarget && !deleting && !isDeleteClosing) {
+                setDeletingPromo(null);
+              }
             }}
-            className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/65 backdrop-blur-sm p-4"
+            className={`fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/65 backdrop-blur-sm p-4 motion-reduce:animate-none ${
+              isDeleteClosing
+                ? 'animate-dialog-overlay-out pointer-events-none'
+                : 'animate-fade-in'
+            }`}
           >
             <div
               {...deleteDialog.dialogProps}
-              className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4 outline-none"
+              data-phase={deletePresence.phase}
+              className={`w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4 outline-none motion-reduce:animate-none ${
+                isDeleteClosing
+                  ? 'animate-dialog-content-out pointer-events-none'
+                  : 'animate-scale-in'
+              }`}
             >
-              <h3
+              <h2
                 id={deleteDialog.titleId}
-                className="text-base font-bold text-slate-900 dark:text-slate-100"
+                className="text-base font-semibold text-slate-900 dark:text-slate-100"
               >
                 {lang === 'vi'
-                  ? `Xóa mã giảm giá ${deletingPromo.code}?`
-                  : `Delete promo code ${deletingPromo.code}?`}
-              </h3>
+                  ? `Xóa mã giảm giá ${activeDeletingPromo.code}?`
+                  : `Delete promo code ${activeDeletingPromo.code}?`}
+              </h2>
               <p className="text-xs text-slate-600 dark:text-slate-300">
                 {lang === 'vi'
                   ? 'Hành động này sẽ xóa vĩnh viễn mã giảm giá khỏi hệ thống. Lịch sử giao dịch đã thanh toán vẫn được giữ nguyên.'
@@ -2044,6 +2112,7 @@ export function PromoManagementPage() {
               </p>
               <div className="flex items-center justify-end gap-2.5 pt-2">
                 <Button
+                  ref={deleteCancelBtnRef}
                   type="button"
                   variant="outline"
                   onClick={() => setDeletingPromo(null)}

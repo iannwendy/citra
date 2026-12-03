@@ -246,9 +246,9 @@ export function UserFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg max-h-[90vh] flex flex-col p-0 gap-0 overflow-hidden">
+      <DialogContent className="max-w-lg max-h-[85dvh] flex flex-col p-0 gap-0 overflow-hidden">
         <DialogHeader className="shrink-0 px-5 pt-5 pb-3.5 border-b border-slate-200 dark:border-slate-800 pr-12 text-left">
-          <DialogTitle className="text-xl font-bold">
+          <DialogTitle className="text-xl font-semibold">
             {isEdit ? t('admin.editUserTitle') : t('admin.createNewUserTitle')}
           </DialogTitle>
         </DialogHeader>
@@ -521,7 +521,7 @@ export function UserFormDialog({
                 data-testid="self-lockout-guard-note"
                 className="flex items-start gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/80 px-3 py-2.5 text-xs text-amber-800 dark:text-amber-300"
               >
-                <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5 text-amber-800 dark:text-amber-400" />
                 <span>
                   {lang === 'vi'
                     ? 'Không thể tự hạ quyền hoặc khóa tài khoản đang đăng nhập.'

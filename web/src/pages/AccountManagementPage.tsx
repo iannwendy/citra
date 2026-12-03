@@ -10,6 +10,12 @@ import {
   Users,
   Trash2,
   Infinity as InfinityIcon,
+  RefreshCw,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRole } from '@/hooks/useRole';
@@ -44,6 +50,23 @@ import {
   TableRow,
 } from '@/components/ui/table';
 
+export const USERS_PAGE_SIZE = 50;
+
+type UserSortField = 'name' | 'role' | 'plan' | 'status' | 'last_login';
+type UserSortDir = 'asc' | 'desc';
+
+const ROLE_ORDER: Record<User['role'], number> = {
+  admin: 0,
+  teacher: 1,
+  user: 2,
+};
+
+const PLAN_ORDER: Record<'basic' | 'pro' | 'ultra', number> = {
+  ultra: 0,
+  pro: 1,
+  basic: 2,
+};
+
 export function AccountManagementPage() {
   const { t, i18n } = useTranslation();
   const lang = resolveAcademicLang(i18n.resolvedLanguage || i18n.language);
@@ -53,13 +76,18 @@ export function AccountManagementPage() {
 
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
+  const [offset, setOffset] = useState(0);
+  const [hasNext, setHasNext] = useState(false);
 
-  // Filters
+  // Filters & sorting
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | 'admin' | 'teacher' | 'user'>('all');
   const [planFilter, setPlanFilter] = useState<'all' | 'basic' | 'pro' | 'ultra'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [sortField, setSortField] = useState<UserSortField>('name');
+  const [sortDir, setSortDir] = useState<UserSortDir>('asc');
 
   // Dialogs
   const [formDialogOpen, setFormDialogOpen] = useState(false);
@@ -73,22 +101,45 @@ export function AccountManagementPage() {
     }
   }, [isAdmin, navigate]);
 
-  const loadUsers = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const data = await api.listUsers();
-      setUsers(data);
-    } catch (err) {
-      setError(formatUserError(err, lang, t('admin.failedLoadUsers')));
-    } finally {
-      setLoading(false);
-    }
-  }, [lang, t]);
+  const loadUsers = useCallback(
+    async (isManualRefresh = false) => {
+      if (isManualRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+      setError('');
+      try {
+        const data = await api.listUsers({
+          limit: USERS_PAGE_SIZE + 1,
+          offset,
+        });
+        setHasNext(data.length > USERS_PAGE_SIZE);
+        setUsers(data.slice(0, USERS_PAGE_SIZE));
+      } catch (err) {
+        setError(formatUserError(err, lang, t('admin.failedLoadUsers')));
+      } finally {
+        setLoading(false);
+        if (isManualRefresh) {
+          setRefreshing(false);
+        }
+      }
+    },
+    [lang, offset, t],
+  );
 
   useEffect(() => {
-    void loadUsers();
+    void loadUsers(false);
   }, [loadUsers]);
+
+  const handleToggleSort = (field: UserSortField) => {
+    if (sortField === field) {
+      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortField(field);
+      setSortDir(field === 'last_login' ? 'desc' : 'asc');
+    }
+  };
 
   const getEffectivePlanTier = (u: User): 'basic' | 'pro' | 'ultra' => {
     if (u.role === 'admin' || u.plan_tier === 'ultra') return 'ultra';
@@ -96,29 +147,50 @@ export function AccountManagementPage() {
     return 'basic';
   };
 
-  const filtered = useMemo(
-    () =>
-      users.filter((u) => {
-        const q = searchQuery.trim().toLowerCase();
-        const matchesSearch =
-          !q ||
-          u.username.toLowerCase().includes(q) ||
-          (u.full_name ?? '').toLowerCase().includes(q) ||
-          (u.email ?? '').toLowerCase().includes(q) ||
-          (u.institution ?? '').toLowerCase().includes(q);
+  const filtered = useMemo(() => {
+    const matched = users.filter((u) => {
+      const q = searchQuery.trim().toLowerCase();
+      const matchesSearch =
+        !q ||
+        u.username.toLowerCase().includes(q) ||
+        (u.full_name ?? '').toLowerCase().includes(q) ||
+        (u.email ?? '').toLowerCase().includes(q) ||
+        (u.institution ?? '').toLowerCase().includes(q);
 
-        const matchesRole = roleFilter === 'all' || u.role === roleFilter;
-        const matchesPlan =
-          planFilter === 'all' || getEffectivePlanTier(u) === planFilter;
-        const matchesStatus =
-          statusFilter === 'all' ||
-          (statusFilter === 'active' && u.is_active) ||
-          (statusFilter === 'inactive' && !u.is_active);
+      const matchesRole = roleFilter === 'all' || u.role === roleFilter;
+      const matchesPlan =
+        planFilter === 'all' || getEffectivePlanTier(u) === planFilter;
+      const matchesStatus =
+        statusFilter === 'all' ||
+        (statusFilter === 'active' && u.is_active) ||
+        (statusFilter === 'inactive' && !u.is_active);
 
-        return matchesSearch && matchesRole && matchesPlan && matchesStatus;
-      }),
-    [users, searchQuery, roleFilter, planFilter, statusFilter],
-  );
+      return matchesSearch && matchesRole && matchesPlan && matchesStatus;
+    });
+
+    const dir = sortDir === 'asc' ? 1 : -1;
+    return [...matched].sort((a, b) => {
+      if (sortField === 'role') {
+        const diff = (ROLE_ORDER[a.role] ?? 9) - (ROLE_ORDER[b.role] ?? 9);
+        if (diff !== 0) return diff * dir;
+      } else if (sortField === 'plan') {
+        const diff =
+          PLAN_ORDER[getEffectivePlanTier(a)] - PLAN_ORDER[getEffectivePlanTier(b)];
+        if (diff !== 0) return diff * dir;
+      } else if (sortField === 'status') {
+        const diff = Number(b.is_active) - Number(a.is_active);
+        if (diff !== 0) return diff * dir;
+      } else if (sortField === 'last_login') {
+        const aTs = a.last_login_at ? Date.parse(a.last_login_at) : 0;
+        const bTs = b.last_login_at ? Date.parse(b.last_login_at) : 0;
+        const diff = (Number.isFinite(aTs) ? aTs : 0) - (Number.isFinite(bTs) ? bTs : 0);
+        if (diff !== 0) return diff * dir;
+      }
+      const aName = (a.full_name || a.username || '').toLowerCase();
+      const bName = (b.full_name || b.username || '').toLowerCase();
+      return aName.localeCompare(bName) * dir;
+    });
+  }, [users, searchQuery, roleFilter, planFilter, statusFilter, sortField, sortDir]);
 
   const hasActiveFilters =
     Boolean(searchQuery.trim()) ||
@@ -180,7 +252,7 @@ export function AccountManagementPage() {
             <Users className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
           </div>
           <div className="min-w-0">
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
+            <h1 className="font-display text-2xl sm:text-3xl font-normal text-slate-900 dark:text-slate-100 tracking-tight">
               {t('admin.accountManagement')}
             </h1>
             <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
@@ -189,17 +261,33 @@ export function AccountManagementPage() {
           </div>
         </div>
 
-        <Button
-          size="sm"
-          onClick={() => {
-            setEditingUser(null);
-            setFormDialogOpen(true);
-          }}
-          className="gap-2 rounded-xl h-9 shadow-sm shrink-0"
-        >
-          <UserPlus className="h-4 w-4" />
-          {lang === 'vi' ? 'Tạo tài khoản' : 'Create Account'}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid="users-refresh-btn"
+            disabled={loading || refreshing}
+            onClick={() => void loadUsers(true)}
+            className="gap-1.5 rounded-xl h-9 text-xs cursor-pointer"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${loading || refreshing ? 'animate-spin' : ''}`}
+            />
+            {lang === 'vi' ? 'Làm mới' : 'Refresh'}
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => {
+              setEditingUser(null);
+              setFormDialogOpen(true);
+            }}
+            className="gap-2 rounded-xl h-9 shadow-sm shrink-0"
+          >
+            <UserPlus className="h-4 w-4" />
+            {lang === 'vi' ? 'Tạo tài khoản' : 'Create Account'}
+          </Button>
+        </div>
       </div>
 
       {/* Visual Member Ecosystem Summary — Unified Role Palette matching RoleBadge (Slate / Emerald / Violet) */}
@@ -227,7 +315,7 @@ export function AccountManagementPage() {
             />
             <div className="space-y-1">
               <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                {lang === 'vi' ? 'Phân bổ vai trò' : 'Role Distribution'}
+                {lang === 'vi' ? 'Phân bố vai trò' : 'Role Distribution'}
               </p>
               <div className="flex flex-col gap-1 text-[11px] text-slate-600 dark:text-slate-400">
                 <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
@@ -260,11 +348,11 @@ export function AccountManagementPage() {
             className="hidden sm:block w-px self-stretch bg-slate-200/80 dark:bg-slate-800 shrink-0"
           />
 
-          {/* Plan Tier Distribution (Stacked Bar + Non-Colliding Palette: Amber / Indigo / Slate) */}
+          {/* Plan Tier Distribution (Stacked Bar — [SEAM-06] uses bg-primary instead of bg-indigo-600) */}
           <div className="flex-1 min-w-0 w-full space-y-2.5 pt-3 sm:pt-0 border-t sm:border-t-0 border-slate-200/80 dark:border-slate-800">
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-slate-800 dark:text-slate-200">
-                {lang === 'vi' ? 'Phân bổ gói tài khoản' : 'Plan Tier Distribution'}
+                {lang === 'vi' ? 'Phân bố gói tài khoản' : 'Plan Tier Distribution'}
               </span>
             </div>
             <div
@@ -281,7 +369,7 @@ export function AccountManagementPage() {
               {proCount > 0 && (
                 <div
                   style={{ width: `${(proCount / safeTotalUsers) * 100}%` }}
-                  className="bg-indigo-600 h-full transition-all"
+                  className="bg-primary h-full transition-all"
                   title={`Pro: ${proCount}`}
                 />
               )}
@@ -302,7 +390,7 @@ export function AccountManagementPage() {
                 </strong>
               </span>
               <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                <span className="w-2 h-2 rounded-full bg-indigo-600 shrink-0" />
+                <span className="w-2 h-2 rounded-full bg-primary shrink-0" />
                 Pro:{' '}
                 <strong className="font-mono text-slate-800 dark:text-slate-200">
                   {proCount}
@@ -322,7 +410,7 @@ export function AccountManagementPage() {
         <div className="lg:col-span-6 grid grid-cols-2 sm:grid-cols-4 gap-3.5">
           <Card className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col justify-between">
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              {t('admin.totalUsers')}
+              {lang === 'vi' ? t('admin.totalUsers') : 'Total Users'}
             </span>
             <p className="mt-2 text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
               <NumberPopIn value={users.length} />
@@ -330,19 +418,19 @@ export function AccountManagementPage() {
           </Card>
 
           <Card className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col justify-between">
-            <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+            <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
               {lang === 'vi' ? 'Tài khoản đang hoạt động' : 'Active Accounts'}
             </span>
-            <p className="mt-2 text-2xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+            <p className="mt-2 text-2xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
               <NumberPopIn value={activeCount} />
             </p>
           </Card>
 
           <Card className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col justify-between">
-            <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+            <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
               {t('admin.teachers')}
             </span>
-            <p className="mt-2 text-2xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+            <p className="mt-2 text-2xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
               <NumberPopIn value={teacherCount} />
             </p>
           </Card>
@@ -492,23 +580,81 @@ export function AccountManagementPage() {
           <Table className="block lg:table">
             <TableHeader className="hidden lg:table-header-group">
               <TableRow className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                <TableHead className="text-left py-3 px-2 xl:px-2.5 text-[11px] font-mono font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider whitespace-nowrap">
-                  {t('admin.tableUser')}
-                </TableHead>
-                <TableHead className="text-left py-3 px-2 xl:px-2.5 text-[11px] font-mono font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider whitespace-nowrap">
-                  {t('admin.tableRole')}
-                </TableHead>
-                <TableHead className="text-left py-3 px-2 xl:px-2.5 text-[11px] font-mono font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider whitespace-nowrap">
-                  {lang === 'vi' ? 'Gói & lượt kiểm tra' : 'Plan & Usage'}
-                </TableHead>
-                <TableHead className="text-left py-3 px-2 xl:px-2.5 text-[11px] font-mono font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider whitespace-nowrap">
-                  {t('admin.tableStatus')}
-                </TableHead>
+                {(
+                  [
+                    { field: 'name' as UserSortField, label: t('admin.tableUser') },
+                    { field: 'role' as UserSortField, label: t('admin.tableRole') },
+                    {
+                      field: 'plan' as UserSortField,
+                      label: lang === 'vi' ? 'Gói & lượt kiểm tra' : 'Plan & Usage',
+                    },
+                    { field: 'status' as UserSortField, label: t('admin.tableStatus') },
+                  ] as const
+                ).map((col) => {
+                  const isSorted = sortField === col.field;
+                  const ariaSort: 'ascending' | 'descending' | 'none' = isSorted
+                    ? sortDir === 'asc'
+                      ? 'ascending'
+                      : 'descending'
+                    : 'none';
+                  return (
+                    <TableHead
+                      key={col.field}
+                      aria-sort={ariaSort}
+                      className="text-left py-3 px-2 xl:px-2.5 text-[11px] font-mono font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider whitespace-nowrap"
+                    >
+                      <button
+                        type="button"
+                        data-testid={`users-sort-${col.field}`}
+                        onClick={() => handleToggleSort(col.field)}
+                        className="inline-flex items-center gap-1 hover:text-slate-900 dark:hover:text-slate-100 transition-colors cursor-pointer uppercase tracking-wider"
+                      >
+                        <span>{col.label}</span>
+                        {isSorted ? (
+                          sortDir === 'asc' ? (
+                            <ArrowUp className="h-3 w-3 shrink-0" />
+                          ) : (
+                            <ArrowDown className="h-3 w-3 shrink-0" />
+                          )
+                        ) : (
+                          <ArrowUpDown className="h-3 w-3 shrink-0 opacity-45" />
+                        )}
+                      </button>
+                    </TableHead>
+                  );
+                })}
                 <TableHead className="text-left py-3 px-2 xl:px-2.5 text-[11px] font-mono font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider whitespace-nowrap">
                   {institutionColumnLabel}
                 </TableHead>
-                <TableHead className="text-left py-3 px-2 xl:px-2.5 text-[11px] font-mono font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider whitespace-nowrap">
-                  {lang === 'vi' ? 'Đăng nhập gần nhất' : 'Last Sign-In'}
+                <TableHead
+                  aria-sort={
+                    sortField === 'last_login'
+                      ? sortDir === 'asc'
+                        ? 'ascending'
+                        : 'descending'
+                      : 'none'
+                  }
+                  className="text-left py-3 px-2 xl:px-2.5 text-[11px] font-mono font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider whitespace-nowrap"
+                >
+                  <button
+                    type="button"
+                    data-testid="users-sort-last_login"
+                    onClick={() => handleToggleSort('last_login')}
+                    className="inline-flex items-center gap-1 hover:text-slate-900 dark:hover:text-slate-100 transition-colors cursor-pointer uppercase tracking-wider"
+                  >
+                    <span>
+                      {lang === 'vi' ? 'Đăng nhập gần nhất' : 'Last Sign-In'}
+                    </span>
+                    {sortField === 'last_login' ? (
+                      sortDir === 'asc' ? (
+                        <ArrowUp className="h-3 w-3 shrink-0" />
+                      ) : (
+                        <ArrowDown className="h-3 w-3 shrink-0" />
+                      )
+                    ) : (
+                      <ArrowUpDown className="h-3 w-3 shrink-0 opacity-45" />
+                    )}
+                  </button>
                 </TableHead>
                 <TableHead className="lg:sticky lg:right-0 bg-slate-50 dark:bg-slate-800/95 text-right py-3 px-2 xl:px-2.5 text-[11px] font-mono font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider whitespace-nowrap">
                   {t('admin.tableActions')}
@@ -594,9 +740,10 @@ export function AccountManagementPage() {
                       <div className="space-y-1.5 min-w-[118px]">
                         <div className="inline-flex items-center gap-1.5 font-mono text-xs whitespace-nowrap">
                           <span
+                            data-testid={`user-tier-badge-${u.id}`}
                             className={`px-1.5 py-0.5 rounded-md border text-[11px] font-semibold whitespace-nowrap ${
                               effectiveTier === 'ultra'
-                                ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200/80 dark:border-amber-800/80'
+                                ? 'bg-violet-600 text-white border-violet-600 dark:bg-violet-600 dark:border-violet-500'
                                 : effectiveTier === 'pro'
                                   ? 'bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border-indigo-200/80 dark:border-indigo-800/80'
                                   : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200/80 dark:border-slate-700'
@@ -615,7 +762,7 @@ export function AccountManagementPage() {
                             className="inline-flex items-center gap-1 tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap"
                           >
                             {isUserAdmin && (
-                              <InfinityIcon className="h-3 w-3 text-amber-600 dark:text-amber-400 shrink-0" />
+                              <InfinityIcon className="h-3 w-3 text-amber-800 dark:text-amber-400 shrink-0" />
                             )}
                             {quotaView
                               ? quotaView.uploadsUnlimited
@@ -713,6 +860,43 @@ export function AccountManagementPage() {
             </TableBody>
           </Table>
         )}
+
+        {(offset > 0 || hasNext) && (
+          <div
+            data-testid="users-pagination"
+            className="px-4 py-3 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400"
+          >
+            <span className="font-medium text-slate-700 dark:text-slate-300">
+              {lang === 'vi'
+                ? `Trang ${Math.floor(offset / USERS_PAGE_SIZE) + 1}`
+                : `Page ${Math.floor(offset / USERS_PAGE_SIZE) + 1}`}
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="users-prev-page"
+                disabled={loading || offset === 0}
+                onClick={() => setOffset((o) => Math.max(0, o - USERS_PAGE_SIZE))}
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+                {lang === 'vi' ? 'Trang trước' : 'Previous'}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="users-next-page"
+                disabled={loading || !hasNext}
+                onClick={() => setOffset((o) => o + USERS_PAGE_SIZE)}
+              >
+                {lang === 'vi' ? 'Trang sau' : 'Next'}
+                <ChevronRight className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Dialogs */}
@@ -724,7 +908,7 @@ export function AccountManagementPage() {
         }}
         user={editingUser}
         currentUserId={currentUser?.id}
-        onSuccess={loadUsers}
+        onSuccess={() => void loadUsers(false)}
       />
 
       <DeleteUserDialog
@@ -735,7 +919,7 @@ export function AccountManagementPage() {
         }}
         user={deletingUser}
         currentUserId={currentUser?.id}
-        onSuccess={loadUsers}
+        onSuccess={() => void loadUsers(false)}
       />
     </div>
   );
