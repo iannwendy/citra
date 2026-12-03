@@ -96,6 +96,8 @@ def get_report(
     compare_with: int | None = None,
     lang: str = "en",
     include_share_link: Annotated[bool, Query()] = False,
+    pretty: Annotated[bool, Query()] = False,
+    download: Annotated[bool, Query()] = False,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Response:
@@ -188,6 +190,7 @@ def get_report(
             compare_with=compare_with,
             current_user=current_user,
             lang=norm_lang,
+            pretty=bool(pretty or download),
         )
     if format == "pdf":
         return _pdf_response(
@@ -1189,6 +1192,37 @@ def _extract_document_diagnostics(
     }
 
 
+_PRO_ONLY_FEATURE_KEYS: tuple[str, ...] = (
+    "occurrence_alignments",
+    "evidence_sentences",
+    "best_evidence_sentence",
+    "best_evidence_score",
+    "best_cited_sentence",
+    "rule_trace",
+    "rule_details",
+    "triggered_rules_detail",
+    "neural_score",
+    "ml_score",
+    "calibrated_probs",
+    "bbox",
+    "bboxes",
+    "rects",
+    "coordinates",
+    "char_span",
+    "start_char",
+    "end_char",
+)
+
+
+def _redact_extracted_citation_for_basic(entry: dict[str, Any]) -> dict[str, Any]:
+    """Strip deep-inspector context/coordinate fields while preserving free Layer-1 linking."""
+    redacted = dict(entry)
+    redacted["context"] = None
+    for coord_key in ("bbox", "bboxes", "rects", "coordinates", "char_span", "start_char", "end_char"):
+        redacted.pop(coord_key, None)
+    return redacted
+
+
 def _json_response(
     filename: str,
     essay,
@@ -1198,11 +1232,16 @@ def _json_response(
     compare_with: int | None = None,
     current_user: User | None = None,
     lang: str = "en",
+    pretty: bool = False,
 ) -> StreamingResponse:
     import re as _re
 
     localized_disclaimer = _get_localized_disclaimer(lang)
     citations = citations or []
+    is_basic_redacted = False
+    if current_user is not None and current_user.role == "user":
+        user_policy = get_user_plan_policy(current_user)
+        is_basic_redacted = not user_policy.allow_deep_inspector
 
     # Filter legacy false-positive noise tokens (e.g. "(Round 1)", "[0000-0000-0000-0000]")
     _legacy_noise_intext_re = _re.compile(
@@ -1313,10 +1352,10 @@ def _json_response(
         linking_summary[status] = linking_summary.get(status, 0) + 1
 
         # Reconstruct matched_sources from the features JSON blob (written there by
-        # repository.add_verdicts).  If absent (pre-fix rows), fall back to an
-        # empty list so the UI never receives undefined.
+        # repository.add_verdicts) and pop it from features_dict to eliminate 2x JSON duplication.
         features_dict = _load_verdict_features(v)
-        matched_sources = features_dict.get("matched_sources", [])
+        raw_matched = features_dict.pop("matched_sources", [])
+        matched_sources = raw_matched if isinstance(raw_matched, list) else []
         fallback_num, fallback_sub, fallback_comp = cit_composite_by_raw.get(
             v.citation_raw, (None, None, None)
         )
@@ -1427,6 +1466,32 @@ def _json_response(
                 "overridden_at": ovr_at,
             }
 
+        is_retracted_val = bool(
+            features_dict.get("is_retracted", False)
+            or ("R-RETRACTED-PAPER" in triggered_rules_list)
+        )
+        citation_link_val = features_dict.get("citation_link")
+        html_meta_val = features_dict.get("html_meta")
+        html_meta_title_sim_val = features_dict.get("html_meta_title_sim")
+        url_status_val = features_dict.get("url_status")
+        url_status_code_val = features_dict.get("url_status_code")
+        archive_url_val = features_dict.get("archive_url")
+
+        if is_basic_redacted:
+            # [RBAC-01] Calibrated per #57: redact Pro-exclusive deep trace & coordinate fields
+            # while keeping free Layer-1/Layer-2 diff fields intact (matched_sources, mismatched_fields, etc.).
+            out_triggered_rules: list[str] = []
+            out_features = {
+                k: val
+                for k, val in features_dict.items()
+                if k not in _PRO_ONLY_FEATURE_KEYS
+            }
+            out_context = None
+        else:
+            out_triggered_rules = triggered_rules_list
+            out_features = features_dict
+            out_context = v.context
+
         verdict_list.append({
             "citation_id": f"v{v.id}",
             "citation_raw": v.citation_raw,
@@ -1436,9 +1501,9 @@ def _json_response(
             "composite_label": v_comp_lbl,
             "cited_url": cited_url,
             # NEW v1.16 — surrounding PDF text, so the Document Inspector can
-            # show the sentence the citation appears in.
-            "context": v.context,
-            "citation_link": features_dict.get("citation_link"),
+            # show the sentence the citation appears in (Pro/Ultra Deep Inspector).
+            "context": out_context,
+            "citation_link": citation_link_val,
             # Integrity layer
             "mapping_status": status,
             "mapping_confidence": v.mapping_confidence,
@@ -1448,21 +1513,18 @@ def _json_response(
             "label": v.label,
             "confidence": v.confidence,
             "reasoning": v.reasoning,
-            "triggered_rules": triggered_rules_list,
+            "triggered_rules": out_triggered_rules,
             "mismatched_fields": json.loads(v.mismatched_fields or "[]")
             if isinstance(v.mismatched_fields, str)
             else list(v.mismatched_fields or []),
-            "features": features_dict,
-            "html_meta": features_dict.get("html_meta"),
-            "html_meta_title_sim": features_dict.get("html_meta_title_sim"),
+            "features": out_features,
+            "html_meta": html_meta_val,
+            "html_meta_title_sim": html_meta_title_sim_val,
             "has_scholarly_candidate": has_scholarly_cand,
-            "url_status": features_dict.get("url_status"),
-            "url_status_code": features_dict.get("url_status_code"),
-            "archive_url": features_dict.get("archive_url"),
-            "is_retracted": bool(
-                features_dict.get("is_retracted", False)
-                or ("R-RETRACTED-PAPER" in triggered_rules_list)
-            ),
+            "url_status": url_status_val,
+            "url_status_code": url_status_code_val,
+            "archive_url": archive_url_val,
+            "is_retracted": is_retracted_val,
             "matched_sources": matched_sources,
             # Override
             "is_overridden": is_ovr,
@@ -1545,7 +1607,11 @@ def _json_response(
         "num_citations": total,
         "num_references": reference_count,
         "extracted_citations": [
-            _serialize_extracted_citation(c)
+            (
+                _redact_extracted_citation_for_basic(_serialize_extracted_citation(c))
+                if is_basic_redacted
+                else _serialize_extracted_citation(c)
+            )
             for c in citations
             if c.citation_type in {"in_text", "numeric"}
         ],
@@ -1614,7 +1680,10 @@ def _json_response(
         "disclaimer": localized_disclaimer,
         "generated_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
-    body = json.dumps(payload, ensure_ascii=False, indent=2)
+    if pretty:
+        body = json.dumps(payload, ensure_ascii=False, indent=2)
+    else:
+        body = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     return StreamingResponse(
         iter([body]),
         media_type="application/json",
