@@ -85,7 +85,8 @@ class TestBibliographyAutoRemediationSprint3:
         assert "doi" in e1["diff_fields"]
         assert "(2017)" in e1["apa"]
         assert "https://doi.org/10.48550/arXiv.1706.03762" in e1["apa"]
-        assert "@article{" in e1["bibtex"]
+        assert "@inproceedings{" in e1["bibtex"]
+        assert "booktitle = {Advances in Neural Information Processing Systems}" in e1["bibtex"]
         assert "year = {2017}" in e1["bibtex"]
         assert "TY  - JOUR" in e1["ris"]
         assert "PY  - 2017" in e1["ris"]
@@ -282,7 +283,8 @@ class TestSprint3APIEndpoints:
         assert payload["total_entries"] == 1
         assert payload["remediated_count"] == 1
         assert "(2017)" in payload["entries"][0]["apa"]
-        assert "@article{" in payload["combined_bibtex"]
+        assert "@inproceedings{" in payload["combined_bibtex"]
+        assert "booktitle = {NeurIPS}" in payload["combined_bibtex"]
 
         # 3. Page preview returns a valid PNG image with bounding-box highlight
         r_prev = client.get(

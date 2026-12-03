@@ -1847,6 +1847,38 @@ def export_auto_healed_docx(
         r_bib = p_bib.add_run(combined_bibtex)
         r_bib.font.size = Pt(8.5)
 
+    # Academic Decision-Support Compliance Notice (EN/VI — mandatory per CLAUDE.md & [EXPORT-01])
+    doc.add_paragraph()
+    notice_heading = doc.add_paragraph()
+    r_notice_title = notice_heading.add_run(
+        "LƯU Ý TUÂN THỦ — CÔNG CỤ HỖ TRỢ RÀ SOÁT HỌC THUẬT (DECISION-SUPPORT)"
+        if is_vi
+        else "ACADEMIC DECISION-SUPPORT COMPLIANCE NOTICE"
+    )
+    r_notice_title.bold = True
+    r_notice_title.font.size = Pt(9.5)
+    r_notice_title.font.color.rgb = RGBColor(30, 41, 59)
+
+    notice_p = doc.add_paragraph()
+    r_notice_body = notice_p.add_run(
+        (
+            "Tài liệu này chỉ mang tính chất hỗ trợ rà soát và chuẩn hóa danh mục trích dẫn "
+            "(decision-support). Nhãn 'Không tìm thấy nguồn' là tín hiệu cần kiểm tra lại bản gốc "
+            "và KHÔNG đồng nghĩa với kết luận tự động về gian lận hay bịa đặt học thuật — "
+            "tác giả, giảng viên hoặc hội đồng chuyên môn luôn là người kiểm duyệt và quyết định cuối cùng."
+        )
+        if is_vi
+        else (
+            "This updated bibliography package is strictly a decision-support tool for academic "
+            "review. A 'Source Not Found' flag is a review indicator and does NOT automatically "
+            "conclude academic misconduct or fabrication — final verification and academic "
+            "judgment always require human review by the author, instructor, or committee."
+        )
+    )
+    r_notice_body.font.size = Pt(9)
+    r_notice_body.font.italic = True
+    r_notice_body.font.color.rgb = RGBColor(51, 65, 85)
+
     buffer = BytesIO()
     doc.save(buffer)
     buffer.seek(0)

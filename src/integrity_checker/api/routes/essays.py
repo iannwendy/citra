@@ -1826,7 +1826,14 @@ def get_essay_stats(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, int]:
-    """Return aggregated essay & citation verdict stats for current_user (Contract C2)."""
+    """Return aggregated essay & citation verdict stats for current_user (Contract C2).
+
+    Note: ``verified``, ``metadata_error``, ``suspected_hallucination``, ``unresolved``, and
+    ``resource`` are mutually exclusive top-level verdict labels summing to ``total_citations``.
+    ``incomplete_metadata`` is a non-disjoint sub-metric counting verdicts flagged with
+    ``R-INCOMPLETE-METADATA`` (kept as a separate key for backward compatibility and never
+    added into ``total_citations``).
+    """
     from sqlalchemy import func
 
     repo = Repository(db)
@@ -3300,13 +3307,29 @@ def _sanitize_sandbox_pdf_filename(raw_name: str, fallback_name: str) -> str:
 
 def _rfc5987_pdf_content_disposition(filename: str) -> str:
     """Build RFC 5987 Content-Disposition header with safe ASCII fallback and UTF-8 filename*."""
-    ascii_safe = "".join(
-        ch if (32 <= ord(ch) < 127 and ch not in ('"', "\\", ";", "\r", "\n")) else "_"
-        for ch in (filename or "sandbox.pdf")
-    ).strip(" _") or "sandbox.pdf"
-    if not ascii_safe.lower().endswith(".pdf"):
-        ascii_safe = f"{ascii_safe}.pdf"
-    encoded_utf8 = urllib.parse.quote(filename or ascii_safe, safe="")
+    import unicodedata
+
+    raw_clean = "".join(
+        ch
+        for ch in unicodedata.normalize("NFC", Path(str(filename or "sandbox.pdf").replace("\\", "/")).name)
+        if ord(ch) >= 32 and ch != "\x7f" and ch not in ('"', "\\", "/", ";", "\r", "\n")
+    ).strip(" .") or "sandbox.pdf"
+    stem = raw_clean
+    for ext in (".pdf", ".docx", ".doc", ".bib", ".bibtex", ".ris"):
+        if stem.lower().endswith(ext) and len(stem) > len(ext):
+            stem = stem[: -len(ext)].rstrip(" .")
+            break
+    utf8_name = f"{stem or 'sandbox'}.pdf"
+    mapped = (stem or "sandbox").replace("Đ", "D").replace("đ", "d")
+    decomposed = unicodedata.normalize("NFKD", mapped)
+    ascii_stem = "".join(
+        ch if (32 <= ord(ch) < 127 and ch not in ('"', "\\", "/", ";", ":", "\r", "\n")) else "_"
+        for ch in decomposed
+        if not unicodedata.combining(ch)
+    )
+    ascii_stem = re.sub(r"_+", "_", ascii_stem).strip(" ._") or "sandbox"
+    ascii_safe = f"{ascii_stem}.pdf"
+    encoded_utf8 = urllib.parse.quote(utf8_name, safe="")
     return f"attachment; filename=\"{ascii_safe}\"; filename*=UTF-8''{encoded_utf8}"
 
 

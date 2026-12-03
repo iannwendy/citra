@@ -103,6 +103,76 @@ def _clean_text(val: Any) -> str:
     return " ".join(s.split())
 
 
+_SURNAME_PARTICLES = frozenset({
+    "van", "von", "de", "del", "della", "der", "den", "la", "le", "di", "da",
+    "dos", "das", "du", "des", "bin", "al", "ben", "st", "st.", "ter", "ten",
+})
+
+_CONF_PROCEEDINGS_KEYWORDS_RE = re.compile(
+    r"\b(?:proceedings|proc\.?|conference|conf\.?|symposium|workshop|colloquium|"
+    r"congress|annual\s+meeting|findings\s+of|"
+    r"advances\s+in\s+neural\s+information\s+processing\s+systems|ieee/cvf)\b",
+    re.IGNORECASE,
+)
+_JOURNAL_VENUE_KEYWORDS_RE = re.compile(
+    r"\b(?:journal|transactions|trans\.?|letters|magazine|reviews?|annals|"
+    r"quarterly|econometrica|nature|science|lancet|plos|bmc|ieee\s+access|"
+    r"ieee\s+std|arxiv\s+preprint)\b",
+    re.IGNORECASE,
+)
+_CONF_ACRONYMS_RE = re.compile(
+    r"\b(?:ICLR|NeurIPS|NIPS|ICASSP|ACL|EMNLP|NAACL|EACL|COLING|CVPR|ICCV|ECCV|"
+    r"ICML|AAAI|IJCAI|KDD|SIGKDD|SIGIR|SIGMOD|VLDB|WWW|CHI|UIST|CCS|NDSS|USENIX|"
+    r"OSDI|SOSP|NSDI|SIGCOMM|INFOCOM|MOBICOM|ICSE|FSE|ASE|ISSTA|PLDI|POPL|OOPSLA|"
+    r"INTERSPEECH|WACV|BMVC|MICCAI|AISTATS|UAI|COLT|CIKM|WSDM|RecSys|ICDE|PODS|"
+    r"STOC|FOCS|SODA|CRYPTO|EUROCRYPT|ISCA|MICRO|HPCA|ASPLOS|DAC|ICRA|IROS|RSS|"
+    r"CoRL|ACMMM|IEEE)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_conference_proceedings_venue(venue: str) -> bool:
+    """Return True when venue names a conference proceedings rather than a journal (@inproceedings)."""
+    v = _clean_text(venue)
+    if not v:
+        return False
+    if _CONF_PROCEEDINGS_KEYWORDS_RE.search(v):
+        return True
+    if _JOURNAL_VENUE_KEYWORDS_RE.search(v):
+        return False
+    return bool(_CONF_ACRONYMS_RE.search(v))
+
+
+def _looks_like_surname_part(part: str) -> bool:
+    """Return True if a comma-delimited token looks like a surname in 'Last, First, Last2, First2'."""
+    s = part.strip(" .")
+    if not s or "." in part:
+        return False
+    tokens = s.split()
+    if len(tokens) == 1:
+        return bool(re.fullmatch(r"[A-ZÀ-ÝĂÂĐÊÔƠƯ][A-Za-zÀ-ỹ'\u2019\-]+", tokens[0]))
+    if 2 <= len(tokens) <= 3:
+        # Allow nobiliary particle(s) + surname (e.g., "van der Maaten", "de la Cruz")
+        return all(t.lower() in _SURNAME_PARTICLES for t in tokens[:-1]) and bool(
+            re.fullmatch(r"[A-ZÀ-ÝĂÂĐÊÔƠƯ][A-Za-zÀ-ỹ'\u2019\-]+", tokens[-1])
+        )
+    return False
+
+
+def _looks_like_given_name_part(part: str) -> bool:
+    """Return True if a comma-delimited token looks like given name(s) or initials."""
+    s = part.strip()
+    if not s:
+        return False
+    tokens = s.split()
+    if not (1 <= len(tokens) <= 3):
+        return False
+    return all(
+        bool(re.fullmatch(r"[A-ZÀ-ÝĂÂĐÊÔƠƯ][A-Za-zÀ-ỹ'\u2019\-\.]*", tok))
+        for tok in tokens
+    )
+
+
 def _split_raw_authors_str(raw_auth: str) -> list[str]:
     """Split a raw author string into individual author names across APA/IEEE/Vancouver/Chicago styles."""
     s = _clean_text(raw_auth).strip(" .,;")
@@ -123,16 +193,27 @@ def _split_raw_authors_str(raw_auth: str) -> list[str]:
             authors.append(chunk)
             continue
         # Case 1: Multiple "Surname, Initials" pairs separated by commas:
-        # e.g. "Vaswani, A., Shazeer, N., Parmar, N." or "Vaswani, A, Shazeer, N, Parmar, N"
+        # e.g. "Vaswani, A., Shazeer, N., Parmar, N." or "Devlin, J., Chang, M.-W."
         pair_splits = re.split(
-            r",\s*(?=[A-ZÀ-ÝĂÂĐÊÔƠƯ][a-zà-ỹA-ZÀ-Ỹ'\u2019\-]+\s*,\s*(?:[A-ZÀ-ÝĂÂĐÊÔƠƯ]\.?\s*)+)",
+            r",\s*(?=[A-ZÀ-ÝĂÂĐÊÔƠƯ][a-zà-ỹA-ZÀ-Ỹ'\u2019\-]+\s*,\s*(?:[A-ZÀ-ÝĂÂĐÊÔƠƯ]\.?[\-\s]*)+)",
             chunk,
         )
         if len(pair_splits) > 1:
             authors.extend(p.strip(" ,") for p in pair_splits if p.strip(" ,"))
             continue
-        # Case 2: Comma-separated "I. Surname" or "First Surname" or "Surname AB" (no internal comma in each name)
+        # Case 1b: Alternating "Last, First, Last2, First2" full-name pairs separated by commas:
+        # e.g. "Vaswani, Ashish, Shazeer, Noam, Parmar, Niki" or "Acemoglu, Daron, Robinson, James A."
         comma_parts = [p.strip() for p in chunk.split(",") if p.strip()]
+        if (
+            len(comma_parts) >= 4
+            and len(comma_parts) % 2 == 0
+            and all(_looks_like_surname_part(p) for p in comma_parts[0::2])
+            and all(_looks_like_given_name_part(p) for p in comma_parts[1::2])
+        ):
+            for i in range(0, len(comma_parts), 2):
+                authors.append(f"{comma_parts[i]}, {comma_parts[i + 1]}")
+            continue
+        # Case 2: Comma-separated "I. Surname" or "First Surname" or "Surname AB" (no internal comma in each name)
         if len(comma_parts) > 1 and all(
             len(p.split()) >= 2 or re.fullmatch(r"[A-ZÀ-Ý][a-zà-ỹ]+", p) is None
             for p in comma_parts
@@ -339,7 +420,19 @@ def _normalize_author_list(raw_authors: Any) -> list[str]:
                 if name:
                     items.append(re.sub(r"\.{2,}", ".", str(name).strip()))
             elif item:
-                items.append(re.sub(r"\.{2,}", ".", str(item).strip()))
+                item_str = re.sub(r"\.{2,}", ".", str(item).strip())
+                if (
+                    item_str
+                    and not _CORPORATE_AUTHOR_RE.search(item_str)
+                    and (
+                        ";" in item_str
+                        or item_str.count(",") >= 2
+                        or bool(re.search(r"\s+(?:and|&|và)\s+", item_str, re.IGNORECASE))
+                    )
+                ):
+                    items.extend(_split_raw_authors_str(item_str))
+                elif item_str:
+                    items.append(item_str)
     else:
         return []
     return [a for a in items if a]
@@ -572,13 +665,16 @@ def format_canonical_entry(
         bib_authors = " and ".join(bib_author_items)
     else:
         bib_authors = "Anonymous"
+    is_conf_venue = _is_conference_proceedings_venue(venue)
+    bib_entry_type = "inproceedings" if is_conf_venue else "article"
+    bib_venue_field = "booktitle" if is_conf_venue else "journal"
     bib_lines = [
-        f"@article{{{bib_key},",
+        f"@{bib_entry_type}{{{bib_key},",
         f"  author = {{{_sanitize_bibtex_value(bib_authors)}}},",
         f"  title = {{{_sanitize_bibtex_value(title)}}},",
     ]
     if venue:
-        bib_lines.append(f"  journal = {{{_sanitize_bibtex_value(venue)}}},")
+        bib_lines.append(f"  {bib_venue_field} = {{{_sanitize_bibtex_value(venue)}}},")
     if year and year != "n.d.":
         bib_lines.append(f"  year = {{{_sanitize_bibtex_value(year)}}},")
     if doi:

@@ -9,6 +9,7 @@ import json
 import os
 import re
 import unicodedata
+import urllib.parse
 from datetime import UTC, datetime
 from html import escape
 from pathlib import Path
@@ -50,6 +51,33 @@ router = APIRouter()
 
 _XML_ILLEGAL_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _MAX_PDF_CITATION_CELL_CHARS = 1200
+
+_DECISION_SUPPORT_NOTICE_EN = (
+    "ACADEMIC DECISION-SUPPORT NOTICE: This report is strictly a decision-support tool for "
+    "academic citation review. All verification signals (in-text to bibliography matching and "
+    "scholarly record checks across Crossref, OpenAlex, DBLP, arXiv, and other public libraries) "
+    "are explainable review indicators only. A 'Source Not Found' label means no matching record "
+    "was located in indexed databases and does NOT automatically conclude academic misconduct or "
+    "fabrication. Final academic judgment always requires human review by the author, instructor, "
+    "or review committee."
+)
+
+_DECISION_SUPPORT_NOTICE_VI = (
+    "LƯU Ý TUÂN THỦ — CÔNG CỤ HỖ TRỢ RÀ SOÁT HỌC THUẬT: Báo cáo này chỉ mang tính chất hỗ trợ "
+    "ra quyết định (decision-support) cho quá trình rà soát tính toàn vẹn trích dẫn. Các tín hiệu "
+    "kiểm chứng từ thư viện học thuật công khai (Crossref, OpenAlex, DBLP, arXiv, v.v.) chỉ mang "
+    "tính gợi ý có thể giải thích. Nhãn 'Không tìm thấy nguồn' là tín hiệu cần kiểm tra lại bản "
+    "gốc và KHÔNG đồng nghĩa với kết luận tự động về gian lận hay bịa đặt học thuật. Đánh giá cuối "
+    "cùng luôn thuộc về tác giả, giảng viên hoặc hội đồng chuyên môn."
+)
+
+
+def _get_localized_disclaimer(lang: str = "en") -> str:
+    """Return the localized EN/VI Academic Decision-Support notice."""
+    is_vi = str(lang or "en").strip().lower().startswith("vi")
+    if is_vi:
+        return get_settings().disclaimer.long or _DECISION_SUPPORT_NOTICE_VI
+    return _DECISION_SUPPORT_NOTICE_EN
 
 
 def _sanitize_pdf_text(val: Any) -> str:
@@ -159,6 +187,7 @@ def get_report(
             repo=repo,
             compare_with=compare_with,
             current_user=current_user,
+            lang=norm_lang,
         )
     if format == "pdf":
         return _pdf_response(
@@ -441,13 +470,61 @@ def _sanitize_csv_cell(val: Any) -> Any:
     return val
 
 
+_STRIPPABLE_DOC_EXTENSIONS = (
+    ".pdf",
+    ".docx",
+    ".doc",
+    ".bib",
+    ".bibtex",
+    ".ris",
+    ".txt",
+    ".tex",
+)
+
+
+def _strip_source_doc_extension(raw_name: str) -> str:
+    """Strip directory parts and known original document suffixes to prevent double extensions."""
+    cleaned_path = (raw_name or "essay").replace("\\", "/").strip()
+    base = Path(cleaned_path).name if cleaned_path else "essay"
+    changed = True
+    while changed and base:
+        changed = False
+        low = base.lower()
+        for ext in _STRIPPABLE_DOC_EXTENSIONS:
+            if low.endswith(ext) and len(base) > len(ext):
+                base = base[: -len(ext)].rstrip(" .")
+                changed = True
+                break
+    return base or "essay"
+
+
+def _transliterate_ascii_filename(text: str) -> str:
+    """Convert Unicode/Vietnamese filename stem into a readable, header-safe ASCII fallback."""
+    mapped = text.replace("Đ", "D").replace("đ", "d")
+    decomposed = unicodedata.normalize("NFKD", mapped)
+    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    safe = "".join(
+        ch if (32 <= ord(ch) < 127 and ch not in ('"', "\\", "/", ";", ":", "\r", "\n")) else "_"
+        for ch in stripped
+    )
+    safe = re.sub(r"_+", "_", safe).strip(" ._")
+    return safe or "essay"
+
+
 def _safe_content_disposition(filename: str, suffix: str) -> str:
-    """Sanitize filename for Content-Disposition header (prevent CR/LF and quote injection)."""
-    safe_ascii = "".join(
-        ch if (32 <= ord(ch) < 127 and ch not in ('"', "\\", ";", "\r", "\n")) else "_"
-        for ch in (filename or "essay")
-    ).strip() or "essay"
-    return f'attachment; filename="{safe_ascii}.{suffix}"'
+    """Build RFC 5987 Content-Disposition header with ASCII fallback and no double extensions."""
+    clean_suffix = (suffix or "bin").lstrip(".").strip()
+    stem = _strip_source_doc_extension(filename)
+    utf8_stem = "".join(
+        ch
+        for ch in unicodedata.normalize("NFC", stem)
+        if ord(ch) >= 32 and ch != "\x7f" and ch not in ('"', "\\", "/", ";", "\r", "\n")
+    ).strip(" .") or "essay"
+    ascii_stem = _transliterate_ascii_filename(utf8_stem)
+    ascii_full = f"{ascii_stem}.{clean_suffix}" if clean_suffix else ascii_stem
+    utf8_full = f"{utf8_stem}.{clean_suffix}" if clean_suffix else utf8_stem
+    encoded_utf8 = urllib.parse.quote(utf8_full, safe="")
+    return f"attachment; filename=\"{ascii_full}\"; filename*=UTF-8''{encoded_utf8}"
 
 
 _CITED_URL_RE = re.compile(r"https?://[^\s\]\)\,;\"'>]+", re.IGNORECASE)
@@ -1120,10 +1197,11 @@ def _json_response(
     repo: Repository | None = None,
     compare_with: int | None = None,
     current_user: User | None = None,
+    lang: str = "en",
 ) -> StreamingResponse:
     import re as _re
 
-    settings = get_settings()
+    localized_disclaimer = _get_localized_disclaimer(lang)
     citations = citations or []
 
     # Filter legacy false-positive noise tokens (e.g. "(Round 1)", "[0000-0000-0000-0000]")
@@ -1449,6 +1527,7 @@ def _json_response(
     if isinstance(cis_dict, dict):
         cis_dict = dict(cis_dict)
         cis_dict["is_unscannable"] = is_unscannable
+        cis_dict["disclaimer"] = localized_disclaimer
         if is_unscannable:
             cis_dict["risk_level"] = "unscannable"
 
@@ -1532,7 +1611,7 @@ def _json_response(
             if repo is not None
             else None
         ),
-        "disclaimer": settings.disclaimer.long,
+        "disclaimer": localized_disclaimer,
         "generated_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
     body = json.dumps(payload, ensure_ascii=False, indent=2)
@@ -1936,18 +2015,30 @@ def _generate_pdf_bytes(
         )
         elements.append(Spacer(1, 0.25 * cm))
 
-    # Summary stats
+    # Summary stats (mutually exclusive buckets matching Citation Details table — zero double-counting)
     total = len(verdicts)
-    verified = sum(1 for v in verdicts if _normalize_verdict_label(v) == "verified")
-    metadata_error = sum(1 for v in verdicts if _normalize_verdict_label(v) == "metadata_error")
-    incomplete_meta = sum(
-        1 for v in verdicts if "R-INCOMPLETE-METADATA" in _load_verdict_rules(v)
-    )
-    suspected = sum(
-        1 for v in verdicts if _normalize_verdict_label(v) == "suspected_hallucination"
-    )
-    unresolved = sum(1 for v in verdicts if _normalize_verdict_label(v) == "unresolved")
-    resource = sum(1 for v in verdicts if _normalize_verdict_label(v) == "resource")
+    incomplete_meta = 0
+    verified = 0
+    metadata_error = 0
+    suspected = 0
+    unresolved = 0
+    resource = 0
+    for v in verdicts:
+        v_rules_summary = _load_verdict_rules(v)
+        if "R-INCOMPLETE-METADATA" in v_rules_summary:
+            incomplete_meta += 1
+            continue
+        v_lbl_summary = _normalize_verdict_label(v)
+        if v_lbl_summary == "verified":
+            verified += 1
+        elif v_lbl_summary == "metadata_error":
+            metadata_error += 1
+        elif v_lbl_summary == "suspected_hallucination":
+            suspected += 1
+        elif v_lbl_summary == "resource":
+            resource += 1
+        else:
+            unresolved += 1
 
     matched = sum(1 for v in verdicts if getattr(v, "mapping_status", None) == "matched")
     missing_ref = sum(
@@ -2048,6 +2139,9 @@ def _generate_pdf_bytes(
     ]
     for r_idx, row in enumerate(summary_data):
         if row[0].startswith("---"):
+            summary_styles.append(('SPAN', (0, r_idx), (2, r_idx)))
+            summary_styles.append(('FONTNAME', (0, r_idx), (2, r_idx), font_bold))
+            summary_styles.append(('ALIGN', (0, r_idx), (2, r_idx), 'CENTER'))
             summary_styles.append(
                 ('BACKGROUND', (0, r_idx), (-1, r_idx), colors.HexColor('#f3f4f6'))
             )
@@ -2143,6 +2237,59 @@ def _generate_pdf_bytes(
             verdict_table_styles.append(('TEXTCOLOR', (1, row_idx), (2, row_idx), colors.HexColor('#dc2626')))
     verdict_table.setStyle(TableStyle(verdict_table_styles))
     elements.append(verdict_table)
+    elements.append(Spacer(1, 0.5 * cm))
+
+    # Academic Decision-Support Compliance Notice (EN/VI — mandatory per CLAUDE.md & [EXPORT-01])
+    compliance_title_style = ParagraphStyle(
+        'ComplianceTitle',
+        parent=styles['Normal'],
+        fontName=font_bold,
+        fontSize=9,
+        leading=12,
+        textColor=colors.HexColor("#1e293b"),
+        spaceAfter=3,
+    )
+    compliance_body_style = ParagraphStyle(
+        'ComplianceBody',
+        parent=styles['Normal'],
+        fontName=font_reg,
+        fontSize=8.5,
+        leading=11.5,
+        textColor=colors.HexColor("#334155"),
+        spaceAfter=0,
+    )
+    compliance_heading_text = (
+        "Lưu ý tuân thủ — Công cụ hỗ trợ rà soát học thuật (Decision-Support)"
+        if is_vi
+        else "Academic Decision-Support Compliance Notice"
+    )
+    compliance_body_text = (
+        _DECISION_SUPPORT_NOTICE_VI if is_vi else _DECISION_SUPPORT_NOTICE_EN
+    )
+    compliance_box = Table(
+        [
+            [
+                [
+                    Paragraph(_pdf_text(compliance_heading_text), compliance_title_style),
+                    Paragraph(_pdf_text(compliance_body_text), compliance_body_style),
+                ]
+            ]
+        ],
+        colWidths=[16.6 * cm],
+    )
+    compliance_box.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
+                ("BOX", (0, 0), (-1, -1), 0.75, colors.HexColor("#94a3b8")),
+                ("LEFTPADDING", (0, 0), (-1, -1), 9),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 9),
+                ("TOPPADDING", (0, 0), (-1, -1), 7),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+            ]
+        )
+    )
+    elements.append(compliance_box)
 
     # Build PDF
     doc.build(elements)
