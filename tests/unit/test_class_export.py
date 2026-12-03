@@ -203,8 +203,9 @@ def test_export_class_csv_returns_one_row_per_essay(clean_db):
     assert "attachment" in resp.headers.get("content-disposition", "")
     assert f"class_{class_id}.csv" in resp.headers.get("content-disposition", "")
 
-    # Parse CSV — 1 header row + 3 data rows = 4 lines total
-    reader = csv.reader(io.StringIO(resp.text))
+    # Parse CSV — 1 header row + 3 data rows = 4 lines total (strip UTF-8 Excel BOM)
+    assert resp.content.startswith(b"\xef\xbb\xbf")
+    reader = csv.reader(io.StringIO(resp.text.lstrip("\ufeff")))
     rows = list(reader)
     assert len(rows) == 4, f"expected 4 lines (1 header + 3 data), got {len(rows)}: {rows}"
 

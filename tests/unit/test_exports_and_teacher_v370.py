@@ -354,7 +354,8 @@ async def test_teacher_analytics_and_class_csv_contracts(mem_db: Session) -> Non
     # Verify export.csv contract: exact 7 leading columns + 4 appended trailing columns
     csv_resp = export_class_csv(class_id=cls.id, teacher=teacher, db=mem_db)
     csv_text = await _read_streaming_text(csv_resp)
-    rows = list(csv.reader(io.StringIO(csv_text)))
+    assert csv_text.startswith("\ufeff")
+    rows = list(csv.reader(io.StringIO(csv_text.lstrip("\ufeff"))))
     assert rows[0][:7] == [
         "filename",
         "student",
