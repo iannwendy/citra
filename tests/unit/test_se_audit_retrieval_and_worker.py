@@ -673,7 +673,7 @@ class TestRet04UrlEscapingAndPathValidation:
         )
         async with httpx.AsyncClient(transport=transport) as mock_client:
             with patch(
-                "integrity_checker.retrieval.retrieval_orchestrator.get_shared_http_client",
+                "integrity_checker.retrieval.retrieval_orchestrator.get_shared_ssrf_http_client",
                 return_value=mock_client,
             ):
                 cand = SourceCandidate(
