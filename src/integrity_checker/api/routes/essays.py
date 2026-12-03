@@ -31,7 +31,9 @@ from fastapi import (
     Request,
     UploadFile,
 )
+from fastapi import Path as FastAPIPath
 from fastapi.responses import Response, StreamingResponse
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func, update
 from sqlalchemy.orm import Session
 
@@ -60,6 +62,9 @@ from integrity_checker.pipeline.integrity_pipeline import IntegrityPipeline
 from integrity_checker.retrieval.http_pool import close_loop_http_clients
 
 router = APIRouter()
+
+EssayIdPath = Annotated[int, FastAPIPath(ge=1, le=2_147_483_647)]
+PageNumPath = Annotated[int, FastAPIPath(ge=1, le=10_000)]
 
 UPLOADS_DIR = PROJECT_ROOT / "data" / "essays" / "uploads"
 _DEFAULT_UPLOADS_DIR = UPLOADS_DIR
@@ -895,7 +900,7 @@ async def upload_essay(
 
 @router.get("/{essay_id}/status")
 def get_essay_status(
-    essay_id: int,
+    essay_id: EssayIdPath,
     background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -1218,7 +1223,7 @@ def get_essay_status(
 
 @router.get("/{essay_id}/events")
 async def stream_essay_events(
-    essay_id: int,
+    essay_id: EssayIdPath,
     request: Request,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -1441,7 +1446,7 @@ def _is_essay_genuinely_inflight(essay: EssayRecord) -> bool:
 
 @router.post("/{essay_id}/reanalyze")
 async def reanalyze_essay(
-    essay_id: int,
+    essay_id: EssayIdPath,
     background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -1784,7 +1789,7 @@ def _serialize_essay_summaries_batch(
 @router.get("", response_model=list[dict])
 def list_essays(
     limit: Annotated[int, Query(ge=1, le=500)] = 200,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -1809,7 +1814,7 @@ def list_essays(
 @router.get("/all", response_model=list[dict])
 def list_all_essays(
     limit: Annotated[int, Query(ge=1, le=500)] = 200,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
@@ -2252,7 +2257,7 @@ def _is_share_token_revoked(db: Session, essay_id: int, share_token: str) -> boo
 
 @router.post("/{essay_id}/share")
 def create_essay_share_link(
-    essay_id: int,
+    essay_id: EssayIdPath,
     expires_days: int = 30,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -2284,7 +2289,7 @@ def create_essay_share_link(
 
 @router.delete("/{essay_id}/share")
 def revoke_essay_share_links(
-    essay_id: int,
+    essay_id: EssayIdPath,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
@@ -2657,7 +2662,7 @@ def get_shared_essay_report(
 
 @router.get("/{essay_id}")
 def get_essay(
-    essay_id: int,
+    essay_id: EssayIdPath,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
@@ -2687,7 +2692,7 @@ def get_essay(
 
 @router.delete("/{essay_id}")
 def delete_essay(
-    essay_id: int,
+    essay_id: EssayIdPath,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -2774,14 +2779,23 @@ def delete_essay(
 
 @router.get("/{essay_id}/page-preview/{page_num}")
 def get_essay_page_preview(
-    essay_id: int,
-    page_num: int,
+    essay_id: EssayIdPath,
+    page_num: PageNumPath,
     highlight: Annotated[str | None, Query(max_length=500)] = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Response:
     """Render an interactive PNG page preview with bounding-box citation highlighting (Sprint 3.3)."""
     import fitz
+
+    repo = Repository(db)
+    essay = repo.get_essay(essay_id)
+    if not essay:
+        raise HTTPException(status_code=404, detail="Essay not found")
+
+    # [RBAC-03]: Enforce ownership / class access BEFORE plan entitlement (402)
+    if not repo.can_user_access_essay(current_user, essay):
+        raise HTTPException(status_code=403, detail="Access denied")
 
     if current_user.role != "admin":
         policy = get_user_plan_policy(current_user)
@@ -2798,14 +2812,6 @@ def get_essay_page_preview(
                     "required_tier": "pro",
                 },
             )
-
-    repo = Repository(db)
-    essay = repo.get_essay(essay_id)
-    if not essay:
-        raise HTTPException(status_code=404, detail="Essay not found")
-
-    if not repo.can_user_access_essay(current_user, essay):
-        raise HTTPException(status_code=403, detail="Access denied")
 
     # SECURITY: Strictly load ONLY the persisted file keyed by essay_id; never search disk by untrusted filename.
     pdf_path = _get_persisted_upload_path(essay_id, ext=".pdf")
@@ -2889,7 +2895,12 @@ def get_essay_page_preview(
 
         doc = fitz.open(str(pdf_path))
         try:
-            target_idx = max(0, min(len(doc) - 1, page_num - 1))
+            if page_num < 1 or page_num > len(doc):
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Page {page_num} is out of range (document has {len(doc)} page(s)).",
+                )
+            target_idx = page_num - 1
             page = doc[target_idx]
 
             # 1. Collect all text regions for suspected_hallucination & metadata_error citations on this page
@@ -2995,6 +3006,12 @@ def get_essay_page_preview(
         )
 
     # Dynamic high-DPI virtual page preview for .docx or synthetic/seeded essays without raw PDF on disk
+    max_virtual_pages = max(1, int(essay.num_pages or 1))
+    if page_num < 1 or page_num > max_virtual_pages:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Page {page_num} is out of range (document has {max_virtual_pages} page(s)).",
+        )
     doc = fitz.open()
     try:
         page = doc.new_page(width=595, height=842)
@@ -3064,7 +3081,7 @@ def get_essay_page_preview(
     return Response(
         content=png_bytes,
         media_type="image/png",
-        headers={"Cache-Control": "private, max-age=120"},
+        headers={"Cache-Control": "no-store"},
     )
 
 
@@ -3221,16 +3238,16 @@ def _build_context_sentence_for_paper(title: str, abstract: str | None, idx: int
 
 @router.get("/sandbox/acl-sample")
 def sample_acl_papers_for_sandbox(
-    count: int = 12,
-    style: str = "apa",
+    count: Annotated[int, Query(ge=1, le=25)] = 12,
+    style: Annotated[str, Query(pattern=r"^(?i:apa|ieee)$")] = "apa",
     current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Sample 10-20 random papers from the local ACL database (128K+ papers) for interactive live testing."""
+    """Sample 1-25 random papers from the local ACL database (128K+ papers) for interactive live testing."""
     from integrity_checker.database import LocalDatabase
 
-    safe_count = max(5, min(int(count or 12), 25))
+    norm_style = style.strip().lower()
     local_db = LocalDatabase()
-    sampled = local_db.sample_random_papers(count=safe_count, prefer_with_doi=True)
+    sampled = local_db.sample_random_papers(count=count, prefer_with_doi=True)
     stats = local_db.get_stats()
     total_db_papers = int(stats.get("total_papers", 0) or len(sampled))
 
@@ -3271,12 +3288,12 @@ def sample_acl_papers_for_sandbox(
             },
         }
         item_dict["preview_in_text_apa"] = _format_in_text_marker_apa(authors_list, year_str)
-        item_dict["preview_reference"] = _format_sandbox_ref_entry(item_dict, style=style, ref_number=idx)
+        item_dict["preview_reference"] = _format_sandbox_ref_entry(item_dict, style=norm_style, ref_number=idx)
         items.append(item_dict)
 
     return {
         "count": len(items),
-        "style": style,
+        "style": norm_style,
         "database_total_papers": total_db_papers,
         "items": items,
     }
@@ -3518,9 +3535,68 @@ def _synthesize_academic_manuscript_pdf(
     return pdf_bytes, num_pages, in_text_markers_emitted, formatted_refs_only
 
 
+class SandboxCitationItem(BaseModel):
+    """Strict Pydantic model for a structured citation entry in Sandbox requests."""
+
+    model_config = ConfigDict(extra="allow")
+
+    title: str | None = None
+    authors: list[str] | str | None = None
+    authors_text: str | None = None
+    year: str | int | None = None
+    venue: str | None = None
+    doi: str | None = None
+    url: str | None = None
+    in_text_context: str | None = None
+    in_text_year_override: str | int | None = None
+    raw_text: str | None = None
+    cite_in_text: bool | None = True
+    include_in_references: bool | None = True
+    numeric_index: int | None = None
+    sub_index: str | None = None
+    composite_label: str | None = None
+
+
+class SandboxGeneratePdfRequest(BaseModel):
+    """Strict request schema for POST /api/essays/sandbox/generate-pdf."""
+
+    model_config = ConfigDict(extra="allow")
+
+    items: list[SandboxCitationItem] | None = None
+    style: str | None = "apa"
+    lang: str | None = "vi"
+    title: str | None = None
+    author_name: str | None = None
+    download_only: bool = False
+    run_verification: bool | None = None
+    filename: str | None = None
+
+
+class SandboxVerifyRequest(BaseModel):
+    """Strict request schema for POST /api/essays/sandbox/verify."""
+
+    model_config = ConfigDict(extra="allow")
+
+    style: str | None = "apa"
+    lang: str | None = "vi"
+    items: list[SandboxCitationItem] | None = None
+    references_text: str | None = None
+    claim_context: str | None = None
+
+
+class PublicSandboxVerifyRequest(BaseModel):
+    """Strict request schema for POST /api/essays/sandbox/public-verify."""
+
+    model_config = ConfigDict(extra="allow")
+
+    references_text: str | None = None
+    lang: str | None = "vi"
+    style: str | None = "apa"
+
+
 @router.post("/sandbox/generate-pdf")
 async def generate_sandbox_pdf_manuscript(
-    payload: dict[str, Any],
+    payload: SandboxGeneratePdfRequest,
     background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -3534,12 +3610,13 @@ async def generate_sandbox_pdf_manuscript(
     """
     import base64
 
+    req = SandboxGeneratePdfRequest.model_validate(payload)
     _enforce_sandbox_verify_rate_limit(current_user)
 
-    lang_code = str(payload.get("lang") or "vi").strip().lower()
+    lang_code = str(req.lang or "vi").strip().lower()
     is_en_req = lang_code.startswith("en")
-    items = payload.get("items") or []
-    if not isinstance(items, list) or not items:
+    items = req.items or []
+    if not items:
         raise HTTPException(
             status_code=400,
             detail=(
@@ -3555,10 +3632,8 @@ async def generate_sandbox_pdf_manuscript(
         )
 
     bounded_items: list[dict[str, Any]] = []
-    for raw_it in items[:25]:
-        if not isinstance(raw_it, dict):
-            continue
-        it_copy = dict(raw_it)
+    for raw_it_model in items[:25]:
+        it_copy = raw_it_model.model_dump()
         for field_key, max_len in (
             ("title", 300),
             ("authors_text", 300),
@@ -3587,17 +3662,19 @@ async def generate_sandbox_pdf_manuscript(
             ),
         )
 
-    style = str(payload.get("style") or "apa").strip().lower()
+    style = str(req.style or "apa").strip().lower()
     doc_title = str(
-        payload.get("title")
+        req.title
         or "Empirical Evaluation of Neural Language Representations in Computational Linguistics"
     ).strip()[:300]
     author_name = str(
-        payload.get("author_name") or current_user.username or "CITRA Researcher"
+        req.author_name or current_user.username or "CITRA Researcher"
     ).strip()[:120]
-    download_only = bool(payload.get("download_only", False))
-    run_verification = bool(payload.get("run_verification", not download_only))
-    custom_filename = str(payload.get("filename") or "").strip()[:180]
+    download_only = bool(req.download_only)
+    run_verification = bool(
+        req.run_verification if req.run_verification is not None else (not download_only)
+    )
+    custom_filename = str(req.filename or "").strip()[:180]
 
     pdf_bytes, num_pages, in_text_markers, ref_lines = await asyncio.to_thread(
         _synthesize_academic_manuscript_pdf,
@@ -3821,10 +3898,65 @@ def _is_keyboard_mash_word(word: str) -> bool:
     return False
 
 
+_BIBTEX_ENTRY_START_RE = re.compile(
+    r"@(?:article|inproceedings|proceedings|conference|incollection|inbook|book|"
+    r"booklet|phdthesis|mastersthesis|techreport|misc|unpublished|manual|online|"
+    r"software|dataset|patent)\s*\{",
+    re.IGNORECASE,
+)
+_RIS_ENTRY_START_RE = re.compile(r"(?:^|\n)\s*TY\s+-\s+\S+")
+_SANDBOX_AUTHOR_CITATION_STRUCT_RE = re.compile(
+    r"(?:"
+    r"\b[A-ZÀ-ÝĂÂĐÊÔƠƯ][a-zà-ỹA-ZÀ-Ỹ'\u2019\-]+,\s+[A-ZÀ-ÝĂÂĐÊÔƠƯ]\."
+    r"|\bet\s+al\."
+    r"|(?:^|\n)\s*\[\d{1,3}\]\s+[A-ZÀ-ÝĂÂĐÊÔƠƯ]"
+    r"|@\w+\s*\{"
+    r"|(?:^|\n)\s*TY\s+-\s+"
+    r")",
+    re.UNICODE,
+)
+_GIANT_PROSE_THRESHOLD_CHARS = 2500
+
+
+def _detect_bib_or_ris_format(text: str | None) -> str | None:
+    """Detect whether raw pasted bibliography text is BibTeX ('.bib') or RIS ('.ris')."""
+    if not text:
+        return None
+    if _BIBTEX_ENTRY_START_RE.search(text):
+        return ".bib"
+    if _RIS_ENTRY_START_RE.search(text):
+        return ".ris"
+    return None
+
+
+def _count_raw_bib_or_ris_entries(text: str, ext: str) -> int:
+    if ext == ".ris":
+        return len(_RIS_ENTRY_START_RE.findall(text))
+    return len(_BIBTEX_ENTRY_START_RE.findall(text))
+
+
+def _is_giant_non_citation_prose(raw_text: str | None) -> bool:
+    """Fast-reject giant non-citation prose (>2,500 chars with 0 year/DOI/URL/author-citation structure)."""
+    text = (raw_text or "").strip()
+    if len(text) <= _GIANT_PROSE_THRESHOLD_CHARS:
+        return False
+    if _detect_bib_or_ris_format(text) is not None:
+        return False
+    if _SANDBOX_SCHOLARLY_ID_RE.search(text):
+        return False
+    if _SANDBOX_PLAUSIBLE_YEAR_RE.search(text):
+        return False
+    if _SANDBOX_AUTHOR_CITATION_STRUCT_RE.search(text):
+        return False
+    return True
+
+
 def _is_non_citation_gibberish(raw_text: str | None) -> bool:
     """Fast heuristic detecting obvious gibberish / non-citation input before hitting external APIs."""
     text = " ".join((raw_text or "").split()).strip()
     if not text:
+        return True
+    if _is_giant_non_citation_prose(raw_text):
         return True
     if _SANDBOX_SCHOLARLY_ID_RE.search(text):
         return False
@@ -4509,26 +4641,28 @@ def _localize_sandbox_verdict_reasoning(
 
 @router.post("/sandbox/verify")
 async def verify_sandbox_citations_instant(
-    payload: dict[str, Any],
+    payload: SandboxVerifyRequest,
     current_user: User = Depends(get_current_user),
     pipeline: IntegrityPipeline = Depends(get_pipeline),
 ) -> dict[str, Any]:
     """Instant 3-second live citation & Layer-1/Layer-2 verification without leaving UploadPage."""
     from integrity_checker.extraction.base import Document, Page
+    from integrity_checker.extraction.reference_parser import parse_bib_or_ris_content
     from integrity_checker.models.citation import Citation, CitationStyle, CitationType
 
+    req = SandboxVerifyRequest.model_validate(payload)
     _enforce_sandbox_verify_rate_limit(current_user)
     policy = get_user_plan_policy(current_user)
     allow_serpapi_flag = bool(policy.allow_serpapi_fallback)
 
     t0 = time.monotonic()
-    style = str(payload.get("style") or "apa").strip().lower()
-    lang_code = str(payload.get("lang") or "vi").strip().lower()
+    style = str(req.style or "apa").strip().lower()
+    lang_code = str(req.lang or "vi").strip().lower()
     is_en = lang_code.startswith("en")
-    items = payload.get("items")
-    raw_references_text = str(payload.get("references_text") or "").strip()
-    claim_context = str(payload.get("claim_context") or "").strip()
-    if isinstance(items, list) and len(items) > 20:
+    items = req.items
+    raw_references_text = str(req.references_text or "").strip()
+    claim_context = str(req.claim_context or "").strip()
+    if items is not None and len(items) > 20:
         raise HTTPException(
             status_code=400,
             detail="Maximum 20 items per sandbox verification request.",
@@ -4546,12 +4680,11 @@ async def verify_sandbox_citations_instant(
 
     parsed_citations: list[Citation] = []
     layer1_statuses: list[dict[str, Any]] = []
+    force_invalid_prose = False
 
-    if isinstance(items, list) and items:
-        for idx, raw_it in enumerate(items[:20], start=1):
-            if not isinstance(raw_it, dict):
-                continue
-            it = dict(raw_it)
+    if items:
+        for idx, raw_it_model in enumerate(items[:20], start=1):
+            it = raw_it_model.model_dump()
             for _fk, _ml in (
                 ("title", 500),
                 ("authors_text", 500),
@@ -4589,8 +4722,12 @@ async def verify_sandbox_citations_instant(
             if doi_val and doi_val.lower().startswith("https://doi.org/"):
                 doi_val = doi_val[16:].strip()
 
-            cite_in_text = bool(it.get("cite_in_text", True))
-            inc_in_refs = bool(it.get("include_in_references", True))
+            cite_in_text = True if it.get("cite_in_text") is None else bool(it.get("cite_in_text"))
+            inc_in_refs = (
+                True
+                if it.get("include_in_references") is None
+                else bool(it.get("include_in_references"))
+            )
             override_yr = str(it.get("in_text_year_override") or "").strip()
 
             if not inc_in_refs and cite_in_text:
@@ -4648,44 +4785,74 @@ async def verify_sandbox_citations_instant(
             parsed_citations.append(cit)
             layer1_statuses.append({"status": l1_status, "note": l1_note})
     elif raw_references_text:
-        fake_doc = Document(
-            file_path="sandbox.pdf",
-            num_pages=1,
-            pages=[
-                Page(
+        if _is_giant_non_citation_prose(raw_references_text):
+            # [SANDBOX-11]: Fast-reject >2,500-char plain prose with 0 citation cues in <50ms
+            # before running regex reference parsing or any upstream retrieval APIs.
+            force_invalid_prose = True
+            preview_prose = (
+                raw_references_text[:400].rstrip() + "..."
+                if len(raw_references_text) > 400
+                else raw_references_text
+            )
+            parsed_citations = [
+                Citation(
+                    raw_text=preview_prose,
+                    citation_type=CitationType.REFERENCE_LIST,
+                    style=CitationStyle.IEEE if style == "ieee" else CitationStyle.APA,
                     page_num=1,
-                    text=f"References\n{raw_references_text}\n",
-                    has_text_layer=True,
+                    context=None,
+                    mapping_status="not_applicable",
+                    mapping_confidence=0.0,
                 )
-            ],
-            parser_used="sandbox",
-        )
-        parsed_citations = await asyncio.to_thread(
-            pipeline.ref_parser.parse_reference_section, fake_doc
-        )
-        if not parsed_citations:
-            raw_non_empty = [
-                ln.strip()
-                for ln in raw_references_text.splitlines()
-                if ln.strip() and not _GUEST_BIB_HEADER_RE.match(ln.strip())
             ]
-            for line in raw_non_empty[:15]:
-                doi_m = _SANDBOX_BARE_DOI_RE.search(line)
-                extracted_doi = (
-                    doi_m.group(1).rstrip(".,;)]>\"'") if doi_m else None
+        else:
+            detected_bib_ris = _detect_bib_or_ris_format(raw_references_text)
+            if detected_bib_ris is not None:
+                all_bib_cits = await asyncio.to_thread(
+                    parse_bib_or_ris_content, raw_references_text, detected_bib_ris
                 )
-                parsed_citations.append(
-                    Citation(
-                        raw_text=line,
-                        citation_type=CitationType.REFERENCE_LIST,
-                        style=CitationStyle.IEEE if style == "ieee" else CitationStyle.APA,
-                        doi=extracted_doi,
-                        page_num=1,
-                        context=claim_context or None,
-                        mapping_status="not_applicable",
-                        mapping_confidence=0.0,
+                parsed_citations = [
+                    c for c in all_bib_cits if c.citation_type == CitationType.REFERENCE_LIST
+                ]
+            if not parsed_citations:
+                fake_doc = Document(
+                    file_path="sandbox.pdf",
+                    num_pages=1,
+                    pages=[
+                        Page(
+                            page_num=1,
+                            text=f"References\n{raw_references_text}\n",
+                            has_text_layer=True,
+                        )
+                    ],
+                    parser_used="sandbox",
+                )
+                parsed_citations = await asyncio.to_thread(
+                    pipeline.ref_parser.parse_reference_section, fake_doc
+                )
+            if not parsed_citations:
+                raw_non_empty = [
+                    ln.strip()
+                    for ln in raw_references_text.splitlines()
+                    if ln.strip() and not _GUEST_BIB_HEADER_RE.match(ln.strip())
+                ]
+                for line in raw_non_empty[:15]:
+                    doi_m = _SANDBOX_BARE_DOI_RE.search(line)
+                    extracted_doi = (
+                        doi_m.group(1).rstrip(".,;)]>\"'") if doi_m else None
                     )
-                )
+                    parsed_citations.append(
+                        Citation(
+                            raw_text=line,
+                            citation_type=CitationType.REFERENCE_LIST,
+                            style=CitationStyle.IEEE if style == "ieee" else CitationStyle.APA,
+                            doi=extracted_doi,
+                            page_num=1,
+                            context=claim_context or None,
+                            mapping_status="not_applicable",
+                            mapping_confidence=0.0,
+                        )
+                    )
         for c in parsed_citations:
             if not c.doi and c.raw_text:
                 doi_m = _SANDBOX_BARE_DOI_RE.search(c.raw_text)
@@ -4693,7 +4860,7 @@ async def verify_sandbox_citations_instant(
                     c.doi = doi_m.group(1).rstrip(".,;)]>\"'")
             c.mapping_status = "not_applicable"
             c.mapping_confidence = 0.0
-            if claim_context:
+            if claim_context and not force_invalid_prose:
                 c.context = claim_context
             layer1_statuses.append(
                 {
@@ -4726,7 +4893,8 @@ async def verify_sandbox_citations_instant(
         include_remediation=include_remediation,
         t0=t0,
         is_en=is_en,
-        is_bibliography_only=bool(raw_references_text and not (isinstance(items, list) and items)),
+        is_bibliography_only=bool(raw_references_text and not items),
+        force_invalid_input=force_invalid_prose,
     )
 
 
@@ -4741,6 +4909,7 @@ async def _execute_instant_citations_verification(
     t0: float,
     is_en: bool = False,
     is_bibliography_only: bool = False,
+    force_invalid_input: bool = False,
 ) -> dict[str, Any]:
     """Shared concurrent verification & serialization engine for /sandbox/verify and /sandbox/public-verify."""
     from integrity_checker.export.bibliography_formatter import build_remediated_bibliography
@@ -4748,7 +4917,10 @@ async def _execute_instant_citations_verification(
 
     sem = asyncio.Semaphore(8)
     gibberish_flags = [
-        bool(is_bibliography_only and _is_non_citation_gibberish(getattr(c, "raw_text", "")))
+        bool(
+            force_invalid_input
+            or (is_bibliography_only and _is_non_citation_gibberish(getattr(c, "raw_text", "")))
+        )
         for c in parsed_citations
     ]
 
@@ -4923,6 +5095,9 @@ async def _execute_instant_citations_verification(
                 "is_retracted": False,
                 "is_invalid_input": True,
                 "html_meta": None,
+                "stance_label": "",
+                "abstract_context_sim": 0.0,
+                "best_evidence_sentence": "",
                 "features": {
                     "title_sim_fuzzy": 0.0,
                     "title_sim_semantic": 0.0,
@@ -4936,6 +5111,12 @@ async def _execute_instant_citations_verification(
                     "cross_lingual_title_sim": 0.0,
                     "html_meta_title_sim": None,
                     "has_scholarly_candidate": False,
+                    "stance_label": "",
+                    "abstract_context_sim": 0.0,
+                    "best_evidence_sentence": "",
+                    "best_evidence_score": 0.0,
+                    "content_alignment_score": 0.0,
+                    "citation_intent": "",
                 },
                 "matched_source": None,
                 "matched_sources": [],
@@ -5207,6 +5388,24 @@ async def _execute_instant_citations_verification(
             if vf is not None
             else bool(best is not None)
         )
+        stance_label_val = (
+            str(getattr(vf, "stance_label", "") or "") if vf is not None else ""
+        )
+        abstract_context_sim_val = (
+            float(getattr(vf, "abstract_context_sim", 0.0) or 0.0) if vf is not None else 0.0
+        )
+        best_evidence_sentence_val = (
+            str(getattr(vf, "best_evidence_sentence", "") or "") if vf is not None else ""
+        )
+        best_evidence_score_val = (
+            float(getattr(vf, "best_evidence_score", 0.0) or 0.0) if vf is not None else 0.0
+        )
+        content_alignment_score_val = (
+            float(getattr(vf, "content_alignment_score", 0.0) or 0.0) if vf is not None else 0.0
+        )
+        citation_intent_val = (
+            str(getattr(vf, "citation_intent", "") or "") if vf is not None else ""
+        )
         features_payload = {
             "title_sim_fuzzy": float(getattr(vf, "title_sim_fuzzy", 0.0) or 0.0) if vf is not None else 0.0,
             "title_sim_semantic": float(getattr(vf, "title_sim_semantic", 0.0) or 0.0) if vf is not None else 0.0,
@@ -5220,6 +5419,12 @@ async def _execute_instant_citations_verification(
             "cross_lingual_title_sim": float(getattr(vf, "cross_lingual_title_sim", 0.0) or 0.0) if vf is not None else 0.0,
             "html_meta_title_sim": getattr(vf, "html_meta_title_sim", None) if vf is not None else None,
             "has_scholarly_candidate": has_scholarly_cand,
+            "stance_label": stance_label_val,
+            "abstract_context_sim": abstract_context_sim_val,
+            "best_evidence_sentence": best_evidence_sentence_val,
+            "best_evidence_score": best_evidence_score_val,
+            "content_alignment_score": content_alignment_score_val,
+            "citation_intent": citation_intent_val,
         }
 
         effective_verdict_source = getattr(verdict, "matched_source", None) or source
@@ -5262,6 +5467,9 @@ async def _execute_instant_citations_verification(
             "archive_url": getattr(source, "archive_url", None),
             "is_retracted": is_retracted_flag,
             "html_meta": html_meta_dict,
+            "stance_label": stance_label_val,
+            "abstract_context_sim": abstract_context_sim_val,
+            "best_evidence_sentence": best_evidence_sentence_val,
             "features": features_payload,
             "matched_source": matched_src,
             "matched_sources": matched_sources_list,
@@ -5439,27 +5647,27 @@ def _estimate_guest_reference_boundaries(raw_lines: list[str]) -> int:
 @router.post("/sandbox/public-verify")
 async def verify_public_guest_citations(
     request: Request,
-    payload: dict[str, Any],
+    payload: PublicSandboxVerifyRequest,
     pipeline: IntegrityPipeline = Depends(get_pipeline),
 ) -> dict[str, Any]:
     """Public IP-rate-limited instant guest citation checker (max 3 references / 1,500 chars, zero SerpAPI)."""
     from integrity_checker.extraction.base import Document, Page
+    from integrity_checker.extraction.reference_parser import parse_bib_or_ris_content
     from integrity_checker.models.citation import Citation, CitationStyle, CitationType
 
     t0 = time.monotonic()
-    if not isinstance(payload, dict):
-        raise HTTPException(status_code=400, detail="Invalid JSON request payload.")
+    req = PublicSandboxVerifyRequest.model_validate(payload)
 
-    lang_code = str(payload.get("lang") or "vi").strip().lower()
+    lang_code = str(req.lang or "vi").strip().lower()
     is_en = lang_code.startswith("en")
-    style = str(payload.get("style") or "apa").strip().lower()
+    style = str(req.style or "apa").strip().lower()
     if style not in {"apa", "ieee"}:
         style = "apa"
 
     # Short-circuit already-throttled client IPs before running any checks
     _enforce_public_sandbox_rate_limit(request, is_en=is_en, consume=False)
 
-    raw_references_text = str(payload.get("references_text") or "").strip()
+    raw_references_text = str(req.references_text or "").strip()
     if not raw_references_text:
         raise HTTPException(
             status_code=400,
@@ -5504,48 +5712,65 @@ async def verify_public_guest_citations(
     # BEFORE regex-intensive reference section parsing to prevent unauthenticated CPU abuse.
     _enforce_public_sandbox_rate_limit(request, is_en=is_en, consume=True)
 
-    # Collapse a wrapped Author line + leading "(n.d.)" / "(Year)" line before _split_entries
-    # so ReferenceListParser keeps a single 4-line wrapped (n.d.) reference intact.
+    detected_bib_ris = _detect_bib_or_ris_format(clean_body)
+    split_entries: list[str] = []
+    parsed_citations: list[Citation] = []
     normalized_lines: list[str] = []
-    for ln in raw_lines:
-        if (
-            normalized_lines
-            and normalized_lines[-1]
-            and ln
-            and _GUEST_LEADING_PAREN_YEAR_OR_ND_RE.match(ln)
-            and not _GUEST_PAREN_YEAR_OR_ND_RE.search(normalized_lines[-1])
-            and not _GUEST_HAS_URL_OR_DOI_RE.search(normalized_lines[-1])
-        ):
-            normalized_lines[-1] = f"{normalized_lines[-1]} {ln}"
-        else:
-            normalized_lines.append(ln)
-    normalized_body = "\n".join(normalized_lines).strip()
 
-    fake_doc = Document(
-        file_path="public_guest_sandbox.pdf",
-        num_pages=1,
-        pages=[
-            Page(
-                page_num=1,
-                text=f"References\n{normalized_body}\n",
-                has_text_layer=True,
-            )
-        ],
-        parser_used="sandbox",
-    )
-    def _parse_guest_refs_sync() -> tuple[list[str], list[Citation]]:
-        splits = pipeline.ref_parser._split_entries(f"References\n{normalized_body}\n")
-        parsed = pipeline.ref_parser.parse_reference_section(fake_doc)
-        return splits, parsed
+    if detected_bib_ris is not None:
+        all_bib_cits = await asyncio.to_thread(
+            parse_bib_or_ris_content, clean_body, detected_bib_ris
+        )
+        parsed_citations = [
+            c for c in all_bib_cits if c.citation_type == CitationType.REFERENCE_LIST
+        ]
+        estimated_reference_count = max(
+            len(parsed_citations),
+            _count_raw_bib_or_ris_entries(clean_body, detected_bib_ris),
+        )
+    else:
+        # Collapse a wrapped Author line + leading "(n.d.)" / "(Year)" line before _split_entries
+        # so ReferenceListParser keeps a single 4-line wrapped (n.d.) reference intact.
+        for ln in raw_lines:
+            if (
+                normalized_lines
+                and normalized_lines[-1]
+                and ln
+                and _GUEST_LEADING_PAREN_YEAR_OR_ND_RE.match(ln)
+                and not _GUEST_PAREN_YEAR_OR_ND_RE.search(normalized_lines[-1])
+                and not _GUEST_HAS_URL_OR_DOI_RE.search(normalized_lines[-1])
+            ):
+                normalized_lines[-1] = f"{normalized_lines[-1]} {ln}"
+            else:
+                normalized_lines.append(ln)
+        normalized_body = "\n".join(normalized_lines).strip()
 
-    split_entries, parsed_citations = await asyncio.to_thread(_parse_guest_refs_sync)
+        fake_doc = Document(
+            file_path="public_guest_sandbox.pdf",
+            num_pages=1,
+            pages=[
+                Page(
+                    page_num=1,
+                    text=f"References\n{normalized_body}\n",
+                    has_text_layer=True,
+                )
+            ],
+            parser_used="sandbox",
+        )
 
-    boundary_estimate = _estimate_guest_reference_boundaries(raw_lines)
-    estimated_reference_count = max(
-        boundary_estimate,
-        len(split_entries),
-        len(parsed_citations),
-    )
+        def _parse_guest_refs_sync() -> tuple[list[str], list[Citation]]:
+            splits = pipeline.ref_parser._split_entries(f"References\n{normalized_body}\n")
+            parsed = pipeline.ref_parser.parse_reference_section(fake_doc)
+            return splits, parsed
+
+        split_entries, parsed_citations = await asyncio.to_thread(_parse_guest_refs_sync)
+
+        boundary_estimate = _estimate_guest_reference_boundaries(raw_lines)
+        estimated_reference_count = max(
+            boundary_estimate,
+            len(split_entries),
+            len(parsed_citations),
+        )
 
     if estimated_reference_count > PUBLIC_SANDBOX_MAX_REFERENCES:
         raise HTTPException(

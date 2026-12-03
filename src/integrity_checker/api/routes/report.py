@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import Path as FastAPIPath
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from rapidfuzz import fuzz
 from reportlab.lib import colors
@@ -48,6 +49,9 @@ from integrity_checker.pipeline.integrity_pipeline import (
 )
 
 router = APIRouter()
+
+EssayIdPath = Annotated[int, FastAPIPath(ge=1, le=2_147_483_647)]
+OptionalEssayIdQuery = Annotated[int | None, Query(ge=1, le=2_147_483_647)]
 
 _XML_ILLEGAL_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _MAX_PDF_CITATION_CELL_CHARS = 1200
@@ -89,11 +93,11 @@ def _sanitize_pdf_text(val: Any) -> str:
 
 @router.get("/{essay_id}/report")
 def get_report(
-    essay_id: int,
+    essay_id: EssayIdPath,
     format: str = "json",
     auto_heal: bool = False,
     style: str = "apa",
-    compare_with: int | None = None,
+    compare_with: OptionalEssayIdQuery = None,
     lang: str = "en",
     include_share_link: Annotated[bool, Query()] = False,
     pretty: Annotated[bool, Query()] = False,
@@ -227,7 +231,7 @@ def get_report(
 
 @router.get("/{essay_id}/export-healed-docx")
 def export_healed_docx_endpoint(
-    essay_id: int,
+    essay_id: EssayIdPath,
     style: str = Query("apa"),
     lang: str = Query("en"),
     current_user: User = Depends(get_current_user),
@@ -268,8 +272,8 @@ def export_healed_docx_endpoint(
 
 @router.get("/{essay_id}/revision-diff")
 def get_revision_diff(
-    essay_id: int,
-    compare_with: int | None = None,
+    essay_id: EssayIdPath,
+    compare_with: OptionalEssayIdQuery = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
@@ -302,7 +306,7 @@ def get_revision_diff(
 
 @router.get("/{essay_id}/remediate")
 def remediate_bibliography(
-    essay_id: int,
+    essay_id: EssayIdPath,
     style: str = "apa",
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
