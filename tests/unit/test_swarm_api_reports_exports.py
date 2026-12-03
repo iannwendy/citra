@@ -690,6 +690,19 @@ def test_report_json_compact_deduplicated_and_basic_entitlement_redaction(
                 )
             )
             s.add(
+                CitationRecord(
+                    essay_id=e.id,
+                    raw_text="Vaswani, A. (2019). Attention Is All You Need. NeurIPS.",
+                    citation_type="reference_list",
+                    style="APA",
+                    page_num=18,
+                    confidence=0.98,
+                    context="Reference borrowed context from page 2 (Pro Deep Inspector).",
+                    mapping_status="matched",
+                    mapping_confidence=1.0,
+                )
+            )
+            s.add(
                 VerdictRecord(
                     essay_id=e.id,
                     citation_raw="Vaswani, A. (2019). Attention Is All You Need. NeurIPS.",
@@ -698,7 +711,17 @@ def test_report_json_compact_deduplicated_and_basic_entitlement_redaction(
                     mapping_status="matched",
                     mapping_confidence=1.0,
                     reasoning="Year mismatch: 2019 vs 2017.",
-                    triggered_rules=json.dumps(["R-YEAR-MISMATCH", "R-RETRACTED-PAPER"]),
+                    triggered_rules=json.dumps(
+                        [
+                            "R-YEAR-MISMATCH",
+                            "R-SINGLE-SOURCE-PARTIAL",
+                            "R-RETRACTED-PAPER",
+                            "R-INCOMPLETE-METADATA",
+                            "R-URL-CONTENT-MISMATCH",
+                            "R-LEGAL-DOCUMENT",
+                            "R-CROSS-LINGUAL-TITLE-MATCH",
+                        ]
+                    ),
                     mismatched_fields=json.dumps(["year"]),
                     context="Transformers replace recurrence (Vaswani et al., 2017).",
                     features=json.dumps(
@@ -749,17 +772,28 @@ def test_report_json_compact_deduplicated_and_basic_entitlement_redaction(
     assert "matched_sources" not in pro_v["features"]
     assert len(pro_v["matched_sources"]) == 1
     assert "R-YEAR-MISMATCH" in pro_v["triggered_rules"]
+    assert "R-SINGLE-SOURCE-PARTIAL" in pro_v["triggered_rules"]
     assert "occurrence_alignments" in pro_v["features"]
     assert pro_v["context"] is not None
+    assert pro_data["references"][0]["context"] is not None
 
-    # 2. Basic user: Pro deep traces redacted, Layer-1/Layer-2 diff preserved
+    # 2. Basic user: Pro rule-engine traces & contexts redacted, display-classification badges & Layer-1/2 diff preserved
     r_basic = isolated_env.client.get(
         f"/api/essays/{basic_eid}/report?format=json", headers=basic_hdrs
     )
     assert r_basic.status_code == 200
     basic_data = r_basic.json()
     basic_v = basic_data["verdicts"][0]
-    assert basic_v["triggered_rules"] == []
+    assert "R-YEAR-MISMATCH" not in basic_v["triggered_rules"]
+    assert "R-SINGLE-SOURCE-PARTIAL" not in basic_v["triggered_rules"]
+    for public_badge_rule in (
+        "R-RETRACTED-PAPER",
+        "R-INCOMPLETE-METADATA",
+        "R-URL-CONTENT-MISMATCH",
+        "R-LEGAL-DOCUMENT",
+        "R-CROSS-LINGUAL-TITLE-MATCH",
+    ):
+        assert public_badge_rule in basic_v["triggered_rules"]
     assert basic_v["context"] is None
     assert "occurrence_alignments" not in basic_v["features"]
     assert "best_evidence_sentence" not in basic_v["features"]
@@ -768,6 +802,7 @@ def test_report_json_compact_deduplicated_and_basic_entitlement_redaction(
     assert "bbox" not in basic_v["features"]
     assert "matched_sources" not in basic_v["features"]
     assert basic_data["extracted_citations"][0]["context"] is None
+    assert basic_data["references"][0]["context"] is None
 
     # Free Layer-1 / Layer-2 diff fields remain intact for Basic users
     assert basic_v["label"] == "metadata_error"
@@ -1134,6 +1169,19 @@ def test_verdict_override_reason_guard_role_order_and_revert_lifecycle(
     assert ovr_body["mapping_status"] == "matched"
     assert ovr_body["is_overridden"] is True
 
+    # 3b. Editing ONLY the override reason (same label & status) must still append AuditLog + SecurityAuditEvent
+    r_ovr_note = isolated_env.client.post(
+        f"/api/essays/{eid}/verdicts/{vid}/override",
+        headers=teacher_hdrs,
+        json={
+            "new_label": "verified",
+            "new_mapping_status": "matched",
+            "reason": "Updated rationale: cross-checked with publisher archival PDF",
+        },
+    )
+    assert r_ovr_note.status_code == 200, r_ovr_note.text
+    assert r_ovr_note.json()["override_note"] == "Updated rationale: cross-checked with publisher archival PDF"
+
     # 4. Unrelated teacher cannot revert -> 403
     assert (
         isolated_env.client.post(
@@ -1159,6 +1207,15 @@ def test_verdict_override_reason_guard_role_order_and_revert_lifecycle(
     assert rev_body["overridden_at"] is None
     assert rev_body["override_record"] is None
 
+    # 5b. Calling /revert again (double-click / non-overridden verdict) is idempotent with ZERO new audit rows
+    r_rev_dup = isolated_env.client.post(
+        f"/api/essays/{eid}/verdicts/{vid}/revert",
+        headers=teacher_hdrs,
+        json={"reason": "Double click should not pollute audit"},
+    )
+    assert r_rev_dup.status_code == 200, r_rev_dup.text
+    assert r_rev_dup.json()["is_overridden"] is False
+
     # Persists cleanly across reload (GET /verdicts & GET /report)
     r_list = isolated_env.client.get(f"/api/essays/{eid}/verdicts", headers=teacher_hdrs)
     assert r_list.status_code == 200
@@ -1166,16 +1223,19 @@ def test_verdict_override_reason_guard_role_order_and_revert_lifecycle(
     assert r_list.json()[0]["label"] == "metadata_error"
     assert r_list.json()[0]["mapping_status"] == "in_text_mismatch"
 
-    # Append-only AuditLog + SecurityAuditEvent persisted
+    # Append-only AuditLog + SecurityAuditEvent persisted (3 rows: initial override, reason-only edit, 1 revert; zero dup revert)
     s = isolated_env.session_factory()
     try:
         audit_rows = s.query(AuditLog).filter(AuditLog.verdict_id == vid).order_by(AuditLog.id.asc()).all()
-        assert len(audit_rows) == 2
+        assert len(audit_rows) == 3
         assert audit_rows[0].original_label == "metadata_error"
         assert audit_rows[0].new_label == "verified"
         assert audit_rows[1].original_label == "verified"
-        assert audit_rows[1].new_label == "metadata_error"
-        assert "[REVERTED]" in (audit_rows[1].note or "")
+        assert audit_rows[1].new_label == "verified"
+        assert "Updated rationale" in (audit_rows[1].note or "")
+        assert audit_rows[2].original_label == "verified"
+        assert audit_rows[2].new_label == "metadata_error"
+        assert "[REVERTED]" in (audit_rows[2].note or "")
 
         sec_events = (
             s.query(SecurityAuditEvent)
@@ -1184,10 +1244,38 @@ def test_verdict_override_reason_guard_role_order_and_revert_lifecycle(
             .all()
         )
         actions = [ev.action for ev in sec_events]
-        assert "verdict.overridden" in actions
-        assert "verdict.reverted" in actions
+        assert actions.count("verdict.overridden") == 2
+        assert actions.count("verdict.reverted") == 1
     finally:
         s.close()
+
+
+def test_pdf_incomplete_metadata_respects_instructor_verified_override() -> None:
+    """An R-INCOMPLETE-METADATA verdict overridden to 'verified' must count as Verified (not Incomplete Details) in PDF."""
+    essay = SimpleNamespace(
+        id=301,
+        filename="override_pdf_check.pdf",
+        num_pages=2,
+        style_profile_json=None,
+        cis_json=json.dumps({"score": 100.0}),
+    )
+    verdicts = [
+        SimpleNamespace(
+            citation_raw="Nguyen, A. (2025). Manually Verified Thesis Entry.",
+            label="verified",
+            mapping_status="matched",
+            confidence=0.95,
+            triggered_rules=json.dumps(["R-INCOMPLETE-METADATA"]),
+            features="{}",
+            is_overridden=True,
+        ),
+    ]
+    pdf_bytes = report_mod._generate_pdf_bytes(essay, verdicts, lang="en", include_share_link=False)
+    with fitz.open(stream=pdf_bytes, filetype="pdf") as pdf_doc:
+        txt = " ".join(" ".join(p.get_text().split()) for p in pdf_doc)
+    assert "Verified 1 100.0%" in txt
+    assert "Incomplete Details 0 0.0%" in txt
+    assert "Details Mismatch 0 0.0%" in txt
 
 
 def test_report_200_ref_payload_benchmark_reduction() -> None:
