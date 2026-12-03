@@ -3,9 +3,9 @@ import {
   LazyMotion,
   MotionConfig,
   AnimatePresence,
+  m,
   type Transition,
 } from 'motion/react';
-import * as m from 'motion/react-m';
 
 const loadMotionFeatures = () =>
   import('./motion-features').then((mod) => mod.default);
