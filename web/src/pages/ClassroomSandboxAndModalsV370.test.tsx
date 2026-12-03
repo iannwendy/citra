@@ -1137,18 +1137,16 @@ describe('v3.70.0 Classroom, Pending Reviews, Sandbox, Modals & RuleInspector', 
       ),
     );
 
-    // Undo button appears in toast and reverts back to original_label ('unresolved')
+    // Undo button appears in toast and calls real api.revertVerdict ([TEACHER-01]) so item stays in Pending after reload
+    const revertSpy = vi.spyOn(api, 'revertVerdict').mockResolvedValue({
+      citation_id: '701',
+      label: 'unresolved',
+      is_overridden: false,
+    } as never);
     const undoBtn = await screen.findByRole('button', { name: 'Hoàn tác' });
     fireEvent.click(undoBtn);
     await waitFor(() =>
-      expect(overrideSpy).toHaveBeenNthCalledWith(
-        2,
-        88,
-        expect.objectContaining({
-          verdict_id: '701',
-          new_label: 'unresolved',
-        }),
-      ),
+      expect(revertSpy).toHaveBeenCalledWith(88, 701, expect.any(String)),
     );
     expect(await screen.findByTestId('pending-review-row-701')).toBeTruthy();
   });

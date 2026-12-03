@@ -175,8 +175,13 @@ describe('Visual Action Studio Redesign — 6 Teaching & Admin Pages', () => {
       expect(overrideSpy).toHaveBeenCalledTimes(0);
       expect(screen.getByTestId('pending-confirm-bar-201')).toBeDefined();
 
+      // High-risk suspected_hallucination -> verified requires clicking a rationale chip or typing >=5 chars ([TEACHER-05])
+      const confirmApproveBtn = screen.getByTestId('pending-confirm-submit-201') as HTMLButtonElement;
+      expect(confirmApproveBtn.disabled).toBe(true);
+      fireEvent.click(screen.getByTestId('pending-rationale-chip-201-verified_publisher_pdf'));
+      expect(confirmApproveBtn.disabled).toBe(false);
+
       // Double-click Confirm on 201 -> only 1 API call while in flight (Review Focus #1)
-      const confirmApproveBtn = screen.getByTestId('pending-confirm-submit-201');
       fireEvent.click(confirmApproveBtn);
       fireEvent.click(confirmApproveBtn);
       expect(overrideSpy).toHaveBeenCalledTimes(1);
@@ -750,15 +755,20 @@ describe('Visual Action Studio Redesign — 6 Teaching & Admin Pages', () => {
       fireEvent.click(screen.getByTestId('promo-reset-filters-btn'));
       expect(screen.getByTestId('promo-row-SAVE10')).toBeDefined();
 
-      // Create modal: typing >6 chars shows 10/6 counter & inline error instead of silently truncating
+      // Create modal: 4–16 char promo codes like SUMMER2026 are valid; >16 chars shows counter & inline error instead of silently truncating ([ADMIN-04])
       fireEvent.click(screen.getByTestId('create-promo-btn'));
       const codeInput = screen.getByTestId('promo-code-input') as HTMLInputElement;
       fireEvent.change(codeInput, { target: { value: 'SUMMER2026' } });
       expect(codeInput.value).toBe('SUMMER2026');
-      expect(screen.getByTestId('promo-code-counter').textContent).toBe('10/6');
-      expect(screen.getByTestId('promo-code-inline-error').textContent).toContain('10 entered');
+      expect(screen.getByTestId('promo-code-counter').textContent).toBe('10/16');
+      expect(screen.queryByTestId('promo-code-inline-error')).toBeNull();
 
-      // Fixing to valid 6-char code clears inline error immediately
+      fireEvent.change(codeInput, { target: { value: 'SUMMER2026SUPERLONG' } });
+      expect(codeInput.value).toBe('SUMMER2026SUPERLONG');
+      expect(screen.getByTestId('promo-code-counter').textContent).toBe('19/16');
+      expect(screen.getByTestId('promo-code-inline-error').textContent).toContain('19 entered');
+
+      // Fixing to valid code clears inline error immediately
       fireEvent.change(codeInput, { target: { value: 'SUMM26' } });
       expect(screen.queryByTestId('promo-code-inline-error')).toBeNull();
 
@@ -887,11 +897,11 @@ describe('Visual Action Studio Redesign — 6 Teaching & Admin Pages', () => {
       expect(breakdown).toContain('0 cần rà soát / cảnh báo');
       expect(breakdown).toContain('1 nguồn web / khác');
 
-      // Verdict filter narrows to 'resource'
+      // Verdict filter narrows to 'resource' (passes new_label server-side [ADMIN-09])
       fireEvent.change(screen.getByTestId('audit-verdict-filter'), {
         target: { value: 'resource' },
       });
-      expect(screen.getByTestId('audit-entry-1')).toBeDefined();
+      expect(await screen.findByTestId('audit-entry-1')).toBeDefined();
       expect(screen.queryByTestId('audit-entry-2')).toBeNull();
 
       // Searching a nonexistent user preserves global KPIs (42, 5) and shows filtered-empty state
@@ -1009,7 +1019,7 @@ describe('Visual Action Studio Redesign — 6 Teaching & Admin Pages', () => {
 
       const inlineErr = await screen.findByTestId('promo-code-inline-error');
       const expectedMsg =
-        'Promo code must be exactly 6 uppercase alphanumeric characters (A-Z, 0-9).';
+        'Promo code must be 4–16 uppercase alphanumeric characters (A-Z, 0-9).';
       expect(inlineErr.textContent).toBe(expectedMsg);
       expect(screen.queryByTestId('promo-form-server-error')).toBeNull();
       const modalText = screen.getByTestId('promo-form-modal').textContent ?? '';
@@ -1136,7 +1146,8 @@ describe('Visual Action Studio Redesign — 6 Teaching & Admin Pages', () => {
       expect(avgCis.textContent).not.toContain('%');
 
       // Flagged citations across submissions resolves 'user' -> clean full name 'Nguyen Van A'
-      expect(container.textContent).toContain('Shared in 2 papers · Nguyen Van A');
+      // Single student across 2 drafts accurately renders 'Repeated in 2 drafts' ([TEACHER-13])
+      expect(container.textContent).toContain('Repeated in 2 drafts · Nguyen Van A');
       expect(container.textContent).not.toContain('(user)');
     });
   });

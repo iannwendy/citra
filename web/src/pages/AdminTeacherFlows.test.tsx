@@ -92,7 +92,7 @@ describe('PendingReviewsPage', () => {
       </>,
       { user: makeUser('teacher') },
     );
-    fireEvent.click(await screen.findByTestId('pending-review-row-77'));
+    fireEvent.click(await screen.findByTestId('pending-open-report-link-77'));
     expect(screen.getByTestId('location').textContent).toBe('/verification/report/9?citation=77');
   });
 });
