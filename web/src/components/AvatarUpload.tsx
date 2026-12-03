@@ -11,6 +11,7 @@ import {
   RotateCcw,
   Check,
   ImagePlus,
+  Trash2,
 } from 'lucide-react';
 import { api } from '@/api/client';
 import { formatUserError, resolveAcademicLang } from '@/lib/academicTaxonomy';
@@ -99,6 +100,7 @@ export function AvatarUpload({
   });
   const [bgColor, setBgColor] = useState<string>('#ffffff');
   const [uploading, setUploading] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const [error, setError] = useState('');
   const [draggingFile, setDraggingFile] = useState(false);
 
@@ -266,6 +268,7 @@ export function AvatarUpload({
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) handleFileSelect(file);
+    e.target.value = '';
   };
 
   const handleZoomChange = useCallback(
@@ -521,6 +524,32 @@ export function AvatarUpload({
     setZoom(1);
   };
 
+  const handleRemove = async () => {
+    if (!currentAvatarUrl || uploading || removing) return;
+    setRemoving(true);
+    setError('');
+    try {
+      const updatedUser = await api.deleteMyAvatar();
+      try {
+        localStorage.removeItem(CROP_CACHE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
+      setSelectedFile(null);
+      setPreview(null);
+      setIsAdjusting(false);
+      setIsPanning(false);
+      setOffset({ x: 0, y: 0 });
+      setZoom(1);
+      if (inputRef.current) inputRef.current.value = '';
+      onSuccess(updatedUser);
+    } catch (err) {
+      setError(formatUserError(err, lang, t('profile.removePhotoFailed')));
+    } finally {
+      setRemoving(false);
+    }
+  };
+
   const displayUrl = preview || currentAvatarUrl;
 
   const handleViewportKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -596,7 +625,7 @@ export function AvatarUpload({
               <img
                 ref={imgRef}
                 src={displayUrl}
-                alt="Avatar preview"
+                alt={t('profile.avatarPreview')}
                 referrerPolicy="no-referrer"
                 crossOrigin={displayUrl.startsWith('data:') ? undefined : 'anonymous'}
                 draggable={false}
@@ -618,7 +647,7 @@ export function AvatarUpload({
               <img
                 ref={imgRef}
                 src={displayUrl}
-                alt="Avatar preview"
+                alt={t('profile.avatarPreview')}
                 referrerPolicy="no-referrer"
                 crossOrigin={displayUrl.startsWith('data:') ? undefined : 'anonymous'}
                 draggable={false}
@@ -671,7 +700,13 @@ export function AvatarUpload({
       />
 
       {error && (
-        <p className="text-xs text-red-600 dark:text-red-400 text-center">{error}</p>
+        <p
+          role="alert"
+          data-testid="avatar-error-alert"
+          className="text-xs text-red-600 dark:text-red-400 text-center"
+        >
+          {error}
+        </p>
       )}
 
       {isAdjusting ? (
@@ -689,8 +724,8 @@ export function AvatarUpload({
               onClick={() => handleZoomChange(zoom - 0.1)}
               disabled={uploading || zoom <= MIN_ZOOM}
               className="p-1 rounded-md text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-700/60 disabled:opacity-40 transition-colors"
-              title="Zoom out"
-              aria-label="Zoom out"
+              title={t('profile.zoomOut')}
+              aria-label={t('profile.zoomOut')}
             >
               <ZoomOut className="h-3.5 w-3.5" />
             </button>
@@ -702,7 +737,7 @@ export function AvatarUpload({
               value={zoom}
               onChange={(e) => handleZoomChange(parseFloat(e.target.value))}
               disabled={uploading}
-              aria-label="Zoom"
+              aria-label={t('profile.zoomLevel')}
               data-testid="avatar-zoom-slider"
               className="flex-1 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer accent-indigo-600"
             />
@@ -711,8 +746,8 @@ export function AvatarUpload({
               onClick={() => handleZoomChange(zoom + 0.1)}
               disabled={uploading || zoom >= MAX_ZOOM}
               className="p-1 rounded-md text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-700/60 disabled:opacity-40 transition-colors"
-              title="Zoom in"
-              aria-label="Zoom in"
+              title={t('profile.zoomIn')}
+              aria-label={t('profile.zoomIn')}
             >
               <ZoomIn className="h-3.5 w-3.5" />
             </button>
@@ -807,12 +842,13 @@ export function AvatarUpload({
           </button>
 
           {currentAvatarUrl && (
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 onClick={enterAdjustExisting}
+                disabled={removing}
                 data-testid="avatar-adjust-btn"
                 className="text-[11px] py-0.5 px-2.5 h-7 gap-1 rounded-lg"
               >
@@ -824,10 +860,32 @@ export function AvatarUpload({
                 variant="ghost"
                 size="sm"
                 onClick={() => inputRef.current?.click()}
+                disabled={removing}
                 className="text-[11px] py-0.5 px-2.5 h-7 gap-1 rounded-lg"
               >
                 <ImagePlus className="h-3 w-3" />
                 {t('profile.changePhoto')}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => void handleRemove()}
+                disabled={removing || uploading}
+                data-testid="avatar-remove-btn"
+                className="text-[11px] py-0.5 px-2.5 h-7 gap-1 rounded-lg text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:text-rose-400 dark:hover:text-rose-300 dark:hover:bg-rose-950/50"
+              >
+                {removing ? (
+                  <>
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    {t('profile.removingPhoto')}
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="h-3 w-3" />
+                    {t('profile.removePhoto')}
+                  </>
+                )}
               </Button>
             </div>
           )}

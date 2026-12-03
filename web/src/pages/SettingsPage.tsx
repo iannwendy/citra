@@ -27,6 +27,10 @@ import {
   AlertTriangle,
   ExternalLink,
   ChevronDown,
+  Calendar,
+  Eye,
+  EyeOff,
+  X,
 } from 'lucide-react';
 import {
   api,
@@ -37,6 +41,7 @@ import {
 } from '@/api/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRole } from '@/hooks/useRole';
+import { useExitPresence } from '@/hooks/useExitPresence';
 import { useModalA11y } from '@/hooks/useModalA11y';
 import { ConfirmationModal } from '@/components/ConfirmationModal';
 import { getQuotaView, isUnlimitedValue } from '@/lib/quotaDisplay';
@@ -112,6 +117,25 @@ function formatPaymentMethodSummary(
   return `${lang === 'vi' ? 'Thẻ thanh toán' : 'Card'}${last4}`;
 }
 
+function formatTransactionReference(tx: BillingTransactionItem): string {
+  if (tx.vnp_txn_ref) return tx.vnp_txn_ref;
+  return `INV-${String(tx.id).padStart(4, '0')}`;
+}
+
+function getTransactionStatusBadgeClass(status: string | null | undefined): string {
+  const norm = String(status ?? '').trim().toLowerCase();
+  if (norm === 'succeeded') {
+    return 'border-emerald-200 dark:border-emerald-800 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300';
+  }
+  if (norm === 'pending') {
+    return 'border-amber-200 dark:border-amber-800 bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300';
+  }
+  if (norm === 'failed') {
+    return 'border-red-200 dark:border-red-800 bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300';
+  }
+  return 'border-slate-200 dark:border-slate-700 bg-slate-50 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
+}
+
 function formatTransactionAmount(
   tx: BillingTransactionItem,
   lang: 'vi' | 'en',
@@ -168,20 +192,29 @@ export function SettingsPage(): JSX.Element {
   // Self-service account deletion & consent withdrawal (DLCN-03)
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
+  const [showDeletePassword, setShowDeletePassword] = useState(false);
   const [deleteConfirmUsername, setDeleteConfirmUsername] = useState('');
   const [deleteError, setDeleteError] = useState('');
   const [deletingAccount, setDeletingAccount] = useState(false);
   const { isShaking: isDeleteShaking, triggerError: triggerDeleteShake } =
     useErrorShake();
 
+  const isAdminAccount = user?.role === 'admin';
   const userHasPassword = user?.has_password !== false;
   const canSubmitDelete = userHasPassword
     ? deletePassword.trim().length > 0
     : deleteConfirmUsername.trim() === user?.username;
 
+  const deleteModalPresence = useExitPresence(
+    deleteModalOpen && Boolean(user),
+    150,
+  );
   const deleteDialog = useModalA11y<HTMLDivElement>(
     deleteModalOpen && Boolean(user),
-    () => setDeleteModalOpen(false),
+    () => {
+      setDeleteModalOpen(false);
+      setShowDeletePassword(false);
+    },
     { disableEscape: deletingAccount },
   );
 
@@ -465,11 +498,27 @@ export function SettingsPage(): JSX.Element {
     );
   };
 
+  const closeDeleteModal = () => {
+    if (deletingAccount) return;
+    setDeleteModalOpen(false);
+    setShowDeletePassword(false);
+  };
+
   const deleteModalMarkup =
-    deleteModalOpen && user ? (
+    deleteModalPresence.mounted && user ? (
       <div
         data-testid="delete-account-modal"
-        className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4 animate-[fadeIn_180ms_ease-out]"
+        data-phase={deleteModalPresence.phase}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) {
+            closeDeleteModal();
+          }
+        }}
+        className={`!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4 animate-[fadeIn_180ms_ease-out] transition-opacity duration-150 ${
+          deleteModalPresence.phase === 'closing'
+            ? 'opacity-0 pointer-events-none'
+            : 'opacity-100'
+        }`}
       >
         <div
           {...deleteDialog.dialogProps}
@@ -477,28 +526,42 @@ export function SettingsPage(): JSX.Element {
           aria-modal="true"
           aria-describedby={deleteDialog.descriptionId}
           data-testid="delete-account-dialog-panel"
-          className="t-modal is-open w-full max-w-md rounded-2xl border border-red-200 dark:border-red-900/60 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden outline-none"
+          className={`t-modal is-open w-full max-w-md rounded-2xl border border-red-200 dark:border-red-900/60 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden outline-none transition-transform duration-150 ${
+            deleteModalPresence.phase === 'closing' ? 'scale-95' : 'scale-100'
+          }`}
         >
           <div className="h-1.5 w-full bg-gradient-to-r from-red-600 via-red-500 to-amber-500" />
           <form onSubmit={handleDeleteMyAccount} className="p-6 space-y-4">
-            <div className="flex items-start gap-3">
-              <div className="p-2 rounded-xl bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400 shrink-0 animate-icon-pop">
-                <AlertTriangle className="h-5 w-5" />
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="p-2 rounded-xl bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400 shrink-0 animate-icon-pop">
+                  <AlertTriangle className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                  <h3
+                    id={deleteDialog.titleId}
+                    className="font-display text-base font-bold text-slate-900 dark:text-slate-100"
+                  >
+                    {t('privacyCompliance.deleteModalTitle')}
+                  </h3>
+                  <p
+                    id={deleteDialog.descriptionId}
+                    className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed"
+                  >
+                    {t('privacyCompliance.deleteAccountZoneDesc')}
+                  </p>
+                </div>
               </div>
-              <div>
-                <h3
-                  id={deleteDialog.titleId}
-                  className="font-display text-base font-bold text-slate-900 dark:text-slate-100"
-                >
-                  {t('privacyCompliance.deleteModalTitle')}
-                </h3>
-                <p
-                  id={deleteDialog.descriptionId}
-                  className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed"
-                >
-                  {t('privacyCompliance.deleteAccountZoneDesc')}
-                </p>
-              </div>
+              <button
+                type="button"
+                data-testid="delete-account-close-btn"
+                disabled={deletingAccount}
+                onClick={closeDeleteModal}
+                aria-label={t('common.close')}
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
             </div>
 
             {deleteError && (
@@ -518,21 +581,41 @@ export function SettingsPage(): JSX.Element {
                 >
                   {t('privacyCompliance.deleteModalPasswordLabel')}
                 </Label>
-                <input
-                  id="delete-account-password"
-                  type="password"
-                  value={deletePassword}
-                  onChange={(e) => {
-                    setDeletePassword(e.target.value);
-                    if (deleteError) setDeleteError('');
-                  }}
-                  placeholder={t(
-                    'privacyCompliance.deleteModalPasswordPlaceholder',
-                  )}
-                  data-testid="delete-account-password-input"
-                  autoComplete="current-password"
-                  className={`t-input ${deleteError ? 'is-error' : ''} ${isDeleteShaking ? 'is-shaking' : ''} w-full h-10 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-red-500`}
-                />
+                <div className="relative">
+                  <input
+                    id="delete-account-password"
+                    type={showDeletePassword ? 'text' : 'password'}
+                    value={deletePassword}
+                    onChange={(e) => {
+                      setDeletePassword(e.target.value);
+                      if (deleteError) setDeleteError('');
+                    }}
+                    placeholder={t(
+                      'privacyCompliance.deleteModalPasswordPlaceholder',
+                    )}
+                    data-testid="delete-account-password-input"
+                    autoComplete="current-password"
+                    className={`t-input ${deleteError ? 'is-error' : ''} ${isDeleteShaking ? 'is-shaking' : ''} w-full h-10 pl-3 pr-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-red-500`}
+                  />
+                  <button
+                    type="button"
+                    data-testid="delete-account-password-toggle"
+                    onClick={() => setShowDeletePassword((prev) => !prev)}
+                    aria-label={
+                      showDeletePassword
+                        ? t('settings.hidePassword')
+                        : t('settings.showPassword')
+                    }
+                    aria-pressed={showDeletePassword}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  >
+                    {showDeletePassword ? (
+                      <EyeOff className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <Eye className="h-4 w-4" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="space-y-1.5">
@@ -566,7 +649,7 @@ export function SettingsPage(): JSX.Element {
                 type="button"
                 variant="outline"
                 disabled={deletingAccount}
-                onClick={() => setDeleteModalOpen(false)}
+                onClick={closeDeleteModal}
                 className="rounded-xl text-xs"
               >
                 {t('privacyCompliance.deleteModalCancelBtn')}
@@ -814,6 +897,31 @@ export function SettingsPage(): JSX.Element {
                     {formatBillingCycleLabel(subscription.billing_cycle, lang)}
                   </Badge>
                 )}
+                {(() => {
+                  const renewalDateIso =
+                    subscription?.current_period_end ?? user?.current_period_end ?? null;
+                  if (isBasic || isAdmin || !renewalDateIso) return null;
+                  const formattedRenewal = formatLocalizedDate(renewalDateIso, lang);
+                  if (!formattedRenewal || formattedRenewal === '—') return null;
+                  const isCanceledAtEnd = Boolean(
+                    subscription?.cancel_at_period_end ?? user?.cancel_at_period_end,
+                  );
+                  return (
+                    <span
+                      data-testid="settings-renewal-date"
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-mono font-medium whitespace-nowrap ${
+                        isCanceledAtEnd
+                          ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      <Calendar className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      {isCanceledAtEnd
+                        ? t('settings.accessEndsOn', { date: formattedRenewal })
+                        : t('settings.renewsOn', { date: formattedRenewal })}
+                    </span>
+                  );
+                })()}
               </div>
               <p
                 data-testid="settings-quota-line"
@@ -938,40 +1046,53 @@ export function SettingsPage(): JSX.Element {
                   : 'Recent Billing History'}
               </p>
               <div className="divide-y divide-slate-200/70 dark:divide-slate-800 border border-slate-200/80 dark:border-slate-800 rounded-xl overflow-hidden text-xs">
-                {transactions.slice(0, 5).map((tx) => (
-                  <div
-                    key={tx.id}
-                    className="px-4 py-2.5 flex items-center justify-between gap-2 bg-white dark:bg-slate-900 flex-wrap"
-                  >
-                    <div className="flex items-center gap-2.5 flex-wrap">
-                      <Badge
-                        variant={
-                          tx.status === 'succeeded' ? 'default' : 'secondary'
-                        }
-                        className="text-[10px] font-medium whitespace-nowrap"
-                      >
-                        {formatTransactionStatusLabel(tx.status, lang)}
-                      </Badge>
-                      <span className="font-semibold text-slate-800 dark:text-slate-200">
-                        CITRA {tx.plan_name} (
-                        {formatBillingCycleLabel(tx.billing_cycle, lang)})
-                      </span>
-                      {tx.promo_code && (
-                        <span className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-[10px] font-mono font-semibold text-emerald-700 dark:text-emerald-300">
-                          {tx.promo_code}
+                {transactions.slice(0, 5).map((tx) => {
+                  const txDate = formatLocalizedDate(tx.paid_at || tx.created_at, lang);
+                  const txRef = formatTransactionReference(tx);
+                  return (
+                    <div
+                      key={tx.id}
+                      data-testid={`settings-tx-row-${tx.id}`}
+                      className="px-4 py-3 flex items-center justify-between gap-3 bg-white dark:bg-slate-900 flex-wrap"
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <Badge
+                            variant="outline"
+                            data-testid={`settings-tx-status-${tx.id}`}
+                            className={`text-[10px] font-semibold whitespace-nowrap ${getTransactionStatusBadgeClass(tx.status)}`}
+                          >
+                            {formatTransactionStatusLabel(tx.status, lang)}
+                          </Badge>
+                          <span className="font-semibold text-slate-800 dark:text-slate-200">
+                            CITRA {tx.plan_name} (
+                            {formatBillingCycleLabel(tx.billing_cycle, lang)})
+                          </span>
+                          {tx.promo_code && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-[10px] font-mono font-semibold text-emerald-700 dark:text-emerald-300">
+                              {tx.promo_code}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2.5 text-[11px] font-mono text-slate-500 dark:text-slate-400 flex-wrap">
+                          <span data-testid={`settings-tx-date-${tx.id}`}>{txDate}</span>
+                          <span aria-hidden="true">·</span>
+                          <span data-testid={`settings-tx-ref-${tx.id}`}>
+                            {t('settings.invoiceIdLabel')}: {txRef}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-3 font-mono text-slate-600 dark:text-slate-400 flex-wrap">
+                        <span className="whitespace-nowrap">
+                          {formatPaymentMethodSummary(tx, lang)}
                         </span>
-                      )}
+                        <span className="font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                          {formatTransactionAmount(tx, lang)}
+                        </span>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-3 font-mono text-slate-600 dark:text-slate-400 flex-wrap">
-                      <span className="whitespace-nowrap">
-                        {formatPaymentMethodSummary(tx, lang)}
-                      </span>
-                      <span className="font-bold text-slate-900 dark:text-white whitespace-nowrap">
-                        {formatTransactionAmount(tx, lang)}
-                      </span>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
@@ -1267,19 +1388,33 @@ export function SettingsPage(): JSX.Element {
               <p className="text-xs text-red-800/90 dark:text-red-300/80 leading-relaxed">
                 {t('privacyCompliance.deleteAccountZoneDesc')}
               </p>
+              {isAdminAccount && (
+                <p
+                  id="settings-admin-delete-note"
+                  data-testid="settings-admin-delete-note"
+                  className="text-xs font-medium text-amber-800 dark:text-amber-300 bg-amber-50/90 dark:bg-amber-950/50 border border-amber-200/90 dark:border-amber-800/70 rounded-lg px-2.5 py-2 mt-2 leading-relaxed"
+                >
+                  {t('settings.soleAdminDeleteNote')}
+                </p>
+              )}
             </div>
 
             <Button
               type="button"
               variant="destructive"
               data-testid="settings-delete-account-btn"
+              disabled={isAdminAccount}
+              aria-describedby={isAdminAccount ? 'settings-admin-delete-note' : undefined}
+              title={isAdminAccount ? t('settings.soleAdminDeleteNote') : undefined}
               onClick={() => {
+                if (isAdminAccount) return;
                 setDeletePassword('');
+                setShowDeletePassword(false);
                 setDeleteConfirmUsername('');
                 setDeleteError('');
                 setDeleteModalOpen(true);
               }}
-              className="shrink-0 rounded-xl text-xs font-semibold cursor-pointer whitespace-nowrap"
+              className="shrink-0 rounded-xl text-xs font-semibold cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Trash2 className="h-3.5 w-3.5 mr-1.5" />
               {t('privacyCompliance.deleteAccountBtn')}

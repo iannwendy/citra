@@ -18,6 +18,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { AvatarUpload } from '@/components/AvatarUpload';
+import { ConfirmationModal } from '@/components/ConfirmationModal';
 import { api, type Class } from '@/api/client';
 import { validatePasswordClient } from '@/lib/utils';
 import {
@@ -43,6 +44,7 @@ export function ProfilePage() {
   const [emailConfirmPassword, setEmailConfirmPassword] = useState('');
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileError, setProfileError] = useState('');
+  const [fullNameError, setFullNameError] = useState('');
   const [profileSuccess, setProfileSuccess] = useState(false);
 
   // Password change / initial password setup
@@ -54,6 +56,7 @@ export function ProfilePage() {
   const [passwordSuccess, setPasswordSuccess] = useState('');
   const [emailLinkSending, setEmailLinkSending] = useState(false);
   const [enrolledClasses, setEnrolledClasses] = useState<Class[]>([]);
+  const [classPendingLeave, setClassPendingLeave] = useState<Class | null>(null);
 
   const canSetUsername = Boolean(authUser?.can_set_username);
   const isGoogleEmailLocked = Boolean(
@@ -113,6 +116,7 @@ export function ProfilePage() {
   const handleProfileSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setProfileError('');
+    setFullNameError('');
     setProfileSuccess(false);
 
     const trimmedUsername = username.trim();
@@ -131,6 +135,15 @@ export function ProfilePage() {
         );
         return;
       }
+    }
+
+    // [PROFILE-02]: Explicit validation for Full Name instead of silently omitting blank values
+    const trimmedFullName = fullName.trim();
+    if (!trimmedFullName) {
+      const missingNameMsg = t('profile.fullNameRequired');
+      setFullNameError(missingNameMsg);
+      setProfileError(missingNameMsg);
+      return;
     }
 
     const trimmedEmail = email.trim();
@@ -163,7 +176,7 @@ export function ProfilePage() {
     try {
       const updated = await api.updateMe({
         ...(canSetUsername ? { username: trimmedUsername } : {}),
-        full_name: fullName || undefined,
+        full_name: trimmedFullName,
         ...(!isGoogleEmailLocked ? { email: trimmedEmail || undefined } : {}),
         ...(isEmailChanging && hasPassword
           ? { current_password: emailConfirmPassword }
@@ -465,13 +478,33 @@ export function ProfilePage() {
                   </Label>
                   <Input
                     id="profile-fullname-field"
+                    data-testid="profile-fullname-input"
                     type="text"
                     value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
+                    onChange={(e) => {
+                      setFullName(e.target.value);
+                      if (fullNameError) setFullNameError('');
+                      if (profileError) setProfileError('');
+                    }}
+                    aria-invalid={Boolean(fullNameError)}
+                    aria-describedby={fullNameError ? 'profile-fullname-error' : undefined}
                     maxLength={120}
-                    className="mt-1.5 rounded-xl"
+                    className={`mt-1.5 rounded-xl ${
+                      fullNameError ? 'border-red-500 focus-visible:ring-red-500' : ''
+                    }`}
                     placeholder={t('profile.fullNamePlaceholder')}
                   />
+                  {fullNameError && (
+                    <p
+                      id="profile-fullname-error"
+                      role="alert"
+                      data-testid="profile-fullname-error"
+                      className="text-xs text-red-600 dark:text-red-400 mt-1 flex items-center gap-1"
+                    >
+                      <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                      <span>{fullNameError}</span>
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -831,7 +864,7 @@ export function ProfilePage() {
                   variant="outline"
                   size="sm"
                   data-testid={`profile-leave-class-${cls.id}`}
-                  onClick={() => void handleLeaveClass(cls)}
+                  onClick={() => setClassPendingLeave(cls)}
                   className="gap-1.5 rounded-xl text-rose-600 border-rose-200 hover:bg-rose-50 dark:border-rose-800 dark:hover:bg-rose-950/50 text-xs"
                 >
                   <LogOut className="h-3.5 w-3.5" />
@@ -881,6 +914,25 @@ export function ProfilePage() {
           </div>
         </div>
       </div>
+
+      {/* [PROFILE-01]: Explicit confirmation before leaving an enrolled class */}
+      <ConfirmationModal
+        isOpen={classPendingLeave !== null}
+        variant="danger"
+        title={t('profile.leaveClassTitle')}
+        message={t('profile.leaveClassMessage', {
+          className: classPendingLeave?.name ?? '',
+        })}
+        confirmLabel={t('profile.leaveClassConfirm')}
+        cancelLabel={t('profile.leaveClassCancel')}
+        onConfirm={async () => {
+          if (!classPendingLeave) return;
+          const target = classPendingLeave;
+          setClassPendingLeave(null);
+          await handleLeaveClass(target);
+        }}
+        onCancel={() => setClassPendingLeave(null)}
+      />
     </div>
   );
 }
