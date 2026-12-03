@@ -229,12 +229,12 @@ describe('Stage B — Guest 1-Citation Sandbox, Scholarly Workbench, Landing, Pr
           cited_authors: ['Author'],
           cited_year: 2020,
           cited_venue: 'neurips',
-          label: 'verified',
+          label: idx === 3 ? 'resource' : 'verified',
           confidence: 0.97,
           mapping_status: 'matched',
           mapping_note: 'Matched',
-          reasoning: 'Verified',
-          triggered_rules: ['R-MATCH'],
+          reasoning: idx === 3 ? 'Verified web resource' : 'Verified',
+          triggered_rules: [idx === 3 ? 'R-RESOURCE-MATCH' : 'R-MATCH'],
           mismatched_fields: [] as string[],
           matched_source: {
             title: `Title ${idx}`,
@@ -254,10 +254,26 @@ describe('Stage B — Guest 1-Citation Sandbox, Scholarly Workbench, Landing, Pr
       .spyOn(api, 'verifySandboxCitationsInstant')
       .mockResolvedValue(hallucinationAndMismatchResponse);
     vi.spyOn(api, 'sampleSandboxAclPapers').mockResolvedValue({
-      count: 0,
+      count: 1,
       style: 'APA',
       database_total_papers: 120000,
-      items: [],
+      items: [
+        {
+          index: 1,
+          paper_id: 42,
+          title: 'Attention Is All You Need',
+          authors: ['Ashish Vaswani'],
+          authors_text: 'Ashish Vaswani',
+          year: '2017',
+          venue: 'NeurIPS',
+          doi: '10.48550/arXiv.1706.03762',
+          cite_in_text: true,
+          include_in_references: true,
+          in_text_year_override: '',
+          in_text_context: 'As demonstrated in (Vaswani, 2017).',
+          mutation_preset: 'clean',
+        },
+      ],
     });
 
     renderWithProviders(<LiveCitationSandbox defaultMode="raw_paste" />, {
@@ -314,6 +330,21 @@ describe('Stage B — Guest 1-Citation Sandbox, Scholarly Workbench, Landing, Pr
     const card2 = screen.getByTestId('sandbox-result-card-2');
     expect(card2.textContent).not.toMatch(/Official source found|Thông tin bài báo gốc/i);
 
+    // [SEAM-06] Non-button elapsed badge uses bg-primary text-primary-foreground (zero bg-indigo-600)
+    const elapsedBadge = screen.getByTestId('sandbox-elapsed-badge');
+    expect(elapsedBadge.className).toContain('bg-primary');
+    expect(elapsedBadge.className).toContain('text-primary-foreground');
+    expect(elapsedBadge.className).not.toContain('bg-indigo-600');
+
+    // Locked Resolution #3 (#68): RESOURCE card uses Violet, never Sky
+    const card3 = screen.getByTestId('sandbox-result-card-3');
+    expect(card3.className).toContain('bg-violet-50/60');
+    expect(card3.className).toContain('border-violet-200');
+    expect(card3.className).not.toContain('bg-sky-50');
+    const card3Observed = screen.getByTestId('sandbox-observed-meta-3');
+    expect(card3Observed.className).toContain('border-violet-200/80');
+    expect(card3Observed.className).not.toContain('border-sky-200');
+
     // >5 results shows bottom scroll-fade hint
     expect(screen.getByTestId('sandbox-results-scroll-hint')).toBeDefined();
 
@@ -342,15 +373,33 @@ describe('Stage B — Guest 1-Citation Sandbox, Scholarly Workbench, Landing, Pr
     // Clear button empties textarea cleanly
     fireEvent.click(screen.getByTestId('sandbox-clear-btn'));
     expect((screen.getByTestId('sandbox-raw-textarea') as HTMLTextAreaElement).value).toBe('');
+
+    // [SEAM-06] ACL Studio non-button index chip uses bg-primary text-primary-foreground (zero bg-indigo-600)
+    fireEvent.click(screen.getByTestId('sandbox-mode-acl-btn'));
+    fireEvent.click(screen.getByTestId('sandbox-random-acl-btn'));
+    await waitFor(() => {
+      const indexChip = screen.getByTestId('sandbox-paper-index-0');
+      expect(indexChip.className).toContain('bg-primary');
+      expect(indexChip.className).toContain('text-primary-foreground');
+      expect(indexChip.className).not.toContain('bg-indigo-600');
+    });
   });
 
   /* ================================================================
      3. LANDING PAGE — CREDIBILITY, INLINE TRY-IT, A11Y, MOTION & PERF
      ================================================================ */
   it('[LANDING-01..12 / PERF-06 / MOTION-03/04 / A11Y-10/11 / RESP-05] delivers inline guest try-it, unified 120K citations & 99.96% recall, transparent illustrative scenarios, tabpanels, silent marquee clones, auth Dashboard nav, and lazy paintings', async () => {
-    const publicVerifySpy = vi
-      .spyOn(api, 'publicVerifySandbox')
-      .mockResolvedValueOnce(makeSandboxVerifyResponse());
+    const publicVerifySpy = vi.spyOn(api, 'publicVerifySandbox').mockResolvedValueOnce(
+      makeSandboxVerifyResponse({
+        results: [
+          {
+            ...makeSandboxVerifyResponse().results[0],
+            reasoning:
+              'Verified against Crossref [Neural: content alignment score=0.52]. Suspected AI-hallucinated test check.',
+          },
+        ],
+      }),
+    );
 
     const { container, unmount } = renderWithProviders(<LandingPage />, {
       user: null,
@@ -376,13 +425,16 @@ describe('Stage B — Guest 1-Citation Sandbox, Scholarly Workbench, Landing, Pr
       '#benchmark-120k',
     );
 
-    // [LANDING-12] Inline 1-citation try-it widget calls api.publicVerifySandbox
+    // [LANDING-12] Inline 1-citation try-it widget calls api.publicVerifySandbox and sanitizes raw backend reasoning
     expect(screen.getByTestId('landing-inline-quick-check')).toBeDefined();
     fireEvent.click(screen.getByTestId('landing-inline-verify-btn'));
     await waitFor(() => {
       expect(publicVerifySpy).toHaveBeenCalledTimes(1);
     });
-    expect(screen.getByTestId('landing-inline-result')).toBeDefined();
+    const inlineResultEl = screen.getByTestId('landing-inline-result');
+    expect(inlineResultEl).toBeDefined();
+    expect(inlineResultEl.textContent).not.toContain('[Neural:');
+    expect(inlineResultEl.textContent).not.toMatch(/Suspected AI-hallucinated/i);
 
     // [LANDING-02] role="tabpanel" wiring on #how-it-works & #benchmark-120k
     const howItWorks = container.querySelector('#how-it-works') as HTMLElement;

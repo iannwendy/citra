@@ -11,6 +11,7 @@ import { SYMBOLIC_RULES_COUNT } from '@/lib/productFacts';
 import {
   getVerdictDisplay,
   normalizeVerdictKey,
+  sanitizeReasoningForDisplay,
 } from '@/lib/academicTaxonomy';
 import {
   getPlainVerdictLabel,
@@ -4143,8 +4144,9 @@ function SolvaInteractiveDebuggerSection({
                     : src?.url && /^https?:\/\//i.test(src.url)
                       ? src.url
                       : null;
-                  const reasonText =
+                  const rawReasonText =
                     (lang === 'vi' ? first.reasoning_vi : first.reasoning_en) || first.reasoning;
+                  const reasonText = sanitizeReasoningForDisplay(rawReasonText, lang);
                   return (
                     <div
                       data-testid="landing-inline-result"

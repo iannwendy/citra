@@ -1341,7 +1341,10 @@ export function LiveCitationSandbox({
                       {/* Row Top: Index + Preset Status Badge + Quick Edit Presets */}
                       <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="px-2 py-0.5 rounded-md text-xs font-mono font-bold bg-indigo-600 text-white">
+                          <span
+                            data-testid={`sandbox-paper-index-${idx}`}
+                            className="px-2 py-0.5 rounded-md text-xs font-mono font-bold bg-primary text-primary-foreground"
+                          >
                             #{idx + 1}
                           </span>
                           {presetBadge(it.mutation_preset)}
@@ -2077,7 +2080,7 @@ export function LiveCitationSandbox({
                           <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
                             <Badge
                               data-testid="sandbox-elapsed-badge"
-                              className="inline-flex items-center gap-1 bg-indigo-600 text-white"
+                              className="inline-flex items-center gap-1 bg-primary text-primary-foreground"
                             >
                               <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
                               <span>{elapsedDisplay}</span>
@@ -2382,7 +2385,7 @@ export function LiveCitationSandbox({
                                       : isHalluc || isRetracted
                                         ? 'bg-red-50/70 dark:bg-red-950/30 border-red-200 dark:border-red-800'
                                         : isRes && !hasL1Issue
-                                          ? 'bg-sky-50/60 dark:bg-sky-950/25 border-sky-200 dark:border-sky-800'
+                                          ? 'bg-violet-50/60 dark:bg-violet-950/25 border-violet-200 dark:border-violet-800'
                                           : !isVer || hasL1Issue
                                             ? 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800'
                                             : 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800'
@@ -2517,7 +2520,9 @@ export function LiveCitationSandbox({
                                       className={`px-2.5 py-1.5 rounded-lg border font-mono text-[11px] space-y-0.5 ${
                                         isUrlMismatch
                                           ? 'bg-amber-100/70 dark:bg-amber-950/50 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200'
-                                          : 'bg-white/80 dark:bg-slate-900/70 border-sky-200/80 dark:border-sky-800/70 text-slate-700 dark:text-slate-200'
+                                          : isRes
+                                            ? 'bg-white/80 dark:bg-slate-900/70 border-violet-200/80 dark:border-violet-800/70 text-slate-700 dark:text-slate-200'
+                                            : 'bg-white/80 dark:bg-slate-900/70 border-slate-200/80 dark:border-slate-700/80 text-slate-700 dark:text-slate-200'
                                       }`}
                                     >
                                       {isUrlMismatch && observedWeb?.title ? (
