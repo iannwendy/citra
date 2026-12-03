@@ -21,7 +21,7 @@ export interface VerdictConfig {
 export const VERDICT_CONFIG: Record<ValidationLabel, VerdictConfig> = {
   verified: {
     icon: CheckCircle2,
-    color: 'text-emerald-600 dark:text-emerald-400',
+    color: 'text-emerald-700 dark:text-emerald-400',
     bgColor: 'bg-emerald-50 dark:bg-emerald-950',
     borderColor: 'border-emerald-300 dark:border-emerald-700',
     label: getVerdictDisplay('verified', 'en').label,
@@ -29,7 +29,7 @@ export const VERDICT_CONFIG: Record<ValidationLabel, VerdictConfig> = {
   },
   metadata_error: {
     icon: AlertTriangle,
-    color: 'text-amber-600 dark:text-amber-400',
+    color: 'text-amber-800 dark:text-amber-400',
     bgColor: 'bg-amber-50 dark:bg-amber-950',
     borderColor: 'border-amber-300 dark:border-amber-700',
     label: getVerdictDisplay('metadata_error', 'en').label,
@@ -37,7 +37,7 @@ export const VERDICT_CONFIG: Record<ValidationLabel, VerdictConfig> = {
   },
   suspected_hallucination: {
     icon: XCircle,
-    color: 'text-red-600 dark:text-red-400',
+    color: 'text-red-700 dark:text-red-400',
     bgColor: 'bg-red-50 dark:bg-red-950',
     borderColor: 'border-red-300 dark:border-red-700',
     label: getVerdictDisplay('suspected_hallucination', 'en').label,

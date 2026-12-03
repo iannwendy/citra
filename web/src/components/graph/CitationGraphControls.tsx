@@ -91,7 +91,7 @@ export function CitationGraphControls({
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full min-w-0">
         <div className="relative flex-1 min-w-0">
           <Search
-            className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400 pointer-events-none"
+            className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-500 dark:text-slate-400 pointer-events-none"
             aria-hidden="true"
           />
           <input
@@ -104,7 +104,7 @@ export function CitationGraphControls({
                 : 'Search by author, title, year, [#]...'
             }
             aria-label={isVi ? 'Tìm kiếm trích dẫn' : 'Search citations'}
-            className="w-full h-9 pl-9 pr-3 rounded-xl text-xs sm:text-sm bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
+            className="w-full h-9 pl-9 pr-3 rounded-xl text-xs sm:text-sm bg-white dark:bg-[#181612] border border-slate-300 dark:border-[#38332B] text-slate-900 dark:text-[#F5F2EB] placeholder:text-slate-500 dark:placeholder:text-[#A8A194] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:border-primary"
           />
         </div>
 
@@ -112,7 +112,7 @@ export function CitationGraphControls({
           <div
             role="group"
             aria-label={isVi ? 'Chế độ xem trích dẫn' : 'Citation view mode'}
-            className="inline-flex bg-slate-200/70 dark:bg-slate-800 rounded-xl p-0.5 border border-slate-200 dark:border-slate-700"
+            className="inline-flex bg-slate-200/75 dark:bg-[#1C1A15] rounded-xl p-0.5 border border-slate-300/80 dark:border-[#353028]"
           >
             {(['combined', 'integrity', 'source'] as ViewMode[]).map((mode) => (
               <button
@@ -121,10 +121,10 @@ export function CitationGraphControls({
                 onClick={() => onViewModeChange(mode)}
                 aria-pressed={viewMode === mode}
                 className={cn(
-                  'px-2.5 py-1 text-[11px] font-mono rounded-lg transition-all cursor-pointer',
+                  'px-2.5 py-1 text-[11px] font-mono rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                   viewMode === mode
-                    ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-sm font-bold'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200',
+                    ? 'bg-white dark:bg-[#2A2620] text-slate-900 dark:text-[#FBFAF6] shadow-sm font-bold'
+                    : 'text-slate-600 dark:text-[#BDB6A8] hover:text-slate-900 dark:hover:text-[#FBFAF6]',
                 )}
               >
                 {mode === 'combined'
@@ -146,7 +146,7 @@ export function CitationGraphControls({
             <button
               type="button"
               onClick={onClearFilters}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-mono font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/70 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition-colors cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-mono font-semibold text-slate-800 dark:text-[#F5F2EB] bg-slate-100 dark:bg-[#25221C] border border-slate-300 dark:border-[#423C32] hover:bg-slate-200 dark:hover:bg-[#302C24] transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <RotateCcw className="h-3 w-3" />
               <span>{isVi ? 'Đặt lại' : 'Reset'}</span>
@@ -157,7 +157,7 @@ export function CitationGraphControls({
 
       {/* Row 2: Active Category Filter Pills (only non-zero counts shown to prevent mobile clutter) */}
       <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-        <span className="text-[11px] font-mono font-semibold text-slate-500 dark:text-slate-400 mr-1">
+        <span className="text-[11px] font-mono font-semibold text-slate-600 dark:text-[#BDB6A8] mr-1">
           {isVi ? `Hiển thị ${filteredCount}/${stats.total}:` : `Showing ${filteredCount}/${stats.total}:`}
         </span>
 
@@ -172,23 +172,23 @@ export function CitationGraphControls({
                 onClick={() => onToggleStatus(f.value)}
                 aria-pressed={active}
                 className={cn(
-                  'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-mono transition-all border cursor-pointer',
+                  'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-mono transition-colors border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1',
                   active
-                    ? 'border-indigo-500 bg-indigo-600 text-white font-semibold shadow-sm'
-                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:border-indigo-300 dark:hover:border-indigo-700',
+                    ? 'border-primary bg-primary text-primary-foreground font-semibold shadow-sm'
+                    : 'border-slate-300 dark:border-[#3C372E] bg-white dark:bg-[#181612] text-slate-800 dark:text-[#EAE5DA] hover:border-slate-400 dark:hover:border-[#5C5548]',
                 )}
               >
                 <span
                   className={cn(
                     'w-1.5 h-1.5 rounded-full shrink-0',
-                    active ? 'bg-white' : f.dotColor,
+                    active ? 'bg-current' : f.dotColor,
                   )}
                 />
                 <span>{isVi ? f.labelVi : f.label}</span>
                 <span
                   className={cn(
                     'text-[10px]',
-                    active ? 'text-indigo-100' : 'text-slate-400 dark:text-slate-500',
+                    active ? 'text-current opacity-80' : 'text-slate-600 dark:text-[#BDB6A8]',
                   )}
                 >
                   ({count})
@@ -209,23 +209,23 @@ export function CitationGraphControls({
                 onClick={() => onToggleLabel(f.value)}
                 aria-pressed={active}
                 className={cn(
-                  'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-mono transition-all border cursor-pointer',
+                  'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-mono transition-colors border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1',
                   active
-                    ? 'border-indigo-500 bg-indigo-600 text-white font-semibold shadow-sm'
-                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:border-indigo-300 dark:hover:border-indigo-700',
+                    ? 'border-primary bg-primary text-primary-foreground font-semibold shadow-sm'
+                    : 'border-slate-300 dark:border-[#3C372E] bg-white dark:bg-[#181612] text-slate-800 dark:text-[#EAE5DA] hover:border-slate-400 dark:hover:border-[#5C5548]',
                 )}
               >
                 <span
                   className={cn(
                     'w-1.5 h-1.5 rounded-full shrink-0',
-                    active ? 'bg-white' : f.dotColor,
+                    active ? 'bg-current' : f.dotColor,
                   )}
                 />
                 <span>{isVi ? f.labelVi : f.label}</span>
                 <span
                   className={cn(
                     'text-[10px]',
-                    active ? 'text-indigo-100' : 'text-slate-400 dark:text-slate-500',
+                    active ? 'text-current opacity-80' : 'text-slate-600 dark:text-[#BDB6A8]',
                   )}
                 >
                   ({count})

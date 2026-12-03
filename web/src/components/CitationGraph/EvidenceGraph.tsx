@@ -895,17 +895,26 @@ export function buildEvidenceGraph(
                   status: rulesNodeStatus,
                   detail: getVerdictExplanation(verdict, resolvedLang),
                 },
-                ...(verdict.mismatched_fields ?? []).map((field, idx) => ({
-                  id: `mismatch-${idx}`,
-                  label: isVi
-                    ? `${getFieldDisplayName(field, resolvedLang)} cần kiểm tra`
-                    : `${getFieldDisplayName(field, resolvedLang).replace(/^the /, '')} needs review`,
-                  type: 'rules' as const,
-                  status: 'error' as GraphNode['status'],
-                  detail: isVi
-                    ? 'Thông tin này khác với ấn phẩm gốc mà hệ thống tìm thấy.'
-                    : 'This detail differs from the published record we found.',
-                })),
+                ...(verdict.mismatched_fields ?? []).map((field, idx) => {
+                  const rawFieldLabel = getFieldDisplayName(field, resolvedLang)
+                    .replace(/^the\s+/i, '')
+                    .trim();
+                  const titledField = rawFieldLabel
+                    ? rawFieldLabel.charAt(0).toUpperCase() + rawFieldLabel.slice(1)
+                    : field;
+                  return {
+                    id: `mismatch-${idx}`,
+                    label: isVi
+                      ? `${titledField} cần kiểm tra`
+                      : `${titledField} needs review`,
+                    type: 'rules' as const,
+                    status: 'error' as GraphNode['status'],
+                    statusText: isVi ? 'Sai lệch' : 'Mismatch',
+                    detail: isVi
+                      ? 'Thông tin này khác với ấn phẩm gốc mà hệ thống tìm thấy.'
+                      : 'This detail differs from the published record we found.',
+                  };
+                }),
               ]
             : undefined,
       },
@@ -983,19 +992,25 @@ export function EvidenceGraph({ verdict, onClose }: EvidenceGraphProps) {
         (n) => n.status === 'success' || n.status === 'warning',
       ).length;
   const fExt = verdict.features as CrossLingualFeaturesExt | undefined;
-  const featureMatchPct = Math.round(
+  const titleFeaturePct = Math.round(
     Math.max(
-      verdict.features?.content_alignment_score ?? 0,
       verdict.features?.title_sim_semantic ?? 0,
       verdict.features?.title_sim_fuzzy ?? 0,
       verdict.features?.cross_lingual_title_sim ?? 0,
     ) * 100,
   );
-  const contentMatchPct = isNotFoundVerdict
-    ? featureMatchPct
-    : featureMatchPct > 0
-      ? featureMatchPct
-      : Math.round((verdict.confidence || 0) * 100);
+  const contextAlignRaw = verdict.features?.content_alignment_score;
+  const contextAlignPct =
+    contextAlignRaw !== undefined && contextAlignRaw > 0
+      ? Math.round(contextAlignRaw * 100)
+      : null;
+  const titleMetaMatchPct = isNotFoundVerdict
+    ? titleFeaturePct
+    : titleFeaturePct > 0
+      ? titleFeaturePct
+      : contextAlignPct !== null
+        ? contextAlignPct
+        : Math.round((verdict.confidence || 0) * 100);
   const hasCrossLingualBanner =
     Boolean(fExt?.cross_lingual_detected) ||
     Boolean(fExt?.cross_lingual_alignment) ||
@@ -1104,20 +1119,32 @@ export function EvidenceGraph({ verdict, onClose }: EvidenceGraphProps) {
           <ArrowRight className="h-3.5 w-3.5 text-slate-300 dark:text-slate-700 hidden lg:block shrink-0 mt-0.5" />
         </div>
 
-        <div className="flex items-start justify-between gap-1.5 p-2.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 min-w-0">
+        <div
+          data-testid="evidence-stage-2"
+          className="flex items-start justify-between gap-1.5 p-2.5 rounded-lg bg-white dark:bg-[#181612] border border-slate-200/80 dark:border-[#302C24] min-w-0"
+        >
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-              <FileSearch className="h-3 w-3 text-violet-500 shrink-0" />
-              <span className="leading-tight">{isVi ? '2. So sánh nội dung' : '2. Content Match'}</span>
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600 dark:text-[#BDB6A8]">
+              <FileSearch className="h-3 w-3 text-violet-600 dark:text-violet-400 shrink-0" />
+              <span className="leading-tight">
+                {isVi ? '2. Khớp Tiêu đề & Metadata' : '2. Title & Metadata Match'}
+              </span>
             </div>
-            <p className="text-xs font-semibold text-slate-900 dark:text-white mt-1 leading-snug break-words tabular-nums">
-              {isNotFoundVerdict && contentMatchPct === 0
+            <p className="text-xs font-semibold text-slate-900 dark:text-[#F5F2EB] mt-1 leading-snug break-words tabular-nums">
+              {isNotFoundVerdict && titleMetaMatchPct === 0
                 ? isVi
                   ? 'Chưa có bản gốc'
                   : 'No match'
                 : isVi
-                  ? `Khớp ${contentMatchPct}%`
-                  : `${contentMatchPct}% match`}
+                  ? `Khớp ${titleMetaMatchPct}%`
+                  : `${titleMetaMatchPct}% match`}
+              {contextAlignPct !== null && (
+                <span className="block text-[10.5px] font-medium text-slate-600 dark:text-[#BDB6A8] mt-0.5">
+                  {isVi
+                    ? `Ngữ cảnh câu: ${contextAlignPct}%`
+                    : `Context match: ${contextAlignPct}%`}
+                </span>
+              )}
             </p>
           </div>
           <ArrowRight className="h-3.5 w-3.5 text-slate-300 dark:text-slate-700 hidden lg:block shrink-0 mt-0.5" />

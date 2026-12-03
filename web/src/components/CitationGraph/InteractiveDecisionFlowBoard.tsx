@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef } from 'react';
+import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   BookOpen,
@@ -24,6 +24,9 @@ import {
   X,
   Database,
   Search,
+  ZoomIn,
+  ZoomOut,
+  Maximize2,
 } from 'lucide-react';
 import type { Citation, MatchedSource, Verdict } from '@/api/client';
 import { useTheme } from '@/contexts/ThemeContext';
@@ -461,7 +464,28 @@ export function InteractiveDecisionFlowBoard({
   const [cinemaSpotlight, setCinemaSpotlight] = useState(false);
   const [focus, setFocus] = useState<FocusTarget>({ kind: 'hub' });
   const [replaying, setReplaying] = useState(false);
+  const [stageZoom, setStageZoom] = useState<0.85 | 1 | 1.15>(1);
   const replayTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
+  const stageGridRef = useRef<HTMLDivElement | null>(null);
+  const hubRef = useRef<HTMLDivElement | null>(null);
+  const satRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const storyCardRef = useRef<HTMLDivElement | null>(null);
+  const [stageGeom, setStageGeom] = useState<{
+    width: number;
+    height: number;
+    hubLeft: number;
+    hubRight: number;
+    hubCx: number;
+    hubCy: number;
+    sats: Record<string, { x: number; y: number }>;
+  } | null>(null);
+
+  const revealDetailPanel = useCallback(() => {
+    const el = storyCardRef.current;
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, []);
 
   const isDarkSurface = resolvedTheme === 'dark' || cinemaSpotlight;
   const marker = markerLabel || getCitationMarkerLabel(verdict, 0);
@@ -705,24 +729,29 @@ export function InteractiveDecisionFlowBoard({
       } else if (cluster.key === 'web' && hasWebHit) {
         isMatched = true;
         const isDead = urlSt === 'dead_link' || urlSt === 'fake_domain';
+        const isRestricted = urlSt === 'restricted_alive';
         const isWarnWeb =
           rules.includes('R-URL-CONTENT-MISMATCH') || urlSt === 'archived_alive';
-        satTone = isDead ? 'rose' : isWarnWeb ? 'amber' : 'violet';
+        satTone = isDead ? 'rose' : isWarnWeb || isRestricted ? 'amber' : 'violet';
         statusLine = isDead
           ? isVi
             ? '✕ Đường dẫn bị lỗi'
             : '✕ Broken link'
-          : urlSt === 'archived_alive'
+          : isRestricted
             ? isVi
-              ? '✓ Bản lưu trữ web'
-              : '✓ Web Archive'
-            : isWarnWeb
+              ? '🔒 Yêu cầu đăng nhập / trả phí'
+              : '🔒 Paywalled / login required'
+            : urlSt === 'archived_alive'
               ? isVi
-                ? '⚠ Khác tiêu đề trang'
-                : '⚠ Page title differs'
-              : isVi
-                ? '✓ Đường dẫn hoạt động tốt'
-                : '✓ Live link verified';
+                ? '✓ Bản lưu trữ web'
+                : '✓ Web Archive'
+              : isWarnWeb
+                ? isVi
+                  ? '⚠ Khác tiêu đề trang'
+                  : '⚠ Page title differs'
+                : isVi
+                  ? '✓ Đường dẫn hoạt động tốt'
+                  : '✓ Live link verified';
         storyTitle = isVi
           ? 'Kiểm tra Đường dẫn Web & Lưu trữ Số'
           : 'Live Web Link & Digital Archive Check';
@@ -730,13 +759,17 @@ export function InteractiveDecisionFlowBoard({
           ? isVi
             ? 'Đường dẫn URL trong trích dẫn không thể truy cập được (trang không tồn tại hoặc tên miền lỗi). Bạn nên cập nhật lại link mới.'
             : 'The cited URL could not be reached (broken link or invalid domain). Please update the URL.'
-          : urlSt === 'archived_alive'
+          : isRestricted
             ? isVi
-              ? 'Trang gốc hiện đã thay đổi nhưng CITRA đã tìm thấy bản lưu trữ nguyên vẹn trong kho lưu trữ web.'
-              : 'The original URL changed, but CITRA verified an intact snapshot in the web archive.'
-            : isVi
-              ? 'Đường dẫn trực tuyến mở thành công và phản hồi nội dung trang hợp lệ.'
-              : 'The cited web link responds normally with valid page details.';
+              ? 'Đường dẫn còn tồn tại nhưng trang đích yêu cầu đăng nhập hoặc trả phí truy cập (paywall).'
+              : 'The cited URL is active, but the publisher page requires a login or subscription.'
+            : urlSt === 'archived_alive'
+              ? isVi
+                ? 'Trang gốc hiện đã thay đổi nhưng CITRA đã tìm thấy bản lưu trữ nguyên vẹn trong kho lưu trữ web.'
+                : 'The original URL changed, but CITRA verified an intact snapshot in the web archive.'
+              : isVi
+                ? 'Đường dẫn trực tuyến mở thành công và phản hồi nội dung trang hợp lệ.'
+                : 'The cited web link responds normally with valid page details.';
         if (!externalUrl) {
           const rawUrlMatch = verdict.citation_raw.match(/\bhttps?:\/\/[^\s<>")'\]]+/i);
           externalUrl =
@@ -1344,6 +1377,22 @@ export function InteractiveDecisionFlowBoard({
         label: `${isVi ? 'Năm XB' : 'Year'} ${mismatched.has('year') ? '⚠' : '✓'}`,
         ok: !mismatched.has('year'),
       },
+      ...(mismatched.has('doi')
+        ? [
+            {
+              label: 'DOI ⚠',
+              ok: false,
+            },
+          ]
+        : []),
+      ...(mismatched.has('venue') || mismatched.has('journal')
+        ? [
+            {
+              label: `${isVi ? 'Tạp chí' : 'Venue'} ⚠`,
+              ok: false,
+            },
+          ]
+        : []),
       ...(mismatched.has('content')
         ? [
             {
@@ -1422,6 +1471,56 @@ export function InteractiveDecisionFlowBoard({
             : 'bg-slate-400';
 
   const activeStepIndex = focus.kind === 'step' ? focus.index : null;
+  const leftSatellites = useMemo(
+    () => evaluatedSatellites.filter((s) => s.side === 'left'),
+    [evaluatedSatellites],
+  );
+  const rightSatellites = useMemo(
+    () => evaluatedSatellites.filter((s) => s.side === 'right'),
+    [evaluatedSatellites],
+  );
+
+  useEffect(() => {
+    const gridEl = stageGridRef.current;
+    if (!gridEl) return;
+
+    const measure = () => {
+      const gridRect = gridEl.getBoundingClientRect();
+      const hubEl = hubRef.current;
+      if (gridRect.width <= 0 || gridRect.height <= 0 || !hubEl) {
+        setStageGeom(null);
+        return;
+      }
+      const scale = stageZoom || 1;
+      const hubRect = hubEl.getBoundingClientRect();
+      const width = gridRect.width / scale;
+      const height = gridRect.height / scale;
+      const hubLeft = (hubRect.left - gridRect.left) / scale;
+      const hubRight = (hubRect.right - gridRect.left) / scale;
+      const hubCx = (hubLeft + hubRight) / 2;
+      const hubCy = ((hubRect.top + hubRect.bottom) / 2 - gridRect.top) / scale;
+      const sats: Record<string, { x: number; y: number }> = {};
+      for (const sat of evaluatedSatellites) {
+        const btn = satRefs.current.get(sat.key);
+        if (!btn) continue;
+        const r = btn.getBoundingClientRect();
+        const x =
+          sat.side === 'left'
+            ? (r.right - gridRect.left) / scale
+            : (r.left - gridRect.left) / scale;
+        const y = ((r.top + r.bottom) / 2 - gridRect.top) / scale;
+        sats[sat.key] = { x, y };
+      }
+      setStageGeom({ width, height, hubLeft, hubRight, hubCx, hubCy, sats });
+    };
+
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => measure());
+    ro.observe(gridEl);
+    if (hubRef.current) ro.observe(hubRef.current);
+    return () => ro.disconnect();
+  }, [evaluatedSatellites, boardPhase, stageZoom, verdict.citation_id]);
 
   return (
     <div
@@ -1433,27 +1532,27 @@ export function InteractiveDecisionFlowBoard({
           '--hub-glow':
             activeCanvasTone === 'emerald'
               ? isDarkSurface
-                ? 'rgba(16, 185, 129, 0.17)'
+                ? 'rgba(16, 185, 129, 0.14)'
                 : 'rgba(16, 185, 129, 0.09)'
               : activeCanvasTone === 'amber'
                 ? isDarkSurface
-                  ? 'rgba(245, 158, 11, 0.17)'
+                  ? 'rgba(245, 158, 11, 0.15)'
                   : 'rgba(245, 158, 11, 0.10)'
                 : activeCanvasTone === 'rose'
                   ? isDarkSurface
-                    ? 'rgba(239, 68, 68, 0.17)'
+                    ? 'rgba(239, 68, 68, 0.14)'
                     : 'rgba(239, 68, 68, 0.09)'
                   : activeCanvasTone === 'violet'
                     ? isDarkSurface
-                      ? 'rgba(139, 92, 246, 0.17)'
+                      ? 'rgba(139, 92, 246, 0.14)'
                       : 'rgba(139, 92, 246, 0.09)'
-                    : 'rgba(100, 116, 139, 0.08)',
+                    : 'rgba(168, 162, 158, 0.09)',
         } as React.CSSProperties
       }
       className={`relative rounded-2xl border p-4 sm:p-5 flex flex-col gap-3.5 overflow-hidden transition-colors duration-300 ${
         isDarkSurface
-          ? 'bg-[#091116] border-slate-800/90 text-slate-100 shadow-[0_20px_50px_-20px_rgba(0,0,0,0.65)]'
-          : 'bg-[#FAF9F5] border-slate-200/90 text-slate-900 shadow-[0_8px_30px_-14px_rgba(15,23,42,0.07)]'
+          ? 'bg-[#11100D] border-[#2E2A23] text-[#F5F2EB] shadow-[0_20px_50px_-20px_rgba(0,0,0,0.65)]'
+          : 'bg-[#FAF9F5] border-stone-200/90 text-slate-900 shadow-[0_8px_30px_-14px_rgba(15,23,42,0.07)]'
       }`}
     >
       {/* Architectural Micro-Dot Grid + Radial Semantic Aura Background */}
@@ -1462,21 +1561,21 @@ export function InteractiveDecisionFlowBoard({
         className="pointer-events-none absolute inset-0 transition-opacity duration-500"
         style={{
           backgroundImage: isDarkSurface
-            ? 'radial-gradient(52% 48% at 50% 56%, var(--hub-glow) 0%, transparent 72%), radial-gradient(rgba(255,255,255,0.06) 1px, transparent 1px)'
-            : 'radial-gradient(52% 48% at 50% 56%, var(--hub-glow) 0%, transparent 72%), radial-gradient(rgba(15,23,42,0.065) 1px, transparent 1px)',
+            ? 'radial-gradient(52% 48% at 50% 54%, var(--hub-glow) 0%, transparent 72%), radial-gradient(rgba(251,250,246,0.06) 1px, transparent 1px)'
+            : 'radial-gradient(52% 48% at 50% 54%, var(--hub-glow) 0%, transparent 72%), radial-gradient(rgba(28,26,21,0.065) 1px, transparent 1px)',
           backgroundSize: '100% 100%, 20px 20px',
         }}
       />
 
       {/* =================================================================
-          TOP BAR: Title Pill + Presenter Replay Toggle + Cinema Mode + Diff Link
+          TOP BAR: Title Pill + Zoom/Fit + Replay Toggle + Dark View + Diff Link
           ================================================================= */}
       <div className="relative z-10 flex flex-wrap items-center justify-between gap-2.5">
         <div
           className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-bold tracking-wide uppercase border ${
             isDarkSurface
-              ? 'bg-white/[0.05] border-white/10 text-slate-300'
-              : 'bg-white/90 border-slate-200/90 text-slate-600 shadow-sm'
+              ? 'bg-[#181612] border-[#353028] text-[#DED9CE]'
+              : 'bg-white/95 border-stone-200/90 text-stone-700 shadow-sm'
           }`}
         >
           <span className={`h-2 w-2 rounded-full ${toneDotClass(activeCanvasTone)}`} />
@@ -1488,15 +1587,75 @@ export function InteractiveDecisionFlowBoard({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {/* Canvas Zoom / Fit Controls ([SUBPAGE-03]) */}
+          <div
+            data-testid="flow-zoom-controls"
+            role="group"
+            aria-label={isVi ? 'Thu phóng sơ đồ' : 'Diagram zoom controls'}
+            className={`hidden md:inline-flex items-center rounded-lg border p-0.5 ${
+              isDarkSurface
+                ? 'bg-[#181612] border-[#353028]'
+                : 'bg-white border-stone-200/90 shadow-sm'
+            }`}
+          >
+            <button
+              type="button"
+              data-testid="flow-zoom-out"
+              disabled={stageZoom <= 0.85}
+              onClick={() =>
+                setStageZoom((z) => (z === 1.15 ? 1 : 0.85))
+              }
+              aria-label={isVi ? 'Thu nhỏ sơ đồ' : 'Zoom out diagram'}
+              className={`inline-flex items-center justify-center h-7 w-7 rounded-md transition-colors disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                isDarkSurface
+                  ? 'text-[#D8D3C8] hover:bg-[#26221C]'
+                  : 'text-stone-700 hover:bg-stone-100'
+              }`}
+            >
+              <ZoomOut className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              data-testid="flow-zoom-fit"
+              onClick={() => setStageZoom(1)}
+              aria-label={isVi ? 'Vừa khung hình' : 'Fit diagram to frame'}
+              title={isVi ? 'Đặt lại vừa khung (100%)' : 'Fit to frame (100%)'}
+              className={`inline-flex items-center gap-1 px-2 h-7 rounded-md text-[11px] font-mono font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                isDarkSurface
+                  ? 'text-[#EAE5DA] hover:bg-[#26221C]'
+                  : 'text-stone-800 hover:bg-stone-100'
+              }`}
+            >
+              <Maximize2 className="h-3 w-3" />
+              <span>{Math.round(stageZoom * 100)}%</span>
+            </button>
+            <button
+              type="button"
+              data-testid="flow-zoom-in"
+              disabled={stageZoom >= 1.15}
+              onClick={() =>
+                setStageZoom((z) => (z === 0.85 ? 1 : 1.15))
+              }
+              aria-label={isVi ? 'Phóng to sơ đồ' : 'Zoom in diagram'}
+              className={`inline-flex items-center justify-center h-7 w-7 rounded-md transition-colors disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                isDarkSurface
+                  ? 'text-[#D8D3C8] hover:bg-[#26221C]'
+                  : 'text-stone-700 hover:bg-stone-100'
+              }`}
+            >
+              <ZoomIn className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
           <button
             type="button"
             data-testid="flow-replay-btn"
             onClick={toggleReplay}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
               replaying
-                ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-sm'
+                ? 'bg-amber-500 text-stone-950 border-amber-400 shadow-sm'
                 : isDarkSurface
-                  ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/40 text-emerald-300'
+                  ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/45 text-emerald-200'
                   : 'bg-slate-900 hover:bg-slate-800 border-slate-900 text-white shadow-sm'
             }`}
           >
@@ -1523,10 +1682,10 @@ export function InteractiveDecisionFlowBoard({
               data-testid="flow-cinema-toggle"
               aria-pressed={cinemaSpotlight}
               onClick={() => setCinemaSpotlight((v) => !v)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                 cinemaSpotlight
-                  ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-300'
-                  : 'bg-white hover:bg-slate-50 border-slate-200/90 text-slate-700 shadow-sm'
+                  ? 'bg-[#26221C] border-amber-400/45 text-amber-200'
+                  : 'bg-white hover:bg-stone-50 border-stone-300 text-stone-800 shadow-sm'
               }`}
             >
               <MonitorPlay className="h-3.5 w-3.5" />
@@ -1538,10 +1697,10 @@ export function InteractiveDecisionFlowBoard({
             <button
               type="button"
               onClick={() => onInspectDetails(verdict)}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                 isDarkSurface
-                  ? 'bg-white/[0.06] hover:bg-white/[0.12] border-white/10 text-slate-200'
-                  : 'bg-white hover:bg-slate-50 border-slate-200/90 text-slate-700 shadow-sm'
+                  ? 'bg-[#1E1B16] hover:bg-[#29251E] border-[#3C372E] text-[#EAE5DA]'
+                  : 'bg-white hover:bg-stone-50 border-stone-300 text-stone-800 shadow-sm'
               }`}
             >
               <span>{isVi ? 'So sánh chi tiết' : 'Compare Details'}</span>
@@ -1558,8 +1717,8 @@ export function InteractiveDecisionFlowBoard({
         ref={stepStripRef}
         className={`t-tabs relative z-10 grid grid-cols-2 xl:grid-cols-4 gap-2 p-1.5 rounded-2xl border ${
           isDarkSurface
-            ? 'bg-slate-950/65 border-white/[0.08]'
-            : 'bg-white/80 backdrop-blur-sm border-slate-200/80 shadow-sm'
+            ? 'bg-[#181612]/90 border-[#2F2B24]'
+            : 'bg-white/85 backdrop-blur-sm border-stone-200/90 shadow-sm'
         }`}
       >
         {focus.kind === 'step' && stepPill.ready && (
@@ -1597,8 +1756,8 @@ export function InteractiveDecisionFlowBoard({
                   ? 'border-rose-400/40 bg-rose-500/[0.05]'
                   : 'border-rose-300/90 bg-rose-50/45'
                 : isDarkSurface
-                  ? 'border-white/[0.07] bg-white/[0.02] hover:border-white/20'
-                  : 'border-slate-200/80 bg-white/95 hover:border-slate-300';
+                  ? 'border-[#332E26] bg-[#1E1B16]/75 hover:border-[#4E473B]'
+                  : 'border-stone-200/90 bg-white/95 hover:border-stone-300';
 
           return (
             <button
@@ -1607,10 +1766,13 @@ export function InteractiveDecisionFlowBoard({
               data-testid={`flow-step-${idx}`}
               data-active={isStepSelected ? 'true' : 'false'}
               data-pill-active={isStepSelected ? 'true' : 'false'}
-              onClick={() => handleManualStepClick(stepIdx)}
-              className={`t-tab group min-w-0 text-left px-3 py-2 rounded-xl border transition-all duration-200 cursor-pointer ${borderTone} ${
+              onClick={() => {
+                handleManualStepClick(stepIdx);
+                revealDetailPanel();
+              }}
+              className={`t-tab group min-w-0 text-left px-3 py-2 rounded-xl border transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${borderTone} ${
                 focus.kind === 'step' && !isStepSelected && !isPastStep
-                  ? 'opacity-55'
+                  ? 'opacity-80'
                   : 'opacity-100'
               }`}
             >
@@ -1622,8 +1784,8 @@ export function InteractiveDecisionFlowBoard({
                         ? 'text-emerald-300'
                         : 'text-emerald-700'
                       : isDarkSurface
-                        ? 'text-slate-400'
-                        : 'text-slate-500'
+                        ? 'text-[#C2BBB0]'
+                        : 'text-stone-600'
                   }`}
                 >
                   {st.num}
@@ -1632,7 +1794,7 @@ export function InteractiveDecisionFlowBoard({
               </div>
               <div
                 className={`text-xs sm:text-[13px] font-bold leading-snug break-words ${
-                  isDarkSurface ? 'text-white' : 'text-slate-900'
+                  isDarkSurface ? 'text-[#FBFAF6]' : 'text-slate-900'
                 }`}
               >
                 {st.title}
@@ -1649,8 +1811,8 @@ export function InteractiveDecisionFlowBoard({
                         ? 'text-rose-300 font-medium'
                         : 'text-rose-700 font-medium'
                       : isDarkSurface
-                        ? 'text-slate-400'
-                        : 'text-slate-500'
+                        ? 'text-[#C2BBB0]'
+                        : 'text-stone-600'
                 }`}
               >
                 {st.sub}
@@ -1661,795 +1823,755 @@ export function InteractiveDecisionFlowBoard({
       </div>
 
       {/* =================================================================
-          LAYER 2: THE MAIN BOARD STAGE — PHYSICALLY CHOREOGRAPHED PER STEP!
+          LAYER 2: COLLISION-FREE 3-COLUMN RESPONSIVE FLOW STAGE ([SUBPAGE-03])
           ================================================================= */}
-      <div className="citra-cq-flow-stage relative z-10 hidden md:block h-[440px] w-full select-none transition-[height] duration-300">
-        {/* LIVE MAIN-BOARD STAGE HUD BANNER (Right where the user's eyes look!) */}
+      <div
+        data-testid="flow-stage-canvas"
+        data-stage-zoom={stageZoom}
+        className="relative z-10 hidden md:block w-full overflow-x-auto select-none"
+      >
+        {/* LIVE MAIN-BOARD STAGE HUD BANNER (Pinned cleanly above the 3-column grid — zero overlap) */}
         {activeStepIndex !== null && stages[activeStepIndex] && (
-          <div
-            data-testid="flow-main-stage-hud"
-            className={`absolute left-1/2 top-2 -translate-x-1/2 z-30 max-w-[94%] inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold border shadow-md transition-all duration-200 ${
-              isDarkSurface
-                ? 'bg-slate-900/95 border-emerald-400/45 text-emerald-200 backdrop-blur-md'
-                : 'bg-slate-900 text-white border-slate-800'
-            }`}
-          >
-            {/* Direct 1-2-3-4 Step Switcher Pills right inside Main Board */}
-            <div className="inline-flex items-center gap-1 shrink-0">
-              {([0, 1, 2, 3] as const).map((idx) => {
-                const isCurr = activeStepIndex === idx;
-                const isDone = activeStepIndex > idx;
-                return (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => handleManualStepClick(idx)}
-                    className={`h-5 w-5 rounded-full text-[10px] font-mono font-extrabold inline-flex items-center justify-center transition-all cursor-pointer ${
-                      isCurr
-                        ? 'bg-emerald-400 text-slate-950 scale-105 shadow-sm'
-                        : isDone
-                          ? 'bg-emerald-500/30 text-emerald-200 hover:bg-emerald-500/45'
-                          : 'bg-white/10 text-slate-400 hover:bg-white/20 hover:text-white'
-                    }`}
-                  >
-                    {idx + 1}
-                  </button>
-                );
-              })}
-            </div>
-            <span className="truncate">{stages[activeStepIndex].hudBadge}</span>
-            <button
-              type="button"
-              onClick={() => {
-                clearReplayTimers();
-                setReplaying(false);
-                setFocus({ kind: 'hub' });
-              }}
-              aria-label={isVi ? 'Đóng chế độ từng bước' : 'Exit step view'}
-              className="ml-0.5 p-0.5 rounded-full hover:bg-white/15 text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0"
+          <div className="flex justify-center mb-2">
+            <div
+              data-testid="flow-main-stage-hud"
+              className={`max-w-[96%] inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold border shadow-md transition-all duration-200 ${
+                isDarkSurface
+                  ? 'bg-[#1E1B16] border-emerald-400/45 text-emerald-200'
+                  : 'bg-slate-900 text-white border-slate-800'
+              }`}
             >
-              <X className="h-3 w-3" />
-            </button>
+              <div className="inline-flex items-center gap-1 shrink-0">
+                {([0, 1, 2, 3] as const).map((idx) => {
+                  const isCurr = activeStepIndex === idx;
+                  const isDone = activeStepIndex > idx;
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => handleManualStepClick(idx)}
+                      className={`h-5 w-5 rounded-full text-[10px] font-mono font-extrabold inline-flex items-center justify-center transition-all cursor-pointer ${
+                        isCurr
+                          ? 'bg-emerald-400 text-stone-950 scale-105 shadow-sm'
+                          : isDone
+                            ? 'bg-emerald-500/30 text-emerald-200 hover:bg-emerald-500/45'
+                            : 'bg-white/15 text-[#D8D3C8] hover:bg-white/25 hover:text-white'
+                      }`}
+                    >
+                      {idx + 1}
+                    </button>
+                  );
+                })}
+              </div>
+              <span className="truncate">{stages[activeStepIndex].hudBadge}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  clearReplayTimers();
+                  setReplaying(false);
+                  setFocus({ kind: 'hub' });
+                }}
+                aria-label={isVi ? 'Đóng chế độ từng bước' : 'Exit step view'}
+                className="ml-0.5 p-0.5 rounded-full hover:bg-white/15 text-[#D8D3C8] hover:text-white transition-colors cursor-pointer shrink-0"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
           </div>
         )}
 
-        {/* ACT 1 ("step-0") MANUSCRIPT SOURCE BEACON ABOVE THE HUB */}
         <div
-          className={`pointer-events-none absolute left-1/2 top-[48px] -translate-x-1/2 z-20 transition-all duration-300 ${
-            boardPhase === 'step-0'
-              ? 'opacity-100 translate-y-0 scale-100'
-              : 'opacity-0 -translate-y-2 scale-95'
-          }`}
+          ref={stageGridRef}
+          data-testid="flow-responsive-grid"
+          style={{
+            transform: stageZoom !== 1 ? `scale(${stageZoom})` : undefined,
+            transformOrigin: 'top center',
+          }}
+          className="relative grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(220px,272px)_minmax(0,1fr)] gap-3 lg:gap-5 items-center py-2 px-0.5 transition-transform duration-200"
         >
-          <div
-            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-[11px] font-bold border shadow-sm ${
-              isDarkSurface
-                ? 'bg-violet-950/90 border-violet-400/50 text-violet-200'
-                : 'bg-violet-50 border-violet-300 text-violet-800'
-            }`}
-          >
-            <FileText className="h-3.5 w-3.5 shrink-0" />
-            <span>
-              {isVi
-                ? `Bài viết của bạn → Đọc trích dẫn ${marker}`
-                : `Your Document → Reading ${marker}`}
-            </span>
-          </div>
-        </div>
-
-        <svg
-          className="pointer-events-none absolute inset-0 h-full w-full"
-          viewBox="0 0 800 440"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          {/* Subtle Orbital Radar Rings Around Center Hub (400, 226) */}
-          <circle
-            cx="400"
-            cy="226"
-            r="98"
-            fill="none"
-            stroke={isDarkSurface ? 'rgba(255,255,255,0.05)' : 'rgba(15,23,42,0.05)'}
-            strokeWidth="1"
-            strokeDasharray="3 5"
-          />
-          <circle
-            cx="400"
-            cy="226"
-            r="180"
-            fill="none"
-            stroke={isDarkSurface ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.04)'}
-            strokeWidth="1"
-            strokeDasharray="4 6"
-          />
-          <circle
-            cx="400"
-            cy="226"
-            r="268"
-            fill="none"
-            stroke={isDarkSurface ? 'rgba(255,255,255,0.03)' : 'rgba(15,23,42,0.03)'}
-            strokeWidth="1"
-          />
-
-          {/* ACT 1 ("step-0"): Vertical Extraction Beam from Manuscript Pill -> Center Hub */}
-          {boardPhase === 'step-0' && (
-            <g>
-              <line
-                x1="400"
-                y1="78"
-                x2="400"
-                y2="144"
-                stroke="#8B5CF6"
-                strokeWidth="2.5"
-                strokeDasharray="4 4"
-              />
-              <circle r="4.5" fill="#8B5CF6">
-                <animateMotion
-                  dur="0.9s"
-                  repeatCount="indefinite"
-                  path="M 400 78 L 400 144"
-                />
-              </circle>
-            </g>
-          )}
-
-          {/* ACT 2 ("step-1"): Expanding Sonar Radar Waves Radiating Across All Libraries */}
-          {boardPhase === 'step-1' && (
-            <g>
-              <circle
-                cx="400"
-                cy="226"
-                r="60"
-                fill="none"
-                stroke="#38BDF8"
-                strokeWidth="2"
-              >
-                <animate
-                  attributeName="r"
-                  from="65"
-                  to="310"
-                  dur="1.6s"
-                  repeatCount="indefinite"
-                />
-                <animate
-                  attributeName="opacity"
-                  from="0.55"
-                  to="0"
-                  dur="1.6s"
-                  repeatCount="indefinite"
-                />
-              </circle>
-              <circle
-                cx="400"
-                cy="226"
-                r="60"
-                fill="none"
-                stroke="#10B981"
-                strokeWidth="1.5"
-              >
-                <animate
-                  attributeName="r"
-                  from="65"
-                  to="310"
-                  begin="0.8s"
-                  dur="1.6s"
-                  repeatCount="indefinite"
-                />
-                <animate
-                  attributeName="opacity"
-                  from="0.4"
-                  to="0"
-                  begin="0.8s"
-                  dur="1.6s"
-                  repeatCount="indefinite"
-                />
-              </circle>
-            </g>
-          )}
-
-          {/* ACT 4 ("step-3"): Celebratory Verdict Halo Ring Around Center Hub */}
-          {boardPhase === 'step-3' && (
-            <circle
-              cx="400"
-              cy="226"
-              r="138"
-              fill="none"
-              stroke={hubAccentHex}
-              strokeWidth="2"
-              strokeOpacity="0.35"
-            >
-              <animate
-                attributeName="r"
-                values="132;152;132"
-                dur="2.2s"
-                repeatCount="indefinite"
-              />
-              <animate
-                attributeName="stroke-opacity"
-                values="0.45;0.12;0.45"
-                dur="2.2s"
-                repeatCount="indefinite"
-              />
-            </circle>
-          )}
-
-          {/* Bezier Conduits + Step-Aware Signal Choreography */}
-          {evaluatedSatellites.map((sat, idx) => {
-            const sx = (sat.xPct / 100) * 800;
-            const sy = (sat.yPct / 100) * 440;
-            const hubHalfW = boardPhase === 'step-2' ? 148 : 122;
-            const startX = sat.side === 'left' ? sx + 78 : sx - 78;
-            const endX = sat.side === 'left' ? 400 - hubHalfW : 400 + hubHalfW;
-            const endY = 226 + (sy - 226) * 0.24;
-            const midX = (startX + endX) / 2;
-            const d = `M ${startX.toFixed(1)} ${sy.toFixed(1)} C ${midX.toFixed(1)} ${sy.toFixed(1)}, ${midX.toFixed(1)} ${endY.toFixed(1)}, ${endX.toFixed(1)} ${endY.toFixed(1)}`;
-            const isSatFocused = focus.kind === 'sat' && focus.key === sat.key;
-            const strokeHex = getToneHex(sat.satTone, isDarkSurface);
-
-            // ACT 1 ("step-0"): All external database conduits stay quiet standby!
-            if (boardPhase === 'step-0') {
-              return (
-                <path
-                  key={sat.key}
-                  d={d}
-                  fill="none"
-                  stroke={isDarkSurface ? 'rgba(148,163,184,0.08)' : 'rgba(100,116,139,0.10)'}
-                  strokeWidth="1.1"
-                  strokeDasharray="3 6"
-                />
-              );
-            }
-
-            // ACT 2 ("step-1"): Unmatched libraries receive OUTBOUND cyan search probes (Hub -> Library)!
-            if (boardPhase === 'step-1' && !sat.isMatched) {
-              const probeDur = (1.15 + (idx % 3) * 0.2).toFixed(2);
-              return (
-                <g key={sat.key}>
-                  <path
-                    d={d}
-                    fill="none"
-                    stroke={isDarkSurface ? 'rgba(56,189,248,0.32)' : 'rgba(14,165,233,0.32)'}
-                    strokeWidth="1.5"
-                    strokeDasharray="4 4"
-                  />
-                  {/* Outbound Search Probe (keyPoints="1;0" travels Hub -> Satellite!) */}
-                  <circle r="2.8" fill="#38BDF8" fillOpacity="0.85">
-                    <animateMotion
-                      dur={`${probeDur}s`}
-                      repeatCount="indefinite"
-                      path={d}
-                      keyPoints="1;0"
-                      keyTimes="0;1"
-                      calcMode="linear"
-                    />
-                  </circle>
-                </g>
-              );
-            }
-
-            // Unmatched library in overview / step-2 / step-3
-            if (!sat.isMatched) {
-              const dimmedOpacity = boardPhase === 'step-2' ? 0.06 : 0.16;
-              return (
-                <path
-                  key={sat.key}
-                  d={d}
-                  fill="none"
-                  stroke={
-                    isSatFocused
-                      ? isDarkSurface
-                        ? 'rgba(148,163,184,0.6)'
-                        : 'rgba(71,85,105,0.5)'
-                      : isDarkSurface
-                        ? `rgba(148,163,184,${dimmedOpacity})`
-                        : `rgba(100,116,139,${dimmedOpacity + 0.03})`
-                  }
-                  strokeWidth={isSatFocused ? 1.8 : 1.2}
-                  strokeDasharray="4 5"
-                />
-              );
-            }
-
-            // Matched library in step-1 / step-2 / step-3 / overview
-            const durSec =
-              boardPhase === 'step-1' || boardPhase === 'step-2'
-                ? (1.15 + (idx % 2) * 0.2).toFixed(2)
-                : (1.8 + (idx % 3) * 0.28).toFixed(2);
-            const isSpotlighted = boardPhase === 'step-2' || isSatFocused;
+          {/* Dynamically Measured Responsive SVG Bezier Conduits & Orbital Aura */}
+          {(() => {
+            const svgW = stageGeom?.width ?? 800;
+            const svgH = stageGeom?.height ?? 380;
+            const hubCx = stageGeom?.hubCx ?? svgW / 2;
+            const hubCy = stageGeom?.hubCy ?? svgH / 2;
+            const hubLeft = stageGeom?.hubLeft ?? svgW * 0.34;
+            const hubRight = stageGeom?.hubRight ?? svgW * 0.66;
 
             return (
-              <g key={sat.key}>
-                {/* Soft Luminous Conduit Halo */}
-                <path
-                  d={d}
+              <svg
+                className="pointer-events-none absolute inset-0 h-full w-full z-0"
+                viewBox={`0 0 ${svgW.toFixed(1)} ${svgH.toFixed(1)}`}
+                preserveAspectRatio="none"
+                aria-hidden="true"
+              >
+                <circle
+                  cx={hubCx}
+                  cy={hubCy}
+                  r={Math.min(svgW, svgH) * 0.28}
                   fill="none"
-                  stroke={strokeHex}
-                  strokeWidth={isSpotlighted ? 9 : 5.5}
-                  strokeOpacity={isDarkSurface ? 0.22 : 0.15}
-                  strokeLinecap="round"
+                  stroke={isDarkSurface ? 'rgba(251,250,246,0.06)' : 'rgba(28,26,21,0.06)'}
+                  strokeWidth="1"
+                  strokeDasharray="3 5"
                 />
-                {/* Crisp Core Conduit Wire */}
-                <path
-                  d={d}
+                <circle
+                  cx={hubCx}
+                  cy={hubCy}
+                  r={Math.min(svgW, svgH) * 0.48}
                   fill="none"
-                  stroke={strokeHex}
-                  strokeWidth={isSpotlighted ? 2.8 : 2}
-                  strokeOpacity={0.9}
-                  strokeLinecap="round"
+                  stroke={isDarkSurface ? 'rgba(251,250,246,0.04)' : 'rgba(28,26,21,0.04)'}
+                  strokeWidth="1"
+                  strokeDasharray="4 6"
                 />
-                {/* Precision Port Terminal Dots */}
-                <circle cx={startX} cy={sy} r="3" fill={strokeHex} fillOpacity="0.9" />
-                <circle cx={endX} cy={endY} r="3" fill={strokeHex} fillOpacity="0.9" />
-                {/* Inbound Evidence Packet (Satellite -> Central Hub) */}
-                <circle r="3.8" fill={strokeHex}>
-                  <animateMotion
-                    dur={`${durSec}s`}
-                    repeatCount="indefinite"
-                    path={d}
-                    keyPoints="0;1"
-                    keyTimes="0;1"
-                    calcMode="spline"
-                    keySplines="0.25 0.1 0.25 1"
-                  />
-                </circle>
-                <circle r="8" fill={strokeHex} fillOpacity="0.26">
-                  <animateMotion
-                    dur={`${durSec}s`}
-                    repeatCount="indefinite"
-                    path={d}
-                    keyPoints="0;1"
-                    keyTimes="0;1"
-                    calcMode="spline"
-                    keySplines="0.25 0.1 0.25 1"
-                  />
-                </circle>
-              </g>
+
+                {boardPhase === 'step-1' && (
+                  <g>
+                    <circle
+                      cx={hubCx}
+                      cy={hubCy}
+                      r="56"
+                      fill="none"
+                      stroke="#38BDF8"
+                      strokeWidth="2"
+                    >
+                      <animate attributeName="r" from="56" to="260" dur="1.6s" repeatCount="indefinite" />
+                      <animate attributeName="opacity" from="0.5" to="0" dur="1.6s" repeatCount="indefinite" />
+                    </circle>
+                    <circle
+                      cx={hubCx}
+                      cy={hubCy}
+                      r="56"
+                      fill="none"
+                      stroke="#10B981"
+                      strokeWidth="1.5"
+                    >
+                      <animate attributeName="r" from="56" to="260" begin="0.8s" dur="1.6s" repeatCount="indefinite" />
+                      <animate attributeName="opacity" from="0.38" to="0" begin="0.8s" dur="1.6s" repeatCount="indefinite" />
+                    </circle>
+                  </g>
+                )}
+
+                {boardPhase === 'step-3' && (
+                  <circle
+                    cx={hubCx}
+                    cy={hubCy}
+                    r="128"
+                    fill="none"
+                    stroke={hubAccentHex}
+                    strokeWidth="2"
+                    strokeOpacity="0.35"
+                  >
+                    <animate attributeName="r" values="120;140;120" dur="2.2s" repeatCount="indefinite" />
+                    <animate attributeName="stroke-opacity" values="0.45;0.14;0.45" dur="2.2s" repeatCount="indefinite" />
+                  </circle>
+                )}
+
+                {evaluatedSatellites.map((sat, idx) => {
+                  const measured = stageGeom?.sats[sat.key];
+                  const startX =
+                    measured?.x ??
+                    (sat.side === 'left' ? svgW * 0.28 : svgW * 0.72);
+                  const sy = measured?.y ?? (sat.yPct / 100) * svgH;
+                  const endX = sat.side === 'left' ? hubLeft : hubRight;
+                  const endY = hubCy + (sy - hubCy) * 0.24;
+                  const midX = (startX + endX) / 2;
+                  const d = `M ${startX.toFixed(1)} ${sy.toFixed(1)} C ${midX.toFixed(1)} ${sy.toFixed(1)}, ${midX.toFixed(1)} ${endY.toFixed(1)}, ${endX.toFixed(1)} ${endY.toFixed(1)}`;
+                  const isSatFocused = focus.kind === 'sat' && focus.key === sat.key;
+                  const strokeHex = getToneHex(sat.satTone, isDarkSurface);
+
+                  if (boardPhase === 'step-0') {
+                    return (
+                      <path
+                        key={sat.key}
+                        d={d}
+                        fill="none"
+                        stroke={isDarkSurface ? 'rgba(216,211,200,0.16)' : 'rgba(87,83,78,0.16)'}
+                        strokeWidth="1.2"
+                        strokeDasharray="3 6"
+                      />
+                    );
+                  }
+
+                  if (boardPhase === 'step-1' && !sat.isMatched) {
+                    const probeDur = (1.15 + (idx % 3) * 0.2).toFixed(2);
+                    return (
+                      <g key={sat.key}>
+                        <path
+                          d={d}
+                          fill="none"
+                          stroke={isDarkSurface ? 'rgba(56,189,248,0.36)' : 'rgba(2,132,199,0.34)'}
+                          strokeWidth="1.5"
+                          strokeDasharray="4 4"
+                        />
+                        <circle r="2.8" fill="#38BDF8" fillOpacity="0.85">
+                          <animateMotion
+                            dur={`${probeDur}s`}
+                            repeatCount="indefinite"
+                            path={d}
+                            keyPoints="1;0"
+                            keyTimes="0;1"
+                            calcMode="linear"
+                          />
+                        </circle>
+                      </g>
+                    );
+                  }
+
+                  if (!sat.isMatched) {
+                    return (
+                      <path
+                        key={sat.key}
+                        d={d}
+                        fill="none"
+                        stroke={
+                          isSatFocused
+                            ? isDarkSurface
+                              ? 'rgba(216,211,200,0.7)'
+                              : 'rgba(68,64,60,0.6)'
+                            : isDarkSurface
+                              ? 'rgba(184,177,163,0.24)'
+                              : 'rgba(120,113,108,0.24)'
+                        }
+                        strokeWidth={isSatFocused ? 1.8 : 1.2}
+                        strokeDasharray="4 5"
+                      />
+                    );
+                  }
+
+                  const durSec =
+                    boardPhase === 'step-1' || boardPhase === 'step-2'
+                      ? (1.15 + (idx % 2) * 0.2).toFixed(2)
+                      : (1.8 + (idx % 3) * 0.28).toFixed(2);
+                  const isSpotlighted = boardPhase === 'step-2' || isSatFocused;
+
+                  return (
+                    <g key={sat.key}>
+                      <path
+                        d={d}
+                        fill="none"
+                        stroke={strokeHex}
+                        strokeWidth={isSpotlighted ? 8 : 5}
+                        strokeOpacity={isDarkSurface ? 0.22 : 0.15}
+                        strokeLinecap="round"
+                      />
+                      <path
+                        d={d}
+                        fill="none"
+                        stroke={strokeHex}
+                        strokeWidth={isSpotlighted ? 2.6 : 2}
+                        strokeOpacity={0.9}
+                        strokeLinecap="round"
+                      />
+                      <circle cx={startX} cy={sy} r="3" fill={strokeHex} fillOpacity="0.9" />
+                      <circle cx={endX} cy={endY} r="3" fill={strokeHex} fillOpacity="0.9" />
+                      <circle r="3.6" fill={strokeHex}>
+                        <animateMotion
+                          dur={`${durSec}s`}
+                          repeatCount="indefinite"
+                          path={d}
+                          keyPoints="0;1"
+                          keyTimes="0;1"
+                          calcMode="spline"
+                          keySplines="0.25 0.1 0.25 1"
+                        />
+                      </circle>
+                    </g>
+                  );
+                })}
+              </svg>
             );
-          })}
-        </svg>
+          })()}
 
-        {/* ===============================================================
-            CENTER HUB CARD — MORPHS SYNCHRONOUSLY WITH EVERY STEP!
-            =============================================================== */}
-        <div
-          data-testid="flow-central-hub"
-          onClick={() => {
-            clearReplayTimers();
-            setReplaying(false);
-            setFocus({ kind: 'hub' });
-          }}
-          style={{
-            top: boardPhase === 'step-0' ? '53.6%' : '51.7%',
-            borderColor: hubAccentHex,
-            boxShadow: isDarkSurface
-              ? `0 0 48px -10px ${hubAccentHex}60, 0 18px 36px -12px rgba(0,0,0,0.78)`
-              : `0 18px 40px -12px ${hubAccentHex}45, 0 4px 14px rgba(15,23,42,0.07)`,
-          }}
-          className={`absolute left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 rounded-2xl border-[1.5px] p-4 transition-all duration-300 cursor-pointer ${
-            boardPhase === 'step-2'
-              ? 'w-[308px] text-left'
-              : boardPhase === 'step-3'
-                ? 'w-[294px] text-center scale-[1.05]'
-                : 'w-[272px] text-center hover:scale-[1.02]'
-          } ${
-            isDarkSurface
-              ? 'bg-[#0D1820]/[0.96] backdrop-blur-md text-white'
-              : 'bg-white/[0.98] backdrop-blur-md text-slate-900'
-          }`}
-        >
-          {/* Top Status Pill inside Hub */}
-          <div
-            className={
-              boardPhase === 'step-2'
-                ? 'flex items-center justify-between gap-2 mb-2.5'
-                : 'flex items-center justify-center gap-2 mb-2.5'
-            }
-          >
-            <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold tracking-wider uppercase ${
-                activeCanvasTone === 'emerald'
-                  ? isDarkSurface
-                    ? 'bg-emerald-500/20 text-emerald-300'
-                    : 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
-                  : activeCanvasTone === 'amber'
-                    ? isDarkSurface
-                      ? 'bg-amber-500/20 text-amber-300'
-                      : 'bg-amber-50 text-amber-800 border border-amber-200/80'
-                    : activeCanvasTone === 'rose'
-                      ? isDarkSurface
-                        ? 'bg-rose-500/20 text-rose-300'
-                        : 'bg-rose-50 text-rose-700 border border-rose-200/80'
-                      : activeCanvasTone === 'violet'
+          {/* Helper to render a single high-contrast satellite button */}
+          {(() => {
+            const renderSatelliteButton = (sat: (typeof evaluatedSatellites)[number]) => {
+              const SatIcon = sat.icon;
+              const isFocused = focus.kind === 'sat' && focus.key === sat.key;
+              const satHex = getToneHex(sat.satTone, isDarkSurface);
+
+              const phaseState: 'standby' | 'scanning' | 'hit' | 'dimmed' | 'idle' =
+                boardPhase === 'step-0'
+                  ? 'standby'
+                  : boardPhase === 'step-1'
+                    ? sat.isMatched
+                      ? 'hit'
+                      : 'scanning'
+                    : boardPhase === 'step-2'
+                      ? sat.isMatched
+                        ? 'hit'
+                        : 'dimmed'
+                      : sat.isMatched
+                        ? 'hit'
+                        : 'idle';
+
+              const dynamicStatusText =
+                phaseState === 'standby'
+                  ? isVi
+                    ? 'Chờ bước tra cứu...'
+                    : 'Waiting to scan...'
+                  : phaseState === 'scanning'
+                    ? sat.isSkippedPrimary
+                      ? isVi
+                        ? 'Đã khớp ở kho chính'
+                        : 'Matched in primary library'
+                      : isVi
+                        ? '◌ Đang quét → Không trùng'
+                        : '◌ Scanning → No match'
+                    : boardPhase === 'step-1' && sat.isMatched
+                      ? isVi
+                        ? '⚡ Đã tìm thấy bản gốc!'
+                        : '⚡ Match locked!'
+                      : sat.statusLine;
+
+              // Contrast-safe visibility: never drop below opacity-80 so muted nodes stay >= 4.5:1 ([THEME-06])
+              const visualVisibilityClass =
+                phaseState === 'standby' || phaseState === 'dimmed'
+                  ? 'opacity-80'
+                  : phaseState === 'scanning'
+                    ? 'opacity-95'
+                    : sat.isMatched
+                      ? 'opacity-100'
+                      : 'opacity-90 hover:opacity-100';
+
+              return (
+                <button
+                  key={sat.key}
+                  ref={(el) => {
+                    if (el) satRefs.current.set(sat.key, el);
+                    else satRefs.current.delete(sat.key);
+                  }}
+                  type="button"
+                  data-testid={`flow-sat-${sat.key}`}
+                  data-matched={sat.isMatched ? 'true' : 'false'}
+                  data-focused={isFocused ? 'true' : 'false'}
+                  data-phase-state={phaseState}
+                  onClick={() => {
+                    clearReplayTimers();
+                    setReplaying(false);
+                    setFocus({ kind: 'sat', key: sat.key });
+                    revealDetailPanel();
+                  }}
+                  style={{
+                    borderColor:
+                      phaseState === 'hit'
+                        ? satHex
+                        : phaseState === 'scanning' || isFocused
+                          ? '#38BDF8'
+                          : undefined,
+                    boxShadow: isFocused
+                      ? '0 0 0 2px #38BDF8, 0 8px 20px -8px rgba(0,0,0,0.28)'
+                      : phaseState === 'hit'
                         ? isDarkSurface
-                          ? 'bg-violet-500/20 text-violet-300'
-                          : 'bg-violet-50 text-violet-700 border border-violet-200/80'
-                        : isDarkSurface
-                          ? 'bg-slate-700/60 text-slate-300'
-                          : 'bg-slate-100 text-slate-700'
-              }`}
-            >
-              {hubBadgeLabel}
-            </span>
-            {boardPhase === 'step-2' && (
-              <span className="font-mono text-[11px] font-bold opacity-75">{marker}</span>
-            )}
-          </div>
-
-          {/* STEP-SPECIFIC CENTER HUB BODY */}
-          {boardPhase === 'step-0' ? (
-            /* ACT 1 BODY: Parsed Manuscript Tokens */
-            <div className="space-y-1.5 text-left mt-1">
-              <div
-                className={`px-2.5 py-1.5 rounded-lg text-[11.5px] flex items-center justify-between gap-2 ${
-                  isDarkSurface ? 'bg-white/[0.05]' : 'bg-slate-50 border border-slate-200/70'
-                }`}
-              >
-                <span className="opacity-70 shrink-0">{isVi ? 'Ký hiệu & Tác giả' : 'Author'}</span>
-                <span className="font-bold truncate min-w-0">
-                  {marker} {identity.authorOnly}
-                </span>
-              </div>
-              <div
-                className={`px-2.5 py-1.5 rounded-lg text-[11.5px] flex items-center justify-between gap-2 ${
-                  isDarkSurface ? 'bg-white/[0.05]' : 'bg-slate-50 border border-slate-200/70'
-                }`}
-              >
-                <span className="opacity-70 shrink-0">{isVi ? 'Năm ghi trong bài' : 'Cited Year'}</span>
-                <span className="font-mono font-bold shrink-0">
-                  {identity.citedYear || (isVi ? 'Chưa ghi' : '—')}
-                </span>
-              </div>
-              <div
-                data-testid="flow-step0-title-box"
-                title={identity.cleanTitle}
-                className={`px-2.5 py-1.5 rounded-lg text-[11px] ${
-                  isDarkSurface
-                    ? 'bg-white/[0.05] text-slate-300'
-                    : 'bg-slate-50 border border-slate-200/70 text-slate-700'
-                }`}
-              >
-                <p className="line-clamp-2 leading-snug break-words [overflow-wrap:anywhere]">
-                  “{identity.cleanTitle}”
-                </p>
-              </div>
-            </div>
-          ) : boardPhase === 'step-2' ? (
-            /* ACT 3 BODY: LIVE FIELD-BY-FIELD COMPARISON MATRIX RIGHT IN THE CENTER! */
-            <div data-testid="flow-hub-field-matrix" className="space-y-1.5 mt-1">
-              {centerMatrixRows.map((row) => (
-                <div
-                  key={row.field}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11.5px] flex items-center justify-between gap-2 border ${
-                    row.ok
+                          ? `0 8px 22px -8px ${satHex}48`
+                          : `0 8px 18px -8px ${satHex}35`
+                        : undefined,
+                  }}
+                  className={`w-full min-w-0 rounded-xl border px-2.5 py-2 text-left transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${visualVisibilityClass} ${
+                    phaseState === 'hit'
                       ? isDarkSurface
-                        ? 'bg-emerald-500/[0.08] border-emerald-500/25 text-emerald-200'
-                        : 'bg-emerald-50/70 border-emerald-200/80 text-emerald-900'
+                        ? 'bg-[#1E1B16] text-[#FBFAF6]'
+                        : 'bg-white text-slate-900'
                       : isDarkSurface
-                        ? 'bg-amber-500/[0.16] border-amber-400/50 text-amber-200 font-semibold'
-                        : 'bg-amber-50 border-amber-300 text-amber-900 font-semibold'
+                        ? 'bg-[#181612] border-[#3C372E] text-[#DBD6CB] hover:border-[#5D5649]'
+                        : 'bg-white border-stone-300 text-stone-700 hover:border-stone-400'
                   }`}
                 >
-                  <span className="opacity-80 shrink-0">{row.field}</span>
-                  <span className="font-bold text-right truncate">{row.value}</span>
-                </div>
-              ))}
-            </div>
-          ) : boardPhase === 'step-3' ? (
-            /* ACT 4 BODY: DEDICATED FINAL VERDICT SEAL RIGHT IN THE CENTER! */
-            <div data-testid="flow-hub-verdict-seal" className="space-y-2 mt-1">
-              <div className="text-xs font-bold opacity-85 flex items-center justify-center gap-1 min-w-0">
-                <span className="font-mono shrink-0">{marker}</span>
-                <span className="truncate min-w-0">
-                  {identity.authorOnly.replace(/…+$/, '')}
-                </span>
-                {identity.citedYear && !identity.authorOnly.includes(identity.citedYear) && (
-                  <span className="shrink-0">({identity.citedYear})</span>
-                )}
-              </div>
-              <div
-                className={`rounded-xl border px-3 py-2.5 ${
-                  primaryTone === 'emerald'
-                    ? isDarkSurface
-                      ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
-                      : 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                    : primaryTone === 'amber'
-                      ? isDarkSurface
-                        ? 'bg-amber-500/15 border-amber-400/40 text-amber-200'
-                        : 'bg-amber-50 border-amber-200 text-amber-900'
-                      : primaryTone === 'rose'
-                        ? isDarkSurface
-                          ? 'bg-rose-500/15 border-rose-400/40 text-rose-200'
-                          : 'bg-rose-50 border-rose-200 text-rose-900'
-                        : primaryTone === 'violet'
+                  <div className="flex items-start gap-2 min-w-0">
+                    <span
+                      className={`mt-1 h-2 w-2 rounded-full shrink-0 ${
+                        phaseState === 'hit'
+                          ? toneDotClass(sat.satTone)
+                          : phaseState === 'scanning'
+                            ? 'bg-sky-400 animate-ping'
+                            : isDarkSurface
+                              ? 'bg-[#8F887A]'
+                              : 'bg-stone-500'
+                      }`}
+                    />
+                    <SatIcon
+                      className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
+                        phaseState === 'hit'
+                          ? sat.satTone === 'amber'
+                            ? 'text-amber-500'
+                            : sat.satTone === 'violet'
+                              ? 'text-violet-500'
+                              : sat.satTone === 'rose'
+                                ? 'text-rose-500'
+                                : 'text-emerald-500'
+                          : phaseState === 'scanning'
+                            ? 'text-sky-500 dark:text-sky-400'
+                            : isDarkSurface
+                              ? 'text-[#B8B1A3]'
+                              : 'text-stone-600'
+                      }`}
+                    />
+                    <span
+                      title={isVi ? sat.nameVi : sat.nameEn}
+                      className="text-[11.5px] font-bold leading-tight line-clamp-2 break-words min-w-0"
+                    >
+                      {isVi ? sat.nameVi : sat.nameEn}
+                    </span>
+                  </div>
+                  <div
+                    title={dynamicStatusText}
+                    className={`text-[10.5px] mt-0.5 pl-4 truncate ${
+                      phaseState === 'hit'
+                        ? sat.satTone === 'amber'
                           ? isDarkSurface
-                            ? 'bg-violet-500/15 border-violet-400/40 text-violet-200'
-                            : 'bg-violet-50 border-violet-200 text-violet-900'
+                            ? 'text-amber-300 font-semibold'
+                            : 'text-amber-800 font-semibold'
+                          : sat.satTone === 'violet'
+                            ? isDarkSurface
+                              ? 'text-violet-300 font-semibold'
+                              : 'text-violet-700 font-semibold'
+                            : sat.satTone === 'rose'
+                              ? isDarkSurface
+                                ? 'text-rose-300 font-semibold'
+                                : 'text-rose-700 font-semibold'
+                              : isDarkSurface
+                                ? 'text-emerald-300 font-semibold'
+                                : 'text-emerald-700 font-semibold'
+                        : phaseState === 'scanning'
+                          ? isDarkSurface
+                            ? 'text-sky-300'
+                            : 'text-sky-700'
                           : isDarkSurface
-                            ? 'bg-white/[0.06] border-white/15 text-slate-200'
-                            : 'bg-slate-50 border-slate-200 text-slate-800'
-                }`}
-              >
-                <div className="text-xs font-extrabold">
-                  {stages[3].sub}
-                </div>
-                <div className="text-[11px] opacity-90 mt-0.5 leading-snug">
-                  {(() => {
-                    const normMismatch = (verdict.mismatched_fields ?? [])
-                      .map((f) => f.trim().toLowerCase())
-                      .filter(Boolean);
-                    const isYearOnlyMismatch =
-                      normMismatch.length === 1 && normMismatch[0] === 'year';
-                    if (
-                      effectiveLabel === 'metadata_error' &&
-                      isYearOnlyMismatch &&
-                      identity.citedYear &&
-                      identity.canonicalYear &&
-                      identity.citedYear !== identity.canonicalYear
-                    ) {
-                      return isVi
-                        ? `Chỉ cần sửa năm ${identity.citedYear} → ${identity.canonicalYear} là hoàn chỉnh`
-                        : `Simply update year ${identity.citedYear} → ${identity.canonicalYear}`;
-                    }
-                    if (effectiveLabel === 'metadata_error') {
-                      return isVi
-                        ? 'Cần rà soát lại các thông tin bị lệch so với bản gốc'
-                        : 'Review the mismatched fields against the published record';
-                    }
-                    if (effectiveLabel === 'verified') {
-                      return isVi
-                        ? `Đã xác minh qua ${matchedSatellites.length} thư viện học thuật`
-                        : `Verified across ${matchedSatellites.length} ${matchedSatellites.length === 1 ? 'academic library' : 'academic libraries'}`;
-                    }
-                    if (effectiveLabel === 'suspected_hallucination') {
-                      return isVi
-                        ? '0/15+ thư viện có công trình này · Nên kiểm tra lại'
-                        : '0/15+ libraries matched · Please verify source';
-                    }
-                    if (effectiveLabel === 'resource') {
-                      return isVi
-                        ? 'Nguồn tham khảo hợp lệ · Không bị trừ điểm học thuật'
-                        : 'Valid reference · No score penalty';
-                    }
-                    return isVi
-                      ? 'Khuyến nghị đối chiếu thêm bản in hoặc nguồn nội bộ'
-                      : 'Please double-check print or local repository';
-                  })()}
-                </div>
-              </div>
-            </div>
-          ) : (
-            /* OVERVIEW / ACT 2 BODY */
-            <>
-              <div
-                data-testid="flow-hub-header"
-                title={`${marker} ${identity.shortHeader}`}
-                className="text-[13.5px] font-extrabold leading-snug flex items-center justify-center gap-1 min-w-0"
-              >
-                <span className="font-mono opacity-80 shrink-0">{marker}</span>
-                <span className="truncate min-w-0">
-                  {identity.authorOnly.replace(/…+$/, '')}
-                </span>
-                {identity.citedYear && !identity.authorOnly.includes(identity.citedYear) && (
-                  <span className="shrink-0">({identity.citedYear})</span>
-                )}
-              </div>
-
-              <p
-                title={identity.cleanTitle}
-                className={`text-[11.5px] mt-1 line-clamp-2 leading-snug break-words [overflow-wrap:anywhere] ${
-                  isDarkSurface ? 'text-slate-300/90' : 'text-slate-600'
-                }`}
-              >
-                {identity.cleanTitle}
-              </p>
-
-              <div className="mt-2.5 pt-2 border-t border-slate-200/60 dark:border-white/10 flex flex-wrap items-center justify-center gap-1">
-                {boardPhase === 'step-1' ? (
-                  <span
-                    className={`px-2.5 py-0.5 rounded-md text-[10.5px] font-bold ${
-                      matchedSatellites.length > 0
-                        ? isDarkSurface
-                          ? 'bg-emerald-500/20 text-emerald-300'
-                          : 'bg-emerald-50 text-emerald-700'
-                        : isDarkSurface
-                          ? 'bg-rose-500/20 text-rose-300'
-                          : 'bg-rose-50 text-rose-700'
+                            ? 'text-[#B8B1A3]'
+                            : 'text-stone-600'
                     }`}
                   >
-                    {matchedSatellites.length > 0
-                      ? isVi
-                        ? `⚡ Thu nhận bằng chứng từ ${matchedSatellites.length} thư viện`
-                        : `⚡ Receiving records from ${matchedSatellites.length} libraries`
-                      : isVi
-                        ? '✕ 0 thư viện có bài báo này'
-                        : '✕ 0 libraries matched'}
-                  </span>
-                ) : (
-                  hubFieldPills.map((fp) => (
-                    <span
-                      key={fp.label}
-                      className={`px-2 py-0.5 rounded-md text-[10px] font-semibold ${
-                        fp.ok
-                          ? isDarkSurface
-                            ? 'bg-emerald-500/15 text-emerald-300'
-                            : 'bg-emerald-50 text-emerald-700'
-                          : isDarkSurface
-                            ? 'bg-amber-500/20 text-amber-300'
-                            : 'bg-amber-50 text-amber-800'
+                    {dynamicStatusText}
+                  </div>
+                </button>
+              );
+            };
+
+            return (
+              <>
+                {/* COLUMN 1: Left Satellite Stack (4 Libraries) */}
+                <div className="relative z-10 flex flex-col gap-2.5 min-w-0">
+                  {leftSatellites.map(renderSatelliteButton)}
+                </div>
+
+                {/* COLUMN 2: Center Hub Card (Zero Collision Responsive Column) */}
+                <div className="relative z-20 flex flex-col items-center justify-center gap-2 min-w-0">
+                  {/* ACT 1 ("step-0") Manuscript Source Beacon cleanly stacked above Hub */}
+                  {boardPhase === 'step-0' && (
+                    <div
+                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-[11px] font-bold border shadow-sm ${
+                        isDarkSurface
+                          ? 'bg-violet-950/90 border-violet-400/50 text-violet-200'
+                          : 'bg-violet-50 border-violet-300 text-violet-800'
                       }`}
                     >
-                      {fp.label}
-                    </span>
-                  ))
-                )}
-              </div>
-            </>
-          )}
+                      <FileText className="h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        {isVi
+                          ? `Bài viết của bạn → Đọc trích dẫn ${marker}`
+                          : `Your Document → Reading ${marker}`}
+                      </span>
+                    </div>
+                  )}
+
+                  <div
+                    ref={hubRef}
+                    role="button"
+                    tabIndex={0}
+                    data-testid="flow-central-hub"
+                    onClick={() => {
+                      clearReplayTimers();
+                      setReplaying(false);
+                      setFocus({ kind: 'hub' });
+                      revealDetailPanel();
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        clearReplayTimers();
+                        setReplaying(false);
+                        setFocus({ kind: 'hub' });
+                        revealDetailPanel();
+                      }
+                    }}
+                    style={{
+                      borderColor: hubAccentHex,
+                      boxShadow: isDarkSurface
+                        ? `0 0 42px -12px ${hubAccentHex}55, 0 16px 32px -12px rgba(0,0,0,0.75)`
+                        : `0 14px 32px -12px ${hubAccentHex}40, 0 4px 12px rgba(15,23,42,0.06)`,
+                    }}
+                    className={`w-full min-w-0 rounded-2xl border-[1.5px] p-3.5 transition-all duration-300 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
+                      boardPhase === 'step-2' ? 'text-left' : 'text-center'
+                    } ${
+                      isDarkSurface
+                        ? 'bg-[#181612]/95 backdrop-blur-md text-[#FBFAF6]'
+                        : 'bg-white/[0.98] backdrop-blur-md text-slate-900'
+                    }`}
+                  >
+                    {/* Top Status Pill inside Hub */}
+                    <div
+                      className={
+                        boardPhase === 'step-2'
+                          ? 'flex items-center justify-between gap-2 mb-2.5'
+                          : 'flex items-center justify-center gap-2 mb-2.5'
+                      }
+                    >
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold tracking-wider uppercase ${
+                          activeCanvasTone === 'emerald'
+                            ? isDarkSurface
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
+                            : activeCanvasTone === 'amber'
+                              ? isDarkSurface
+                                ? 'bg-amber-500/20 text-amber-300'
+                                : 'bg-amber-50 text-amber-800 border border-amber-200/80'
+                              : activeCanvasTone === 'rose'
+                                ? isDarkSurface
+                                  ? 'bg-rose-500/20 text-rose-300'
+                                  : 'bg-rose-50 text-rose-700 border border-rose-200/80'
+                                : activeCanvasTone === 'violet'
+                                  ? isDarkSurface
+                                    ? 'bg-violet-500/20 text-violet-300'
+                                    : 'bg-violet-50 text-violet-700 border border-violet-200/80'
+                                  : isDarkSurface
+                                    ? 'bg-[#2A2620] text-[#DED9CE]'
+                                    : 'bg-stone-100 text-stone-700'
+                        }`}
+                      >
+                        {hubBadgeLabel}
+                      </span>
+                      {boardPhase === 'step-2' && (
+                        <span className="font-mono text-[11px] font-bold opacity-80">{marker}</span>
+                      )}
+                    </div>
+
+                    {/* STEP-SPECIFIC CENTER HUB BODY */}
+                    {boardPhase === 'step-0' ? (
+                      <div className="space-y-1.5 text-left mt-1">
+                        <div
+                          className={`px-2.5 py-1.5 rounded-lg text-[11.5px] flex items-center justify-between gap-2 ${
+                            isDarkSurface
+                              ? 'bg-[#221F1A] border border-[#353028]'
+                              : 'bg-stone-50 border border-stone-200/80'
+                          }`}
+                        >
+                          <span className="opacity-70 shrink-0">
+                            {isVi ? 'Ký hiệu & Tác giả' : 'Author'}
+                          </span>
+                          <span className="font-bold truncate min-w-0">
+                            {marker} {identity.authorOnly}
+                          </span>
+                        </div>
+                        <div
+                          className={`px-2.5 py-1.5 rounded-lg text-[11.5px] flex items-center justify-between gap-2 ${
+                            isDarkSurface
+                              ? 'bg-[#221F1A] border border-[#353028]'
+                              : 'bg-stone-50 border border-stone-200/80'
+                          }`}
+                        >
+                          <span className="opacity-70 shrink-0">
+                            {isVi ? 'Năm ghi trong bài' : 'Cited Year'}
+                          </span>
+                          <span className="font-mono font-bold shrink-0">
+                            {identity.citedYear || (isVi ? 'Chưa ghi' : '—')}
+                          </span>
+                        </div>
+                        <div
+                          data-testid="flow-step0-title-box"
+                          title={identity.cleanTitle}
+                          className={`px-2.5 py-1.5 rounded-lg text-[11px] ${
+                            isDarkSurface
+                              ? 'bg-[#221F1A] border border-[#353028] text-[#DED9CE]'
+                              : 'bg-stone-50 border border-stone-200/80 text-stone-700'
+                          }`}
+                        >
+                          <p className="line-clamp-2 leading-snug break-words [overflow-wrap:anywhere]">
+                            “{identity.cleanTitle}”
+                          </p>
+                        </div>
+                      </div>
+                    ) : boardPhase === 'step-2' ? (
+                      <div data-testid="flow-hub-field-matrix" className="space-y-1.5 mt-1">
+                        {centerMatrixRows.map((row) => (
+                          <div
+                            key={row.field}
+                            className={`px-2.5 py-1.5 rounded-lg text-[11.5px] flex items-center justify-between gap-2 border ${
+                              row.ok
+                                ? isDarkSurface
+                                  ? 'bg-emerald-500/[0.10] border-emerald-500/30 text-emerald-200'
+                                  : 'bg-emerald-50/75 border-emerald-200/80 text-emerald-900'
+                                : isDarkSurface
+                                  ? 'bg-amber-500/[0.16] border-amber-400/50 text-amber-200 font-semibold'
+                                  : 'bg-amber-50 border-amber-300 text-amber-900 font-semibold'
+                            }`}
+                          >
+                            <span className="opacity-85 shrink-0">{row.field}</span>
+                            <span className="font-bold text-right truncate">{row.value}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : boardPhase === 'step-3' ? (
+                      <div data-testid="flow-hub-verdict-seal" className="space-y-2 mt-1">
+                        <div className="text-xs font-bold opacity-90 flex items-center justify-center gap-1 min-w-0">
+                          <span className="font-mono shrink-0">{marker}</span>
+                          <span className="truncate min-w-0">
+                            {identity.authorOnly.replace(/…+$/, '')}
+                          </span>
+                          {identity.citedYear && !identity.authorOnly.includes(identity.citedYear) && (
+                            <span className="shrink-0">({identity.citedYear})</span>
+                          )}
+                        </div>
+                        <div
+                          className={`rounded-xl border px-3 py-2.5 ${
+                            primaryTone === 'emerald'
+                              ? isDarkSurface
+                                ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                                : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                              : primaryTone === 'amber'
+                                ? isDarkSurface
+                                  ? 'bg-amber-500/15 border-amber-400/40 text-amber-200'
+                                  : 'bg-amber-50 border-amber-200 text-amber-900'
+                                : primaryTone === 'rose'
+                                  ? isDarkSurface
+                                    ? 'bg-rose-500/15 border-rose-400/40 text-rose-200'
+                                    : 'bg-rose-50 border-rose-200 text-rose-900'
+                                  : primaryTone === 'violet'
+                                    ? isDarkSurface
+                                      ? 'bg-violet-500/15 border-violet-400/40 text-violet-200'
+                                      : 'bg-violet-50 border-violet-200 text-violet-900'
+                                    : isDarkSurface
+                                      ? 'bg-[#221F1A] border-[#38332B] text-[#EAE5DA]'
+                                      : 'bg-stone-50 border-stone-200 text-stone-800'
+                          }`}
+                        >
+                          <div className="text-xs font-extrabold">{stages[3].sub}</div>
+                          <div className="text-[11px] opacity-90 mt-0.5 leading-snug">
+                            {(() => {
+                              const normMismatch = (verdict.mismatched_fields ?? [])
+                                .map((f) => f.trim().toLowerCase())
+                                .filter(Boolean);
+                              const isYearOnlyMismatch =
+                                normMismatch.length === 1 && normMismatch[0] === 'year';
+                              if (
+                                effectiveLabel === 'metadata_error' &&
+                                isYearOnlyMismatch &&
+                                identity.citedYear &&
+                                identity.canonicalYear &&
+                                identity.citedYear !== identity.canonicalYear
+                              ) {
+                                return isVi
+                                  ? `Chỉ cần sửa năm ${identity.citedYear} → ${identity.canonicalYear} là hoàn chỉnh`
+                                  : `Simply update year ${identity.citedYear} → ${identity.canonicalYear}`;
+                              }
+                              if (effectiveLabel === 'metadata_error') {
+                                return isVi
+                                  ? 'Cần rà soát lại các thông tin bị lệch so với bản gốc'
+                                  : 'Review the mismatched fields against the published record';
+                              }
+                              if (effectiveLabel === 'verified') {
+                                return isVi
+                                  ? `Đã xác minh qua ${matchedSatellites.length} thư viện học thuật`
+                                  : `Verified across ${matchedSatellites.length} ${matchedSatellites.length === 1 ? 'academic library' : 'academic libraries'}`;
+                              }
+                              if (effectiveLabel === 'suspected_hallucination') {
+                                return isVi
+                                  ? '0/15+ thư viện có công trình này · Nên kiểm tra lại'
+                                  : '0/15+ libraries matched · Please verify source';
+                              }
+                              if (effectiveLabel === 'resource') {
+                                return isVi
+                                  ? 'Nguồn tham khảo hợp lệ · Không bị trừ điểm học thuật'
+                                  : 'Valid reference · No score penalty';
+                              }
+                              return isVi
+                                ? 'Khuyến nghị đối chiếu thêm bản in hoặc nguồn nội bộ'
+                                : 'Please double-check print or local repository';
+                            })()}
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div
+                          data-testid="flow-hub-header"
+                          title={`${marker} ${identity.shortHeader}`}
+                          className="text-[13.5px] font-extrabold leading-snug flex items-center justify-center gap-1 min-w-0"
+                        >
+                          <span className="font-mono opacity-85 shrink-0">{marker}</span>
+                          <span className="truncate min-w-0">
+                            {identity.authorOnly.replace(/…+$/, '')}
+                          </span>
+                          {identity.citedYear && !identity.authorOnly.includes(identity.citedYear) && (
+                            <span className="shrink-0">({identity.citedYear})</span>
+                          )}
+                        </div>
+
+                        <p
+                          title={identity.cleanTitle}
+                          className={`text-[11.5px] mt-1 line-clamp-2 leading-snug break-words [overflow-wrap:anywhere] ${
+                            isDarkSurface ? 'text-[#CFC9BC]' : 'text-stone-600'
+                          }`}
+                        >
+                          {identity.cleanTitle}
+                        </p>
+
+                        <div
+                          className={`mt-2.5 pt-2 border-t flex flex-wrap items-center justify-center gap-1 ${
+                            isDarkSurface ? 'border-[#302C24]' : 'border-stone-200/80'
+                          }`}
+                        >
+                          {boardPhase === 'step-1' ? (
+                            <span
+                              className={`px-2.5 py-0.5 rounded-md text-[10.5px] font-bold ${
+                                matchedSatellites.length > 0
+                                  ? isDarkSurface
+                                    ? 'bg-emerald-500/20 text-emerald-300'
+                                    : 'bg-emerald-50 text-emerald-700'
+                                  : isDarkSurface
+                                    ? 'bg-rose-500/20 text-rose-300'
+                                    : 'bg-rose-50 text-rose-700'
+                              }`}
+                            >
+                              {matchedSatellites.length > 0
+                                ? isVi
+                                  ? `⚡ Thu nhận bằng chứng từ ${matchedSatellites.length} thư viện`
+                                  : `⚡ Receiving records from ${matchedSatellites.length} libraries`
+                                : isVi
+                                  ? '✕ 0 thư viện có bài báo này'
+                                  : '✕ 0 libraries matched'}
+                            </span>
+                          ) : (
+                            hubFieldPills.map((fp) => (
+                              <span
+                                key={fp.label}
+                                className={`px-2 py-0.5 rounded-md text-[10px] font-semibold ${
+                                  fp.ok
+                                    ? isDarkSurface
+                                      ? 'bg-emerald-500/15 text-emerald-300'
+                                      : 'bg-emerald-50 text-emerald-700'
+                                    : isDarkSurface
+                                      ? 'bg-amber-500/20 text-amber-300'
+                                      : 'bg-amber-50 text-amber-800'
+                                }`}
+                              >
+                                {fp.label}
+                              </span>
+                            ))
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {/* COLUMN 3: Right Satellite Stack (5 Libraries) */}
+                <div className="relative z-10 flex flex-col gap-2 min-w-0">
+                  {rightSatellites.map(renderSatelliteButton)}
+                </div>
+              </>
+            );
+          })()}
         </div>
-
-        {/* ===============================================================
-            8 SURROUNDING SATELLITE NODES — REACT SYNCHRONOUSLY TO EVERY STEP!
-            =============================================================== */}
-        {evaluatedSatellites.map((sat) => {
-          const SatIcon = sat.icon;
-          const isFocused = focus.kind === 'sat' && focus.key === sat.key;
-          const satHex = getToneHex(sat.satTone, isDarkSurface);
-
-          // Compute exact phase state for Main Board visual storytelling
-          const phaseState: 'standby' | 'scanning' | 'hit' | 'dimmed' | 'idle' =
-            boardPhase === 'step-0'
-              ? 'standby'
-              : boardPhase === 'step-1'
-                ? sat.isMatched
-                  ? 'hit'
-                  : 'scanning'
-                : boardPhase === 'step-2'
-                  ? sat.isMatched
-                    ? 'hit'
-                    : 'dimmed'
-                  : sat.isMatched
-                    ? 'hit'
-                    : 'idle';
-
-          const dynamicStatusText =
-            phaseState === 'standby'
-              ? isVi
-                ? 'Chờ bước tra cứu...'
-                : 'Waiting to scan...'
-              : phaseState === 'scanning'
-                ? sat.isSkippedPrimary
-                  ? isVi
-                    ? 'Đã khớp ở kho chính'
-                    : 'Matched in primary library'
-                  : isVi
-                    ? '◌ Đang quét → Không trùng'
-                    : '◌ Scanning → No match'
-                : boardPhase === 'step-1' && sat.isMatched
-                  ? isVi
-                    ? '⚡ Đã tìm thấy bản gốc!'
-                    : '⚡ Match locked!'
-                  : sat.statusLine;
-
-          const visualVisibilityClass =
-            phaseState === 'standby'
-              ? 'opacity-25 scale-[0.96]'
-              : phaseState === 'dimmed'
-                ? 'opacity-20 scale-[0.96]'
-                : phaseState === 'scanning'
-                  ? 'opacity-90 scale-100'
-                  : sat.isMatched
-                    ? boardPhase === 'step-1' || boardPhase === 'step-2' || boardPhase === 'step-3'
-                      ? 'opacity-100 scale-[1.04]'
-                      : 'opacity-100 scale-100'
-                    : boardPhase === 'step-3'
-                      ? 'opacity-35 scale-[0.98]'
-                      : 'opacity-70 hover:opacity-100';
-
-          return (
-            <button
-              key={sat.key}
-              type="button"
-              data-testid={`flow-sat-${sat.key}`}
-              data-matched={sat.isMatched ? 'true' : 'false'}
-              data-focused={isFocused ? 'true' : 'false'}
-              data-phase-state={phaseState}
-              onClick={() => {
-                clearReplayTimers();
-                setReplaying(false);
-                setFocus({ kind: 'sat', key: sat.key });
-              }}
-              style={{
-                left: `${sat.xPct}%`,
-                top: `${sat.yPct}%`,
-                borderColor:
-                  phaseState === 'hit'
-                    ? satHex
-                    : phaseState === 'scanning'
-                      ? '#38BDF8'
-                      : isFocused
-                        ? '#38BDF8'
-                        : undefined,
-                boxShadow: isFocused
-                  ? '0 0 0 2px #38BDF8, 0 10px 24px -8px rgba(0,0,0,0.28)'
-                  : phaseState === 'hit'
-                    ? isDarkSurface
-                      ? `0 10px 26px -8px ${satHex}55`
-                      : `0 10px 22px -8px ${satHex}40`
-                    : undefined,
-              }}
-              className={`absolute -translate-x-1/2 -translate-y-1/2 z-10 w-[184px] rounded-xl border px-3 py-2 text-left transition-all duration-300 hover:scale-[1.04] cursor-pointer ${visualVisibilityClass} ${
-                phaseState === 'hit'
-                  ? isDarkSurface
-                    ? 'bg-[#0E1D22]/95 text-white'
-                    : 'bg-white text-slate-900'
-                  : isDarkSurface
-                    ? 'bg-slate-900/60 border-white/[0.09] text-slate-400 hover:border-white/25'
-                    : 'bg-white/80 border-slate-200/80 text-slate-500 hover:border-slate-300'
-              }`}
-            >
-              <div className="flex items-start gap-2 min-w-0">
-                <span
-                  className={`mt-1 h-2 w-2 rounded-full shrink-0 ${
-                    phaseState === 'hit'
-                      ? toneDotClass(sat.satTone)
-                      : phaseState === 'scanning'
-                        ? 'bg-sky-400 animate-ping'
-                        : 'bg-slate-400/60'
-                  }`}
-                />
-                <SatIcon
-                  className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
-                    phaseState === 'hit'
-                      ? sat.satTone === 'amber'
-                        ? 'text-amber-500'
-                        : sat.satTone === 'violet'
-                          ? 'text-violet-500'
-                          : sat.satTone === 'rose'
-                            ? 'text-rose-500'
-                            : 'text-emerald-500'
-                      : phaseState === 'scanning'
-                        ? 'text-sky-400'
-                        : 'opacity-60'
-                  }`}
-                />
-                <span
-                  title={isVi ? sat.nameVi : sat.nameEn}
-                  className="text-[11.5px] font-bold leading-tight line-clamp-2 break-words"
-                >
-                  {isVi ? sat.nameVi : sat.nameEn}
-                </span>
-              </div>
-              <div
-                title={dynamicStatusText}
-                className={`text-[10.5px] mt-0.5 pl-4 truncate ${
-                  phaseState === 'hit'
-                    ? sat.satTone === 'amber'
-                      ? isDarkSurface
-                        ? 'text-amber-300 font-semibold'
-                        : 'text-amber-700 font-semibold'
-                      : sat.satTone === 'violet'
-                        ? isDarkSurface
-                          ? 'text-violet-300 font-semibold'
-                          : 'text-violet-700 font-semibold'
-                        : sat.satTone === 'rose'
-                          ? isDarkSurface
-                            ? 'text-rose-300 font-semibold'
-                            : 'text-rose-600 font-semibold'
-                          : isDarkSurface
-                            ? 'text-emerald-300 font-semibold'
-                            : 'text-emerald-700 font-semibold'
-                    : phaseState === 'scanning'
-                      ? isDarkSurface
-                        ? 'text-sky-300'
-                        : 'text-sky-700'
-                      : 'opacity-75'
-                }`}
-              >
-                {dynamicStatusText}
-              </div>
-            </button>
-          );
-        })}
       </div>
 
       {/* Mobile Compact Fallback Grid (< md) */}
@@ -2462,11 +2584,11 @@ export function InteractiveDecisionFlowBoard({
         <div
           style={{ borderColor: hubAccentHex }}
           className={`rounded-xl border-[1.5px] p-3.5 ${
-            isDarkSurface ? 'bg-[#0D1820] text-white' : 'bg-white text-slate-900'
+            isDarkSurface ? 'bg-[#181612] text-[#FBFAF6]' : 'bg-white text-slate-900'
           }`}
         >
           <div className="flex flex-col gap-2">
-            <div className="text-[10px] font-bold uppercase tracking-wider opacity-75">
+            <div className="text-[10px] font-bold uppercase tracking-wider opacity-80">
               {hubBadgeLabel}
             </div>
             <div className="text-sm font-bold">
@@ -2477,13 +2599,13 @@ export function InteractiveDecisionFlowBoard({
             <div className="mt-2 space-y-1 text-xs">
               {centerMatrixRows.map((row) => (
                 <div key={`mob-row-${row.field}`} className="flex items-center justify-between gap-2">
-                  <span className="opacity-75">{row.field}</span>
+                  <span className="opacity-80">{row.field}</span>
                   <span className="font-semibold">{row.value}</span>
                 </div>
               ))}
             </div>
           ) : (
-            <div className="text-xs opacity-80 mt-0.5 line-clamp-2 break-words [overflow-wrap:anywhere]">
+            <div className="text-xs opacity-85 mt-0.5 line-clamp-2 break-words [overflow-wrap:anywhere]">
               {identity.cleanTitle}
             </div>
           )}
@@ -2497,60 +2619,68 @@ export function InteractiveDecisionFlowBoard({
                 clearReplayTimers();
                 setReplaying(false);
                 setFocus({ kind: 'sat', key: sat.key });
+                revealDetailPanel();
               }}
-              className={`rounded-xl border p-2.5 text-left text-xs cursor-pointer ${
+              className={`rounded-xl border p-2.5 text-left text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                 sat.isMatched
                   ? sat.satTone === 'amber'
                     ? isDarkSurface
-                      ? 'border-amber-500/50 bg-amber-950/30 text-white'
+                      ? 'border-amber-500/50 bg-amber-950/35 text-[#FBFAF6]'
                       : 'border-amber-400 bg-white text-slate-900'
                     : sat.satTone === 'violet'
                       ? isDarkSurface
-                        ? 'border-violet-500/50 bg-violet-950/30 text-white'
+                        ? 'border-violet-500/50 bg-violet-950/35 text-[#FBFAF6]'
                         : 'border-violet-400 bg-white text-slate-900'
                       : sat.satTone === 'rose'
                         ? isDarkSurface
-                          ? 'border-rose-500/50 bg-rose-950/30 text-white'
+                          ? 'border-rose-500/50 bg-rose-950/35 text-[#FBFAF6]'
                           : 'border-rose-400 bg-white text-slate-900'
                         : isDarkSurface
-                          ? 'border-emerald-500/50 bg-emerald-950/30 text-white'
+                          ? 'border-emerald-500/50 bg-emerald-950/35 text-[#FBFAF6]'
                           : 'border-emerald-400 bg-white text-slate-900'
                   : isDarkSurface
-                    ? 'border-white/10 bg-white/[0.03] text-slate-400'
-                    : 'border-slate-200 bg-white/70 text-slate-500'
+                    ? 'border-[#3C372E] bg-[#181612] text-[#DBD6CB]'
+                    : 'border-stone-300 bg-white text-stone-700'
               }`}
             >
               <div className="font-bold truncate">{isVi ? sat.nameVi : sat.nameEn}</div>
-              <div className="text-[10.5px] opacity-80 truncate mt-0.5">{sat.statusLine}</div>
+              <div
+                className={`text-[10.5px] truncate mt-0.5 ${
+                  isDarkSurface ? 'text-[#B8B1A3]' : 'text-stone-600'
+                }`}
+              >
+                {sat.statusLine}
+              </div>
             </button>
           ))}
         </div>
       </div>
 
       {/* =================================================================
-          LAYER 3: PLAIN-LANGUAGE INTERACTIVE STORY & ACTION DOCK (120FPS)
+          LAYER 3: PLAIN-LANGUAGE INTERACTIVE STORY & ACTION DOCK (Visible Above Fold)
           ================================================================= */}
       <DirectionalStageSlide stageKey={activeStory.key} distancePx={8}>
         <div
+          ref={storyCardRef}
           data-testid="flow-story-card"
           className={`relative z-10 rounded-xl border p-3.5 sm:px-4 sm:py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
             isDarkSurface
-              ? 'bg-white/[0.05] border-white/[0.12]'
-              : 'bg-white border-slate-200/90 shadow-sm'
+              ? 'bg-[#181612] border-[#353028]'
+              : 'bg-white border-stone-200/90 shadow-sm'
           }`}
         >
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 mb-1">
               {activeStory.tone === 'emerald' ? (
-                <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
+                <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
               ) : activeStory.tone === 'amber' ? (
-                <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0" />
+                <AlertTriangle className="h-4 w-4 text-amber-700 dark:text-amber-400 shrink-0" />
               ) : activeStory.tone === 'rose' ? (
-                <XCircle className="h-4 w-4 text-rose-500 shrink-0" />
+                <XCircle className="h-4 w-4 text-rose-600 dark:text-rose-400 shrink-0" />
               ) : activeStory.tone === 'violet' ? (
-                <FileSearch className="h-4 w-4 text-violet-500 shrink-0" />
+                <FileSearch className="h-4 w-4 text-violet-600 dark:text-violet-400 shrink-0" />
               ) : (
-                <HelpCircle className="h-4 w-4 text-slate-400 shrink-0" />
+                <HelpCircle className="h-4 w-4 text-stone-500 dark:text-[#B8B1A3] shrink-0" />
               )}
               <span
                 className={`text-xs sm:text-[13px] font-bold truncate ${
@@ -2561,7 +2691,7 @@ export function InteractiveDecisionFlowBoard({
                     : activeStory.tone === 'amber'
                       ? isDarkSurface
                         ? 'text-amber-300'
-                        : 'text-amber-700'
+                        : 'text-amber-800'
                       : activeStory.tone === 'rose'
                         ? isDarkSurface
                           ? 'text-rose-300'
@@ -2571,7 +2701,7 @@ export function InteractiveDecisionFlowBoard({
                             ? 'text-violet-300'
                             : 'text-violet-700'
                           : isDarkSurface
-                            ? 'text-slate-200'
+                            ? 'text-[#EAE5DA]'
                             : 'text-slate-800'
                 }`}
               >
@@ -2580,7 +2710,7 @@ export function InteractiveDecisionFlowBoard({
             </div>
             <p
               className={`text-xs sm:text-[13px] leading-relaxed break-words [overflow-wrap:anywhere] ${
-                isDarkSurface ? 'text-slate-300' : 'text-slate-600'
+                isDarkSurface ? 'text-[#D8D3C8]' : 'text-stone-700'
               }`}
             >
               {activeStory.body}
@@ -2597,7 +2727,7 @@ export function InteractiveDecisionFlowBoard({
                 )}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-900 dark:bg-slate-700 dark:hover:bg-slate-600 text-white shadow-sm transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-[#2B2720] dark:hover:bg-[#38332A] text-white border border-transparent dark:border-[#494237] shadow-sm transition-colors"
               >
                 <Search className="h-3.5 w-3.5" />
                 <span>
@@ -2612,14 +2742,14 @@ export function InteractiveDecisionFlowBoard({
                 href={safeStoryUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white shadow-sm transition-colors"
               >
                 <Check className="h-3.5 w-3.5" />
                 <span>{isVi ? 'Mở nguồn gốc' : 'Open Source'}</span>
                 <ExternalLink className="h-3 w-3" />
               </a>
             ) : activeStory.url ? (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-500">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-stone-600 dark:text-[#B8B1A3]">
                 {activeStory.url}
               </span>
             ) : null}

@@ -34,6 +34,8 @@ import {
   getVerdictDisplay,
   normalizeVerdictKey,
 } from '@/lib/academicTaxonomy';
+import { matchesVietnameseSearch } from '@/lib/reportSelectors';
+import { useWindowedList } from '@/hooks/useWindowedList';
 
 interface CitationGraphViewProps {
   verdicts: Verdict[];
@@ -47,6 +49,14 @@ interface CitationGraphViewProps {
     req: Parameters<typeof import('@/api/client').api.overrideVerdict>[1]
   ) => Promise<void>;
 }
+
+const ATTENTION_SEVERITY_RANK: Record<ValidationLabel, number> = {
+  suspected_hallucination: 0,
+  metadata_error: 1,
+  unresolved: 2,
+  resource: 3,
+  verified: 4,
+};
 
 function findMatchedReferenceForVerdict(
   verdict: Verdict,
@@ -116,10 +126,10 @@ export function CitationGraphView({
     selectedCitationId ?? verdicts[0]?.citation_id ?? null,
   );
 
-  // Interactive Left-Right Split Resizer state (20% .. 56%, default 32%)
+  // Interactive Left-Right Split Resizer state (20% .. 50%, default 32%)
   const DEFAULT_SPLIT_PCT = 32;
   const MIN_SPLIT_PCT = 20;
-  const MAX_SPLIT_PCT = 56;
+  const MAX_SPLIT_PCT = 50;
   const [splitPct, setSplitPct] = useState<number>(() => {
     try {
       if (typeof window === 'undefined') return DEFAULT_SPLIT_PCT;
@@ -229,22 +239,19 @@ export function CitationGraphView({
   }, [verdicts, references]);
 
   const filtered = useMemo(() => {
-    return indexedVerdicts.filter(({ verdict: v, marker, effectiveLabel }) => {
-      if (searchQuery) {
-        const query = searchQuery.trim().toLowerCase();
-        if (query) {
-          const matchesRaw = v.citation_raw?.toLowerCase().includes(query) ?? false;
-          const matchesMarker =
-            marker.toLowerCase().includes(query) ||
-            Boolean(
-              v.composite_label &&
-                v.composite_label
-                  .toLowerCase()
-                  .includes(query.replace(/^\[|\]$/g, '')),
-            );
-          if (!matchesRaw && !matchesMarker) {
-            return false;
-          }
+    const matches = indexedVerdicts.filter(({ verdict: v, marker, effectiveLabel }) => {
+      if (searchQuery.trim()) {
+        const query = searchQuery.trim();
+        const strippedBrackets = query.replace(/^\[|\]$/g, '');
+        const matchesRaw = matchesVietnameseSearch(v.citation_raw, query);
+        const matchesMarker =
+          matchesVietnameseSearch(marker, query) ||
+          Boolean(
+            v.composite_label &&
+              matchesVietnameseSearch(v.composite_label, strippedBrackets),
+          );
+        if (!matchesRaw && !matchesMarker) {
+          return false;
         }
       }
       if (isCleanEmbeddedMode) {
@@ -264,6 +271,18 @@ export function CitationGraphView({
         labelFilters.size === 0 || labelFilters.has(effectiveLabel);
       return statusOk && labelOk;
     });
+
+    // Sort "Needs Check" by severity so Source Not Found rises to top ([SUBPAGE-12])
+    if (isCleanEmbeddedMode && cleanFilter === 'attention') {
+      return [...matches].sort((a, b) => {
+        const rankDiff =
+          ATTENTION_SEVERITY_RANK[a.effectiveLabel] -
+          ATTENTION_SEVERITY_RANK[b.effectiveLabel];
+        return rankDiff !== 0 ? rankDiff : a.originalIndex - b.originalIndex;
+      });
+    }
+
+    return matches;
   }, [
     indexedVerdicts,
     searchQuery,
@@ -272,6 +291,15 @@ export function CitationGraphView({
     statusFilters,
     labelFilters,
   ]);
+
+  const listWindow = useWindowedList<HTMLDivElement>({
+    count: filtered.length,
+    estimateItemHeight: 92,
+    overscan: 5,
+    fallbackViewportHeight: 560,
+    virtualizeThreshold: 28,
+    resetKey: `${cleanFilter}|${searchQuery}|${statusFilters.size}|${labelFilters.size}`,
+  });
 
   const activeEntry = useMemo(() => {
     return (
@@ -379,25 +407,25 @@ export function CitationGraphView({
 
   return (
     <div
-      className="bg-white dark:bg-slate-950 w-full min-w-0 max-w-full overflow-hidden"
+      className="bg-white dark:bg-[#141310] w-full min-w-0 max-w-full overflow-hidden"
       data-testid="citation-graph-view"
     >
       {/* Standalone Header & Controls (retained for isolated component renders) */}
       {!isCleanEmbeddedMode && (
         <div className="p-3.5 sm:p-5 pb-0">
-          <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/60 p-3.5 sm:p-4 w-full min-w-0 overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-2.5 mb-3 pb-3 border-b border-slate-200/80 dark:border-slate-800">
+          <div className="rounded-xl border border-slate-200/80 dark:border-[#2E2A23] bg-slate-50/60 dark:bg-[#181612] p-3.5 sm:p-4 w-full min-w-0 overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 mb-3 pb-3 border-b border-slate-200/80 dark:border-[#2E2A23]">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shrink-0 shadow-sm">
-                  <GitBranch className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                <div className="p-2 rounded-lg bg-white dark:bg-[#221F1A] border border-slate-200/80 dark:border-[#363129] shrink-0 shadow-sm">
+                  <GitBranch className="h-4 w-4 text-indigo-600 dark:text-amber-300" />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
+                  <h2 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-[#F5F2EB] truncate">
                     {isVi
                       ? 'Mạng lưới đối chiếu trích dẫn & nguồn gốc'
                       : 'Citation & Source Verification Network'}
-                  </h3>
-                  <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
+                  </h2>
+                  <p className="text-[11px] sm:text-xs text-slate-600 dark:text-[#B8B1A3] truncate">
                     {isVi
                       ? 'Chọn tài liệu bất kỳ ở cột trái để xem sơ đồ kiểm tra trực quan bên phải'
                       : 'Select any reference on the left to inspect its verification flow on the right'}
@@ -406,7 +434,7 @@ export function CitationGraphView({
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium tabular-nums shrink-0">
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-emerald-50/90 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800">
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-emerald-50/90 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800">
                   <Link2 className="h-3 w-3 shrink-0" />
                   <span>
                     {isVi ? 'Khớp trong bài:' : 'In-Text Linked:'}{' '}
@@ -415,9 +443,9 @@ export function CitationGraphView({
                 </span>
                 <span
                   data-testid="graph-l2-verified-pill"
-                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/90 dark:border-slate-700"
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-white dark:bg-[#221F1A] text-slate-700 dark:text-[#EAE5DA] border border-slate-200/90 dark:border-[#363129]"
                 >
-                  <Database className="h-3 w-3 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                  <Database className="h-3 w-3 shrink-0 text-indigo-600 dark:text-amber-300" />
                   <span>
                     {isVi ? 'Nguồn đã xác minh:' : 'Verified Sources:'}{' '}
                     {scholarlyDenom > 0
@@ -461,35 +489,44 @@ export function CitationGraphView({
         <div
           className={
             isCleanEmbeddedMode
-              ? 'border-b lg:border-b-0 border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 flex flex-col lg:h-full min-w-0'
-              : 'space-y-2 lg:max-h-[680px] lg:overflow-y-auto lg:pr-2 w-full min-w-0'
+              ? 'border-b lg:border-b-0 border-slate-200 dark:border-[#2E2A23] bg-slate-50/50 dark:bg-[#181612]/60 flex flex-col lg:h-full min-w-0'
+              : 'space-y-2 w-full min-w-0'
           }
         >
           {isCleanEmbeddedMode && (
-            <div className="p-3.5 sm:px-4 border-b border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2.5 shrink-0">
+            <div className="p-3.5 sm:px-4 border-b border-slate-200/80 dark:border-[#2E2A23] bg-white dark:bg-[#181612] space-y-2.5 shrink-0">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-slate-900 dark:text-white">
+                <span className="text-xs font-bold text-slate-900 dark:text-[#F5F2EB]">
                   {isVi
                     ? 'Chọn tài liệu để xem sơ đồ luồng'
                     : 'Select a reference to trace'}
                 </span>
-                <span className="text-[11px] font-medium text-slate-400 tabular-nums">
+                <span className="text-[11px] font-medium text-slate-500 dark:text-[#B8B1A3] tabular-nums">
                   {filtered.length}/{stats.total}
                 </span>
               </div>
 
               <div className="relative">
-                <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search
+                  className="h-3.5 w-3.5 text-slate-500 dark:text-[#A8A194] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
                 <input
                   type="text"
+                  data-testid="graph-search-input"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
+                  aria-label={
+                    isVi
+                      ? 'Tìm kiếm tài liệu trong sơ đồ trích dẫn'
+                      : 'Search references in citation graph'
+                  }
                   placeholder={
                     isVi
                       ? 'Tìm tên bài, tác giả, số [7]...'
                       : 'Search title, author, [#]...'
                   }
-                  className="w-full pl-8 pr-3 py-1.5 text-xs sm:text-[13px] rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/25"
+                  className="w-full pl-8 pr-3 py-1.5 text-xs sm:text-[13px] rounded-xl border border-slate-300 dark:border-[#38332B] bg-slate-50 dark:bg-[#11100D] text-slate-900 dark:text-[#F5F2EB] placeholder:text-slate-500 dark:placeholder:text-[#A8A194] focus:bg-white dark:focus:bg-[#181612] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
               </div>
 
@@ -506,7 +543,7 @@ export function CitationGraphView({
                     opacity: cleanFilterPill.ready ? 1 : 0,
                     transition: cleanFilterPill.animate ? undefined : 'none',
                   }}
-                  className="t-tabs-pill rounded-full bg-slate-900 dark:bg-white shadow-sm"
+                  className="t-tabs-pill rounded-full bg-slate-900 dark:bg-[#FBFAF6] shadow-sm"
                 />
                 {cleanFilterOptions.map((opt) => {
                   const isActive = cleanFilter === opt.key;
@@ -514,14 +551,15 @@ export function CitationGraphView({
                     <button
                       key={opt.key}
                       type="button"
+                      aria-pressed={isActive}
                       data-pill-active={isActive ? 'true' : 'false'}
                       onClick={() => setCleanFilter(opt.key)}
-                      className={`t-tab px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer ${
+                      className={`t-tab px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                         isActive
                           ? cleanFilterPill.ready
-                            ? 'text-white dark:text-slate-900 border-transparent'
-                            : 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
-                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:border-slate-300'
+                            ? 'text-white dark:text-[#141310] border-transparent'
+                            : 'bg-slate-900 text-white border-slate-900 dark:bg-[#FBFAF6] dark:text-[#141310] dark:border-[#FBFAF6]'
+                          : 'bg-white dark:bg-[#1E1B16] text-slate-700 dark:text-[#D8D3C8] border-slate-300 dark:border-[#38332B] hover:border-slate-400 dark:hover:border-[#5C5548]'
                       }`}
                     >
                       {opt.label}
@@ -534,119 +572,134 @@ export function CitationGraphView({
 
           <div className={isCleanEmbeddedMode ? 'relative flex-1 min-h-0' : ''}>
             <div
+              ref={listWindow.containerRef}
+              onScroll={listWindow.handleScroll}
+              data-testid="graph-ref-list"
+              data-virtualized={listWindow.isVirtualized ? 'true' : 'false'}
               className={
                 isCleanEmbeddedMode
-                  ? 'p-3 space-y-2 overflow-y-auto max-h-[340px] lg:max-h-none lg:absolute lg:inset-0'
-                  : 'space-y-2'
+                  ? 'p-3 overflow-y-auto max-h-[340px] lg:max-h-none lg:absolute lg:inset-0'
+                  : 'lg:max-h-[680px] lg:overflow-y-auto lg:pr-2'
               }
             >
-            {filtered.length === 0 ? (
-              <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400 italic">
-                {isVi
-                  ? 'Không có trích dẫn nào khớp với bộ lọc.'
-                  : 'No citations match your filters.'}
-              </div>
-            ) : (
-              filtered.map(({ verdict: v, citedRef, marker, effectiveLabel }, i) => {
-                const isSelected = activeVerdict?.citation_id === v.citation_id;
-                const isIncompleteRef = (v.triggered_rules ?? []).includes(
-                  'R-INCOMPLETE-METADATA',
-                );
-                const cleanedRawText =
-                  v.citation_raw
-                    ?.replace(/^\s*(?:\[\s*\d+[a-z]?\s*\]|\d+[a-z]?[.)])\s*/i, '')
-                    .trim() || v.citation_raw;
-                const parsedIdentity = extractCleanCitationIdentity(
-                  v.citation_raw,
-                  v.matched_sources?.[0],
-                  citedRef
-                    ? {
-                        citedYear: citedRef.year,
-                        citedAuthors: citedRef.authors,
-                        citedTitle: citedRef.title,
-                      }
-                    : undefined,
-                );
-                const shortAuthorLabel =
-                  parsedIdentity.shortHeader ||
-                  formatAcademicAuthorShort(
-                    v.matched_sources?.[0]?.authors,
-                    cleanedRawText,
-                    lang,
-                  );
-                return (
-                  <div key={v.citation_id ?? i} className="w-full min-w-0 space-y-2">
-                    <div
-                      data-testid={`graph-ref-card-${i}`}
-                      data-selected={isSelected ? 'true' : 'false'}
-                      onClick={() => {
-                        setActiveId(v.citation_id);
-                        onSelect(v);
-                      }}
-                      className={`group relative w-full min-w-0 max-w-full overflow-hidden border rounded-xl p-3 cursor-pointer transition-all duration-150 ${
-                        isSelected
-                          ? 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800/90 shadow-[0_2px_10px_-3px_rgba(15,23,42,0.08)]'
-                          : 'border-slate-200/80 dark:border-slate-800/90 bg-white/85 dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-white dark:hover:bg-slate-800/50'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2 mb-1.5 min-w-0">
-                        <div className="flex items-center gap-2 flex-1 min-w-0">
-                          <span
-                            data-testid="graph-sidebar-marker"
-                            className={`font-mono text-[11px] font-bold px-1.5 py-0.5 rounded-md shrink-0 transition-colors ${
+              {filtered.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-600 dark:text-[#B8B1A3] italic">
+                  {isVi
+                    ? 'Không có trích dẫn nào khớp với bộ lọc.'
+                    : 'No citations match your filters.'}
+                </div>
+              ) : (
+                <div
+                  className="space-y-2"
+                  style={{
+                    paddingTop: listWindow.topSpacerHeight,
+                    paddingBottom: listWindow.bottomSpacerHeight,
+                  }}
+                >
+                  {listWindow.visibleIndices.map((i) => {
+                    const { verdict: v, citedRef, marker, effectiveLabel } = filtered[i];
+                    const isSelected = activeVerdict?.citation_id === v.citation_id;
+                    const isIncompleteRef = (v.triggered_rules ?? []).includes(
+                      'R-INCOMPLETE-METADATA',
+                    );
+                    const cleanedRawText =
+                      v.citation_raw
+                        ?.replace(/^\s*(?:\[\s*\d+[a-z]?\s*\]|\d+[a-z]?[.)])\s*/i, '')
+                        .trim() || v.citation_raw;
+                    const parsedIdentity = extractCleanCitationIdentity(
+                      v.citation_raw,
+                      v.matched_sources?.[0],
+                      citedRef
+                        ? {
+                            citedYear: citedRef.year,
+                            citedAuthors: citedRef.authors,
+                            citedTitle: citedRef.title,
+                          }
+                        : undefined,
+                    );
+                    const shortAuthorLabel =
+                      parsedIdentity.shortHeader ||
+                      formatAcademicAuthorShort(
+                        v.matched_sources?.[0]?.authors,
+                        cleanedRawText,
+                        lang,
+                      );
+                    return (
+                      <div key={v.citation_id ?? i} className="w-full min-w-0">
+                        <button
+                          type="button"
+                          data-testid={`graph-ref-card-${i}`}
+                          data-selected={isSelected ? 'true' : 'false'}
+                          aria-pressed={isSelected}
+                          onClick={() => {
+                            setActiveId(v.citation_id);
+                            onSelect(v);
+                          }}
+                          className={`group relative block text-left w-full min-w-0 max-w-full overflow-hidden border rounded-xl p-3 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-1 ${
+                            isSelected
+                              ? 'border-slate-400 dark:border-[#6A6254] bg-white dark:bg-[#23201A] shadow-[0_2px_10px_-3px_rgba(15,23,42,0.08)]'
+                              : 'border-slate-200/90 dark:border-[#2E2A23] bg-white/90 dark:bg-[#181612] hover:border-slate-300 dark:hover:border-[#4B443A] hover:bg-white dark:hover:bg-[#1E1B16]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 mb-1.5 min-w-0">
+                            <div className="flex items-center gap-2 flex-1 min-w-0">
+                              <span
+                                data-testid="graph-sidebar-marker"
+                                className={`font-mono text-[11px] font-bold px-1.5 py-0.5 rounded-md shrink-0 transition-colors ${
+                                  isSelected
+                                    ? 'bg-slate-900 text-white dark:bg-[#FBFAF6] dark:text-[#141310] shadow-sm'
+                                    : 'bg-slate-100 dark:bg-[#2A2620] text-slate-700 dark:text-[#EAE5DA]'
+                                }`}
+                              >
+                                {marker}
+                              </span>
+                              {shortAuthorLabel && (
+                                <span
+                                  data-testid="graph-sidebar-author"
+                                  className="text-xs font-semibold text-slate-800 dark:text-[#F5F2EB] truncate"
+                                >
+                                  {shortAuthorLabel}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-1.5 flex-wrap justify-end shrink-0">
+                              {!isCleanEmbeddedMode && viewMode !== 'source' && (
+                                <MappingStatusBadge status={v.mapping_status} size="sm" />
+                              )}
+                              {(isCleanEmbeddedMode || viewMode !== 'integrity') && (
+                                <VerdictBadge
+                                  verdict={effectiveLabel}
+                                  triggeredRules={v.triggered_rules}
+                                  size="sm"
+                                />
+                              )}
+                              {isIncompleteRef && !isCleanEmbeddedMode && (
+                                <span
+                                  data-testid="graph-incomplete-ref-badge"
+                                  className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800"
+                                >
+                                  {isVi ? 'Thiếu quy cách' : 'Incomplete Ref'}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <p
+                            className={`text-xs sm:text-[13px] leading-snug break-words [overflow-wrap:anywhere] line-clamp-2 ${
                               isSelected
-                                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-sm'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                                ? 'font-semibold text-slate-900 dark:text-[#FBFAF6]'
+                                : 'font-normal text-slate-600 dark:text-[#CFC9BC] group-hover:text-slate-900 dark:group-hover:text-[#FBFAF6]'
                             }`}
                           >
-                            {marker}
-                          </span>
-                          {shortAuthorLabel && (
-                            <span
-                              data-testid="graph-sidebar-author"
-                              className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate"
-                            >
-                              {shortAuthorLabel}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-1.5 flex-wrap justify-end shrink-0">
-                          {!isCleanEmbeddedMode && viewMode !== 'source' && (
-                            <MappingStatusBadge status={v.mapping_status} size="sm" />
-                          )}
-                          {(isCleanEmbeddedMode || viewMode !== 'integrity') && (
-                            <VerdictBadge
-                              verdict={effectiveLabel}
-                              triggeredRules={v.triggered_rules}
-                              size="sm"
-                            />
-                          )}
-                          {isIncompleteRef && !isCleanEmbeddedMode && (
-                            <span
-                              data-testid="graph-incomplete-ref-badge"
-                              className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800"
-                            >
-                              {isVi ? 'Thiếu quy cách' : 'Incomplete Ref'}
-                            </span>
-                          )}
-                        </div>
+                            {cleanedRawText}
+                          </p>
+                        </button>
                       </div>
-
-                      <p
-                        className={`text-xs sm:text-[13px] leading-snug break-words [overflow-wrap:anywhere] line-clamp-2 ${
-                          isSelected
-                            ? 'font-semibold text-slate-900 dark:text-white'
-                            : 'font-normal text-slate-600 dark:text-slate-300 group-hover:text-slate-900 dark:group-hover:text-white'
-                        }`}
-                      >
-                        {cleanedRawText}
-                      </p>
-                    </div>
-                  </div>
-                );
-              })
-            )}
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -680,8 +733,8 @@ export function CitationGraphView({
             aria-hidden="true"
             className={`absolute inset-y-0 left-1/2 -translate-x-1/2 transition-all duration-150 ${
               isResizing
-                ? 'w-[2px] bg-indigo-500 dark:bg-emerald-400'
-                : 'w-px bg-slate-200 dark:bg-slate-800 group-hover/resizer:w-[2px] group-hover/resizer:bg-indigo-400 dark:group-hover/resizer:bg-emerald-400/80 group-focus-visible/resizer:w-[2px] group-focus-visible/resizer:bg-indigo-500'
+                ? 'w-[2px] bg-slate-900 dark:bg-emerald-400'
+                : 'w-px bg-slate-200 dark:bg-[#2E2A23] group-hover/resizer:w-[2px] group-hover/resizer:bg-slate-600 dark:group-hover/resizer:bg-emerald-400/80 group-focus-visible/resizer:w-[2px] group-focus-visible/resizer:bg-focus-ring'
             }`}
           />
           {/* Tactile Centered Grip Pill */}
@@ -689,15 +742,15 @@ export function CitationGraphView({
             aria-hidden="true"
             className={`relative z-10 h-9 w-3.5 rounded-full border flex items-center justify-center transition-all duration-150 shadow-sm ${
               isResizing
-                ? 'border-indigo-500 dark:border-emerald-400 bg-indigo-50 dark:bg-emerald-950 scale-110'
-                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 group-hover/resizer:border-indigo-400 dark:group-hover/resizer:border-emerald-400 group-hover/resizer:scale-105'
+                ? 'border-slate-900 dark:border-emerald-400 bg-slate-100 dark:bg-emerald-950 scale-110'
+                : 'border-slate-300 dark:border-[#3D372E] bg-white dark:bg-[#1E1B16] group-hover/resizer:border-slate-500 dark:group-hover/resizer:border-emerald-400 group-hover/resizer:scale-105'
             }`}
           >
             <GripVertical
               className={`h-3 w-3 ${
                 isResizing
-                  ? 'text-indigo-600 dark:text-emerald-300'
-                  : 'text-slate-400 group-hover/resizer:text-indigo-600 dark:group-hover/resizer:text-emerald-300'
+                  ? 'text-slate-900 dark:text-emerald-300'
+                  : 'text-slate-500 dark:text-[#B8B1A3] group-hover/resizer:text-slate-900 dark:group-hover/resizer:text-emerald-300'
               }`}
             />
           </div>
@@ -707,7 +760,7 @@ export function CitationGraphView({
         <div
           className={
             isCleanEmbeddedMode
-              ? 'p-4 sm:p-5 bg-white dark:bg-slate-950 min-w-0'
+              ? 'p-4 sm:p-5 bg-white dark:bg-[#141310] min-w-0'
               : 'lg:sticky lg:top-4 lg:pl-3 w-full min-w-0'
           }
         >

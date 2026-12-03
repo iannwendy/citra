@@ -95,7 +95,15 @@ function getStatusPillStyles(
       };
     case 'error':
       return {
-        text: node.statusText ?? (isVi ? 'Cần kiểm tra' : 'Check'),
+        text:
+          node.statusText ??
+          (node.type === 'verdict'
+            ? isVi
+              ? 'Không đạt'
+              : 'Failed'
+            : isVi
+              ? 'Sai lệch'
+              : 'Mismatch'),
         className:
           'bg-red-100/90 text-red-800 border-red-300/80 dark:bg-red-950 dark:text-red-300 dark:border-red-800',
       };
@@ -255,7 +263,7 @@ export function EvidenceGraphNode({
                 onExpand?.(node.id);
               }
             }}
-            className="absolute inset-0 z-0 w-full h-full rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+            className="absolute inset-0 z-0 w-full h-full rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           />
         )}
 
