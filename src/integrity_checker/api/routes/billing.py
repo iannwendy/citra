@@ -10,6 +10,7 @@ import re
 import secrets
 import threading
 import time
+import urllib.parse
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
@@ -39,6 +40,7 @@ from integrity_checker.billing.plans import (
     get_user_subscription_summary,
 )
 from integrity_checker.billing.vnpay import (
+    VNPAY_MIN_AMOUNT_VND,
     VNPAY_SANDBOX_TEST_CARDS,
     VNPAY_SUPPORTED_BANKS,
     VNPAY_VALID_BANK_CODES,
@@ -68,9 +70,10 @@ router = APIRouter()
 _PROMO_REDEMPTION_LOCK = threading.Lock()
 _promo_validate_limiter = _SlidingWindowRateLimiter(max_attempts=20, window_seconds=60.0)
 _checkout_create_limiter = _SlidingWindowRateLimiter(max_attempts=15, window_seconds=60.0)
+_vnpay_url_limiter = _SlidingWindowRateLimiter(max_attempts=20, window_seconds=60.0)
 
 PROMO_CODE_RE = re.compile(r"^[A-Z0-9]{4,16}$")
-VALID_PAYMENT_METHODS = ("card", "apple_pay", "google_pay", "vnpay")
+VALID_PAYMENT_METHODS = ("card", "apple_pay", "google_pay", "vnpay", "promo_waiver")
 VALID_CARD_BRANDS = (
     "visa",
     "mastercard",
@@ -145,8 +148,8 @@ class VerifyCheckoutSessionRequest(BaseModel):
 
     session_id: str = Field(..., min_length=5, max_length=120)
     payment_method: str = Field(default="card", max_length=30)
-    card_last4: str = Field(default="4242", max_length=4)
-    card_brand: str = Field(default="visa", max_length=20)
+    card_last4: str | None = Field(default=None, max_length=4)
+    card_brand: str | None = Field(default=None, max_length=20)
     billing_country: str = Field(default="VN", max_length=10)
     billing_zip: str | None = Field(default=None, max_length=20)
     promo_code: str | None = Field(default=None, max_length=16)
@@ -161,8 +164,12 @@ class VerifyCheckoutSessionRequest(BaseModel):
 
     @field_validator("card_last4")
     @classmethod
-    def _validate_card_last4(cls, v: str) -> str:
-        raw = (v or "4242").strip().upper()
+    def _validate_card_last4(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        raw = v.strip().upper()
+        if not raw:
+            return None
         if len(raw) > 4:
             raise ValueError("PCI-DSS violation: Only last 4 digits of card may be sent.")
         if raw in ("VNQR", "QR00", "FREE"):
@@ -170,7 +177,7 @@ class VerifyCheckoutSessionRequest(BaseModel):
         digits = "".join(ch for ch in raw if ch.isdigit())
         if len(digits) > 4:
             raise ValueError("PCI-DSS violation: Only last 4 digits of card may be sent.")
-        return digits if len(digits) == 4 else "4242"
+        return digits if len(digits) == 4 else None
 
 
 class CreateVNPayPaymentUrlRequest(BaseModel):
@@ -179,10 +186,13 @@ class CreateVNPayPaymentUrlRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     session_id: str = Field(..., min_length=5, max_length=120)
-    bank_code: str = Field(
-        default="NCB",
+    bank_code: str | None = Field(
+        default=None,
         max_length=32,
-        description="VNPay bank/channel code: NCB, VNPAYQR, VNBANK, INTCARD, VIETCOMBANK, etc.",
+        description=(
+            "Optional VNPay bank/channel code (None omits vnp_BankCode so VNPay displays "
+            "all channels enabled on the merchant terminal): VNBANK, INTCARD, NCB, VIETCOMBANK, etc."
+        ),
     )
     locale: str = Field(default="vn", max_length=5, description="'vn' or 'en'")
     return_url: str | None = Field(default=None, max_length=500)
@@ -441,9 +451,19 @@ def _serialize_transaction(tx: BillingTransaction) -> dict[str, Any]:
         "currency": tx.currency,
         "status": tx.status,
         "payment_mode": tx.payment_mode,
-        "payment_method": getattr(tx, "payment_method", None) or "card",
+        "payment_method": (
+            getattr(tx, "payment_method", None)
+            or (
+                "promo_waiver"
+                if tx.payment_mode == "promo_waiver"
+                else "vnpay"
+                if (tx.payment_mode or "").startswith("vnpay_")
+                else "card"
+            )
+        ),
         "card_brand": tx.card_brand,
         "card_last4": tx.card_last4,
+        "invoice_number": f"INV-{int(tx.id):04d}" if tx.id is not None else None,
         "billing_country": getattr(tx, "billing_country", None) or "VN",
         "billing_zip": getattr(tx, "billing_zip", None),
         "vnp_txn_ref": getattr(tx, "vnp_txn_ref", None),
@@ -497,15 +517,27 @@ def _build_checkout_session_details(
                 "discount_usd": round(discount_usd, 2),
             }
 
-    supported_methods = (
-        list(VALID_PAYMENT_METHODS)
-        if vnpay_enabled
-        else [m for m in VALID_PAYMENT_METHODS if m != "vnpay"]
+    supported_methods = ["vnpay"] if vnpay_enabled else []
+    resolved_payment_method = getattr(tx, "payment_method", None) or (
+        "promo_waiver" if tx.payment_mode == "promo_waiver" else "vnpay"
     )
+    paid_at_iso = tx.paid_at.isoformat() if tx.paid_at else None
     return {
         "session_id": tx.stripe_session_id,
         "status": tx.status,
         "payment_mode": tx.payment_mode,
+        "payment_method": resolved_payment_method,
+        "card_brand": tx.card_brand,
+        "card_last4": tx.card_last4,
+        "invoice_number": f"INV-{int(tx.id):04d}" if tx.id is not None else None,
+        "vnp_txn_ref": getattr(tx, "vnp_txn_ref", None),
+        "vnp_transaction_no": getattr(tx, "vnp_transaction_no", None),
+        "vnp_bank_code": getattr(tx, "vnp_bank_code", None),
+        "vnp_card_type": getattr(tx, "vnp_card_type", None),
+        "vnp_response_code": getattr(tx, "vnp_response_code", None),
+        "created_at": tx.created_at.isoformat() if tx.created_at else None,
+        "paid_at": paid_at_iso,
+        "completed_at": paid_at_iso,
         "merchant_name": "CITRA (SourceLogic) Inc.",
         "customer_email": customer_user.email or f"{customer_user.username}@citra.edu.vn",
         "customer_name": customer_user.full_name or customer_user.username,
@@ -525,7 +557,7 @@ def _build_checkout_session_details(
         "annual_savings_usd": savings_usd,
         "currency": tx.currency,
         "supported_payment_methods": supported_methods,
-        "supported_card_brands": ["visa", "mastercard", "amex", "jcb"],
+        "supported_card_brands": [],
         "vnpay_enabled": vnpay_enabled,
         "vnpay_mode": vnpay_mode,
         "vnpay": {
@@ -803,8 +835,9 @@ def create_checkout_session(
             amount_vnd=0,
             status="pending",
             payment_mode="promo_waiver",
+            payment_method="promo_waiver",
             card_brand="promo_waiver",
-            card_last4="FREE",
+            card_last4=None,
         )
         repo.commit()
         return {
@@ -847,6 +880,9 @@ def create_checkout_session(
         amount_vnd=amount_vnd,
         status="pending",
         payment_mode=checkout_mode,
+        payment_method="vnpay",
+        card_brand=None,
+        card_last4=None,
     )
     repo.commit()
 
@@ -925,8 +961,11 @@ def apply_or_remove_session_promo(
         tx.amount_usd = subtotal_usd
         tx.amount_vnd = vnpay.usd_to_vnd(subtotal_usd)
         tx.vnp_txn_ref = None
-        if tx.payment_mode == "promo_waiver":
+        if tx.payment_mode == "promo_waiver" or tx.payment_method == "promo_waiver":
             tx.payment_mode = "vnpay_pending" if _is_production_runtime() else "stripe_demo"
+            tx.payment_method = "vnpay"
+            tx.card_brand = None
+            tx.card_last4 = None
         repo.commit()
         db.refresh(tx)
     else:
@@ -946,8 +985,14 @@ def apply_or_remove_session_promo(
         tx.vnp_txn_ref = None
         if final_amount_usd <= 0.0:
             tx.payment_mode = "promo_waiver"
-        elif tx.payment_mode == "promo_waiver":
+            tx.payment_method = "promo_waiver"
+            tx.card_brand = "promo_waiver"
+            tx.card_last4 = None
+        elif tx.payment_mode == "promo_waiver" or tx.payment_method == "promo_waiver":
             tx.payment_mode = "vnpay_pending" if _is_production_runtime() else "stripe_demo"
+            tx.payment_method = "vnpay"
+            tx.card_brand = None
+            tx.card_last4 = None
         repo.commit()
         db.refresh(tx)
 
@@ -963,8 +1008,8 @@ def _activate_paid_transaction(
     *,
     payment_method: str = "card",
     payment_mode: str | None = None,
-    card_brand: str = "visa",
-    card_last4: str = "4242",
+    card_brand: str | None = None,
+    card_last4: str | None = None,
     billing_country: str = "VN",
     billing_zip: str | None = None,
     promo_code_override: str | None = None,
@@ -1041,7 +1086,7 @@ def _activate_paid_transaction(
                 except ValueError as exc:
                     if honor_paid_webhook_promo:
                         logger.warning(
-                            "Promo redemption limit reached on already-paid webhook for tx {}: {}",
+                            "Promo redemption limit reached on already-paid callback for tx %s: %s",
                             tx.id,
                             exc,
                         )
@@ -1055,7 +1100,7 @@ def _activate_paid_transaction(
             except HTTPException:
                 if honor_paid_webhook_promo:
                     logger.warning(
-                        "Honoring already-paid Stripe webhook for tx {} despite post-checkout promo state",
+                        "Honoring already-paid callback for tx %s despite post-checkout promo state",
                         tx.id,
                     )
                 else:
@@ -1081,20 +1126,42 @@ def _activate_paid_transaction(
                 if vnp_transaction_no
                 else f"vnp_{secrets.token_hex(8)}"
             )
+        elif payment_method == "promo_waiver":
+            tx.stripe_payment_intent_id = f"pi_waiver_{secrets.token_hex(8)}"
         elif stripe_payment_intent_id and stripe_payment_intent_id.strip():
             tx.stripe_payment_intent_id = stripe_payment_intent_id.strip()[:120]
         elif not tx.stripe_payment_intent_id:
             tx.stripe_payment_intent_id = f"pi_demo_{secrets.token_hex(12)}"
 
-        raw_last4 = (card_last4 or "4242").strip().upper()
-        if raw_last4 in ("VNQR", "QR00", "FREE"):
-            tx.card_last4 = raw_last4
-        else:
-            clean_digits = "".join(ch for ch in raw_last4 if ch.isdigit())[-4:]
-            tx.card_last4 = clean_digits if len(clean_digits) == 4 else "4242"
+        if payment_method == "promo_waiver":
+            tx.card_last4 = None
+            tx.card_brand = "promo_waiver"
+        elif payment_method == "vnpay":
+            if card_last4 is not None and card_last4.strip():
+                raw_last4 = card_last4.strip().upper()
+                if raw_last4 in ("VNQR", "QR00"):
+                    tx.card_last4 = raw_last4
+                else:
+                    clean_digits = "".join(ch for ch in raw_last4 if ch.isdigit())[-4:]
+                    tx.card_last4 = clean_digits if len(clean_digits) == 4 else None
+            else:
+                tx.card_last4 = None
 
-        raw_brand = (card_brand or "visa").strip().lower()[:20]
-        tx.card_brand = raw_brand if raw_brand in VALID_CARD_BRANDS else "visa"
+            if card_brand is not None and card_brand.strip():
+                raw_brand = card_brand.strip().lower()[:20]
+                tx.card_brand = raw_brand if raw_brand in VALID_CARD_BRANDS else "vnpay"
+            else:
+                tx.card_brand = None
+        else:
+            raw_last4 = (card_last4 or "4242").strip().upper()
+            if raw_last4 in ("VNQR", "QR00", "FREE"):
+                tx.card_last4 = raw_last4
+            else:
+                clean_digits = "".join(ch for ch in raw_last4 if ch.isdigit())[-4:]
+                tx.card_last4 = clean_digits if len(clean_digits) == 4 else "4242"
+
+            raw_brand = (card_brand or "visa").strip().lower()[:20]
+            tx.card_brand = raw_brand if raw_brand in VALID_CARD_BRANDS else "visa"
         tx.billing_country = (billing_country or "VN").strip().upper()[:10]
         if billing_zip is not None:
             tx.billing_zip = billing_zip.strip()[:20] or None
@@ -1127,6 +1194,8 @@ def _activate_paid_transaction(
             target_user.stripe_subscription_id = (
                 f"sub_vnp_{secrets.token_hex(8)}"
                 if payment_method == "vnpay"
+                else f"sub_waiver_{secrets.token_hex(8)}"
+                if payment_method == "promo_waiver"
                 else f"sub_demo_{secrets.token_hex(8)}"
             )
         if target_user.quota_reset_at is None:
@@ -1264,6 +1333,17 @@ def verify_checkout_session(
     if not target_user:
         raise HTTPException(status_code=404, detail="User not found")
 
+    # [X-VNPAY-01] Idempotently return already-succeeded receipts (e.g. VNPay cs_vnp_pending_*
+    # refreshes in production) before running demo-session or promo-revalidation guards.
+    if tx.status == "succeeded":
+        return {
+            "status": "succeeded",
+            "message": f"Successfully upgraded to CITRA {get_plan_policy(tx.plan_tier).name} ({tx.billing_cycle})!",
+            "transaction": _serialize_transaction(tx),
+            "subscription": get_user_subscription_summary(target_user),
+            "user": _to_response_dict(target_user),
+        }
+
     tx_mode = (tx.payment_mode or "").strip().lower()
     is_stripe_hosted = tx_mode in _STRIPE_HOSTED_MODES
     req_promo_norm = (
@@ -1356,23 +1436,19 @@ def verify_checkout_session(
                 detail="Payment gateway is not configured on the server.",
             )
 
+    effective_payment_method = "promo_waiver" if is_promo_waiver else request.payment_method
+    effective_card_brand = "promo_waiver" if is_promo_waiver else request.card_brand
+    effective_card_last4 = None if is_promo_waiver else request.card_last4
+
     _activate_paid_transaction(
         repo=repo,
         db=db,
         tx=tx,
         target_user=target_user,
-        payment_method=request.payment_method,
+        payment_method=effective_payment_method,
         payment_mode="promo_waiver" if is_promo_waiver else None,
-        card_brand=(
-            "promo_waiver"
-            if is_promo_waiver and request.card_brand == "visa"
-            else request.card_brand
-        ),
-        card_last4=(
-            "FREE"
-            if is_promo_waiver and request.card_last4 == "4242"
-            else request.card_last4
-        ),
+        card_brand=effective_card_brand,
+        card_last4=effective_card_last4,
         billing_country=request.billing_country,
         billing_zip=request.billing_zip,
         promo_code_override=(
@@ -1405,6 +1481,7 @@ def create_vnpay_payment_url(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Build a cryptographically signed VNPay v2.1.0 Payment URL (HMAC-SHA512) for a checkout session."""
+    _vnpay_url_limiter.hit(f"vnpay_url:user:{current_user.id}")
     _enforce_vnpay_secret_for_env()
     repo = Repository(db)
     tx = repo.get_billing_transaction_by_session(payload.session_id)
@@ -1420,11 +1497,12 @@ def create_vnpay_payment_url(
             detail="Cannot create a VNPay payment URL for a Stripe-hosted checkout session.",
         )
 
-    bank_code = (payload.bank_code or "NCB").strip().upper()
-    if bank_code not in VNPAY_VALID_BANK_CODES:
+    raw_bank_code = (payload.bank_code or "").strip().upper()
+    bank_code: str | None = raw_bank_code or None
+    if bank_code is not None and bank_code not in VNPAY_VALID_BANK_CODES:
         raise HTTPException(
             status_code=400,
-            detail=f"Unsupported VNPay bank_code '{bank_code}'. Supported codes: {sorted(VNPAY_VALID_BANK_CODES)}",
+            detail="Unsupported VNPay bank_code.",
         )
 
     frontend_url = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
@@ -1450,12 +1528,29 @@ def create_vnpay_payment_url(
     policy = get_plan_policy(tx.plan_tier)
     amount_usd = float(tx.amount_usd)
     amount_vnd = vnpay.usd_to_vnd(amount_usd)
+    if (
+        (tx.payment_mode or "").strip().lower() == "promo_waiver"
+        or amount_usd <= 0
+        or amount_vnd < VNPAY_MIN_AMOUNT_VND
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Transactions under 5,000 VND cannot be processed via VNPay. "
+                "Complete activation directly for $0 promo waivers."
+            ),
+        )
 
     # Generate or mint a fresh vnp_TxnRef when retrying a previously failed/canceled attempt
     if not tx.vnp_txn_ref or tx.status in ("failed", "canceled"):
         tx.vnp_txn_ref = f"CITRA{tx.id}VNP{secrets.token_hex(4).upper()}"
         tx.status = "pending"
-        tx.vnp_response_code = None
+    tx.payment_method = "vnpay"
+    tx.card_brand = None
+    tx.card_last4 = None
+    tx.vnp_response_code = None
+    tx.vnp_transaction_no = None
+    tx.vnp_card_type = None
     tx.amount_vnd = amount_vnd
     tx.vnp_bank_code = bank_code
     repo.commit()
@@ -1533,7 +1628,7 @@ def authorize_vnpay_sandbox_payment(
     if bank_code not in VNPAY_VALID_BANK_CODES:
         raise HTTPException(
             status_code=400,
-            detail=f"Unsupported VNPay bank_code '{bank_code}'.",
+            detail="Unsupported VNPay bank_code.",
         )
 
     channel = (payload.payment_channel or "atm").strip().lower()
@@ -1544,7 +1639,7 @@ def authorize_vnpay_sandbox_payment(
         )
 
     response_code = "00"
-    card_last4 = "VNQR" if channel == "qr" else "2198"
+    card_last4: str | None = "VNQR" if channel == "qr" else None
     card_type = "QRCODE" if channel == "qr" else ("CREDIT" if channel == "intcard" else "ATM")
 
     if payload.simulate_response_code and payload.simulate_response_code.strip():
@@ -1593,10 +1688,29 @@ def authorize_vnpay_sandbox_payment(
 
     vnpay = VNPayService(is_prod_runtime=_is_production_runtime())
     policy = get_plan_policy(tx.plan_tier)
-    amount_vnd = vnpay.usd_to_vnd(float(tx.amount_usd))
+    amount_usd = float(tx.amount_usd)
+    amount_vnd = vnpay.usd_to_vnd(amount_usd)
+    if (
+        (tx.payment_mode or "").strip().lower() == "promo_waiver"
+        or amount_usd <= 0
+        or amount_vnd < VNPAY_MIN_AMOUNT_VND
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Transactions under 5,000 VND cannot be processed via VNPay. "
+                "Complete activation directly for $0 promo waivers."
+            ),
+        )
     if not tx.vnp_txn_ref or tx.status in ("failed", "canceled"):
         tx.vnp_txn_ref = f"CITRA{tx.id}VNP{secrets.token_hex(4).upper()}"
         tx.status = "pending"
+        tx.vnp_transaction_no = None
+    tx.payment_method = "vnpay"
+    if tx.card_brand == "visa":
+        tx.card_brand = None
+    if tx.card_last4 == "4242":
+        tx.card_last4 = None
     tx.amount_vnd = amount_vnd
     tx.vnp_bank_code = bank_code
     tx.vnp_card_type = card_type
@@ -1705,6 +1819,10 @@ def _process_vnpay_return_verification(
     tx = repo.get_billing_transaction_by_vnp_txn_ref(verify_result.txn_ref)
     if not tx:
         raise HTTPException(status_code=404, detail="Transaction for vnp_TxnRef not found")
+
+    if current_user and tx.user_id != current_user.id and current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Access denied")
+
     if (
         session_id_hint
         and session_id_hint.strip()
@@ -1714,9 +1832,6 @@ def _process_vnpay_return_verification(
             status_code=400,
             detail="Checkout session_id does not match vnp_TxnRef transaction.",
         )
-
-    if current_user and tx.user_id != current_user.id and current_user.role != "admin":
-        raise HTTPException(status_code=403, detail="Access denied")
 
     expected_vnd = (
         int(raw_ret_vnd)
@@ -1735,7 +1850,18 @@ def _process_vnpay_return_verification(
     if not verify_result.is_success:
         if tx.status != "succeeded":
             tx.status = "canceled" if verify_result.response_code == "24" else "failed"
+            tx.payment_method = "vnpay"
+            if tx.card_brand == "visa":
+                tx.card_brand = None
+            if tx.card_last4 == "4242":
+                tx.card_last4 = None
             tx.vnp_response_code = verify_result.response_code
+            if verify_result.transaction_no:
+                tx.vnp_transaction_no = verify_result.transaction_no[:64]
+            if verify_result.bank_code:
+                tx.vnp_bank_code = verify_result.bank_code.strip().upper()[:32]
+            if verify_result.card_type:
+                tx.vnp_card_type = verify_result.card_type.strip().upper()[:32]
             repo.commit()
         raise HTTPException(
             status_code=400,
@@ -1757,12 +1883,6 @@ def _process_vnpay_return_verification(
     if brand_key not in VALID_CARD_BRANDS:
         brand_key = "vnpay"
 
-    default_last4 = (
-        "VNQR"
-        if brand_key == "vnpay_qr"
-        else (tx.card_last4 if tx.card_last4 and tx.card_last4 != "4242" else "2198")
-    )
-
     _activate_paid_transaction(
         repo=repo,
         db=db,
@@ -1771,7 +1891,7 @@ def _process_vnpay_return_verification(
         payment_method="vnpay",
         payment_mode=_resolve_vnpay_payment_mode(vnpay),
         card_brand=brand_key,
-        card_last4=default_last4,
+        card_last4=None,
         billing_country="VN",
         vnp_txn_ref=verify_result.txn_ref,
         vnp_transaction_no=verify_result.transaction_no,
@@ -1779,6 +1899,7 @@ def _process_vnpay_return_verification(
         vnp_card_type=verify_result.card_type,
         vnp_response_code=verify_result.response_code,
         amount_vnd=verify_result.amount_vnd,
+        honor_paid_webhook_promo=True,
     )
 
     return {
@@ -1831,7 +1952,21 @@ def verify_vnpay_return_get(
         )
         sid = res["transaction"]["stripe_session_id"]
         qs = http_request.url.query
-        target = f"{frontend_url}/billing/success?session_id={sid}&{qs}"
+        existing_sids = http_request.query_params.getlist("session_id")
+        if len(existing_sids) == 1 and existing_sids[0].strip() == sid:
+            target = f"{frontend_url}/billing/success?{qs}"
+        elif existing_sids:
+            filtered_pairs = [
+                (k, v)
+                for k, v in urllib.parse.parse_qsl(qs, keep_blank_values=True)
+                if k != "session_id"
+            ]
+            rebuilt_qs = urllib.parse.urlencode([("session_id", sid), *filtered_pairs])
+            target = f"{frontend_url}/billing/success?{rebuilt_qs}"
+        elif qs:
+            target = f"{frontend_url}/billing/success?session_id={sid}&{qs}"
+        else:
+            target = f"{frontend_url}/billing/success?session_id={sid}"
         return RedirectResponse(url=target, status_code=302)
     except HTTPException:
         target = f"{frontend_url}/pricing?canceled=1"
@@ -1904,7 +2039,7 @@ def vnpay_ipn_webhook(
                 payment_method="vnpay",
                 payment_mode=_resolve_vnpay_payment_mode(vnpay),
                 card_brand=brand_key,
-                card_last4="VNQR" if brand_key == "vnpay_qr" else "2198",
+                card_last4=None,
                 billing_country="VN",
                 vnp_txn_ref=verify_result.txn_ref,
                 vnp_transaction_no=verify_result.transaction_no,
@@ -1912,12 +2047,22 @@ def vnpay_ipn_webhook(
                 vnp_card_type=verify_result.card_type,
                 vnp_response_code=verify_result.response_code,
                 amount_vnd=verify_result.amount_vnd,
+                honor_paid_webhook_promo=True,
             )
         else:
             tx.status = "canceled" if verify_result.response_code == "24" else "failed"
+            tx.payment_method = "vnpay"
+            if tx.card_brand == "visa":
+                tx.card_brand = None
+            if tx.card_last4 == "4242":
+                tx.card_last4 = None
             tx.vnp_response_code = verify_result.response_code
             if verify_result.transaction_no:
                 tx.vnp_transaction_no = verify_result.transaction_no[:64]
+            if verify_result.bank_code:
+                tx.vnp_bank_code = verify_result.bank_code.strip().upper()[:32]
+            if verify_result.card_type:
+                tx.vnp_card_type = verify_result.card_type.strip().upper()[:32]
             repo.commit()
 
         return dict(IpnSuccess)
@@ -2237,7 +2382,7 @@ def _sync_live_stripe_subscription(
 ) -> None:
     """Propagate cancel/reactivate mutations to Stripe API for live Stripe subscription IDs."""
     cleaned_sub = (sub_id or "").strip()
-    if not cleaned_sub or not cleaned_sub.startswith("sub_") or cleaned_sub.startswith(("sub_demo_", "sub_vnp_")):
+    if not cleaned_sub or not cleaned_sub.startswith("sub_") or cleaned_sub.startswith(("sub_demo_", "sub_vnp_", "sub_waiver_")):
         return
     stripe_secret = os.getenv("STRIPE_SECRET_KEY", "").strip()
     if not stripe_secret.startswith(_STRIPE_ALL_KEY_PREFIXES):
