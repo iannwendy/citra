@@ -429,6 +429,64 @@ def test_vnpay_production_modes_disabled_sandbox_live_and_simulated(
         assert verify_ok.json()["user"]["plan_tier"] == "pro"
 
 
+def test_vnpay_external_sandbox_return_and_ipn_preserve_sandbox_payment_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """External redirect to sandbox.vnpayment.vn records payment_mode='vnpay_sandbox' (not 'vnpay_live')."""
+    client = TestClient(app)
+    _, token = _create_user_with_token(username="sbox_ext_user", role="user")
+    headers = _auth(token)
+
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("FRONTEND_URL", "https://citra.io.vn")
+    monkeypatch.setenv("VNPAY_TMN_CODE", "MERCHSBOX")
+    monkeypatch.setenv("VNPAY_HASH_SECRET", "ProdStrongVNPaySandboxHmacSecret2026XYZ")
+    monkeypatch.setenv("VNPAY_PAYMENT_URL", "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html")
+    monkeypatch.setenv("VNPAY_EXTERNAL_REDIRECT", "true")
+    monkeypatch.setenv("ALLOW_VNPAY_SANDBOX_IN_PROD", "false")
+
+    with patch("integrity_checker.api.routes.billing.is_test_runtime", return_value=False):
+        sess = client.post(
+            "/api/billing/create-checkout-session",
+            json={"plan_tier": "pro", "billing_cycle": "monthly"},
+            headers=headers,
+        )
+        assert sess.status_code == 200, sess.text
+        session_id = sess.json()["session_id"]
+
+        url_res = client.post(
+            "/api/billing/vnpay/create-payment-url",
+            json={"session_id": session_id, "bank_code": "NCB"},
+            headers=headers,
+        )
+        assert url_res.status_code == 200, url_res.text
+        url_data = url_res.json()
+        assert url_data["external_redirect"] is True
+        assert url_data["vnpay_mode"] == "sandbox"
+
+        sbox_svc = VNPayService(is_prod_runtime=True)
+        signed_params = sbox_svc.build_signed_return_params(
+            txn_ref=url_data["vnp_txn_ref"],
+            amount_vnd=url_data["amount_vnd"],
+            order_info=url_data["order_info"],
+            response_code="00",
+        )
+
+        # Verify IPN webhook activates with payment_mode="vnpay_sandbox" and returns RspCode=00
+        ipn_resp = client.get("/api/billing/vnpay/ipn", params=signed_params)
+        assert ipn_resp.status_code == 200
+        assert ipn_resp.json()["RspCode"] == "00"
+
+        # Subsequent ReturnURL callback stays idempotent and keeps payment_mode="vnpay_sandbox"
+        ret_resp = client.post(
+            "/api/billing/vnpay/verify-return",
+            json={"vnp_params": signed_params, "session_id": session_id},
+            headers=headers,
+        )
+        assert ret_resp.status_code == 200, ret_resp.text
+        assert ret_resp.json()["transaction"]["payment_mode"] == "vnpay_sandbox"
+
+
 def test_billing_api_bounds_empty_vnp_params_and_sanitized_errors(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

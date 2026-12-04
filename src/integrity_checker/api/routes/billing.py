@@ -1166,6 +1166,14 @@ def _is_production_runtime() -> bool:
     return is_production_env() and not is_test_runtime()
 
 
+def _resolve_vnpay_payment_mode(vnpay: VNPayService) -> str:
+    """Return honest payment_mode ('vnpay_live' only for non-sandbox external VNPay URLs)."""
+    is_sandbox_url = "sandbox.vnpayment.vn" in (vnpay.payment_url or "").lower()
+    if vnpay.external_redirect and not is_sandbox_url:
+        return "vnpay_live"
+    return "vnpay_sandbox"
+
+
 def _enforce_vnpay_secret_for_env() -> None:
     """Reject missing/default/weak VNPay hash secrets unconditionally in production,
     unless explicit simulated sandbox mode is enabled with an ephemeral server secret."""
@@ -1640,7 +1648,7 @@ def authorize_vnpay_sandbox_payment(
         tx=tx,
         target_user=target_user,
         payment_method="vnpay",
-        payment_mode="vnpay_live" if vnpay.external_redirect else "vnpay_sandbox",
+        payment_mode=_resolve_vnpay_payment_mode(vnpay),
         card_brand=brand_key,
         card_last4=card_last4,
         billing_country="VN",
@@ -1760,7 +1768,7 @@ def _process_vnpay_return_verification(
         tx=tx,
         target_user=target_user,
         payment_method="vnpay",
-        payment_mode="vnpay_live" if vnpay.external_redirect else "vnpay_sandbox",
+        payment_mode=_resolve_vnpay_payment_mode(vnpay),
         card_brand=brand_key,
         card_last4=default_last4,
         billing_country="VN",
@@ -1893,7 +1901,7 @@ def vnpay_ipn_webhook(
                 tx=tx,
                 target_user=target_user,
                 payment_method="vnpay",
-                payment_mode="vnpay_live" if vnpay.external_redirect else "vnpay_sandbox",
+                payment_mode=_resolve_vnpay_payment_mode(vnpay),
                 card_brand=brand_key,
                 card_last4="VNQR" if brand_key == "vnpay_qr" else "2198",
                 billing_country="VN",

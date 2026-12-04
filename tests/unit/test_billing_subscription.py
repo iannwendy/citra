@@ -1088,9 +1088,10 @@ def test_vnpay_sandbox_disabled_in_prod_and_default_secret_rejected(
 
     # Custom secret passes validation
     monkeypatch.setenv("VNPAY_HASH_SECRET", "CUSTOMPRODVNPAYSECRETKEY2026HMACSHA512OK")
+    monkeypatch.setenv("VNPAY_PAYMENT_URL", "https://pay.vnpay.vn/vpcpay.html")
     validate_vnpay_production_secret("production")
 
-    # 3. Verify payment_mode is set to 'vnpay_live' when external_redirect=True
+    # 3. Verify payment_mode is set to 'vnpay_live' when external_redirect=True on production pay.vnpay.vn URL
     vnpay_live = VNPayService()
     assert vnpay_live.external_redirect is True
     url_data = client.post(
