@@ -933,7 +933,7 @@ export function StripeDemoCheckoutPage() {
                       onClick={() => void handleSwitchBillingCycle('monthly')}
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
                         details.billing_cycle === 'monthly'
-                          ? 'bg-[#005BAA] dark:bg-sky-600 text-white shadow-sm'
+                          ? 'bg-[#005BAA] dark:bg-sky-700 text-white shadow-sm'
                           : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
@@ -947,7 +947,7 @@ export function StripeDemoCheckoutPage() {
                       onClick={() => void handleSwitchBillingCycle('annual')}
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all inline-flex items-center gap-1 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
                         details.billing_cycle === 'annual'
-                          ? 'bg-[#005BAA] dark:bg-sky-600 text-white shadow-sm'
+                          ? 'bg-[#005BAA] dark:bg-sky-700 text-white shadow-sm'
                           : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
@@ -955,7 +955,7 @@ export function StripeDemoCheckoutPage() {
                       <span
                         className={`text-[9px] font-mono px-1 rounded ${
                           details.billing_cycle === 'annual'
-                            ? 'bg-white/20 text-white'
+                            ? 'bg-black/20 text-white'
                             : 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
                         }`}
                       >
@@ -1061,7 +1061,7 @@ export function StripeDemoCheckoutPage() {
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="px-2 py-0.5 rounded bg-emerald-600 text-white dark:bg-emerald-500/25 font-mono text-xs font-bold tracking-wider dark:text-emerald-200">
+                      <span className="px-2 py-0.5 rounded bg-emerald-700 text-white dark:bg-emerald-500/25 font-mono text-xs font-bold tracking-wider dark:text-emerald-200">
                         {details.promo_code}
                       </span>
                       <span className="text-xs font-mono font-semibold text-emerald-700 dark:text-emerald-300">
@@ -1384,7 +1384,7 @@ export function StripeDemoCheckoutPage() {
                           : '100% Covered by Promo Waiver'}
                       </h3>
                       {details.promo_code && (
-                        <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white font-mono text-[10px] font-bold tracking-wider">
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-700 text-white font-mono text-[10px] font-bold tracking-wider">
                           {details.promo_code}
                         </span>
                       )}
@@ -1411,7 +1411,7 @@ export function StripeDemoCheckoutPage() {
                   disabled={submitting || switchingCycle}
                   data-testid="promo-waiver-activate-btn"
                   onClick={() => void handleConfirmPromoWaiver()}
-                  className="w-full h-12 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm shadow-lg cursor-pointer"
+                  className="w-full h-12 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm shadow-lg cursor-pointer"
                 >
                   {submitting ? (
                     <>
@@ -1657,7 +1657,7 @@ export function StripeDemoCheckoutPage() {
                             title={lang === 'vi' ? bank.name_vi : bank.name_en}
                             className={`min-h-[44px] py-2 px-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-1 ${
                               selected
-                                ? 'border-[#005BAA] dark:border-sky-400 bg-[#005BAA] dark:bg-sky-600 text-white font-bold shadow-sm'
+                                ? 'border-[#005BAA] dark:border-sky-400 bg-[#005BAA] dark:bg-sky-700 text-white font-bold shadow-sm'
                                 : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/90 text-slate-700 dark:text-slate-200 hover:border-sky-400'
                             }`}
                           >
@@ -2069,7 +2069,7 @@ export function StripeDemoCheckoutPage() {
                           onClick={() => handleAutofillVNPayTestCard('00')}
                           className={`py-1.5 px-2 rounded-lg text-[11px] font-medium border transition-all cursor-pointer ${
                             vnpayCardNumber === VNPAY_SANDBOX_SUCCESS_CARD.cardNumber
-                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              ? 'bg-emerald-700 text-white border-emerald-700'
                               : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                           }`}
                         >
@@ -2081,7 +2081,7 @@ export function StripeDemoCheckoutPage() {
                           onClick={() => handleAutofillVNPayTestCard('51')}
                           className={`py-1.5 px-2 rounded-lg text-[11px] font-medium border transition-all cursor-pointer ${
                             vnpayCardNumber === VNPAY_SANDBOX_ERROR_CARDS.insufficientFunds51
-                              ? 'bg-amber-600 text-white border-amber-600'
+                              ? 'bg-amber-700 text-white border-amber-700'
                               : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                           }`}
                         >

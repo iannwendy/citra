@@ -62,7 +62,7 @@ function buildTransactionFromDetails(
     stripe_session_id: details.session_id,
     stripe_payment_intent_id: null,
     plan_tier: details.plan_tier,
-    plan_name: details.plan_name,
+    plan_name: details.plan_name.replace(/^CITRA\s+/i, ''),
     billing_cycle: details.billing_cycle,
     subtotal_usd: details.subtotal_usd,
     discount_usd: details.discount_usd,

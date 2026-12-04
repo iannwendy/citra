@@ -3021,7 +3021,7 @@ describe('Premium Subscription, Pricing, Stripe Checkout & Paywall UI/UX Flows',
         customer_email: 'u@tdtu.edu.vn',
         customer_name: 'U',
         plan_tier: 'pro',
-        plan_name: 'Pro',
+        plan_name: 'CITRA Pro',
         billing_cycle: 'monthly',
         amount_usd: 20,
         amount_vnd: 500000,
@@ -3062,7 +3062,7 @@ describe('Premium Subscription, Pricing, Stripe Checkout & Paywall UI/UX Flows',
         customer_email: 'u@tdtu.edu.vn',
         customer_name: 'U',
         plan_tier: 'pro',
-        plan_name: 'Pro',
+        plan_name: 'CITRA Pro',
         billing_cycle: 'monthly',
         amount_usd: 20,
         amount_vnd: 500000,
@@ -3107,7 +3107,7 @@ describe('Premium Subscription, Pricing, Stripe Checkout & Paywall UI/UX Flows',
         customer_email: 'u@tdtu.edu.vn',
         customer_name: 'U',
         plan_tier: 'pro',
-        plan_name: 'Pro',
+        plan_name: 'CITRA Pro',
         billing_cycle: 'monthly',
         amount_usd: 20,
         amount_vnd: 500000,
@@ -3149,6 +3149,8 @@ describe('Premium Subscription, Pricing, Stripe Checkout & Paywall UI/UX Flows',
         'VNPay · VIETCOMBANK (ATM)',
       );
       expect(screen.getByTestId('receipt-payment-method').textContent).not.toContain('2198');
+      expect(screen.getByTestId('billing-receipt-box').textContent).toContain('CITRA Pro (Monthly)');
+      expect(screen.getByTestId('billing-receipt-box').textContent).not.toContain('CITRA CITRA');
       uPaid();
     });
 
