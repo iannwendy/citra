@@ -140,8 +140,8 @@ function getTermsSections(lang: Lang): TermsSectionItem[] {
         ),
         bullets: [
           'Hạn mức số lượt kiểm tra bài viết mỗi tháng được làm mới tự động theo chu kỳ gói cước; các lượt chưa sử dụng không cộng dồn sang kỳ tiếp theo.',
-          'Giao dịch nâng cấp được mã hóa bảo mật chuẩn quốc tế qua cổng thanh toán Stripe (thẻ Visa, Mastercard, Apple Pay, Google Pay) và cổng thanh toán nội địa VNPay (VNPAY-QR, thẻ ATM/NAPAS ngân hàng Việt Nam).',
-          'CITRA không bao giờ lưu trữ số thẻ đầy đủ hay mã bảo mật CVV; hệ thống chỉ ghi nhận 4 chữ số cuối và trạng thái biên lai để đối soát gói cước.',
+          'Giao dịch nâng cấp được mã hóa bảo mật chuẩn ngân hàng qua cổng thanh toán VNPay (VNPAY-QR, thẻ ATM nội địa NAPAS ngân hàng Việt Nam và thẻ quốc tế qua VNPay).',
+          'CITRA không bao giờ lưu trữ số thẻ đầy đủ, mã bảo mật CVV hay mã OTP; hệ thống chỉ ghi nhận mã giao dịch tham chiếu VNPay, mã ngân hàng và trạng thái biên lai để đối soát gói cước.',
           'Người dùng có thể hủy gia hạn tự động bất cứ lúc nào với một thao tác tại trang Cài đặt tài khoản và vẫn giữ trọn quyền lợi Pro hoặc Ultra đến hết chu kỳ đã thanh toán.',
         ],
         calloutTitle: 'Không phí ẩn · Chủ động hủy gia hạn 1 nhấp chuột',
@@ -278,8 +278,8 @@ function getTermsSections(lang: Lang): TermsSectionItem[] {
       ),
       bullets: [
         'Monthly paper verification quotas renew automatically at the start of each billing cycle; unused monthly checks do not roll over.',
-        'Paid upgrades are processed securely over encrypted checkout via Stripe (Visa, Mastercard, Apple Pay, Google Pay) and VNPay (VNPAY-QR and domestic Vietnamese ATM/NAPAS bank cards).',
-        'CITRA never stores raw card numbers or CVV security codes; only non-reversible payment references and the last 4 digits are retained for billing receipts.',
+        'Paid upgrades are processed securely over encrypted checkout via VNPay (VNPAY-QR, domestic Vietnamese ATM/NAPAS bank cards, and international cards via VNPay).',
+        'CITRA never stores raw card numbers, CVV security codes, or bank OTPs; only non-reversible VNPay transaction references and issuing bank metadata are retained for billing receipts.',
         'You may cancel or reactivate auto-renewal at any time with one click in account Settings, keeping full Pro or Ultra access through the end of your paid billing period.',
       ],
       calloutTitle: 'Predictable academic billing · 1-click cancellation',
@@ -834,7 +834,7 @@ export function TermsOfServicePage(): JSX.Element {
         },
         {
           badge: 'THANH TOÁN & DỮ LIỆU MINH BẠCH',
-          title: 'Stripe, VNPay & Luật 91/2025/QH15',
+          title: 'VNPay & Luật 91/2025/QH15',
           desc: 'Thanh toán mã hóa không lưu số thẻ gốc, hủy gia hạn 1 nhấp chuột và tự xóa dữ liệu trong Cài đặt.',
           icon: FileCheck2,
         },
@@ -854,7 +854,7 @@ export function TermsOfServicePage(): JSX.Element {
         },
         {
           badge: 'ENCRYPTED BILLING & PRIVACY',
-          title: 'Stripe, VNPay & Law 91/2025/QH15',
+          title: 'VNPay & Law 91/2025/QH15',
           desc: 'Encrypted checkout without raw card storage, 1-click renewal control, and full self-service deletion.',
           icon: FileCheck2,
         },
@@ -1171,7 +1171,7 @@ export function TermsOfServicePage(): JSX.Element {
                               </li>
                               <li>
                                 <strong style={{ color: 'var(--solva-ink)' }}>
-                                  {isVi ? 'Tiếp nhận khiếu nại thanh toán Stripe / VNPay: ' : 'Stripe & VNPay billing dispute SLA: '}
+                                  {isVi ? 'Tiếp nhận khiếu nại thanh toán VNPay: ' : 'VNPay billing dispute SLA: '}
                                 </strong>
                                 {isVi ? (
                                   <>

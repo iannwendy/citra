@@ -358,8 +358,8 @@ export function UpgradeModal({
                         className="text-[11px] font-mono text-emerald-700 dark:text-emerald-300 mt-1"
                       >
                         {billingCycle === 'annual'
-                          ? 'Thanh toán 4.800.000 ₫/năm (~$192/năm) qua VNPay hoặc thẻ quốc tế'
-                          : 'Thanh toán hàng tháng (~$20/tháng) qua VNPay hoặc thẻ quốc tế'}
+                          ? 'Thanh toán 4.800.000 ₫/năm (~$192/năm) qua cổng thanh toán VNPay'
+                          : 'Thanh toán hàng tháng (~$20/tháng) qua cổng thanh toán VNPay'}
                       </p>
                     </>
                   ) : (
@@ -513,8 +513,8 @@ export function UpgradeModal({
                         className="text-[11px] font-mono text-emerald-700 dark:text-emerald-300 mt-1"
                       >
                         {billingCycle === 'annual'
-                          ? 'Thanh toán 48.000.000 ₫/năm (~$1.920/năm) qua VNPay hoặc thẻ quốc tế'
-                          : 'Thanh toán hàng tháng (~$200/tháng) qua VNPay hoặc thẻ quốc tế'}
+                          ? 'Thanh toán 48.000.000 ₫/năm (~$1.920/năm) qua cổng thanh toán VNPay'
+                          : 'Thanh toán hàng tháng (~$200/tháng) qua cổng thanh toán VNPay'}
                       </p>
                     </>
                   ) : (
@@ -603,8 +603,8 @@ export function UpgradeModal({
               {t(
                 'upgradeModal.secureFooter',
                 lang === 'vi'
-                  ? 'Thanh toán bảo mật qua Stripe & VNPay-QR/ATM · Hủy gia hạn bất cứ lúc nào'
-                  : 'Secure checkout via Stripe & VNPay-QR/ATM · Cancel anytime with 1 click',
+                  ? 'Thanh toán bảo mật qua cổng VNPay (VNPAY-QR, thẻ ATM nội địa NAPAS & thẻ quốc tế) · Hủy gia hạn bất cứ lúc nào'
+                  : 'Secure checkout via VNPay (VNPAY-QR, ATM/NAPAS & international cards) · Cancel anytime with 1 click',
               )}
             </span>
             <button

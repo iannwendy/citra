@@ -382,26 +382,24 @@ function buildDataMappingRows(demoEvaluatorMode: boolean): DataMappingRow[] {
       categoryEn: 'Payment Method & Billing Transaction Data',
       classification: 'sensitive',
       fieldsVi: demoEvaluatorMode
-        ? 'Thương hiệu thẻ, 4 số cuối thẻ thanh toán, quốc gia/mã bưu chính thanh toán, mã tham chiếu giao dịch qua cổng Stripe hoặc VNPay, số tiền thanh toán (USD/VND) và mã ưu đãi đã áp dụng. (Trong chế độ đánh giá học thuật, biểu mẫu chỉ nhận thẻ kiểm thử công khai và lưu 4 số cuối).'
-        : 'Thương hiệu thẻ, 4 số cuối thẻ thanh toán, quốc gia/mã bưu chính thanh toán, mã tham chiếu giao dịch qua cổng Stripe hoặc VNPay, số tiền thanh toán (USD/VND) và mã ưu đãi đã áp dụng.',
+        ? 'Phương thức thanh toán VNPay (ngân hàng phát hành, loại thẻ ATM/QR/quốc tế), mã tham chiếu giao dịch VNPay, số tiền thanh toán (VND/USD) và mã ưu đãi đã áp dụng. (Trong chế độ đánh giá học thuật VNPay Sandbox, biểu mẫu chỉ nhận thẻ kiểm thử công khai và không lưu số thẻ đầy đủ).'
+        : 'Phương thức thanh toán VNPay (mã ngân hàng phát hành, loại thẻ ATM/QR/quốc tế), mã tham chiếu giao dịch VNPay, số tiền thanh toán (VND/USD) và mã ưu đãi đã áp dụng.',
       fieldsEn: demoEvaluatorMode
-        ? 'Card brand, last 4 digits of payment card, billing country/postal code, Stripe or VNPay transaction reference codes, billed amount (USD/VND), and redeemed promo codes. (In academic evaluator mode, checkout forms accept public test cards only and persist only the last 4 digits).'
-        : 'Card brand, last 4 digits of payment card, billing country/postal code, Stripe or VNPay transaction reference codes, billed amount (USD/VND), and redeemed promo codes.',
+        ? 'VNPay payment metadata (issuing bank code, card/channel type), VNPay transaction reference codes, billed amount (VND/USD), and redeemed promo codes. (In academic evaluator VNPay Sandbox mode, checkout accepts public test cards only and never stores full card numbers).'
+        : 'VNPay payment metadata (issuing bank code, card/channel type), VNPay transaction reference codes, billed amount (VND/USD), and redeemed promo codes.',
       schemaFields: [
-        'card_brand',
-        'card_last4',
-        'billing_country',
-        'stripe_customer_id',
-        'stripe_session_id',
+        'payment_method',
         'vnp_bank_code',
+        'vnp_card_type',
         'vnp_txn_ref',
+        'vnp_transaction_no',
       ],
       sourceVi: demoEvaluatorMode
-        ? 'Trang Thanh toán nâng cấp gói Pro/Ultra (Stripe / VNPay / Chế độ Đánh giá).'
-        : 'Trang Thanh toán nâng cấp gói Pro/Ultra (Stripe & VNPay).',
+        ? 'Trang Thanh toán nâng cấp gói Pro/Ultra (Cổng VNPay / Chế độ Đánh giá).'
+        : 'Trang Thanh toán nâng cấp gói Pro/Ultra (Cổng thanh toán VNPay).',
       sourceEn: demoEvaluatorMode
-        ? 'Pro/Ultra Plan Checkout (Stripe / VNPay / Evaluator Mode).'
-        : 'Pro/Ultra Plan Checkout (Stripe & VNPay).',
+        ? 'Pro/Ultra Plan Checkout (VNPay Gateway / Evaluator Mode).'
+        : 'Pro/Ultra Plan Checkout (VNPay Payment Gateway).',
       purposeVi:
         'Thực hiện giao dịch nâng cấp gói dịch vụ, đối soát thanh toán, cấp hạn mức tải lên hàng tháng và hiển thị lịch sử hóa đơn của người dùng.',
       purposeEn:
@@ -947,7 +945,7 @@ function HeroPrivacyGovernanceWidget({
             rows: [
               { k: 'Dữ liệu gửi đi', v: 'Tiêu đề, tác giả, năm, DOI', ok: true },
               { k: 'Toàn văn luận văn', v: 'Không gửi · Không lưu kho chung', ok: true },
-              { k: 'Số thẻ & CVV/OTP', v: 'Stripe / VNPay xử lý riêng', ok: true },
+              { k: 'Số thẻ & CVV/OTP', v: 'VNPay xử lý riêng', ok: true },
             ],
           },
           {
@@ -988,7 +986,7 @@ function HeroPrivacyGovernanceWidget({
             rows: [
               { k: 'Outbound query', v: 'Cited title, author, year, DOI', ok: true },
               { k: 'Paper full text', v: 'Never sent · No shared pool', ok: true },
-              { k: 'Card numbers & CVV/OTP', v: 'Handled by Stripe / VNPay', ok: true },
+              { k: 'Card numbers & CVV/OTP', v: 'Handled by VNPay', ok: true },
             ],
           },
           {
@@ -1177,8 +1175,8 @@ function PrivacyRightsAccordion({ lang }: { lang: Lang }) {
           : 'What payment data is stored when upgrading to Pro or Ultra?',
       a:
         lang === 'vi'
-          ? 'Số thẻ đầy đủ, mã CVV/CVC và OTP ngân hàng do cổng Stripe hoặc VNPay trực tiếp xử lý theo chuẩn bảo mật thanh toán quốc tế. Hệ thống CITRA chỉ lưu mã giao dịch tham chiếu, thương hiệu thẻ, 4 số cuối thẻ thanh toán, tên ngân hàng thanh toán và thời hạn gói dịch vụ.'
-          : 'Full card numbers, CVV/CVC codes, and bank OTPs are processed directly by Stripe or VNPay under international payment security standards. CITRA stores only transaction reference IDs, card brand, the last 4 digits of your payment card, issuing bank code, and billing period.',
+          ? 'Số thẻ đầy đủ, mã CVV/CVC và OTP ngân hàng do cổng thanh toán VNPay trực tiếp xử lý theo chuẩn bảo mật thanh toán chuẩn ngân hàng. Hệ thống CITRA chỉ lưu mã giao dịch tham chiếu VNPay, mã ngân hàng, loại thẻ (ATM/QR/quốc tế) và thời hạn gói dịch vụ.'
+          : 'Full card numbers, CVV/CVC codes, and bank OTPs are processed directly by VNPay under bank-grade payment security standards. CITRA stores only VNPay transaction reference IDs, issuing bank code, card channel type, and billing period.',
     },
     {
       id: 'pfaq-4',
@@ -2309,8 +2307,8 @@ export function PrivacyPolicyPage(): JSX.Element {
                         <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 mt-1 shrink-0" />
                         <span style={{ color: 'var(--solva-ink)' }}>
                           {isVi
-                            ? 'Cổng thanh toán Stripe & VNPay chính thức: số thẻ đầy đủ, mã bảo mật CVV/CVC và OTP ngân hàng được xử lý trực tiếp trên hạ tầng bảo mật chuẩn quốc tế của Stripe và VNPay. CITRA chỉ lưu mã giao dịch tham chiếu, thương hiệu thẻ, 4 số cuối thẻ thanh toán, tên ngân hàng thanh toán, quốc gia/mã bưu chính và thời hạn gói dịch vụ.'
-                            : 'Official Stripe & VNPay gateways: full card numbers, CVV/CVC codes, and bank OTPs are handled directly on Stripe and VNPay bank-grade payment infrastructure. CITRA retains only transaction IDs, card brand, last 4 card digits, issuing bank code, billing country/postal code, and plan tier.'}
+                            ? 'Cổng thanh toán VNPay chính thức: số thẻ đầy đủ, mã bảo mật CVV/CVC và OTP ngân hàng được xử lý trực tiếp trên hạ tầng bảo mật chuẩn ngân hàng của VNPay. CITRA chỉ lưu mã giao dịch tham chiếu, mã ngân hàng thanh toán, loại kênh thẻ (ATM/QR/quốc tế) và thời hạn gói dịch vụ.'
+                            : 'Official VNPay payment gateway: full card numbers, CVV/CVC codes, and bank OTPs are handled directly on VNPay bank-grade payment infrastructure. CITRA retains only transaction IDs, issuing bank code, card channel type, and plan tier.'}
                         </span>
                       </li>
                       <li className="flex items-start gap-2.5">
@@ -2318,8 +2316,8 @@ export function PrivacyPolicyPage(): JSX.Element {
                         <span style={{ color: 'var(--solva-ink)' }}>
                           {demoEvaluatorMode
                             ? isVi
-                              ? 'Chế độ đánh giá học thuật (Stripe Demo / VNPay Sandbox): hiển thị cảnh báo rõ chỉ nhập thẻ kiểm thử công khai, tuyệt đối không nhập thẻ ngân hàng thật và chỉ ghi nhận 4 chữ số cuối.'
-                              : 'Evaluator simulation mode (Stripe Demo / VNPay Sandbox): explicitly warns evaluators to enter public test cards only, never real bank cards, persisting only the last 4 digits.'
+                              ? 'Chế độ đánh giá học thuật (VNPay Sandbox): hiển thị cảnh báo rõ chỉ nhập thẻ kiểm thử công khai của ngân hàng NCB, tuyệt đối không nhập thẻ ngân hàng thật và không lưu trữ số thẻ đầy đủ.'
+                              : 'Evaluator simulation mode (VNPay Sandbox): explicitly warns evaluators to enter public NCB test cards only, never real bank cards, and never persists full card numbers.'
                             : isVi
                               ? 'Đối soát minh bạch & tự quản lý gói dịch vụ: biên lai điện tử và hạn mức tải lên được kích hoạt tức thì sau khi xác nhận thanh toán; người dùng có thể tra cứu hóa đơn hoặc hủy gia hạn tự động bất cứ lúc nào trong trang Cài đặt.'
                               : 'Transparent receipts & billing control: digital receipts and upload quotas unlock automatically once payment is confirmed, and subscribers can review invoices or cancel auto-renewal anytime in Settings.'}
@@ -2363,18 +2361,16 @@ export function PrivacyPolicyPage(): JSX.Element {
                             </span>
                           </div>
                           <div className="flex justify-between gap-2">
-                            <span>{isVi ? '4 số cuối thẻ' : 'Last 4 card digits'}</span>
+                            <span>{isVi ? 'Thông tin giao dịch lưu trữ' : 'Stored payment metadata'}</span>
                             <span style={{ color: 'var(--solva-ink)' }}>
-                              {demoEvaluatorMode
-                                ? '•••• 4242'
-                                : isVi
-                                  ? 'Chỉ lưu 4 số cuối'
-                                  : 'Last 4 digits only'}
+                              {isVi
+                                ? 'Mã giao dịch & Ngân hàng'
+                                : 'Txn ref & Bank code'}
                             </span>
                           </div>
                           <div className="flex justify-between gap-2">
-                            <span>{isVi ? 'Cổng thanh toán' : 'Gateways'}</span>
-                            <span style={{ color: 'var(--solva-ink)' }}>Stripe · VNPay</span>
+                            <span>{isVi ? 'Cổng thanh toán' : 'Payment Gateway'}</span>
+                            <span style={{ color: 'var(--solva-ink)' }}>VNPay</span>
                           </div>
                         </div>
                       </div>
@@ -2676,8 +2672,8 @@ export function PrivacyPolicyPage(): JSX.Element {
                           className="font-solva-sans text-[15px] font-medium"
                         >
                           {isVi
-                            ? 'Stripe, Inc. (Hoa Kỳ / Quốc tế) & VNPay (Việt Nam)'
-                            : 'Stripe, Inc. (US / Global) & VNPay (Vietnam)'}
+                            ? 'VNPay — Công ty Cổ phần Giải pháp Thanh toán Việt Nam'
+                            : 'VNPay — Vietnam Payment Solution JSC (Vietnam)'}
                         </div>
                         <p
                           style={{ color: 'var(--solva-muted)' }}

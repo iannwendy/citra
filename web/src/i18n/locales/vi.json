@@ -796,7 +796,7 @@
     "batchNoticeTitle": "Trách nhiệm xin phép tác giả & tra cứu học thuật xuyên biên giới",
     "batchNoticeBody": "Khi tải hàng loạt bài nộp của sinh viên hoặc đồng tác giả (tối đa 50 tệp), Giảng viên / Người tải lên xác nhận có thẩm quyền học thuật hoặc sự đồng ý của tác giả tài liệu, và đã thông báo việc trích xuất danh mục tham khảo gửi đối chiếu qua các thư viện học thuật quốc tế (Crossref, OpenAlex, DBLP, arXiv, DataCite...).",
     "checkoutSensitiveTitle": "Thông báo xử lý dữ liệu cá nhân nhạy cảm trong thanh toán",
-    "checkoutSensitiveBody": "Thông tin thanh toán (loại thẻ, 4 chữ số cuối thẻ, mã ngân hàng VNPay và lịch sử giao dịch gói cước) thuộc nhóm dữ liệu cá nhân nhạy cảm theo Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 & Nghị định 356/2025/NĐ-CP và chỉ được xử lý an toàn để hoàn tất giao dịch nâng cấp gói của bạn.",
+    "checkoutSensitiveBody": "Thông tin thanh toán (mã giao dịch tham chiếu VNPay, mã ngân hàng phát hành, loại kênh thẻ và lịch sử giao dịch gói cước) thuộc nhóm dữ liệu cá nhân nhạy cảm theo Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 & Nghị định 356/2025/NĐ-CP và chỉ được xử lý an toàn để hoàn tất giao dịch nâng cấp gói của bạn.",
     "settingsSectionTitle": "Bảo vệ dữ liệu cá nhân & quyền chủ thể dữ liệu",
     "settingsSectionSubtitle": "Quản lý sự đồng ý, xem thông báo xử lý dữ liệu hoặc rút lại sự đồng ý và xóa vĩnh viễn tài khoản theo Luật 91/2025/QH15.",
     "consentStatusLabel": "Trạng thái đồng ý chính sách",
@@ -826,13 +826,13 @@
     "proAudience": "Khóa luận, Nghiên cứu sinh & Giảng viên",
     "ultraAudience": "Phòng Lab, Bộ môn & Hội đồng luận án",
     "checkoutInitError": "Không thể khởi tạo phiên thanh toán. Vui lòng thử lại sau giây lát.",
-    "secureFooter": "Thanh toán bảo mật qua Stripe & VNPay-QR/ATM · Hủy gia hạn bất cứ lúc nào",
+    "secureFooter": "Thanh toán bảo mật qua cổng VNPay (VNPAY-QR, thẻ ATM nội địa NAPAS & thẻ quốc tế) · Hủy gia hạn bất cứ lúc nào",
     "comparePlansLink": "Xem bảng so sánh chi tiết 3 gói",
     "billingCycleAriaLabel": "Chọn chu kỳ thanh toán"
   },
   "checkout": {
     "vnpaySandboxBadge": "SANDBOX",
-    "vnpaySandboxHint": "VNPay Sandbox đang hoạt động — dùng thẻ thử nghiệm ngân hàng NCB (số thẻ 9704198526191432198, chủ thẻ NGUYEN VAN A, phát hành 07/15, OTP 123456) để thanh toán thử trọn luồng không trừ tiền thật.",
+    "vnpaySandboxHint": "VNPay Sandbox đang hoạt động — dùng thẻ thử nghiệm NCB bên dưới để trải nghiệm thanh toán trọn luồng không trừ tiền thật.",
     "vnpayUnavailableBadge": "Tạm ngưng",
     "vnpayTemporarilyDisabled": "Cổng thanh toán VNPay đang tạm ngưng",
     "fairUseCitationsCap": "Tối đa 2.000 trích dẫn / bài (hạn mức hợp lý)"

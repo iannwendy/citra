@@ -643,8 +643,8 @@ export function PricingPage() {
             <div className="flex flex-col items-center text-center gap-[10px] max-w-[760px]">
               <SolvaEyebrow centered>
                 {lang === 'vi'
-                  ? 'Bảng giá học thuật minh bạch · Thanh toán Stripe & VNPay'
-                  : 'Transparent academic pricing · Powered by Stripe & VNPay'}
+                  ? 'Bảng giá học thuật minh bạch · Thanh toán bảo mật qua VNPay'
+                  : 'Transparent academic pricing · Powered by VNPay'}
               </SolvaEyebrow>
 
               <h1
@@ -1272,8 +1272,8 @@ export function PricingPage() {
                               className="font-mono text-[12px] mt-1.5 leading-relaxed"
                             >
                               {billingCycle === 'annual'
-                                ? 'Thanh toán 4.800.000 ₫/năm (~$192/năm) qua VNPay hoặc thẻ quốc tế'
-                                : 'Thanh toán hàng tháng (~$20/tháng) qua VNPay hoặc thẻ quốc tế'}
+                                ? 'Thanh toán 4.800.000 ₫/năm (~$192/năm) qua cổng thanh toán VNPay'
+                                : 'Thanh toán hàng tháng (~$20/tháng) qua cổng thanh toán VNPay'}
                             </p>
                           </>
                         ) : (
@@ -1652,8 +1652,8 @@ export function PricingPage() {
                             className="font-mono text-[12px] mt-1.5 leading-relaxed"
                           >
                             {billingCycle === 'annual'
-                              ? 'Thanh toán 48.000.000 ₫/năm (~$1.920/năm) qua VNPay hoặc thẻ quốc tế'
-                              : 'Thanh toán hàng tháng (~$200/tháng) qua VNPay hoặc thẻ quốc tế'}
+                              ? 'Thanh toán 48.000.000 ₫/năm (~$1.920/năm) qua cổng thanh toán VNPay'
+                              : 'Thanh toán hàng tháng (~$200/tháng) qua cổng thanh toán VNPay'}
                           </p>
                         </>
                       ) : (
@@ -2624,9 +2624,9 @@ export function PricingPage() {
                       title_vi: 'Thanh toán bảo mật chuẩn ngân hàng',
                       title_en: 'Bank-Grade Encrypted Checkout',
                       desc_vi:
-                        'Thanh toán an toàn qua Stripe (Visa, Mastercard, Apple Pay, Google Pay) và VNPay (VNPAY-QR, thẻ ATM nội địa). Kích hoạt gói và xuất biên lai điện tử tức thì.',
+                        'Thanh toán an toàn qua cổng VNPay (VNPAY-QR, thẻ ATM nội địa NAPAS và thẻ quốc tế qua VNPay). Kích hoạt gói và xuất biên lai điện tử tức thì.',
                       desc_en:
-                        'Bank-grade encrypted checkout via Stripe (Visa, Mastercard, Apple Pay, Google Pay) and VNPay (VNPAY-QR & domestic cards), with instant activation and digital receipts.',
+                        'Bank-grade encrypted checkout via VNPay (VNPAY-QR, domestic ATM/NAPAS cards, and international cards via VNPay), with instant activation and digital receipts.',
                     },
                 {
                   icon: Database,
@@ -3282,18 +3282,18 @@ function PricingSolvaFAQSection({
       id: 'pfaq-4',
       q: demoEvaluatorMode
         ? lang === 'vi'
-          ? 'Cổng thanh toán Stripe Demo hỗ trợ những thẻ thử nghiệm nào?'
-          : 'How does Stripe Checkout work in this academic workspace?'
+          ? 'Cổng thanh toán VNPay Sandbox hỗ trợ thẻ thử nghiệm nào?'
+          : 'How does VNPay Sandbox Checkout work in this academic workspace?'
         : lang === 'vi'
           ? 'CITRA hỗ trợ những phương thức thanh toán mã hóa nào?'
           : 'Which encrypted payment methods does CITRA support?',
       a: demoEvaluatorMode
         ? lang === 'vi'
-          ? 'Hệ thống tích hợp cổng thanh toán Stripe bảo mật kèm chế độ điền nhanh thẻ kiểm thử 1-Click (Visa 4242 / Mastercard 4444) để hội đồng và người dùng trải nghiệm trọn vẹn luồng nâng cấp hóa đơn và mở khóa tính năng tức thì.'
-          : 'CITRA integrates Stripe Checkout with 1-click test card autofill (Visa 4242 & Mastercard 4444) so evaluators, researchers, and students can experience instant tier activation and invoice generation.'
+          ? 'Hệ thống tích hợp cổng thanh toán VNPay Sandbox chính thức kèm hướng dẫn sao chép nhanh thẻ thử nghiệm NCB (số thẻ 9704198526191432198, OTP 123456) để hội đồng và người dùng trải nghiệm trọn vẹn luồng nâng cấp hóa đơn và mở khóa tính năng tức thì.'
+          : 'CITRA integrates the official VNPay Sandbox gateway with a 1-click copy NCB test card guide (card 9704198526191432198, OTP 123456) so evaluators, researchers, and students can experience end-to-end tier activation and digital receipts.'
         : lang === 'vi'
-          ? 'CITRA xử lý thanh toán bảo mật chuẩn ngân hàng qua cổng quốc tế Stripe (Visa, Mastercard, Apple Pay, Google Pay) và cổng thanh toán nội địa VNPay (quét mã VNPAY-QR, thẻ ATM/NAPAS ngân hàng Việt Nam). CITRA không lưu trữ số thẻ gốc; gói cước và biên lai điện tử được kích hoạt ngay sau khi thanh toán thành công.'
-          : 'CITRA processes payments with bank-grade security through Stripe (Visa, Mastercard, Apple Pay, Google Pay) and VNPay (VNPAY-QR and domestic Vietnamese ATM/NAPAS cards). CITRA never stores raw card numbers, and your upgraded tier and digital receipt unlock immediately upon payment confirmation.',
+          ? 'CITRA xử lý thanh toán bảo mật chuẩn ngân hàng qua cổng thanh toán VNPay (VNPAY-QR, thẻ ATM nội địa NAPAS của hơn 40 ngân hàng Việt Nam và thẻ quốc tế qua VNPay). CITRA không lưu trữ số thẻ gốc hay mã OTP; gói cước và biên lai điện tử được kích hoạt ngay sau khi thanh toán thành công.'
+          : 'CITRA processes payments with bank-grade security through VNPay (VNPAY-QR, domestic Vietnamese ATM/NAPAS bank cards across 40+ banks, and international cards via VNPay). CITRA never stores raw card numbers or OTPs, and your upgraded tier and digital receipt unlock immediately upon payment confirmation.',
     },
     {
       id: 'pfaq-5',

@@ -796,7 +796,7 @@
     "batchNoticeTitle": "Author Authorization & Cross-Border Verification Notice",
     "batchNoticeBody": "When batch-uploading student or co-author documents (up to 50 files), the Instructor / Uploader confirms academic authority or lawful consent from document authors, including notice that extracted citation details are checked against international academic libraries (Crossref, OpenAlex, DBLP, arXiv, DataCite, etc.).",
     "checkoutSensitiveTitle": "Sensitive Payment Personal Data Notice",
-    "checkoutSensitiveBody": "Payment details (card type, last 4 digits, VNPay bank code, and subscription billing history) are treated as sensitive personal data under Law No. 91/2025/QH15 & Decree 356/2025/ND-CP and are processed securely solely to complete your plan upgrade.",
+    "checkoutSensitiveBody": "Payment details (VNPay transaction reference, issuing bank code, card channel type, and subscription billing history) are treated as sensitive personal data under Law No. 91/2025/QH15 & Decree 356/2025/ND-CP and are processed securely solely to complete your plan upgrade.",
     "settingsSectionTitle": "Personal Data Protection & Data Subject Rights",
     "settingsSectionSubtitle": "Review your consent record, inspect the Personal Data Protection Policy, or withdraw consent and permanently delete your account under Law No. 91/2025/QH15.",
     "consentStatusLabel": "Policy Consent Record",
@@ -826,13 +826,13 @@
     "proAudience": "Thesis writers, Researchers & Lecturers",
     "ultraAudience": "Research Labs, Departments & Review Boards",
     "checkoutInitError": "Could not start the checkout session. Please try again in a moment.",
-    "secureFooter": "Secure checkout via Stripe & VNPay-QR/ATM · Cancel anytime with 1 click",
+    "secureFooter": "Secure checkout via VNPay (VNPAY-QR, ATM/NAPAS & international cards) · Cancel anytime with 1 click",
     "comparePlansLink": "Compare all 3 plans in detail",
     "billingCycleAriaLabel": "Billing cycle toggle"
   },
   "checkout": {
     "vnpaySandboxBadge": "SANDBOX",
-    "vnpaySandboxHint": "VNPay Sandbox active — use test bank NCB (card 9704198526191432198, holder NGUYEN VAN A, issued 07/15, OTP 123456) to complete end-to-end checkout with no real charge.",
+    "vnpaySandboxHint": "VNPay Sandbox active — complete end-to-end checkout with no real charge using the NCB test card below.",
     "vnpayUnavailableBadge": "Unavailable",
     "vnpayTemporarilyDisabled": "VNPay is temporarily disabled",
     "fairUseCitationsCap": "Up to 2,000 citations / paper (fair-use cap)"

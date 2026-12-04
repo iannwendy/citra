@@ -4863,7 +4863,7 @@ function SolvaTaxonomyPricingSection({
             <>
               <span className="whitespace-nowrap">Thanh toán 4.800.000 ₫/năm</span>{' '}
               <span className="whitespace-nowrap">
-                (~<span data-testid="landing-price-pro">$16</span>/tháng) qua VNPay hoặc thẻ quốc tế
+                (~<span data-testid="landing-price-pro">$16</span>/tháng) qua cổng thanh toán VNPay
               </span>
             </>
           ) : (
@@ -4871,7 +4871,7 @@ function SolvaTaxonomyPricingSection({
               <span className="whitespace-nowrap">
                 Thanh toán hàng tháng (~<span data-testid="landing-price-pro">$20</span>/tháng)
               </span>{' '}
-              <span className="whitespace-nowrap">qua VNPay hoặc thẻ quốc tế</span>
+              <span className="whitespace-nowrap">qua cổng thanh toán VNPay</span>
             </>
           )
         ) : null,
@@ -4932,7 +4932,7 @@ function SolvaTaxonomyPricingSection({
             <>
               <span className="whitespace-nowrap">Thanh toán 48.000.000 ₫/năm</span>{' '}
               <span className="whitespace-nowrap">
-                (~<span data-testid="landing-price-ultra">$160</span>/tháng) qua VNPay hoặc thẻ quốc tế
+                (~<span data-testid="landing-price-ultra">$160</span>/tháng) qua cổng thanh toán VNPay
               </span>
             </>
           ) : (
@@ -4940,7 +4940,7 @@ function SolvaTaxonomyPricingSection({
               <span className="whitespace-nowrap">
                 Thanh toán hàng tháng (~<span data-testid="landing-price-ultra">$200</span>/tháng)
               </span>{' '}
-              <span className="whitespace-nowrap">qua VNPay hoặc thẻ quốc tế</span>
+              <span className="whitespace-nowrap">qua cổng thanh toán VNPay</span>
             </>
           )
         ) : null,
@@ -5317,8 +5317,8 @@ function SolvaTaxonomyPricingSection({
                 className="font-solva-sans text-[14px]"
               >
                 {lang === 'vi'
-                  ? 'Thanh toán bảo mật quốc tế qua Stripe & nội địa VNPay · Đối chiếu trực tiếp hơn 200 triệu ấn phẩm khoa học từ 15+ thư viện học thuật quốc tế'
-                  : 'Encrypted checkout via Stripe & VNPay · Cross-referencing 200M+ published works across 15+ global academic libraries'}
+                  ? 'Thanh toán bảo mật qua cổng VNPay (VNPAY-QR, thẻ ATM/NAPAS & thẻ quốc tế) · Đối chiếu trực tiếp hơn 200 triệu ấn phẩm khoa học từ 15+ thư viện học thuật quốc tế'
+                  : 'Encrypted checkout via VNPay (VNPAY-QR, ATM/NAPAS & international cards) · Cross-referencing 200M+ published works across 15+ global academic libraries'}
               </p>
             </div>
           </SolvaScrollReveal>
