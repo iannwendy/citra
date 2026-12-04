@@ -60,6 +60,13 @@ def is_vnpay_sandbox_url(url: str | None) -> bool:
 VNPAY_DEFAULT_TMN_CODE = "CITRAVNP"
 VNPAY_DEFAULT_HASH_SECRET = "CITRAVNPSANDBOXSECRETKEY2026HMAC512"
 VNPAY_DEFAULT_USD_TO_VND_RATE = 25000
+VNPAY_MIN_AMOUNT_VND = 5000
+VNPAY_ALLOWED_RETURN_PATHS: frozenset[str] = frozenset(
+    {
+        "/billing/success",
+        "/api/billing/vnpay/return",
+    }
+)
 
 VN_TZ = timezone(timedelta(hours=7))
 
@@ -169,7 +176,7 @@ VNPAY_SANDBOX_TEST_CARDS: dict[str, dict[str, str]] = {
     },
     "insufficient_funds": {
         "bank_code": "NCB",
-        "card_number": "9704195798621412",
+        "card_number": "9704195798459170488",
         "card_holder": "NGUYEN VAN A",
         "issue_date": "07/15",
         "otp": "123456",
@@ -179,7 +186,7 @@ VNPAY_SANDBOX_TEST_CARDS: dict[str, dict[str, str]] = {
     },
     "locked_card": {
         "bank_code": "NCB",
-        "card_number": "9704193360968149",
+        "card_number": "9704193370791314",
         "card_holder": "NGUYEN VAN A",
         "issue_date": "07/15",
         "otp": "123456",
@@ -464,9 +471,12 @@ def validate_vnpay_return_url(
     *,
     frontend_url: str | None = None,
 ) -> str:
-    """Validate that vnp_ReturnUrl belongs to the allowlisted FRONTEND_URL origin."""
-    raw = (return_url or "").strip()
-    if not raw or "\r" in raw or "\n" in raw or "\\" in raw:
+    """Validate that vnp_ReturnUrl belongs to an allowlisted origin and callback path."""
+    raw_input = return_url or ""
+    if any(ord(c) < 0x20 or ord(c) == 0x7F for c in raw_input):
+        raise ValueError("Invalid VNPay return_url.")
+    raw = raw_input.strip()
+    if not raw or "\\" in raw:
         raise ValueError("Invalid VNPay return_url.")
 
     base_frontend = (
@@ -514,6 +524,11 @@ def validate_vnpay_return_url(
         raise ValueError(
             f"Untrusted VNPay return_url origin '{scheme}://{netloc}'. "
             f"Must match FRONTEND_URL ({frontend_split.scheme}://{frontend_split.netloc})."
+        )
+    normalized_path = parsed.path.rstrip("/")
+    if normalized_path not in VNPAY_ALLOWED_RETURN_PATHS:
+        raise ValueError(
+            "Untrusted VNPay return_url path. Must target an allowlisted billing callback path."
         )
     return raw
 
@@ -650,7 +665,12 @@ class VNPayService:
         expire_vn = now_vn + timedelta(minutes=max(5, expire_minutes))
 
         amount_vnd = self.usd_to_vnd(amount_usd)
-        # VNPay requires vnp_Amount multiplied by 100 (and at least 5,000 VND for non-zero payments)
+        if float(amount_usd) <= 0 or amount_vnd < VNPAY_MIN_AMOUNT_VND:
+            raise ValueError(
+                "Transactions under 5,000 VND cannot be processed via VNPay. "
+                "Complete activation directly for $0 promo waivers."
+            )
+        # VNPay requires vnp_Amount multiplied by 100 (and at least 5,000 VND)
         vnp_amount_scaled = int(amount_vnd * 100)
 
         clean_locale = "en" if (locale or "").strip().lower() == "en" else "vn"
@@ -679,7 +699,7 @@ class VNPayService:
         if bank_code and bank_code.strip():
             normalized_bank = bank_code.strip().upper()
             if normalized_bank not in VNPAY_VALID_BANK_CODES:
-                raise ValueError(f"Unsupported VNPay bank_code: {normalized_bank}")
+                raise ValueError("Unsupported VNPay bank_code.")
             vnp_params["vnp_BankCode"] = normalized_bank
 
         query_string = self.build_sorted_query_string(vnp_params)
