@@ -53,6 +53,7 @@ from integrity_checker.billing.vnpay import (
     get_vnpay_response_message,
     get_vnpay_runtime_status,
     is_simulated_sandbox_allowed_in_prod,
+    is_vnpay_sandbox_url,
     validate_vnpay_production_secret,
     validate_vnpay_return_url,
 )
@@ -1168,7 +1169,7 @@ def _is_production_runtime() -> bool:
 
 def _resolve_vnpay_payment_mode(vnpay: VNPayService) -> str:
     """Return honest payment_mode ('vnpay_live' only for non-sandbox external VNPay URLs)."""
-    is_sandbox_url = "sandbox.vnpayment.vn" in (vnpay.payment_url or "").lower()
+    is_sandbox_url = is_vnpay_sandbox_url(vnpay.payment_url)
     if vnpay.external_redirect and not is_sandbox_url:
         return "vnpay_live"
     return "vnpay_sandbox"

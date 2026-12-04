@@ -441,7 +441,7 @@ def test_vnpay_external_sandbox_return_and_ipn_preserve_sandbox_payment_mode(
     monkeypatch.setenv("FRONTEND_URL", "https://citra.io.vn")
     monkeypatch.setenv("VNPAY_TMN_CODE", "MERCHSBOX")
     monkeypatch.setenv("VNPAY_HASH_SECRET", "ProdStrongVNPaySandboxHmacSecret2026XYZ")
-    monkeypatch.setenv("VNPAY_PAYMENT_URL", "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html")
+    monkeypatch.setenv("VNPAY_PAYMENT_URL", "https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html")
     monkeypatch.setenv("VNPAY_EXTERNAL_REDIRECT", "true")
     monkeypatch.setenv("ALLOW_VNPAY_SANDBOX_IN_PROD", "false")
 

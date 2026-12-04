@@ -42,6 +42,21 @@ VNPAY_COMMAND_PAY = "pay"
 VNPAY_CURRENCY = "VND"
 VNPAY_DEFAULT_PAYMENT_URL = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html"
 VNPAY_DEFAULT_API_URL = "https://sandbox.vnpayment.vn/merchant_webapi/api/transaction"
+VNPAY_SANDBOX_HOSTS: frozenset[str] = frozenset(
+    {
+        "sandbox.vnpayment.vn",
+        "sandbox.vnpaytest.vn",
+    }
+)
+
+
+def is_vnpay_sandbox_url(url: str | None) -> bool:
+    """Return True when a VNPay gateway URL targets an official VNPay Sandbox host."""
+    raw = (url or "").strip()
+    if not raw:
+        return False
+    host = (urllib.parse.urlsplit(raw).hostname or "").lower()
+    return host in VNPAY_SANDBOX_HOSTS
 VNPAY_DEFAULT_TMN_CODE = "CITRAVNP"
 VNPAY_DEFAULT_HASH_SECRET = "CITRAVNPSANDBOXSECRETKEY2026HMAC512"
 VNPAY_DEFAULT_USD_TO_VND_RATE = 25000
@@ -403,7 +418,7 @@ def get_vnpay_runtime_status(
     )
     svc = service or VNPayService(is_prod_runtime=is_prod)
     has_strong_secret = not is_insecure_vnpay_secret(svc._explicit_hash_secret)
-    is_sandbox_url = "sandbox.vnpayment.vn" in (svc.payment_url or "").lower()
+    is_sandbox_url = is_vnpay_sandbox_url(svc.payment_url)
     sim_allowed_in_prod = is_simulated_sandbox_allowed_in_prod()
 
     mode: VNPayMode

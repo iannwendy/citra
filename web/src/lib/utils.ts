@@ -80,6 +80,7 @@ const ALLOWED_PAYMENT_GATEWAY_HOSTS = new Set([
   'checkout.stripe.com',
   'billing.stripe.com',
   'sandbox.vnpayment.vn',
+  'sandbox.vnpaytest.vn',
   'pay.vnpay.vn',
 ]);
 

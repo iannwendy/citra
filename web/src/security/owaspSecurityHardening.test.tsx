@@ -74,6 +74,9 @@ describe('OWASP Top 10:2025 — Client URL & Redirect Hardening', () => {
     expect(toSafePaymentRedirectUrl('https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?x=1')).toBe(
       'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?x=1',
     );
+    expect(toSafePaymentRedirectUrl('https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html?x=1')).toBe(
+      'https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html?x=1',
+    );
     expect(toSafePaymentRedirectUrl('https://pay.vnpay.vn/vpcpay.html')).toBe(
       'https://pay.vnpay.vn/vpcpay.html',
     );
@@ -86,6 +89,7 @@ describe('OWASP Top 10:2025 — Client URL & Redirect Hardening', () => {
       'https://user:pass@checkout.stripe.com/pay/123',
       'https://checkout.stripe.com.evil.com/pay/123',
       'https://evil-vnpayment.vn/pay',
+      'https://evil-vnpaytest.vn/pay',
       'javascript:alert(1)',
       '//checkout.stripe.com/pay',
       'https://checkout.stripe.com/pay\r\nSet-Cookie: a=b',
