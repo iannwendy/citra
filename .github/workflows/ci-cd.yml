@@ -265,6 +265,10 @@ jobs:
           GCE_SSH_KNOWN_HOSTS: ${{ secrets.GCE_SSH_KNOWN_HOSTS }}
           SERPER_API_KEY: ${{ secrets.SERPER_API_KEY }}
           SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
+          VNPAY_TMN_CODE: ${{ secrets.VNPAY_TMN_CODE }}
+          VNPAY_HASH_SECRET: ${{ secrets.VNPAY_HASH_SECRET }}
+          VNPAY_PAYMENT_URL: ${{ vars.VNPAY_PAYMENT_URL || 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html' }}
+          VNPAY_RETURN_URL: ${{ vars.VNPAY_RETURN_URL || 'https://citra.io.vn/billing/success' }}
           GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID || '' }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_ACTOR: ${{ github.actor }}
@@ -329,6 +333,32 @@ jobs:
               if [ -f /opt/citra/.env ]; then
                 sudo sed -i "/^SERPAPI_API_KEY=/d" /opt/citra/.env
                 printf "\nSERPAPI_API_KEY=%s\n" "$VAL" | sudo tee -a /opt/citra/.env >/dev/null
+                sudo chown root:root /opt/citra/.env
+                sudo chmod 600 /opt/citra/.env
+              fi
+            '
+          fi
+          if [ -n "$VNPAY_TMN_CODE" ] && [ -n "$VNPAY_HASH_SECRET" ]; then
+            printf '%s\n%s\n%s\n%s\n' \
+              "$(printf '%s' "$VNPAY_TMN_CODE" | tr -d '\r\n')" \
+              "$(printf '%s' "$VNPAY_HASH_SECRET" | tr -d '\r\n')" \
+              "$(printf '%s' "$VNPAY_PAYMENT_URL" | tr -d '\r\n')" \
+              "$(printf '%s' "$VNPAY_RETURN_URL" | tr -d '\r\n')" \
+            | ssh "${SSH_OPTS[@]}" "$GCE_USER@$GCE_HOST" '
+              IFS= read -r TMN_VAL
+              IFS= read -r SEC_VAL
+              IFS= read -r PAY_URL_VAL
+              IFS= read -r RET_URL_VAL
+              if [ -f /opt/citra/.env ]; then
+                sudo sed -i "/^VNPAY_TMN_CODE=/d;/^VNPAY_HASH_SECRET=/d;/^VNPAY_PAYMENT_URL=/d;/^VNPAY_RETURN_URL=/d;/^VNPAY_EXTERNAL_REDIRECT=/d;/^ALLOW_VNPAY_SANDBOX_IN_PROD=/d" /opt/citra/.env
+                {
+                  printf "\nVNPAY_TMN_CODE=%s\n" "$TMN_VAL"
+                  printf "VNPAY_HASH_SECRET=%s\n" "$SEC_VAL"
+                  printf "VNPAY_PAYMENT_URL=%s\n" "$PAY_URL_VAL"
+                  printf "VNPAY_RETURN_URL=%s\n" "$RET_URL_VAL"
+                  printf "VNPAY_EXTERNAL_REDIRECT=true\n"
+                  printf "ALLOW_VNPAY_SANDBOX_IN_PROD=false\n"
+                } | sudo tee -a /opt/citra/.env >/dev/null
                 sudo chown root:root /opt/citra/.env
                 sudo chmod 600 /opt/citra/.env
               fi
