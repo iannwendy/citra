@@ -419,10 +419,10 @@ class BillingTransaction(Base):
     amount_vnd: Mapped[int | None] = mapped_column(Integer, nullable=True)
     currency: Mapped[str] = mapped_column(String(10), default="usd")
     status: Mapped[str] = mapped_column(String(30), default="pending")  # "pending" | "succeeded" | "canceled" | "failed"
-    payment_mode: Mapped[str] = mapped_column(String(20), default="stripe_demo")  # "stripe_test" | "stripe_demo" | "vnpay_sandbox" | "vnpay_live"
-    payment_method: Mapped[str] = mapped_column(String(30), default="card")  # "card" | "apple_pay" | "google_pay" | "vnpay"
-    card_brand: Mapped[str | None] = mapped_column(String(20), default="visa")
-    card_last4: Mapped[str | None] = mapped_column(String(4), default="4242")
+    payment_mode: Mapped[str] = mapped_column(String(20), default="stripe_demo")  # "stripe_test" | "stripe_demo" | "vnpay_pending" | "vnpay_sandbox" | "vnpay_live" | "promo_waiver"
+    payment_method: Mapped[str] = mapped_column(String(30), default="vnpay")  # "vnpay" | "promo_waiver" | legacy: "card" | "apple_pay" | "google_pay"
+    card_brand: Mapped[str | None] = mapped_column(String(20), nullable=True, default=None)
+    card_last4: Mapped[str | None] = mapped_column(String(4), nullable=True, default=None)
     billing_country: Mapped[str | None] = mapped_column(String(10), default="VN")
     billing_zip: Mapped[str | None] = mapped_column(String(20), nullable=True)
     vnp_txn_ref: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)

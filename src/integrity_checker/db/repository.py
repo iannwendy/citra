@@ -972,9 +972,9 @@ class Repository:
         currency: str = "usd",
         status: str = "pending",
         payment_mode: str = "stripe_demo",
-        payment_method: str = "card",
-        card_brand: str | None = "visa",
-        card_last4: str | None = "4242",
+        payment_method: str = "vnpay",
+        card_brand: str | None = None,
+        card_last4: str | None = None,
         billing_country: str | None = "VN",
         billing_zip: str | None = None,
     ) -> BillingTransaction:
