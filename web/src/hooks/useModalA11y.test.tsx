@@ -118,12 +118,14 @@ describe('custom modals are accessible dialogs', () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
 
-  it('StripeDemoCheckoutPage wallet sheet: labelled dialog, focus moves in, Escape closes', async () => {
+  it('StripeDemoCheckoutPage VNPay gateway modal: labelled dialog, focus moves in, Escape closes', async () => {
     vi.spyOn(api, 'getCheckoutSessionDetails').mockResolvedValue({
       session_id: 'cs_test_a11y',
       status: 'pending',
-      payment_mode: 'stripe_demo',
-      merchant_name: 'CITRA (SourceLogic) Inc.',
+      payment_mode: 'vnpay_pending',
+      vnpay_enabled: true,
+      vnpay_mode: 'simulated_sandbox',
+      merchant_name: 'CITRA',
       customer_email: 's@x.vn',
       customer_name: 'S',
       plan_tier: 'pro',
@@ -134,26 +136,45 @@ describe('custom modals are accessible dialogs', () => {
       promo_code: null,
       promo_details: null,
       amount_usd: 192,
+      amount_vnd: 4800000,
       monthly_equivalent_usd: 16,
       annual_savings_usd: 48,
       currency: 'usd',
       features_en: ['50 PDF checks / month'],
       features_vi: ['50 lượt tải PDF / tháng'],
     } as never);
+    vi.spyOn(api, 'createVNPayPaymentUrl').mockResolvedValue({
+      session_id: 'cs_test_a11y',
+      payment_url: 'https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html',
+      vnp_txn_ref: 'CITRAA11Y01',
+      vnp_amount: 480000000,
+      amount_vnd: 4800000,
+      amount_usd: 192,
+      usd_to_vnd_rate: 25000,
+      bank_code: 'NCB',
+      tmn_code: 'L5FPFWZJ',
+      create_date: '20261204120000',
+      expire_date: '20261204121500',
+      order_info: 'CITRA Pro annual',
+      external_redirect: false,
+      vnp_params: {},
+      supported_banks: [],
+      sandbox_test_cards: [],
+    });
     renderWithProviders(
       <Routes>
         <Route path="/billing/checkout" element={<StripeDemoCheckoutPage />} />
       </Routes>,
       { user: makeUser('user', 'basic'), initialRoute: '/billing/checkout?session_id=cs_test_a11y' },
     );
-    const trigger = await screen.findByTestId('express-apple-pay-btn');
+    const trigger = await screen.findByTestId('vnpay-launch-gateway-btn');
     trigger.focus();
     fireEvent.click(trigger);
-    const dlg = await screen.findByRole('dialog', { name: /Apple Pay/ });
+    const dlg = await screen.findByRole('dialog', { name: /VNPAY/i });
     expect(dlg.getAttribute('aria-modal')).toBe('true');
     expect(dlg.contains(document.activeElement)).toBe(true);
     fireEvent.keyDown(document, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByTestId('wallet-payment-modal')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('vnpay-gateway-modal')).toBeNull());
     expect(document.activeElement).toBe(trigger);
   });
 });

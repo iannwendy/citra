@@ -1013,9 +1013,6 @@ describe('Track 5 Remediation Suite (Wave 1, 2 & 3)', () => {
         user: makeUser({ plan_tier: 'basic' }),
       });
 
-      const vnpayTab = await screen.findByTestId('method-tab-vnpay');
-      fireEvent.click(vnpayTab);
-
       const paySubmit = await screen.findByTestId('vnpay-launch-gateway-btn');
       fireEvent.click(paySubmit);
 
@@ -1095,25 +1092,17 @@ describe('Track 5 Remediation Suite (Wave 1, 2 & 3)', () => {
         },
       );
 
-      const cardInput = (await screen.findByTestId('stripe-card-number-input')) as HTMLInputElement;
-      expect(cardInput.required).toBe(false);
-
-      // Clear prefilled demo values to prove $0.00 promo_waiver needs zero card details
-      fireEvent.change(cardInput, { target: { value: '' } });
-      fireEvent.change(screen.getByTestId('stripe-expiry-input'), { target: { value: '' } });
-      fireEvent.change(screen.getByTestId('stripe-cvc-input'), { target: { value: '' } });
-      fireEvent.change(screen.getByTestId('stripe-cardholder-input'), { target: { value: '' } });
-      fireEvent.change(screen.getByTestId('stripe-billing-zip-input'), { target: { value: '' } });
-
-      fireEvent.submit(cardInput.closest('form')!);
+      const activateBtn = await screen.findByTestId('promo-waiver-activate-btn');
+      expect(screen.queryByTestId('stripe-card-number-input')).toBeNull();
+      expect(screen.queryByTestId('vnpay-tab-panel')).toBeNull();
+      fireEvent.click(activateBtn);
 
       await waitFor(() => {
         expect(verifySpy).toHaveBeenCalledWith(
           expect.objectContaining({
             session_id: 'cs_waiver_100',
-            payment_method: 'card',
+            payment_method: 'promo_waiver',
             card_brand: 'promo_waiver',
-            card_last4: 'FREE',
           }),
         );
       });

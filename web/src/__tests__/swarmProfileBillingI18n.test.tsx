@@ -87,23 +87,25 @@ describe('Stage B — Profile, Settings, VNPay Sandbox Checkout & Bilingual I18n
   // 1. StripeDemoCheckoutPage & BillingSuccessPage (User Decision #3 + BILLING-01..05)
   // -------------------------------------------------------------------------
   describe('Billing & VNPay Sandbox Checkout ([BILLING-01..05], Decision #3)', () => {
-    it('renders crisp SANDBOX badge + sandbox bank hint when vnpay_enabled=true and vnpay_mode is sandbox/simulated_sandbox', async () => {
+    it('renders crisp SANDBOX badge, concise sandbox hint, and 1-click Copy NCB card helper immediately when vnpay_mode is sandbox', async () => {
       vi.spyOn(api, 'getCheckoutSessionDetails').mockResolvedValue(
         makeCheckoutSessionDetails({
           vnpay_enabled: true,
           vnpay_mode: 'sandbox',
+          supported_payment_methods: ['vnpay'],
+          supported_card_brands: [],
         }),
       );
       vi.spyOn(api, 'createVNPayPaymentUrl').mockResolvedValue({
         session_id: 'cs_stage_b_001',
-        payment_url: 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html',
+        payment_url: 'https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html',
         vnp_txn_ref: 'CITRASANDBOX01',
         vnp_amount: 4800000000,
         amount_vnd: 48000000,
         amount_usd: 1920,
         usd_to_vnd_rate: 25000,
         bank_code: 'NCB',
-        tmn_code: 'CITRASBX',
+        tmn_code: 'L5FPFWZJ',
         create_date: '20261203120000',
         expire_date: '20261203121500',
         order_info: 'CITRA Ultra annual',
@@ -123,17 +125,24 @@ describe('Stage B — Profile, Settings, VNPay Sandbox Checkout & Bilingual I18n
         },
       );
 
-      const expressBtn = await screen.findByTestId('express-vnpay-btn');
-      expect(expressBtn).toBeDefined();
-      expect(screen.getByTestId('express-vnpay-sandbox-badge').textContent).toBe('SANDBOX');
+      // VNPay panel renders immediately by default with ZERO Card/Apple Pay/Google Pay tabs
+      await screen.findByTestId('vnpay-tab-panel');
+      expect(screen.queryByTestId('express-apple-pay-btn')).toBeNull();
+      expect(screen.queryByTestId('express-google-pay-btn')).toBeNull();
+      expect(screen.queryByTestId('method-tab-card')).toBeNull();
+      expect(screen.queryByTestId('vnpay-channel-qr')).toBeNull();
 
-      // Switch to VNPay tab
-      fireEvent.click(screen.getByTestId('method-tab-vnpay'));
       expect(screen.getByTestId('vnpay-sandbox-badge').textContent).toBe('SANDBOX');
       expect(screen.getByTestId('vnpay-sandbox-hint').textContent).toContain('NCB');
-      expect(screen.getByTestId('vnpay-sandbox-hint').textContent).toContain(
-        '9704198526191432198',
-      );
+
+      // Collapsible NCB Sandbox Test Card helper exposes official card + error test cards + Copy buttons
+      const helper = screen.getByTestId('vnpay-sandbox-card-helper');
+      expect(helper.textContent).toContain('9704198526191432198');
+      expect(helper.textContent).toContain('NGUYEN VAN A');
+      expect(helper.textContent).toContain('9704195798459170488');
+      expect(helper.textContent).toContain('9704193370791314');
+      expect(screen.getByTestId('copy-sandbox-card')).toBeDefined();
+      expect(screen.getByTestId('copy-sandbox-otp')).toBeDefined();
 
       // Launch VNPay gateway modal -> sandbox card helper is available even outside VITE_DEMO_MODE
       fireEvent.click(screen.getByTestId('vnpay-launch-gateway-btn'));
@@ -141,12 +150,12 @@ describe('Stage B — Profile, Settings, VNPay Sandbox Checkout & Bilingual I18n
       expect(screen.getByTestId('vnpay-testcard-00')).toBeDefined();
     });
 
-    it('hides Express VNPay CTA and disables VNPay tab with Unavailable label when vnpay_enabled=false (never fires 503)', async () => {
+    it('renders unavailable VNPay state with disabled CTA when vnpay_enabled=false (never fires 503)', async () => {
       vi.spyOn(api, 'getCheckoutSessionDetails').mockResolvedValue(
         makeCheckoutSessionDetails({
           vnpay_enabled: false,
           vnpay_mode: 'disabled',
-          supported_payment_methods: ['card', 'apple_pay', 'google_pay'],
+          supported_payment_methods: [],
         }),
       );
       const createUrlSpy = vi.spyOn(api, 'createVNPayPaymentUrl');
@@ -161,16 +170,12 @@ describe('Stage B — Profile, Settings, VNPay Sandbox Checkout & Bilingual I18n
         },
       );
 
-      await screen.findByTestId('stripe-demo-checkout-page');
-      expect(screen.queryByTestId('express-vnpay-btn')).toBeNull();
-
-      const vnpayTab = screen.getByTestId('method-tab-vnpay') as HTMLButtonElement;
-      expect(vnpayTab.disabled).toBe(true);
-      expect(vnpayTab.getAttribute('aria-disabled')).toBe('true');
-      expect(vnpayTab.textContent).toContain('Unavailable');
-
-      fireEvent.click(vnpayTab);
+      await screen.findByTestId('vnpay-unavailable-panel');
+      expect(screen.getByTestId('vnpay-unavailable-badge').textContent).toContain('Unavailable');
+      const disabledBtn = screen.getByTestId('vnpay-launch-gateway-btn') as HTMLButtonElement;
+      expect(disabledBtn.disabled).toBe(true);
       expect(screen.queryByTestId('vnpay-tab-panel')).toBeNull();
+      fireEvent.click(disabledBtn);
       expect(createUrlSpy).not.toHaveBeenCalled();
       unmount();
 
@@ -186,13 +191,11 @@ describe('Stage B — Profile, Settings, VNPay Sandbox Checkout & Bilingual I18n
         },
       );
 
-      await screen.findByTestId('stripe-demo-checkout-page');
-      const viTab = screen.getByTestId('method-tab-vnpay') as HTMLButtonElement;
-      expect(viTab.disabled).toBe(true);
-      expect(viTab.textContent).toContain('Tạm ngưng');
+      await screen.findByTestId('vnpay-unavailable-panel');
+      expect(screen.getByTestId('vnpay-unavailable-badge').textContent).toContain('Tạm ngưng');
     });
 
-    it('omits SANDBOX badge/hint when vnpay_mode is live', async () => {
+    it('omits SANDBOX badge/hint/helper and defaults to VNPay Gateway (all methods) when vnpay_mode is live', async () => {
       const state = resolveVNPayCheckoutState(
         makeCheckoutSessionDetails({ vnpay_enabled: true, vnpay_mode: 'live' }),
         false,
@@ -212,19 +215,22 @@ describe('Stage B — Profile, Settings, VNPay Sandbox Checkout & Bilingual I18n
         },
       );
 
-      await screen.findByTestId('stripe-demo-checkout-page');
-      expect(screen.queryByTestId('express-vnpay-sandbox-badge')).toBeNull();
-      fireEvent.click(screen.getByTestId('method-tab-vnpay'));
+      await screen.findByTestId('vnpay-tab-panel');
       expect(screen.queryByTestId('vnpay-sandbox-badge')).toBeNull();
       expect(screen.queryByTestId('vnpay-sandbox-hint')).toBeNull();
+      expect(screen.queryByTestId('vnpay-sandbox-card-helper')).toBeNull();
+      expect(screen.getByTestId('vnpay-channel-gateway').getAttribute('aria-pressed')).toBe('true');
     });
 
-    it('[BILLING-02] clears stale card validation errors immediately when switching payment method tabs', async () => {
+    it('[BILLING-02] clears stale checkout error immediately when switching VNPay channels', async () => {
       vi.spyOn(api, 'getCheckoutSessionDetails').mockResolvedValue(
         makeCheckoutSessionDetails({
           vnpay_enabled: true,
-          vnpay_mode: 'simulated_sandbox',
+          vnpay_mode: 'sandbox',
         }),
+      );
+      vi.spyOn(api, 'createVNPayPaymentUrl').mockRejectedValueOnce(
+        new Error('Payment gateway is temporarily unavailable'),
       );
 
       renderWithProviders(
@@ -237,30 +243,17 @@ describe('Stage B — Profile, Settings, VNPay Sandbox Checkout & Bilingual I18n
         },
       );
 
-      const cardInput = await screen.findByTestId('stripe-card-number-input');
-      // Enter an invalid card number failing Luhn check and submit form
-      fireEvent.change(cardInput, { target: { value: '4111 1111 1111 1112' } });
-      fireEvent.change(screen.getByTestId('stripe-expiry-input'), { target: { value: '12/29' } });
-      fireEvent.change(screen.getByTestId('stripe-cvc-input'), { target: { value: '123' } });
-      fireEvent.change(screen.getByTestId('stripe-billing-zip-input'), { target: { value: '700000' } });
-      fireEvent.submit(cardInput.closest('form')!);
+      const launchBtn = await screen.findByTestId('vnpay-launch-gateway-btn');
+      fireEvent.click(launchBtn);
 
       expect(await screen.findByTestId('checkout-error-banner')).toBeDefined();
 
-      // Switch Card -> VNPay clears stale error immediately
-      fireEvent.click(screen.getByTestId('method-tab-vnpay'));
-      expect(screen.queryByTestId('checkout-error-banner')).toBeNull();
-
-      // Switch back to Card -> trigger error again -> switch to Apple Pay -> cleared
-      fireEvent.click(screen.getByTestId('method-tab-card'));
-      fireEvent.submit(screen.getByTestId('stripe-card-number-input').closest('form')!);
-      expect(await screen.findByTestId('checkout-error-banner')).toBeDefined();
-
-      fireEvent.click(screen.getByTestId('method-tab-apple-pay'));
+      // Switching ATM -> VNPay Gateway clears stale error immediately
+      fireEvent.click(screen.getByTestId('vnpay-channel-gateway'));
       expect(screen.queryByTestId('checkout-error-banner')).toBeNull();
     });
 
-    it('[BILLING-03] replaces dishonest "Unlimited citations" copy with fair-use 2,000 citations cap and fixes dark-mode country select border', async () => {
+    it('[BILLING-03] replaces dishonest "Unlimited citations" copy with fair-use 2,000 citations cap and omits legacy Stripe country form', async () => {
       vi.spyOn(api, 'getCheckoutSessionDetails').mockResolvedValue(
         makeCheckoutSessionDetails(),
       );
@@ -278,10 +271,7 @@ describe('Stage B — Profile, Settings, VNPay Sandbox Checkout & Bilingual I18n
       const summaryEn = await screen.findByTestId('checkout-order-summary-panel');
       expect(summaryEn.textContent).toContain('Up to 2,000 citations / paper (fair-use cap)');
       expect(summaryEn.textContent).not.toMatch(/Unlimited citations/i);
-
-      const countrySelect = screen.getByTestId('stripe-billing-country-select');
-      expect(countrySelect.className).toContain('border-slate-300');
-      expect(countrySelect.className).toContain('dark:border-slate-700');
+      expect(screen.queryByTestId('stripe-billing-country-select')).toBeNull();
       unmount();
 
       await i18n.changeLanguage('vi');

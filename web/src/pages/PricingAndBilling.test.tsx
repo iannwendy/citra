@@ -172,18 +172,24 @@ describe('Premium Subscription, Pricing, Stripe Checkout & Paywall UI/UX Flows',
     });
   });
 
-  it('StripeDemoCheckoutPage loads session summary, autofills test cards (4242 / 4444), and submits payment', async () => {
+  it('StripeDemoCheckoutPage loads VNPay-only session summary, switches channels/banks, and submits VNPay payment', async () => {
     vi.spyOn(api, 'getCheckoutSessionDetails').mockResolvedValue({
-      session_id: 'cs_test_demo_pro123',
+      session_id: 'cs_vnp_pending_pro123',
       status: 'pending',
-      payment_mode: 'stripe_demo',
-      merchant_name: 'CITRA (SourceLogic) Inc.',
+      payment_mode: 'vnpay_pending',
+      vnpay_enabled: true,
+      vnpay_mode: 'sandbox',
+      supported_payment_methods: ['vnpay'],
+      supported_card_brands: [],
+      merchant_name: 'CITRA',
       customer_email: 'student@tdtu.edu.vn',
       customer_name: 'Nguyen Bao Minh',
       plan_tier: 'pro',
       plan_name: 'CITRA Pro',
       billing_cycle: 'annual',
       amount_usd: 192,
+      amount_vnd: 4800000,
+      usd_to_vnd_rate: 25000,
       monthly_equivalent_usd: 16,
       annual_savings_usd: 48,
       currency: 'usd',
@@ -191,23 +197,58 @@ describe('Premium Subscription, Pricing, Stripe Checkout & Paywall UI/UX Flows',
       features_vi: ['50 lượt tải PDF / tháng', 'Xuất báo cáo PDF & DOCX'],
     });
 
-    const verifySpy = vi.spyOn(api, 'verifyCheckoutSession').mockResolvedValue({
+    const createUrlSpy = vi.spyOn(api, 'createVNPayPaymentUrl').mockResolvedValue({
+      session_id: 'cs_vnp_pending_pro123',
+      payment_url: 'https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html',
+      vnp_txn_ref: 'CITRA123VNP',
+      vnp_amount: 480000000,
+      amount_vnd: 4800000,
+      amount_usd: 192,
+      usd_to_vnd_rate: 25000,
+      bank_code: 'TPBANK',
+      tmn_code: 'L5FPFWZJ',
+      create_date: '20261204120000',
+      expire_date: '20261204121500',
+      order_info: 'CITRA Pro annual',
+      external_redirect: false,
+      vnp_params: {},
+      supported_banks: [],
+      sandbox_test_cards: [],
+    });
+
+    const authorizeSpy = vi.spyOn(api, 'authorizeVNPaySandbox').mockResolvedValue({
       status: 'succeeded',
-      message: 'Upgraded!',
+      is_verified: true,
+      is_success: true,
+      vnp_response_code: '00',
+      message_vi: 'Giao dịch thành công',
+      message_en: 'Transaction successful',
+      vnp_txn_ref: 'CITRA123VNP',
+      vnp_transaction_no: '15759901',
+      vnp_bank_code: 'TPBANK',
+      vnp_card_type: 'ATM',
+      amount_vnd: 4800000,
+      vnp_params: {},
+      return_url: '/billing/success?session_id=cs_vnp_pending_pro123',
       transaction: {
         id: 1,
         user_id: 10,
-        stripe_session_id: 'cs_test_demo_pro123',
-        stripe_payment_intent_id: 'pi_demo_123',
+        stripe_session_id: 'cs_vnp_pending_pro123',
+        stripe_payment_intent_id: 'vnp_15759901',
         plan_tier: 'pro',
         plan_name: 'Pro',
         billing_cycle: 'annual',
         amount_usd: 192,
+        amount_vnd: 4800000,
         currency: 'usd',
         status: 'succeeded',
-        payment_mode: 'stripe_demo',
-        card_brand: 'mastercard',
-        card_last4: '4444',
+        payment_mode: 'vnpay_sandbox',
+        payment_method: 'vnpay',
+        card_brand: 'tpbank',
+        card_last4: null,
+        vnp_txn_ref: 'CITRA123VNP',
+        vnp_bank_code: 'TPBANK',
+        vnp_card_type: 'ATM',
         created_at: '2026-10-26T00:00:00Z',
         paid_at: '2026-10-26T00:01:00Z',
       },
@@ -233,47 +274,55 @@ describe('Premium Subscription, Pricing, Stripe Checkout & Paywall UI/UX Flows',
       </Routes>,
       {
         user: createMockUser(),
-        initialEntries: ['/billing/checkout?session_id=cs_test_demo_pro123'],
+        initialEntries: ['/billing/checkout?session_id=cs_vnp_pending_pro123'],
         refreshUser: refreshUserMock,
       },
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('stripe-demo-checkout-page')).toBeDefined();
+      expect(screen.getByTestId('vnpay-tab-panel')).toBeDefined();
     });
     expect(screen.getByTestId('checkout-amount-display').textContent).toBe('$192.00');
+    // Zero legacy card / Apple Pay / Google Pay / Stripe UI clutter
+    expect(screen.queryByTestId('stripe-card-number-input')).toBeNull();
+    expect(screen.queryByTestId('express-apple-pay-btn')).toBeNull();
+    expect(screen.queryByTestId('express-google-pay-btn')).toBeNull();
+    expect(screen.queryByTestId('vnpay-channel-qr')).toBeNull();
 
-    // User clicks 1-click Mastercard autofill button -> fills 5555 5555 5555 4444
-    fireEvent.click(screen.getByTestId('autofill-mastercard-btn'));
-    const cardInput = screen.getByTestId('stripe-card-number-input') as HTMLInputElement;
-    expect(cardInput.value).toBe('5555 5555 5555 4444');
-
-    // User clicks Pay & Activate button
-    fireEvent.click(screen.getByTestId('stripe-pay-submit-btn'));
+    // Select TPBANK from 9-bank picker and launch VNPay gateway
+    fireEvent.click(screen.getByTestId('vnpay-bank-TPBANK'));
+    fireEvent.click(screen.getByTestId('vnpay-launch-gateway-btn'));
 
     await waitFor(() => {
-      expect(verifySpy).toHaveBeenCalledWith({
-        session_id: 'cs_test_demo_pro123',
-        payment_method: 'card',
-        card_last4: '4444',
-        card_brand: 'mastercard',
-        billing_country: 'VN',
-        billing_zip: '700000',
-      });
+      expect(createUrlSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          session_id: 'cs_vnp_pending_pro123',
+          bank_code: 'TPBANK',
+        }),
+      );
+      expect(screen.getByTestId('vnpay-gateway-modal')).toBeDefined();
     });
-    expect(refreshUserMock).toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId('vnpay-testcard-00'));
+    fireEvent.click(screen.getByTestId('vnpay-confirm-pay-btn'));
 
     await waitFor(() => {
+      expect(authorizeSpy).toHaveBeenCalled();
+      expect(refreshUserMock).toHaveBeenCalled();
       expect(screen.getByTestId('success-dest')).toBeDefined();
     });
   });
 
-  it('StripeDemoCheckoutPage supports applying and removing 6-character promo codes and paying via Apple Pay & Google Pay', async () => {
+  it('StripeDemoCheckoutPage supports applying and removing promo codes and launching VNPay Gateway (all methods) without bank_code', async () => {
     const baseDetails = {
-      session_id: 'cs_test_demo_pro123',
+      session_id: 'cs_vnp_pending_promo1',
       status: 'pending',
-      payment_mode: 'stripe_demo',
-      merchant_name: 'CITRA (SourceLogic) Inc.',
+      payment_mode: 'vnpay_pending',
+      vnpay_enabled: true,
+      vnpay_mode: 'sandbox' as const,
+      supported_payment_methods: ['vnpay'],
+      supported_card_brands: [],
+      merchant_name: 'CITRA',
       customer_email: 'student@tdtu.edu.vn',
       customer_name: 'Nguyen Bao Minh',
       plan_tier: 'pro' as const,
@@ -284,6 +333,8 @@ describe('Premium Subscription, Pricing, Stripe Checkout & Paywall UI/UX Flows',
       promo_code: null,
       promo_details: null,
       amount_usd: 192,
+      amount_vnd: 4800000,
+      usd_to_vnd_rate: 25000,
       monthly_equivalent_usd: 16,
       annual_savings_usd: 48,
       currency: 'usd',
@@ -301,7 +352,9 @@ describe('Premium Subscription, Pricing, Stripe Checkout & Paywall UI/UX Flows',
             ...baseDetails,
             promo_code: code,
             discount_usd: 38.4,
+            discount_vnd: 960000,
             amount_usd: 153.6,
+            amount_vnd: 3840000,
             promo_details: {
               code,
               description: 'Welcome Academic Discount (20% Off)',
@@ -315,87 +368,61 @@ describe('Premium Subscription, Pricing, Stripe Checkout & Paywall UI/UX Flows',
         return baseDetails;
       });
 
-    const verifySpy = vi.spyOn(api, 'verifyCheckoutSession').mockResolvedValue({
-      status: 'succeeded',
-      message: 'Upgraded via Apple Pay!',
-      transaction: {
-        id: 2,
-        user_id: 10,
-        stripe_session_id: 'cs_test_demo_pro123',
-        stripe_payment_intent_id: 'pi_demo_apay',
-        plan_tier: 'pro',
-        plan_name: 'Pro',
-        billing_cycle: 'annual',
-        subtotal_usd: 192,
-        discount_usd: 38.4,
-        promo_code: 'CITRA2',
-        amount_usd: 153.6,
-        currency: 'usd',
-        status: 'succeeded',
-        payment_mode: 'stripe_demo',
-        payment_method: 'apple_pay',
-        card_brand: 'visa',
-        card_last4: '4242',
-        created_at: '2026-10-26T00:00:00Z',
-        paid_at: '2026-10-26T00:01:00Z',
-      },
-      subscription: {
-        plan_tier: 'pro',
-        plan_name: 'Pro',
-        billing_cycle: 'annual',
-        subscription_status: 'active',
-        cancel_at_period_end: false,
-        current_period_start: '2026-10-26T00:00:00Z',
-        current_period_end: '2027-10-26T00:00:00Z',
-        quota: createMockUser().quota!,
-      },
-      user: createMockUser({ plan_tier: 'pro', billing_cycle: 'annual' }),
+    const createUrlSpy = vi.spyOn(api, 'createVNPayPaymentUrl').mockResolvedValue({
+      session_id: 'cs_vnp_pending_promo1',
+      payment_url: 'https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html',
+      vnp_txn_ref: 'CITRAPROMO01',
+      vnp_amount: 384000000,
+      amount_vnd: 3840000,
+      amount_usd: 153.6,
+      usd_to_vnd_rate: 25000,
+      bank_code: null,
+      tmn_code: 'L5FPFWZJ',
+      create_date: '20261204120000',
+      expire_date: '20261204121500',
+      order_info: 'CITRA Pro annual',
+      external_redirect: false,
+      vnp_params: {},
+      supported_banks: [],
+      sandbox_test_cards: [],
     });
 
     renderWithAuth(
       <Routes>
         <Route path="/billing/checkout" element={<StripeDemoCheckoutPage />} />
-        <Route path="/billing/success" element={<div data-testid="apay-success">Apple Pay Confirmed</div>} />
       </Routes>,
       {
         user: createMockUser(),
-        initialEntries: ['/billing/checkout?session_id=cs_test_demo_pro123'],
+        initialEntries: ['/billing/checkout?session_id=cs_vnp_pending_promo1'],
       },
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('stripe-demo-checkout-page')).toBeDefined();
+      expect(screen.getByTestId('vnpay-tab-panel')).toBeDefined();
     });
 
-    // Apply 6-char promo code CITRA2
+    // Apply promo code CITRA2 -> updates USD and VND amounts immediately
     const promoInput = screen.getByTestId('checkout-promo-input') as HTMLInputElement;
     fireEvent.change(promoInput, { target: { value: 'citra2' } });
     fireEvent.click(screen.getByTestId('checkout-promo-apply-btn'));
 
     await waitFor(() => {
-      expect(applyPromoSpy).toHaveBeenCalledWith('cs_test_demo_pro123', 'CITRA2');
+      expect(applyPromoSpy).toHaveBeenCalledWith('cs_vnp_pending_promo1', 'CITRA2');
       expect(screen.getByTestId('checkout-amount-display').textContent).toBe('$153.60');
+      expect(screen.getByTestId('vnpay-panel-amount-vnd').textContent).toBe('3.840.000 ₫');
       expect(screen.getByTestId('checkout-applied-promo-badge')).toBeDefined();
     });
 
-    // Click Express Apple Pay button -> opens Apple Pay Wallet Modal
-    fireEvent.click(screen.getByTestId('express-apple-pay-btn'));
-    expect(screen.getByTestId('wallet-payment-modal')).toBeDefined();
-
-    // Confirm Apple Pay payment (card/zip inputs intentionally start empty rather than pre-filled)
-    fireEvent.click(screen.getByTestId('wallet-confirm-pay-btn'));
+    // Switch to VNPay Gateway (All Methods) -> omits bank_code so VNPay never hits Code 76
+    fireEvent.click(screen.getByTestId('vnpay-channel-gateway'));
+    fireEvent.click(screen.getByTestId('vnpay-launch-gateway-btn'));
 
     await waitFor(() => {
-      expect(verifySpy).toHaveBeenCalledWith({
-        session_id: 'cs_test_demo_pro123',
-        payment_method: 'apple_pay',
-        card_last4: '4242',
-        card_brand: 'visa',
-        billing_country: 'VN',
-        billing_zip: '',
-      });
-      expect(screen.getByTestId('apay-success')).toBeDefined();
+      expect(createUrlSpy).toHaveBeenCalledTimes(1);
     });
+    const sentPayload = createUrlSpy.mock.calls[0][0];
+    expect(sentPayload.session_id).toBe('cs_vnp_pending_promo1');
+    expect(sentPayload.bank_code).toBeUndefined();
   });
 
   it('BillingSuccessPage displays Stripe payment receipt and unlocked Pro quotas', async () => {
@@ -1289,7 +1316,7 @@ describe('Premium Subscription, Pricing, Stripe Checkout & Paywall UI/UX Flows',
     const authorizeSpy = vi
       .spyOn(api, 'authorizeVNPaySandbox')
       .mockImplementation(async (payload) => {
-        if (payload.card_number === '9704195798621412') {
+        if (payload.card_number === '9704195798459170488') {
           return {
             status: 'failed',
             is_verified: true,
@@ -1384,13 +1411,9 @@ describe('Premium Subscription, Pricing, Stripe Checkout & Paywall UI/UX Flows',
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('stripe-demo-checkout-page')).toBeDefined();
+      expect(screen.getByTestId('vnpay-tab-panel')).toBeDefined();
     });
     expect(screen.getByTestId('checkout-vnd-amount-display').textContent).toContain('500.000 ₫');
-
-    // Switch to VNPay tab
-    fireEvent.click(screen.getByTestId('method-tab-vnpay'));
-    expect(screen.getByTestId('vnpay-tab-panel')).toBeDefined();
     expect(screen.getByTestId('vnpay-panel-amount-vnd').textContent).toContain('500.000 ₫');
 
     // Launch VNPay Gateway Modal
@@ -1495,7 +1518,8 @@ describe('Premium Subscription, Pricing, Stripe Checkout & Paywall UI/UX Flows',
       '4.800.000 ₫ ($192.00 USD)',
     );
     expect(screen.getByTestId('receipt-amount-paid').textContent).not.toContain('₫ VND');
-    expect(screen.getByTestId('receipt-payment-method').textContent).toContain('VNPAY · NCB •••• 2198');
+    expect(screen.getByTestId('receipt-payment-method').textContent).toContain('VNPay · NCB (ATM)');
+    expect(screen.getByTestId('receipt-payment-method').textContent).not.toContain('2198');
     expect(screen.getByTestId('receipt-vnp-txn-ref').textContent).toContain('CITRA100VNP');
   });
 
@@ -1670,7 +1694,7 @@ describe('Premium Subscription, Pricing, Stripe Checkout & Paywall UI/UX Flows',
     expect(ultraBtn.textContent).toMatch(/Current Active Ultra Plan|Đang sử dụng gói Ultra/i);
   });
 
-  it('PricingPage hides evaluator test-card copy (4242, 4444, Stripe Demo) when VITE_DEMO_MODE is unset and renders encrypted Stripe & VNPay copy in EN and VI', async () => {
+  it('PricingPage hides evaluator test-card copy when VITE_DEMO_MODE is unset and renders pure VNPay copy with zero Stripe/Apple Pay/Google Pay in EN and VI', async () => {
     try {
       vi.stubEnv('VITE_DEMO_MODE', '');
       await i18n.changeLanguage('en');
@@ -1682,10 +1706,11 @@ describe('Premium Subscription, Pricing, Stripe Checkout & Paywall UI/UX Flows',
       expect(enText).not.toContain('4242');
       expect(enText).not.toContain('4444');
       expect(enText.toLowerCase()).not.toContain('test card');
-      expect(enText.toLowerCase()).not.toContain('stripe demo');
+      expect(enText.toLowerCase()).not.toContain('stripe');
+      expect(enText.toLowerCase()).not.toContain('apple pay');
+      expect(enText.toLowerCase()).not.toContain('google pay');
       expect(enText).not.toMatch(/PCI-DSS|TLS 1\.3/i);
       expect(enText).toMatch(/Bank-Grade Encrypted Checkout/i);
-      expect(enText).toMatch(/Stripe/i);
       expect(enText).toMatch(/VNPay/i);
       unmountEn();
 
@@ -1699,12 +1724,13 @@ describe('Premium Subscription, Pricing, Stripe Checkout & Paywall UI/UX Flows',
       expect(viText).not.toContain('4444');
       expect(viText.toLowerCase()).not.toContain('thẻ kiểm thử');
       expect(viText.toLowerCase()).not.toContain('thẻ thử nghiệm');
-      expect(viText.toLowerCase()).not.toContain('stripe demo');
+      expect(viText.toLowerCase()).not.toContain('stripe');
+      expect(viText.toLowerCase()).not.toContain('apple pay');
+      expect(viText.toLowerCase()).not.toContain('google pay');
       expect(viText).not.toContain('Settings ->');
       expect(viText).not.toMatch(/PCI-DSS|TLS 1\.3/i);
       expect(viText).toContain('(Cài đặt → Quản lý Gói cước)');
-      expect(viText).toMatch(/Thanh toán an toàn qua Stripe/i);
-      expect(viText).toMatch(/Stripe/i);
+      expect(viText).toMatch(/Thanh toán an toàn qua cổng VNPay/i);
       expect(viText).toMatch(/VNPay/i);
       unmountVi();
     } finally {
@@ -1713,7 +1739,7 @@ describe('Premium Subscription, Pricing, Stripe Checkout & Paywall UI/UX Flows',
     }
   });
 
-  it('PricingPage exposes evaluator test-card autofill guidance (4242 / 4444) only when VITE_DEMO_MODE is "true"', async () => {
+  it('PricingPage exposes VNPay Sandbox NCB test-card guidance only when VITE_DEMO_MODE is "true"', async () => {
     try {
       vi.stubEnv('VITE_DEMO_MODE', 'true');
 
@@ -1723,9 +1749,9 @@ describe('Premium Subscription, Pricing, Stripe Checkout & Paywall UI/UX Flows',
         initialEntries: ['/pricing'],
       });
       const enText = enContainer.textContent ?? '';
-      expect(enText).toContain('4242');
-      expect(enText).toContain('4444');
+      expect(enText).toContain('9704198526191432198');
       expect(enText.toLowerCase()).toContain('test card');
+      expect(enText.toLowerCase()).not.toContain('stripe');
       unmountEn();
 
       await i18n.changeLanguage('vi');
@@ -1734,9 +1760,9 @@ describe('Premium Subscription, Pricing, Stripe Checkout & Paywall UI/UX Flows',
         initialEntries: ['/pricing'],
       });
       const viText = viContainer.textContent ?? '';
-      expect(viText).toContain('4242');
-      expect(viText).toContain('4444');
-      expect(viText.toLowerCase()).toContain('thẻ kiểm thử');
+      expect(viText).toContain('9704198526191432198');
+      expect(viText.toLowerCase()).toContain('thẻ thử nghiệm');
+      expect(viText.toLowerCase()).not.toContain('stripe');
       unmountVi();
     } finally {
       vi.unstubAllEnvs();
@@ -2658,8 +2684,7 @@ describe('Premium Subscription, Pricing, Stripe Checkout & Paywall UI/UX Flows',
     expect(checkoutContainer.textContent).not.toContain('SerpAPI');
     expect(checkoutContainer.textContent).not.toContain('Luhn Verified');
 
-    // Switch to VNPay tab and verify zero raw vnp_Amount= / VNBANK / VNPAYQR / INTCARD / HMAC-SHA512 leaks
-    fireEvent.click(screen.getByTestId('method-tab-vnpay'));
+    // VNPay panel renders directly without a tab switch and hides raw vnp_Amount=/VNBANK/VNPAYQR/INTCARD/HMAC-SHA512
     await waitFor(() => {
       expect(screen.getByTestId('vnpay-tab-panel')).toBeDefined();
     });
@@ -2818,5 +2843,475 @@ describe('Premium Subscription, Pricing, Stripe Checkout & Paywall UI/UX Flows',
     } finally {
       await i18n.changeLanguage('en');
     }
+  });
+
+  // =========================================================================
+  // Phase 2 VNPay-Only & UX Hardening Suite
+  // =========================================================================
+  describe('Phase 2 VNPay-Only Checkout, BillingSuccess & Settings Hardening', () => {
+    it('Checkout exposes 3 verified VNPay channels (Gateway without bank_code, 9-bank ATM picker incl. TPBANK min-h-[44px], INTCARD), Monthly<->Annual switcher, and Copy sandbox card helper', async () => {
+      await i18n.changeLanguage('en');
+      const baseDetails = {
+        session_id: 'cs_vnp_pending_phase2',
+        status: 'pending',
+        payment_mode: 'vnpay_pending',
+        vnpay_enabled: true,
+        vnpay_mode: 'sandbox' as const,
+        supported_payment_methods: ['vnpay'],
+        supported_card_brands: [],
+        merchant_name: 'CITRA',
+        customer_email: 'researcher@tdtu.edu.vn',
+        customer_name: 'Tran Minh',
+        plan_tier: 'pro' as const,
+        plan_name: 'CITRA Pro',
+        billing_cycle: 'monthly' as const,
+        amount_usd: 20,
+        amount_vnd: 500000,
+        usd_to_vnd_rate: 25000,
+        monthly_equivalent_usd: 20,
+        annual_savings_usd: 0,
+        currency: 'usd',
+        features_en: ['50 PDF checks / month'],
+        features_vi: ['50 lượt tải PDF / tháng'],
+      };
+      vi.spyOn(api, 'getCheckoutSessionDetails').mockResolvedValue(baseDetails);
+
+      const createUrlSpy = vi.spyOn(api, 'createVNPayPaymentUrl').mockResolvedValue({
+        session_id: 'cs_vnp_pending_phase2',
+        payment_url: 'https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html',
+        vnp_txn_ref: 'CITRAP201',
+        vnp_amount: 50000000,
+        amount_vnd: 500000,
+        amount_usd: 20,
+        usd_to_vnd_rate: 25000,
+        bank_code: null,
+        tmn_code: 'L5FPFWZJ',
+        create_date: '20261204120000',
+        expire_date: '20261204121500',
+        order_info: 'CITRA Pro monthly',
+        external_redirect: false,
+        vnp_params: {},
+        supported_banks: [],
+        sandbox_test_cards: [],
+      });
+
+      const createSessionSpy = vi.spyOn(api, 'createCheckoutSession').mockResolvedValue({
+        session_id: 'cs_vnp_pending_annual2',
+        checkout_url: '/billing/checkout?session_id=cs_vnp_pending_annual2',
+        mode: 'vnpay_pending',
+        plan_tier: 'pro',
+        plan_name: 'CITRA Pro',
+        billing_cycle: 'annual',
+        amount_usd: 192,
+        amount_vnd: 4800000,
+        usd_to_vnd_rate: 25000,
+        transaction_id: 202,
+      });
+
+      const { container } = renderWithAuth(
+        <Routes>
+          <Route path="/billing/checkout" element={<StripeDemoCheckoutPage />} />
+        </Routes>,
+        {
+          user: createMockUser({ plan_tier: 'basic' }),
+          initialEntries: ['/billing/checkout?session_id=cs_vnp_pending_phase2'],
+        },
+      );
+
+      await screen.findByTestId('vnpay-tab-panel');
+      const fullText = container.textContent ?? '';
+      // Zero Apple Pay / Google Pay / Stripe / Card form clutter
+      expect(fullText).not.toMatch(/Apple Pay|Google Pay|\bStripe\b/i);
+      expect(screen.queryByTestId('vnpay-channel-qr')).toBeNull();
+      expect(screen.queryByTestId('stripe-card-number-input')).toBeNull();
+
+      // Default in sandbox is ATM with NCB pre-selected + all 9 banks with min-h-[44px]
+      expect(screen.getByTestId('vnpay-channel-atm').getAttribute('aria-pressed')).toBe('true');
+      for (const bankCode of [
+        'NCB',
+        'VIETCOMBANK',
+        'TECHCOMBANK',
+        'BIDV',
+        'VIETINBANK',
+        'MBBANK',
+        'ACB',
+        'VPBANK',
+        'TPBANK',
+      ]) {
+        const bankBtn = screen.getByTestId(`vnpay-bank-${bankCode}`);
+        expect(bankBtn.className).toContain('min-h-[44px]');
+      }
+
+      // Channel 3: INTCARD sends bank_code='INTCARD'
+      fireEvent.click(screen.getByTestId('vnpay-channel-intcard'));
+      fireEvent.click(screen.getByTestId('vnpay-launch-gateway-btn'));
+      await waitFor(() => {
+        expect(createUrlSpy).toHaveBeenLastCalledWith(
+          expect.objectContaining({ bank_code: 'INTCARD' }),
+        );
+      });
+      // Close modal before next check
+      fireEvent.click(screen.getByTestId('vnpay-modal-close-btn'));
+
+      // Channel 1: VNPay Gateway (All Methods) omits bank_code
+      fireEvent.click(screen.getByTestId('vnpay-channel-gateway'));
+      fireEvent.click(screen.getByTestId('vnpay-launch-gateway-btn'));
+      await waitFor(() => {
+        expect(createUrlSpy).toHaveBeenCalledTimes(2);
+      });
+      expect(createUrlSpy.mock.calls[1][0].bank_code).toBeUndefined();
+      fireEvent.click(screen.getByTestId('vnpay-modal-close-btn'));
+
+      // Copy button in collapsible NCB Sandbox Test Card helper gives copied feedback
+      const copyCardBtn = screen.getByTestId('copy-sandbox-card');
+      fireEvent.click(copyCardBtn);
+      await waitFor(() => {
+        expect(copyCardBtn.textContent).toMatch(/Copied|Đã chép/i);
+      });
+
+      // Monthly -> Annual switcher recreates checkout session
+      fireEvent.click(screen.getByTestId('checkout-cycle-annual'));
+      await waitFor(() => {
+        expect(createSessionSpy).toHaveBeenCalledWith({
+          plan_tier: 'pro',
+          billing_cycle: 'annual',
+          promo_code: null,
+        });
+      });
+    });
+
+    it('BillingSuccessPage always calls verifyVNPayReturn on signed Code 24, handles plain cs_vnp_pending_* refreshes cleanly (Paid/Cancelled/Failed/Pending), updates document.title, and shows Retry CTA', async () => {
+      await i18n.changeLanguage('en');
+
+      // 1. Signed Code 24 return MUST call verifyVNPayReturn to sync DB even when backend throws 400
+      const verifyVnpSpy = vi
+        .spyOn(api, 'verifyVNPayReturn')
+        .mockRejectedValueOnce(new Error('[VNPay Code 24] User cancelled transaction'));
+
+      const { unmount: u24 } = renderWithAuth(
+        <Routes>
+          <Route path="/billing/success" element={<BillingSuccessPage />} />
+        </Routes>,
+        {
+          user: createMockUser({ plan_tier: 'basic' }),
+          initialEntries: [
+            `/billing/success?session_id=cs_vnp_pending_c24&vnp_ResponseCode=24&vnp_TxnRef=CITRA24REF&vnp_SecureHash=${'d'.repeat(128)}`,
+          ],
+        },
+      );
+
+      await waitFor(() => {
+        expect(verifyVnpSpy).toHaveBeenCalledTimes(1);
+        expect(screen.getByTestId('billing-verification-cancelled')).toBeDefined();
+      });
+      expect(document.title).toContain('Cancelled');
+      const retryBtn = screen.getByTestId('billing-retry-checkout-btn') as HTMLAnchorElement;
+      expect(retryBtn.getAttribute('href')).toBe('/billing/checkout?session_id=cs_vnp_pending_c24');
+      u24();
+
+      // 2. Plain cs_vnp_pending_* with status='pending' -> offers Continue to VNPay Checkout (NEVER 403 demo error)
+      const detailsSpy = vi.spyOn(api, 'getCheckoutSessionDetails');
+      const verifySessionSpy = vi.spyOn(api, 'verifyCheckoutSession');
+
+      detailsSpy.mockResolvedValueOnce({
+        session_id: 'cs_vnp_pending_open1',
+        status: 'pending',
+        payment_mode: 'vnpay_pending',
+        merchant_name: 'CITRA',
+        customer_email: 'u@tdtu.edu.vn',
+        customer_name: 'U',
+        plan_tier: 'pro',
+        plan_name: 'Pro',
+        billing_cycle: 'monthly',
+        amount_usd: 20,
+        amount_vnd: 500000,
+        monthly_equivalent_usd: 20,
+        annual_savings_usd: 0,
+        currency: 'usd',
+        features_en: [],
+        features_vi: [],
+      });
+
+      const { unmount: uPending } = renderWithAuth(
+        <Routes>
+          <Route path="/billing/success" element={<BillingSuccessPage />} />
+        </Routes>,
+        {
+          user: createMockUser({ plan_tier: 'basic' }),
+          initialEntries: ['/billing/success?session_id=cs_vnp_pending_open1'],
+        },
+      );
+
+      await screen.findByTestId('billing-verification-pending');
+      expect(verifySessionSpy).not.toHaveBeenCalled();
+      expect(screen.getByTestId('billing-verification-pending').textContent).not.toContain(
+        'Simulated demo checkout is disabled',
+      );
+      expect(
+        screen.getByTestId('billing-continue-checkout-btn').getAttribute('href'),
+      ).toBe('/billing/checkout?session_id=cs_vnp_pending_open1');
+      uPending();
+
+      // 3. Plain cs_vnp_pending_* with status='failed' & Code 51 -> renders specific insufficient funds message + Retry CTA
+      detailsSpy.mockResolvedValueOnce({
+        session_id: 'cs_vnp_pending_fail51',
+        status: 'failed',
+        payment_mode: 'vnpay_sandbox',
+        vnp_response_code: '51',
+        merchant_name: 'CITRA',
+        customer_email: 'u@tdtu.edu.vn',
+        customer_name: 'U',
+        plan_tier: 'pro',
+        plan_name: 'Pro',
+        billing_cycle: 'monthly',
+        amount_usd: 20,
+        amount_vnd: 500000,
+        monthly_equivalent_usd: 20,
+        annual_savings_usd: 0,
+        currency: 'usd',
+        features_en: [],
+        features_vi: [],
+      });
+
+      const { unmount: uFail51 } = renderWithAuth(
+        <Routes>
+          <Route path="/billing/success" element={<BillingSuccessPage />} />
+        </Routes>,
+        {
+          user: createMockUser({ plan_tier: 'basic' }),
+          initialEntries: ['/billing/success?session_id=cs_vnp_pending_fail51'],
+        },
+      );
+
+      const errEl = await screen.findByTestId('billing-verification-error');
+      expect(errEl.textContent).toMatch(/Insufficient funds/i);
+      expect(document.title).toContain('Failed');
+      expect(screen.getByTestId('billing-retry-checkout-btn').getAttribute('href')).toBe(
+        '/billing/checkout?session_id=cs_vnp_pending_fail51',
+      );
+      uFail51();
+
+      // 4. Plain cs_vnp_pending_* with status='succeeded' -> renders real receipt without hardcoded 2198
+      detailsSpy.mockResolvedValueOnce({
+        session_id: 'cs_vnp_pending_paid99',
+        transaction_id: 99,
+        status: 'succeeded',
+        payment_mode: 'vnpay_sandbox',
+        payment_method: 'vnpay',
+        vnp_txn_ref: 'CITRA99PAID',
+        vnp_transaction_no: '15759999',
+        vnp_bank_code: 'VIETCOMBANK',
+        vnp_card_type: 'ATM',
+        completed_at: '2026-12-04T10:00:00Z',
+        merchant_name: 'CITRA',
+        customer_email: 'u@tdtu.edu.vn',
+        customer_name: 'U',
+        plan_tier: 'pro',
+        plan_name: 'Pro',
+        billing_cycle: 'monthly',
+        amount_usd: 20,
+        amount_vnd: 500000,
+        monthly_equivalent_usd: 20,
+        annual_savings_usd: 0,
+        currency: 'usd',
+        features_en: [],
+        features_vi: [],
+      });
+      verifySessionSpy.mockRejectedValueOnce(new Error('already settled'));
+      vi.spyOn(api, 'getMySubscription').mockResolvedValueOnce({
+        subscription: {
+          plan_tier: 'pro',
+          plan_name: 'Pro',
+          billing_cycle: 'monthly',
+          subscription_status: 'active',
+          cancel_at_period_end: false,
+          current_period_start: '2026-12-04T00:00:00Z',
+          current_period_end: '2027-01-04T00:00:00Z',
+          quota: createMockUser({ plan_tier: 'pro' }).quota!,
+        },
+        transactions: [],
+      });
+
+      const { unmount: uPaid } = renderWithAuth(
+        <Routes>
+          <Route path="/billing/success" element={<BillingSuccessPage />} />
+        </Routes>,
+        {
+          user: createMockUser({ plan_tier: 'pro' }),
+          initialEntries: ['/billing/success?session_id=cs_vnp_pending_paid99'],
+        },
+      );
+
+      await screen.findByTestId('billing-success-page');
+      expect(document.title).toContain('Confirmed');
+      expect(screen.getByTestId('receipt-vnpay-sandbox-badge').textContent).toBe('SANDBOX');
+      expect(screen.getByTestId('receipt-payment-method').textContent).toContain(
+        'VNPay · VIETCOMBANK (ATM)',
+      );
+      expect(screen.getByTestId('receipt-payment-method').textContent).not.toContain('2198');
+      uPaid();
+    });
+
+    it('SettingsPage renders VNPay, SANDBOX pill, promo_waiver, canceled/refunded/disputed badges, preserves legacy INV-0004 Mastercard, and scrolls on ?tab=billing', async () => {
+      await i18n.changeLanguage('en');
+      const scrollSpy = vi.fn();
+      const origScroll = Element.prototype.scrollIntoView;
+      Element.prototype.scrollIntoView = scrollSpy;
+
+      try {
+        vi.spyOn(api, 'getMySubscription').mockResolvedValue({
+          subscription: {
+            plan_tier: 'pro',
+            plan_name: 'Pro',
+            billing_cycle: 'monthly',
+            subscription_status: 'active',
+            cancel_at_period_end: false,
+            current_period_start: '2026-12-01T00:00:00Z',
+            current_period_end: '2027-01-01T00:00:00Z',
+            quota: createMockUser({ plan_tier: 'pro' }).quota!,
+          },
+          transactions: [
+            {
+              id: 14,
+              user_id: 10,
+              stripe_session_id: 'cs_vnp_pending_14',
+              stripe_payment_intent_id: null,
+              plan_tier: 'pro',
+              plan_name: 'Pro',
+              billing_cycle: 'monthly',
+              amount_usd: 20,
+              amount_vnd: 500000,
+              currency: 'usd',
+              status: 'pending',
+              payment_mode: 'vnpay_pending',
+              payment_method: 'card',
+              card_brand: 'visa',
+              card_last4: '4242',
+              created_at: '2026-12-04T08:00:00Z',
+              paid_at: null,
+            },
+            {
+              id: 13,
+              user_id: 10,
+              stripe_session_id: 'cs_vnp_pending_13',
+              stripe_payment_intent_id: 'vnp_15759043',
+              plan_tier: 'pro',
+              plan_name: 'Pro',
+              billing_cycle: 'monthly',
+              amount_usd: 20,
+              amount_vnd: 500000,
+              currency: 'usd',
+              status: 'succeeded',
+              payment_mode: 'vnpay_sandbox',
+              payment_method: 'vnpay',
+              card_brand: 'ncb',
+              card_last4: null,
+              vnp_txn_ref: 'CITRA13VNP637BB0CF',
+              vnp_bank_code: 'NCB',
+              vnp_card_type: 'ATM',
+              created_at: '2026-12-04T08:00:00Z',
+              paid_at: '2026-12-04T08:01:00Z',
+            },
+            {
+              id: 15,
+              user_id: 10,
+              stripe_session_id: 'cs_vnp_pending_15',
+              stripe_payment_intent_id: null,
+              plan_tier: 'pro',
+              plan_name: 'Pro',
+              billing_cycle: 'monthly',
+              amount_usd: 20,
+              amount_vnd: 500000,
+              currency: 'usd',
+              status: 'canceled',
+              payment_mode: 'vnpay_sandbox',
+              payment_method: 'vnpay',
+              card_brand: null,
+              card_last4: null,
+              vnp_txn_ref: 'CITRA15CANCEL',
+              created_at: '2026-12-04T07:00:00Z',
+              paid_at: null,
+            },
+            {
+              id: 22,
+              user_id: 10,
+              stripe_session_id: 'cs_waiver_22',
+              stripe_payment_intent_id: null,
+              plan_tier: 'pro',
+              plan_name: 'Pro',
+              billing_cycle: 'monthly',
+              promo_code: 'VIP100',
+              amount_usd: 0,
+              amount_vnd: 0,
+              currency: 'usd',
+              status: 'succeeded',
+              payment_mode: 'promo_waiver',
+              payment_method: 'promo_waiver',
+              card_brand: 'promo_waiver',
+              card_last4: null,
+              created_at: '2026-12-04T06:00:00Z',
+              paid_at: '2026-12-04T06:00:00Z',
+            },
+            {
+              id: 4,
+              user_id: 10,
+              stripe_session_id: 'cs_demo_legacy_4',
+              stripe_payment_intent_id: 'pi_demo_4',
+              plan_tier: 'pro',
+              plan_name: 'Pro',
+              billing_cycle: 'monthly',
+              amount_usd: 20,
+              currency: 'usd',
+              status: 'refunded',
+              payment_mode: 'stripe_demo',
+              payment_method: 'card',
+              card_brand: 'mastercard',
+              card_last4: '4444',
+              created_at: '2026-11-01T06:00:00Z',
+              paid_at: '2026-11-01T06:01:00Z',
+            },
+          ],
+        });
+
+        renderWithAuth(
+          <Routes>
+            <Route path="/settings" element={<SettingsPage />} />
+          </Routes>,
+          {
+            user: createMockUser({ plan_tier: 'pro' }),
+            initialEntries: ['/settings?tab=billing'],
+          },
+        );
+
+        await screen.findByTestId('settings-transactions-list');
+        // ?tab=billing scrolled Plan & Billing section into view
+        expect(scrollSpy).toHaveBeenCalled();
+
+        // Pending VNPay row NEVER renders bogus VISA 4242
+        const row14 = screen.getByTestId('settings-tx-row-14');
+        expect(row14.textContent).toContain('VNPay');
+        expect(row14.textContent).not.toContain('VISA');
+        expect(row14.textContent).not.toContain('4242');
+
+        // Paid vnpay_sandbox row renders SANDBOX pill & VNPay · NCB (ATM) without 2198
+        const row13 = screen.getByTestId('settings-tx-row-13');
+        expect(screen.getByTestId('settings-tx-sandbox-13').textContent).toBe('SANDBOX');
+        expect(row13.textContent).toContain('VNPay · NCB (ATM)');
+        expect(row13.textContent).not.toContain('2198');
+
+        // Canceled row renders localized Cancelled status badge
+        expect(screen.getByTestId('settings-tx-status-15').textContent).toBe('Cancelled');
+
+        // Promo waiver row renders Promo Waiver
+        expect(screen.getByTestId('settings-tx-row-22').textContent).toContain('Promo Waiver');
+
+        // Historical legacy row INV-0004 preserves MASTERCARD •••• 4444 & Refunded badge
+        const row4 = screen.getByTestId('settings-tx-row-4');
+        expect(row4.textContent).toContain('MASTERCARD •••• 4444');
+        expect(screen.getByTestId('settings-tx-status-4').textContent).toBe('Refunded');
+      } finally {
+        Element.prototype.scrollIntoView = origScroll;
+      }
+    });
   });
 });

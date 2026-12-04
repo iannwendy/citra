@@ -565,20 +565,20 @@ describe('Task 2.3 — Non-Tech Verdict Clarity, Mapping Case-Insensitivity & Up
     const proVndAnnual = screen.getByTestId('modal-pro-vnd-equivalent');
     const ultraVndAnnual = screen.getByTestId('modal-ultra-vnd-equivalent');
     expect(proVndAnnual.textContent).toBe(
-      'Thanh toán 4.800.000 ₫/năm (~$192/năm) qua VNPay hoặc thẻ quốc tế',
+      'Thanh toán 4.800.000 ₫/năm (~$192/năm) qua cổng thanh toán VNPay',
     );
     expect(ultraVndAnnual.textContent).toBe(
-      'Thanh toán 48.000.000 ₫/năm (~$1.920/năm) qua VNPay hoặc thẻ quốc tế',
+      'Thanh toán 48.000.000 ₫/năm (~$1.920/năm) qua cổng thanh toán VNPay',
     );
     expect(viModal.querySelectorAll('span.whitespace-nowrap').length).toBeGreaterThanOrEqual(4);
 
     // Non-breaking VND currency units (monthly)
     fireEvent.click(screen.getByTestId('modal-cycle-monthly'));
     expect(proVndAnnual.textContent).toBe(
-      'Thanh toán hàng tháng (~$20/tháng) qua VNPay hoặc thẻ quốc tế',
+      'Thanh toán hàng tháng (~$20/tháng) qua cổng thanh toán VNPay',
     );
     expect(ultraVndAnnual.textContent).toBe(
-      'Thanh toán hàng tháng (~$200/tháng) qua VNPay hoặc thẻ quốc tế',
+      'Thanh toán hàng tháng (~$200/tháng) qua cổng thanh toán VNPay',
     );
     expect(viModal.querySelectorAll('span.whitespace-nowrap').length).toBeGreaterThanOrEqual(2);
 

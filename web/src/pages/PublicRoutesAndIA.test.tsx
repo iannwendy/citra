@@ -250,7 +250,7 @@ describe('Task 1.5 — Public Routes, Clean IA Anchors, 3-Role Workspaces, /term
     expect(termsPage.textContent).toMatch(/Decision-Support/i);
     expect(termsPage.textContent).toMatch(/Turnitin/i);
     expect(termsPage.textContent).toMatch(/Acceptable Academic Use/i);
-    expect(termsPage.textContent).toMatch(/Stripe/i);
+    expect(termsPage.textContent).not.toMatch(/Stripe|Apple Pay|Google Pay/i);
     expect(termsPage.textContent).toMatch(/VNPay/i);
     expect(termsPage.textContent).toMatch(/91\/2025\/QH15/i);
     expect(termsPage.textContent).toMatch(/privacy@citra\.io\.vn/i);

@@ -386,6 +386,40 @@ describe('academicTaxonomy — unified verdict, mapping, CIS, dates, errors & no
         'Plain fallback text',
       );
     });
+
+    it('preserves specific bilingual VNPay decline reasons (51, 12, 13, 79, 09, 11, 24, 65, 75, 97) and sanitizes raw HMAC-SHA512 checksum errors', () => {
+      expect(formatUserError('[VNPay Code 51] Insufficient funds', 'en')).toMatch(/Insufficient funds/i);
+      expect(formatUserError('[VNPay Code 51] Insufficient funds', 'vi')).toMatch(/không đủ số dư/i);
+
+      expect(formatUserError('[VNPay Code 12] Card locked', 'en')).toMatch(/locked/i);
+      expect(formatUserError('[VNPay Code 12] Card locked', 'vi')).toMatch(/bị khóa/i);
+
+      expect(formatUserError('[VNPay Code 13] Wrong OTP', 'en')).toMatch(/Incorrect OTP/i);
+      expect(formatUserError('[VNPay Code 13] Wrong OTP', 'vi')).toMatch(/OTP không chính xác/i);
+
+      expect(formatUserError('[VNPay Code 79] OTP limit exceeded', 'en')).toMatch(/maximum number of OTP/i);
+      expect(formatUserError('[VNPay Code 79] OTP limit exceeded', 'vi')).toMatch(/vượt quá số lần/i);
+
+      expect(formatUserError('[VNPay Code 09] Not registered', 'en')).toMatch(/Internet Banking/i);
+      expect(formatUserError('[VNPay Code 11] Timeout', 'en')).toMatch(/timed out/i);
+      expect(formatUserError('[VNPay Code 24] Cancelled', 'en')).toMatch(/cancelled/i);
+      expect(formatUserError('[VNPay Code 65] Daily limit', 'en')).toMatch(/daily transaction limit/i);
+      expect(formatUserError('[VNPay Code 75] Maintenance', 'en')).toMatch(/maintenance/i);
+
+      const hmacEn = formatUserError('Invalid or missing VNPay HMAC-SHA512 checksum signature.', 'en');
+      const hmacVi = formatUserError('Invalid or missing VNPay HMAC-SHA512 checksum signature.', 'vi');
+      expect(hmacEn).toMatch(/security signature/i);
+      expect(hmacEn).not.toContain('HMAC-SHA512');
+      expect(hmacVi).toMatch(/xác thực chữ ký/i);
+      expect(hmacVi).not.toContain('HMAC-SHA512');
+
+      expect(
+        formatUserError(
+          'Transactions under 5,000 VND cannot be processed via VNPay. Complete activation directly for $0 promo waivers.',
+          'vi',
+        ),
+      ).toMatch(/5\.000 ₫/);
+    });
   });
 
   describe('getScannedPdfNotice', () => {

@@ -111,7 +111,8 @@ describe('Vietnamese Personal Data Protection Compliance UI (DLCN-01, DLCN-02, D
     expect(dataMatrixSection).not.toBeNull();
     expect(dataMatrixSection!.textContent).toMatch(/Ảnh đại diện tải lên/i);
     expect(dataMatrixSection!.textContent).toMatch(/Tệp bản thảo PDF\/Word/i);
-    expect(dataMatrixSection!.textContent).toMatch(/4 số cuối thẻ thanh toán/i);
+    expect(dataMatrixSection!.textContent).toMatch(/mã tham chiếu giao dịch VNPay/i);
+    expect(dataMatrixSection!.textContent).not.toMatch(/Stripe|Apple Pay|Google Pay/i);
 
     // Intimidating raw filesystem/SQL/API identifiers absent from default non-tech prose
     expect(screen.queryByText(/data\/essays\/uploads/i)).toBeNull();
@@ -137,9 +138,9 @@ describe('Vietnamese Personal Data Protection Compliance UI (DLCN-01, DLCN-02, D
     expect(schemaToggle.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByText('avatar_path')).toBeNull();
 
-    // Interactive Solva data-category filter works cleanly & keeps plain-language payment card label (no raw card_last4 leak)
+    // Interactive Solva data-category filter works cleanly & keeps plain-language VNPay label (no raw card_last4 leak)
     fireEvent.click(screen.getByRole('button', { name: /Dữ liệu Nhạy cảm \(1\)/i }));
-    expect(screen.getAllByText(/4 số cuối thẻ thanh toán/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/mã tham chiếu giao dịch VNPay/i).length).toBeGreaterThan(0);
     expect(screen.queryByText(/card_last4/i)).toBeNull();
 
     // Also renders cleanly in English via the Solva header language toggle
@@ -305,8 +306,9 @@ describe('Vietnamese Personal Data Protection Compliance UI (DLCN-01, DLCN-02, D
     expect(screen.queryByText(/^CASCADE PURGE$/)).toBeNull();
     expect(screen.getByText('CÁCH LY BẢO MẬT')).toBeDefined();
     expect(screen.getByText('KHÔNG LƯU TRỮ')).toBeDefined();
-    expect(screen.getByText('4 số cuối thẻ')).toBeDefined();
+    expect(screen.getByText('Thông tin giao dịch lưu trữ')).toBeDefined();
     expect(screen.queryByText(/card_last4/)).toBeNull();
+    expect(screen.queryByText(/Stripe/i)).toBeNull();
     expect(document.getElementById('data-collected')!.textContent).toContain(
       'ảnh đại diện tải lên',
     );
@@ -318,8 +320,9 @@ describe('Vietnamese Personal Data Protection Compliance UI (DLCN-01, DLCN-02, D
     fireEvent.click(screen.getByRole('button', { name: /VI \/ EN/i }));
     await waitFor(() => {
       expect(schemaToggle.textContent?.trim()).toBe('Technical Schema');
-      expect(screen.getByText('Last 4 card digits')).toBeDefined();
+      expect(screen.getByText('Stored payment metadata')).toBeDefined();
       expect(screen.queryByText(/card_last4/)).toBeNull();
+      expect(screen.queryByText(/Stripe/i)).toBeNull();
       expect(screen.queryByText(/\bPAN\b/)).toBeNull();
       expect(screen.queryByText(/\bSMTP\b/)).toBeNull();
       expect(screen.getAllByText(/Turnitin/i).length).toBeGreaterThanOrEqual(2);
