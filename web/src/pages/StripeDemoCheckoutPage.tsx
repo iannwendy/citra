@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { encodeQrMatrix } from '@/lib/qrCode';
+import { copyTextToClipboard } from '@/lib/clipboard';
 import { toSafeInternalPath, toSafePaymentRedirectUrl } from '@/lib/utils';
 import { formatUserError, resolveAcademicLang } from '@/lib/academicTaxonomy';
 import { isDemoEvaluatorMode } from '@/lib/productFacts';
@@ -19,18 +20,19 @@ import {
   X,
   Check,
   ChevronDown,
-  Fingerprint,
   Globe,
-  Smartphone,
   QrCode,
   Building2,
   KeyRound,
   ExternalLink,
+  Copy,
+  Gift,
+  Wallet,
 } from 'lucide-react';
 import {
   api,
+  type BillingCycle,
   type CheckoutSessionDetails,
-  type PaymentMethodType,
   type VNPayMode,
   type VNPayPaymentUrlResponse,
 } from '@/api/client';
@@ -42,54 +44,20 @@ import { useExitPresence } from '@/hooks/useExitPresence';
 import { useModalA11y } from '@/hooks/useModalA11y';
 
 /* ============================================================
-   CITRA — Interactive Stripe Checkout Sandbox (v2.4)
-   Supports:
-   - Express Checkout: Apple Pay & Google Pay interactive wallet sheets
-   - International Cards: VISA, Mastercard, Amex, JCB with Luhn & Expiry validation
-   - 6-Character Promo Code real-time validation & discount breakdown
-   - PCI-DSS Level 1 client-side tokenization (never transmits raw PAN/CVV)
+   CITRA — VNPay Secure Checkout Experience (v3.0)
+   Pure VNPay-Only & $0 Promo Waiver Checkout:
+   - VNPay Gateway (All TMN-enabled methods — omits bank code)
+   - Domestic ATM / NAPAS 9-bank picker (NCB default in sandbox)
+   - International Card via VNPay Gateway
+   - 1-Click $0.00 Promo Waiver activation (e.g. VIP100)
+   - Monthly <-> Annual billing cycle switcher in Order Summary
+   - Collapsible NCB Sandbox Test Card helper with 1-click Copy (hidden in live)
    ============================================================ */
 
-export type CardBrand = 'visa' | 'mastercard' | 'amex' | 'jcb';
+type VNPayChannel = 'gateway' | 'atm' | 'intcard';
 
-/** Auto-detect card brand from raw digits */
-export function detectCardBrand(digits: string): CardBrand {
-  if (/^4/.test(digits)) return 'visa';
-  if (/^(5[1-5]|2(22[1-9]|2[3-9]\d|[3-6]\d\d|7[01]\d|720))/.test(digits)) {
-    return 'mastercard';
-  }
-  if (/^3[47]/.test(digits)) return 'amex';
-  if (/^35/.test(digits)) return 'jcb';
-  return 'visa';
-}
-
-/** Standard Luhn checksum validation for credit/debit card numbers */
-export function isValidLuhn(digits: string): boolean {
-  if (digits.length < 13 || digits.length > 19 || !/^\d+$/.test(digits)) {
-    return false;
-  }
-  let sum = 0;
-  let shouldDouble = false;
-  for (let i = digits.length - 1; i >= 0; i--) {
-    let digit = parseInt(digits.charAt(i), 10);
-    if (shouldDouble) {
-      digit *= 2;
-      if (digit > 9) digit -= 9;
-    }
-    sum += digit;
-    shouldDouble = !shouldDouble;
-  }
-  return sum % 10 === 0;
-}
-
-/** Format card number into groups of 4 digits */
-function formatCardNumber(raw: string): string {
-  const digits = raw.replace(/\D/g, '').slice(0, 16);
-  return digits.replace(/(\d{4})(?=\d)/g, '$1 ').trim();
-}
-
-/** Format expiry as MM/YY */
-function formatExpiryInput(raw: string): string {
+/** Format MM/YY issue date input for local sandbox modal */
+function formatIssueDateInput(raw: string): string {
   const digits = raw.replace(/\D/g, '').slice(0, 4);
   if (digits.length >= 3) {
     return `${digits.slice(0, 2)}/${digits.slice(2)}`;
@@ -113,104 +81,12 @@ export function isValidExpiry(expiry: string): boolean {
   return true;
 }
 
-/* ---------- Official Brand SVG Badges ---------- */
-
-function VisaLogo({ active = true }: { active?: boolean }) {
-  return (
-    <span
-      className={`inline-flex items-center justify-center px-2 py-0.5 rounded-md border text-[10px] font-black italic tracking-tighter select-none transition-all ${
-        active
-          ? 'bg-[#1A1F71] text-white border-[#1A1F71] shadow-sm'
-          : 'bg-slate-100 dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700 opacity-60'
-      }`}
-    >
-      VISA
-    </span>
-  );
-}
-
-function MastercardLogo({ active = true }: { active?: boolean }) {
-  return (
-    <span
-      className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md border select-none transition-all ${
-        active
-          ? 'bg-slate-900 text-white border-slate-800 shadow-sm'
-          : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 opacity-60'
-      }`}
-      title="Mastercard"
-    >
-      <span className="w-2.5 h-2.5 rounded-full bg-[#EB001B] inline-block" />
-      <span className="w-2.5 h-2.5 rounded-full bg-[#F79E1B] -ml-1 inline-block mix-blend-screen" />
-      <span className="text-[9px] font-bold tracking-tight ml-0.5">MC</span>
-    </span>
-  );
-}
-
-function AmexLogo({ active = true }: { active?: boolean }) {
-  return (
-    <span
-      className={`inline-flex items-center justify-center px-1.5 py-0.5 rounded-md border text-[9px] font-extrabold tracking-tight select-none transition-all ${
-        active
-          ? 'bg-[#006FCF] text-white border-[#006FCF] shadow-sm'
-          : 'bg-slate-100 dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700 opacity-60'
-      }`}
-    >
-      AMEX
-    </span>
-  );
-}
-
-function JcbLogo({ active = true }: { active?: boolean }) {
-  return (
-    <span
-      className={`inline-flex items-center justify-center px-1.5 py-0.5 rounded-md border text-[9px] font-extrabold tracking-tight select-none transition-all ${
-        active
-          ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm'
-          : 'bg-slate-100 dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700 opacity-60'
-      }`}
-    >
-      JCB
-    </span>
-  );
-}
-
-function AppleLogoSvg({ className = 'w-4 h-4' }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09l.01-.01zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z" />
-    </svg>
-  );
-}
-
-function GooglePaySvg({ className = 'w-4 h-4' }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        fill="#4285F4"
-        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-      />
-      <path
-        fill="#34A853"
-        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-      />
-      <path
-        fill="#FBBC05"
-        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-      />
-      <path
-        fill="#EA4335"
-        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-      />
-    </svg>
-  );
-}
-
 function VNPayLogo({ active = true }: { active?: boolean }) {
   return (
     <span
-      className={`inline-flex items-center justify-center px-1.5 py-0.5 rounded-md border text-[9px] font-black tracking-tight select-none transition-all ${
+      className={`inline-flex items-center justify-center px-2 py-0.5 rounded-md border text-[10px] font-black tracking-tight select-none transition-all ${
         active
-          ? 'bg-white dark:bg-slate-900 border-[#005BAA]/40 shadow-sm'
+          ? 'bg-white dark:bg-slate-900 border-[#005BAA]/40 dark:border-sky-400/40 shadow-sm'
           : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 opacity-65'
       }`}
       title="VNPAY Payment Gateway"
@@ -227,6 +103,7 @@ export function formatVnd(amountVnd: number): string {
   return `${rounded.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.')} ₫`;
 }
 
+/** 9 verified domestic ATM / NAPAS banks supported on VNPay */
 const VNPAY_BANKS_UI = [
   { code: 'NCB', short: 'NCB', name_vi: 'NH Quốc Dân (NCB)', name_en: 'NCB Bank' },
   { code: 'VIETCOMBANK', short: 'VCB', name_vi: 'Vietcombank', name_en: 'Vietcombank' },
@@ -236,7 +113,21 @@ const VNPAY_BANKS_UI = [
   { code: 'MBBANK', short: 'MB', name_vi: 'MB Bank', name_en: 'MB Bank' },
   { code: 'ACB', short: 'ACB', name_vi: 'ACB', name_en: 'ACB' },
   { code: 'VPBANK', short: 'VPB', name_vi: 'VPBank', name_en: 'VPBank' },
-];
+  { code: 'TPBANK', short: 'TPB', name_vi: 'TPBank', name_en: 'TPBank' },
+] as const;
+
+/** Official VNPay Sandbox NCB test credentials (live-verified on sandbox.vnpaytest.vn) */
+const VNPAY_SANDBOX_SUCCESS_CARD = {
+  cardNumber: '9704198526191432198',
+  cardHolder: 'NGUYEN VAN A',
+  issueDate: '07/15',
+  otp: '123456',
+} as const;
+
+const VNPAY_SANDBOX_ERROR_CARDS = {
+  insufficientFunds51: '9704195798459170488',
+  lockedCard12: '9704193370791314',
+} as const;
 
 function sanitizeCheckoutFeature(feature: string, lang: 'vi' | 'en', planTier: string): string {
   if (/serpapi/i.test(feature) || /google scholar fallback/i.test(feature)) {
@@ -426,19 +317,6 @@ function renderPromoErrorText(msg: string) {
   );
 }
 
-const BILLING_COUNTRIES = [
-  { code: 'VN', name_vi: 'Việt Nam (VN)', name_en: 'Vietnam (VN)' },
-  { code: 'US', name_vi: 'Hoa Kỳ (US)', name_en: 'United States (US)' },
-  { code: 'SG', name_vi: 'Singapore (SG)', name_en: 'Singapore (SG)' },
-  { code: 'GB', name_vi: 'Vương quốc Anh (GB)', name_en: 'United Kingdom (GB)' },
-  { code: 'JP', name_vi: 'Nhật Bản (JP)', name_en: 'Japan (JP)' },
-  { code: 'AU', name_vi: 'Úc (AU)', name_en: 'Australia (AU)' },
-  { code: 'CA', name_vi: 'Canada (CA)', name_en: 'Canada (CA)' },
-  { code: 'DE', name_vi: 'Đức (DE)', name_en: 'Germany (DE)' },
-  { code: 'FR', name_vi: 'Pháp (FR)', name_en: 'France (FR)' },
-  { code: 'KR', name_vi: 'Hàn Quốc (KR)', name_en: 'South Korea (KR)' },
-];
-
 export function StripeDemoCheckoutPage() {
   const { t, i18n } = useTranslation();
   const [searchParams] = useSearchParams();
@@ -453,41 +331,21 @@ export function StripeDemoCheckoutPage() {
   const [details, setDetails] = useState<CheckoutSessionDetails | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [switchingCycle, setSwitchingCycle] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [mobileFeaturesOpen, setMobileFeaturesOpen] = useState(false);
 
-  // Selected Payment Method tab: 'card' | 'vnpay' | 'apple_pay' | 'google_pay'
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethodType>('card');
-
-  // Interactive Apple Pay / Google Pay Wallet Modal state
-  const [walletModalMethod, setWalletModalMethod] = useState<'apple_pay' | 'google_pay' | null>(null);
-  const [lastWalletModalMethod, setLastWalletModalMethod] = useState<'apple_pay' | 'google_pay'>('apple_pay');
-  const [walletSelectedCard, setWalletSelectedCard] = useState<{
-    brand: CardBrand;
-    last4: string;
-    label: string;
-  }>({
-    brand: 'visa',
-    last4: '4242',
-    label: 'Visa Signature •••• 4242',
-  });
-
-  // VNPay Payment Gateway state (vnpay.js.org / sandbox.vnpayment.vn v2.1.0)
-  const [vnpayChannel, setVnpayChannel] = useState<'atm' | 'qr' | 'intcard'>('atm');
+  // VNPay Payment Gateway channel state
+  const [vnpayChannel, setVnpayChannel] = useState<VNPayChannel>('atm');
   const [vnpayBankCode, setVnpayBankCode] = useState<string>('NCB');
   const [vnpayGatewayData, setVnpayGatewayData] = useState<VNPayPaymentUrlResponse | null>(null);
   const [vnpayModalOpen, setVnpayModalOpen] = useState(false);
   const vnpayModalPresence = useExitPresence(vnpayModalOpen && Boolean(vnpayGatewayData), 150);
-  const walletModalPresence = useExitPresence(walletModalMethod !== null, 150);
-  // Accessible dialog semantics (Escape, focus trap/restore) for the custom
-  // VNPay gateway + wallet sheets. Escape is ignored while a payment submits.
   const vnpayDialog = useModalA11y<HTMLDivElement>(vnpayModalOpen, () => setVnpayModalOpen(false), {
     disableEscape: submitting,
   });
-  const walletDialog = useModalA11y<HTMLDivElement>(
-    walletModalMethod !== null,
-    () => setWalletModalMethod(null),
-    { disableEscape: submitting },
-  );
+
+  // Local VNPay sandbox simulator modal fields (only used when external_redirect === false)
   const [vnpayModalTab, setVnpayModalTab] = useState<'atm' | 'qr'>('atm');
   const [vnpayCardNumber, setVnpayCardNumber] = useState('');
   const [vnpayCardHolder, setVnpayCardHolder] = useState('');
@@ -495,31 +353,23 @@ export function StripeDemoCheckoutPage() {
   const [vnpayOtpCode, setVnpayOtpCode] = useState('');
   const [vnpayModalError, setVnpayModalError] = useState<string | null>(null);
 
-  // Card form state (clean empty inputs with placeholders; users can type or use test guide in demo mode)
-  const [cardNumber, setCardNumber] = useState('');
-  const [expiry, setExpiry] = useState('');
-  const [cvc, setCvc] = useState('');
-  const [cardholderName, setCardholderName] = useState('');
-  const [cardBrand, setCardBrand] = useState<CardBrand>('visa');
-  const [billingCountry, setBillingCountry] = useState('VN');
-  const [billingZip, setBillingZip] = useState('');
+  // Copy feedback for NCB Sandbox Test Card Helper
+  const [copiedField, setCopiedField] = useState<string | null>(null);
 
-  // Promo code state (6-character alphanumeric)
+  // Promo code state (4–16 character alphanumeric)
   const [promoInput, setPromoInput] = useState('');
   const [promoLoading, setPromoLoading] = useState(false);
   const [promoError, setPromoError] = useState<string | null>(null);
   const [promoSuccessMsg, setPromoSuccessMsg] = useState<string | null>(null);
 
-  // Luxury Post-Payment Loading & "Welcome to Plan" Celebration Overlay State
+  // Post-Payment Loading & "Welcome to Plan" Celebration Overlay State
   const [celebrationStage, setCelebrationStage] = useState<
     null | 'verifying' | 'provisioning' | 'welcome'
   >(null);
-  const [celebrationGateway, setCelebrationGateway] = useState<
-    'stripe' | 'vnpay' | 'apple_pay' | 'google_pay'
-  >('stripe');
+  const [celebrationGateway, setCelebrationGateway] = useState<'vnpay' | 'promo_waiver'>('vnpay');
 
   const runPostPaymentCelebration = async (
-    gateway: 'stripe' | 'vnpay' | 'apple_pay' | 'google_pay',
+    gateway: 'vnpay' | 'promo_waiver',
     targetUrl: string,
   ) => {
     const isTestEnv =
@@ -602,9 +452,6 @@ export function StripeDemoCheckoutPage() {
       .then((res) => {
         if (!active) return;
         setDetails(res);
-        if (res.customer_name) {
-          setCardholderName(res.customer_name.toUpperCase());
-        }
       })
       .catch((err) => {
         if (!active) return;
@@ -631,68 +478,100 @@ export function StripeDemoCheckoutPage() {
     isDemoEvaluatorMode() || details?.payment_mode === 'stripe_demo';
   const vnpayState = resolveVNPayCheckoutState(details, isSandboxMode);
 
-  useEffect(() => {
-    if (details && !vnpayState.enabled && paymentMethod === 'vnpay') {
-      setPaymentMethod('card');
-      setError(null);
-    }
-  }, [details, vnpayState.enabled, paymentMethod]);
+  const detailsSessionId = details?.session_id ?? '';
 
-  const handleSelectPaymentMethod = (nextMethod: PaymentMethodType) => {
-    if (nextMethod === 'vnpay' && !vnpayState.enabled) {
-      return;
+  // Choose optimal default VNPay channel once session loads:
+  // - Live mode -> 'gateway' (VNPay Gateway All Methods, omits bank_code)
+  // - Sandbox mode -> 'atm' with 'NCB' pre-selected for 1-click sandbox testing
+  useEffect(() => {
+    if (!detailsSessionId) return;
+    if (vnpayState.mode === 'live') {
+      setVnpayChannel('gateway');
+    } else if (vnpayState.isSandbox) {
+      setVnpayChannel('atm');
+      setVnpayBankCode('NCB');
     }
-    setPaymentMethod(nextMethod);
-    // [BILLING-02]: Always clear stale validation error when switching payment tabs
+  }, [detailsSessionId, vnpayState.mode, vnpayState.isSandbox]);
+
+  const handleSelectVNPayChannel = (nextChannel: VNPayChannel) => {
+    setVnpayChannel(nextChannel);
+    if (nextChannel === 'atm' && !VNPAY_BANKS_UI.some((b) => b.code === vnpayBankCode)) {
+      setVnpayBankCode('NCB');
+    }
     setError(null);
     setVnpayModalError(null);
   };
 
-  const handleCardNumberChange = (raw: string) => {
-    const formatted = formatCardNumber(raw);
-    setCardNumber(formatted);
-    if (error) setError(null);
-    const digits = formatted.replace(/\D/g, '');
-    if (digits.length >= 1) {
-      setCardBrand(detectCardBrand(digits));
-    }
+  const handleCopySandboxValue = async (key: string, value: string) => {
+    await copyTextToClipboard(value);
+    setCopiedField(key);
+    window.setTimeout(() => {
+      setCopiedField((prev) => (prev === key ? null : prev));
+    }, 1800);
   };
 
-  const handleExpiryChange = (raw: string) => {
-    setExpiry(formatExpiryInput(raw));
-    if (error) setError(null);
-  };
+  const handleSwitchBillingCycle = async (nextCycle: BillingCycle) => {
+    if (!details || switchingCycle || submitting || promoLoading) return;
+    if (details.billing_cycle === nextCycle) return;
+    if (details.plan_tier !== 'pro' && details.plan_tier !== 'ultra') return;
 
-  const handleAutofillTestCard = (brand: CardBrand) => {
-    setCardBrand(brand);
+    setSwitchingCycle(true);
     setError(null);
-    if (!cardholderName.trim()) {
-      setCardholderName('NGUYEN VAN A');
-    }
-    if (!billingZip.trim()) {
-      setBillingZip('700000');
-    }
-    if (brand === 'visa') {
-      setCardNumber('4242 4242 4242 4242');
-      setExpiry('12/28');
-      setCvc('424');
-    } else if (brand === 'mastercard') {
-      setCardNumber('5555 5555 5555 4444');
-      setExpiry('11/29');
-      setCvc('555');
-    } else if (brand === 'amex') {
-      setCardNumber('3782 8224 6310 005');
-      setExpiry('10/29');
-      setCvc('1234');
-    } else {
-      setCardNumber('3530 1113 3330 0000');
-      setExpiry('08/29');
-      setCvc('353');
+    setPromoError(null);
+    setPromoSuccessMsg(null);
+
+    try {
+      let nextSession;
+      let promoCleared = false;
+      try {
+        nextSession = await api.createCheckoutSession({
+          plan_tier: details.plan_tier,
+          billing_cycle: nextCycle,
+          promo_code: details.promo_code ?? null,
+        });
+      } catch (firstErr) {
+        if (!details.promo_code) {
+          throw firstErr;
+        }
+        // Retry without promo code if the existing promo is restricted to the previous cycle (e.g. VIP100 monthly-only)
+        nextSession = await api.createCheckoutSession({
+          plan_tier: details.plan_tier,
+          billing_cycle: nextCycle,
+          promo_code: null,
+        });
+        promoCleared = true;
+      }
+
+      if (promoCleared) {
+        setPromoError(
+          lang === 'vi'
+            ? `Mã ${details.promo_code} không áp dụng cho chu kỳ mới và đã được gỡ tự động.`
+            : `Promo code ${details.promo_code} does not apply to the new cycle and was cleared.`,
+        );
+      }
+
+      const safeInternal =
+        toSafeInternalPath(nextSession.checkout_url, {
+          requiredPrefix: '/billing/',
+        }) || `/billing/checkout?session_id=${encodeURIComponent(nextSession.session_id)}`;
+      navigate(safeInternal, { replace: true });
+    } catch (err) {
+      setError(
+        formatUserError(
+          err,
+          lang,
+          lang === 'vi'
+            ? 'Không thể đổi chu kỳ thanh toán lúc này. Vui lòng thử lại.'
+            : 'Unable to switch billing cycle right now. Please try again.',
+        ),
+      );
+    } finally {
+      setSwitchingCycle(false);
     }
   };
 
   const handleApplyPromoCode = async (codeOverride?: string) => {
-    if (!sessionId) return;
+    if (!sessionId || switchingCycle) return;
     const targetCode = (codeOverride ?? promoInput).trim().toUpperCase();
     const activeRate = details?.usd_to_vnd_rate ?? details?.vnpay?.usd_to_vnd_rate ?? 25000;
     if (!targetCode) {
@@ -739,7 +618,7 @@ export function StripeDemoCheckoutPage() {
   };
 
   const handleRemovePromoCode = async () => {
-    if (!sessionId) return;
+    if (!sessionId || switchingCycle) return;
     setPromoLoading(true);
     setPromoError(null);
     setPromoSuccessMsg(null);
@@ -761,31 +640,19 @@ export function StripeDemoCheckoutPage() {
     }
   };
 
-  const executePaymentVerification = async (params: {
-    method: PaymentMethodType;
-    brand: string;
-    last4: string;
-  }) => {
-    if (!sessionId) return;
+  const handleConfirmPromoWaiver = async () => {
+    if (!sessionId || submitting || switchingCycle) return;
     setSubmitting(true);
     setError(null);
     try {
       await api.verifyCheckoutSession({
         session_id: sessionId,
-        payment_method: params.method,
-        card_last4: params.last4,
-        card_brand: params.brand,
-        billing_country: billingCountry,
-        billing_zip: billingZip,
+        payment_method: 'promo_waiver',
+        card_brand: 'promo_waiver',
       });
       await refreshUser();
-      setWalletModalMethod(null);
       await runPostPaymentCelebration(
-        params.method === 'apple_pay'
-          ? 'apple_pay'
-          : params.method === 'google_pay'
-            ? 'google_pay'
-            : 'stripe',
+        'promo_waiver',
         `/billing/success?session_id=${encodeURIComponent(sessionId)}`,
       );
     } catch (err) {
@@ -794,124 +661,51 @@ export function StripeDemoCheckoutPage() {
           err,
           lang,
           lang === 'vi'
-            ? 'Thanh toán thất bại. Vui lòng thử lại.'
-            : 'Payment verification failed. Please try again.',
+            ? 'Không thể kích hoạt gói ưu đãi miễn phí. Vui lòng thử lại.'
+            : 'Unable to activate free promo plan. Please try again.',
         ),
       );
       setSubmitting(false);
-      setWalletModalMethod(null);
     }
-  };
-
-  const handlePaySubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!sessionId) return;
-
-    if (details && (details.amount_usd <= 0 || details.payment_mode === 'promo_waiver')) {
-      await executePaymentVerification({
-        method: 'card',
-        brand: 'promo_waiver',
-        last4: 'FREE',
-      });
-      return;
-    }
-
-    const digits = cardNumber.replace(/\D/g, '');
-    if (digits === '4000000000000002') {
-      setError(
-        lang === 'vi'
-          ? 'Thẻ của bạn đã bị ngân hàng phát hành từ chối. Vui lòng dùng thẻ khác.'
-          : 'Your card was declined by the issuing bank. Please try another card.',
-      );
-      return;
-    }
-
-    if (digits.length < 13 || digits.length > 19 || !isValidLuhn(digits)) {
-      setError(
-        lang === 'vi'
-          ? 'Số thẻ chưa hợp lệ. Vui lòng kiểm tra lại số thẻ của bạn.'
-          : 'Invalid card number. Please double-check the card digits.',
-      );
-      return;
-    }
-
-    if (!isValidExpiry(expiry)) {
-      setError(
-        lang === 'vi'
-          ? 'Ngày hết hạn thẻ (MM/YY) không hợp lệ hoặc thẻ đã hết hạn.'
-          : 'Invalid or expired card expiration date (MM/YY).',
-      );
-      return;
-    }
-
-    const cleanCvc = cvc.replace(/\D/g, '');
-    if (cleanCvc.length < 3 || cleanCvc.length > 4) {
-      setError(
-        lang === 'vi'
-          ? 'Mã bảo mật CVC/CVV phải gồm 3 hoặc 4 chữ số.'
-          : 'Security code (CVC/CVV) must be 3 or 4 digits.',
-      );
-      return;
-    }
-
-    if (cardholderName.trim().length < 2) {
-      setError(
-        lang === 'vi'
-          ? 'Vui lòng nhập đầy đủ họ tên chủ thẻ.'
-          : 'Please enter the cardholder full name.',
-      );
-      return;
-    }
-
-    await executePaymentVerification({
-      method: 'card',
-      brand: cardBrand,
-      last4: digits.slice(-4),
-    });
-  };
-
-  const handleOpenWalletSheet = (method: 'apple_pay' | 'google_pay') => {
-    setError(null);
-    setLastWalletModalMethod(method);
-    setWalletModalMethod(method);
-  };
-
-  const handleConfirmWalletPayment = async () => {
-    if (!walletModalMethod) return;
-    await executePaymentVerification({
-      method: walletModalMethod,
-      brand: walletSelectedCard.brand,
-      last4: walletSelectedCard.last4,
-    });
   };
 
   const handleLaunchVNPayGateway = async (
-    overrideBankCode?: string,
-    overrideChannel?: 'atm' | 'qr' | 'intcard',
+    overrideBankCode?: string | null,
+    overrideChannel?: VNPayChannel,
   ) => {
-    if (!sessionId || !vnpayState.enabled) return;
+    if (!sessionId || !vnpayState.enabled || submitting || switchingCycle) return;
     setError(null);
     setVnpayModalError(null);
     setSubmitting(true);
 
     const activeChannel = overrideChannel ?? vnpayChannel;
     const effectiveBankCode =
-      overrideBankCode ??
-      (activeChannel === 'qr'
-        ? 'VNPAYQR'
-        : activeChannel === 'intcard'
-          ? 'INTCARD'
-          : vnpayBankCode || 'NCB');
+      overrideBankCode !== undefined
+        ? overrideBankCode || undefined
+        : activeChannel === 'gateway'
+          ? undefined
+          : activeChannel === 'intcard'
+            ? 'INTCARD'
+            : vnpayBankCode || 'NCB';
 
     try {
-      const res = await api.createVNPayPaymentUrl({
+      const payload: {
+        session_id: string;
+        bank_code?: string | null;
+        locale: 'vn' | 'en';
+        return_url: string;
+      } = {
         session_id: sessionId,
-        bank_code: effectiveBankCode,
         locale: lang === 'vi' ? 'vn' : 'en',
         return_url: `${window.location.origin}/billing/success?session_id=${encodeURIComponent(sessionId)}`,
-      });
+      };
+      if (effectiveBankCode) {
+        payload.bank_code = effectiveBankCode;
+      }
+
+      const res = await api.createVNPayPaymentUrl(payload);
       setVnpayGatewayData(res);
-      setVnpayModalTab(activeChannel === 'qr' ? 'qr' : 'atm');
+      setVnpayModalTab('atm');
       const safeRedirectUrl = toSafePaymentRedirectUrl(res.payment_url);
       if (res.external_redirect) {
         if (!safeRedirectUrl) {
@@ -944,15 +738,15 @@ export function StripeDemoCheckoutPage() {
   const handleAutofillVNPayTestCard = (scenario: '00' | '51' | '12') => {
     setVnpayModalError(null);
     setVnpayBankCode('NCB');
-    setVnpayCardHolder('NGUYEN VAN A');
-    setVnpayIssueDate('07/15');
-    setVnpayOtpCode('123456');
+    setVnpayCardHolder(VNPAY_SANDBOX_SUCCESS_CARD.cardHolder);
+    setVnpayIssueDate(VNPAY_SANDBOX_SUCCESS_CARD.issueDate);
+    setVnpayOtpCode(VNPAY_SANDBOX_SUCCESS_CARD.otp);
     if (scenario === '00') {
-      setVnpayCardNumber('9704198526191432198');
+      setVnpayCardNumber(VNPAY_SANDBOX_SUCCESS_CARD.cardNumber);
     } else if (scenario === '51') {
-      setVnpayCardNumber('9704195798621412');
+      setVnpayCardNumber(VNPAY_SANDBOX_ERROR_CARDS.insufficientFunds51);
     } else {
-      setVnpayCardNumber('9704193360968149');
+      setVnpayCardNumber(VNPAY_SANDBOX_ERROR_CARDS.lockedCard12);
     }
   };
 
@@ -965,7 +759,12 @@ export function StripeDemoCheckoutPage() {
       const res = await api.authorizeVNPaySandbox({
         session_id: sessionId,
         bank_code: vnpayModalTab === 'qr' ? 'VNPAYQR' : vnpayBankCode || 'NCB',
-        payment_channel: vnpayModalTab === 'qr' ? 'qr' : vnpayChannel,
+        payment_channel:
+          vnpayModalTab === 'qr'
+            ? 'qr'
+            : vnpayChannel === 'intcard'
+              ? 'intcard'
+              : 'atm',
         card_number: vnpayCardNumber,
         card_holder: vnpayCardHolder,
         issue_date: vnpayIssueDate,
@@ -1008,11 +807,11 @@ export function StripeDemoCheckoutPage() {
   if (loading) {
     return (
       <div className="min-h-[70vh] flex flex-col items-center justify-center gap-3">
-        <Loader2 className="h-8 w-8 animate-spin text-indigo-600" />
+        <Loader2 className="h-8 w-8 animate-spin text-[#005BAA] dark:text-sky-400" />
         <p className="text-sm font-mono text-slate-500">
           {lang === 'vi'
-            ? 'Đang kết nối cổng thanh toán bảo mật Stripe & VNPay...'
-            : 'Connecting to Secure Checkout (Stripe & VNPay)...'}
+            ? 'Đang kết nối cổng thanh toán bảo mật VNPay...'
+            : 'Connecting to CITRA × VNPay Secure Checkout...'}
         </p>
       </div>
     );
@@ -1060,21 +859,23 @@ export function StripeDemoCheckoutPage() {
   const monthlyEquivalentVnd = Math.round(
     (details.monthly_equivalent_usd ?? 0) * usdToVndRate,
   );
+  const isPromoWaiver =
+    details.amount_usd <= 0 || details.payment_mode === 'promo_waiver';
 
   return (
     <div
       className="max-w-6xl mx-auto rounded-3xl overflow-hidden border border-slate-200 dark:border-slate-800 shadow-2xl bg-white dark:bg-slate-900 my-2 sm:my-4"
       data-testid="stripe-demo-checkout-page"
     >
-      <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[640px]">
+      <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[620px]">
         {/* ============================================================
-            LEFT COLUMN — Stripe & VNPay Order Summary & Promo Code
+            LEFT COLUMN — Order Summary, Billing Cycle Switcher & Promo Code
             ============================================================ */}
         <div
           className="lg:col-span-5 bg-[#F4F2EC]/90 dark:bg-slate-950 text-slate-900 dark:text-white border-b lg:border-b-0 lg:border-r border-[#E7E3D9] dark:border-slate-800 p-5 sm:p-8 flex flex-col justify-between relative overflow-hidden transition-colors"
           data-testid="checkout-order-summary-panel"
         >
-          <div className="space-y-6 relative z-10">
+          <div className="space-y-5 relative z-10">
             {/* Back link & Security Badge */}
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <Link
@@ -1097,29 +898,81 @@ export function StripeDemoCheckoutPage() {
               </Link>
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/90 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-300 font-mono text-[10px] font-semibold uppercase tracking-wider">
                 <Lock className="h-3 w-3 shrink-0" />
-                {isSandboxMode
+                {vnpayState.isSandbox
                   ? lang === 'vi'
                     ? 'Chế độ thử nghiệm'
-                    : 'Test Mode'
+                    : 'Sandbox Mode'
                   : lang === 'vi'
                     ? 'Bảo mật thanh toán'
                     : 'Secure Checkout'}
               </span>
             </div>
 
-            {/* Plan Title & Price */}
-            <div className="space-y-2 pt-1">
-              <p className="text-xs font-mono uppercase tracking-wider font-semibold text-indigo-600 dark:text-indigo-300">
-                {lang === 'vi'
-                  ? `ĐĂNG KÝ GÓI ${details.billing_cycle === 'annual' ? 'THEO NĂM (-20%)' : 'THEO THÁNG'}`
-                  : `SUBSCRIBE TO ${details.billing_cycle.toUpperCase()} PLAN`}
-              </p>
+            {/* Plan Title, Billing Cycle Switcher & Price */}
+            <div className="space-y-2.5 pt-0.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <p className="text-[11px] font-mono uppercase tracking-wider font-semibold text-[#005BAA] dark:text-sky-300">
+                  {lang === 'vi'
+                    ? `ĐĂNG KÝ GÓI ${details.billing_cycle === 'annual' ? 'THEO NĂM (-20%)' : 'THEO THÁNG'}`
+                    : `SUBSCRIBE TO ${details.billing_cycle.toUpperCase()} PLAN`}
+                </p>
+
+                {/* Monthly <-> Annual Cycle Switcher */}
+                {(details.plan_tier === 'pro' || details.plan_tier === 'ultra') && (
+                  <div
+                    role="group"
+                    aria-label={lang === 'vi' ? 'Chọn chu kỳ thanh toán' : 'Select billing cycle'}
+                    data-testid="checkout-cycle-switcher"
+                    className="inline-flex items-center p-0.5 rounded-xl bg-white/95 dark:bg-slate-900 border border-[#E7E3D9] dark:border-slate-700 shadow-sm"
+                  >
+                    <button
+                      type="button"
+                      data-testid="checkout-cycle-monthly"
+                      aria-pressed={details.billing_cycle === 'monthly'}
+                      disabled={switchingCycle || submitting || promoLoading}
+                      onClick={() => void handleSwitchBillingCycle('monthly')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                        details.billing_cycle === 'monthly'
+                          ? 'bg-[#005BAA] dark:bg-sky-600 text-white shadow-sm'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {lang === 'vi' ? 'Tháng' : 'Monthly'}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="checkout-cycle-annual"
+                      aria-pressed={details.billing_cycle === 'annual'}
+                      disabled={switchingCycle || submitting || promoLoading}
+                      onClick={() => void handleSwitchBillingCycle('annual')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all inline-flex items-center gap-1 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                        details.billing_cycle === 'annual'
+                          ? 'bg-[#005BAA] dark:bg-sky-600 text-white shadow-sm'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <span>{lang === 'vi' ? 'Năm' : 'Annual'}</span>
+                      <span
+                        className={`text-[9px] font-mono px-1 rounded ${
+                          details.billing_cycle === 'annual'
+                            ? 'bg-white/20 text-white'
+                            : 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                        }`}
+                      >
+                        -20%
+                      </span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
               <h1 className="font-solva-serif font-normal text-2xl sm:text-3xl tracking-tight text-slate-900 dark:text-white">
                 {displayPlanName}
               </h1>
+
               {lang === 'vi' ? (
                 <>
-                  <div className="flex items-baseline gap-2.5 pt-1 flex-wrap">
+                  <div className="flex items-baseline gap-2.5 pt-0.5 flex-wrap">
                     <span
                       className="font-display text-3xl sm:text-4xl font-bold text-slate-900 dark:text-white whitespace-nowrap"
                       data-testid="checkout-amount-display"
@@ -1139,16 +992,16 @@ export function StripeDemoCheckoutPage() {
                     className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-500/15 border border-sky-200/90 dark:border-sky-400/30 text-[#005BAA] dark:text-sky-200 text-xs font-mono font-medium flex-wrap"
                     data-testid="checkout-vnd-amount-display"
                   >
-                    <CreditCard className="h-3.5 w-3.5 shrink-0" />
+                    <VNPayLogo active />
                     <span>≈ ${details.amount_usd.toFixed(2)} USD</span>
-                    <span className="text-[10px] text-sky-700/75 dark:text-sky-300/70">
+                    <span className="text-[10px] text-sky-700/80 dark:text-sky-300/80">
                       (1 USD = {formatVnd(usdToVndRate)})
                     </span>
                   </div>
                 </>
               ) : (
                 <>
-                  <div className="flex items-baseline gap-2.5 pt-1 flex-wrap">
+                  <div className="flex items-baseline gap-2.5 pt-0.5 flex-wrap">
                     <span
                       className="font-display text-4xl sm:text-5xl font-bold text-slate-900 dark:text-white"
                       data-testid="checkout-amount-display"
@@ -1165,17 +1018,18 @@ export function StripeDemoCheckoutPage() {
                     </span>
                   </div>
                   <div
-                    className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-500/15 border border-sky-200/90 dark:border-sky-400/30 text-[#005BAA] dark:text-sky-200 text-xs font-mono font-medium"
+                    className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-500/15 border border-sky-200/90 dark:border-sky-400/30 text-[#005BAA] dark:text-sky-200 text-xs font-mono font-medium flex-wrap"
                     data-testid="checkout-vnd-amount-display"
                   >
                     {vnpayState.enabled && <VNPayLogo active />}
                     <span>≈ {formatVnd(amountVnd)}</span>
-                    <span className="text-[10px] text-sky-700/75 dark:text-sky-300/70">
+                    <span className="text-[10px] text-sky-700/80 dark:text-sky-300/80">
                       (1 USD = {formatVnd(usdToVndRate)})
                     </span>
                   </div>
                 </>
               )}
+
               {details.billing_cycle === 'annual' && (
                 <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-500/20 border border-emerald-200/90 dark:border-emerald-400/30 text-emerald-700 dark:text-emerald-300 text-xs font-mono font-medium">
                   <Sparkles className="h-3.5 w-3.5 shrink-0" />
@@ -1195,7 +1049,7 @@ export function StripeDemoCheckoutPage() {
             >
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-mono uppercase tracking-wider font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                  <Tag className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                  <Tag className="h-3.5 w-3.5 text-[#005BAA] dark:text-sky-400" />
                   {lang === 'vi' ? 'Mã giảm giá' : 'Promo Code'}
                 </span>
               </div>
@@ -1225,7 +1079,7 @@ export function StripeDemoCheckoutPage() {
                   <button
                     type="button"
                     data-testid="checkout-promo-remove-btn"
-                    disabled={promoLoading}
+                    disabled={promoLoading || switchingCycle}
                     onClick={handleRemovePromoCode}
                     className="p-1.5 rounded-lg hover:bg-emerald-200/60 dark:hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 hover:text-emerald-950 dark:hover:text-white transition-colors cursor-pointer shrink-0"
                     title={lang === 'vi' ? 'Gỡ mã giảm giá' : 'Remove promo code'}
@@ -1266,10 +1120,10 @@ export function StripeDemoCheckoutPage() {
                     <Button
                       type="button"
                       size="sm"
-                      disabled={promoLoading}
+                      disabled={promoLoading || switchingCycle}
                       data-testid="checkout-promo-apply-btn"
                       onClick={() => void handleApplyPromoCode()}
-                      className="h-9 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0 cursor-pointer"
+                      className="h-9 px-3.5 rounded-xl bg-[#005BAA] hover:bg-[#004A8F] text-white text-xs font-semibold shrink-0 cursor-pointer"
                     >
                       {promoLoading ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1302,7 +1156,7 @@ export function StripeDemoCheckoutPage() {
                             setPromoInput(chip.code);
                             void handleApplyPromoCode(chip.code);
                           }}
-                          className="px-2 py-0.5 rounded-md bg-[#F4F2EC] hover:bg-indigo-50 dark:bg-slate-800/90 dark:hover:bg-indigo-950 border border-slate-300/90 hover:border-indigo-400 dark:border-slate-700 dark:hover:border-indigo-500/50 text-[10px] font-mono text-slate-700 hover:text-indigo-700 dark:text-slate-300 dark:hover:text-indigo-200 transition-colors cursor-pointer"
+                          className="px-2 py-0.5 rounded-md bg-[#F4F2EC] hover:bg-sky-50 dark:bg-slate-800/90 dark:hover:bg-sky-950 border border-slate-300/90 hover:border-[#005BAA] dark:border-slate-700 dark:hover:border-sky-500/50 text-[10px] font-mono text-slate-700 hover:text-[#005BAA] dark:text-slate-300 dark:hover:text-sky-200 transition-colors cursor-pointer"
                         >
                           {chip.code} ({chip.label})
                         </button>
@@ -1390,7 +1244,7 @@ export function StripeDemoCheckoutPage() {
               <div className="flex items-center justify-between gap-2 text-xs text-[#005BAA] dark:text-sky-300 font-mono font-medium">
                 <span>
                   {lang === 'vi'
-                    ? 'Quy đổi thẻ quốc tế (USD):'
+                    ? 'Quy đổi tham chiếu (USD):'
                     : vnpayState.enabled
                       ? 'VNPay Gateway Equivalent (VND):'
                       : 'Estimated Equivalent (VND):'}
@@ -1411,14 +1265,35 @@ export function StripeDemoCheckoutPage() {
               </div>
             </div>
 
-            {/* Included Highlights */}
+            {/* Included Highlights — collapsible on mobile (<lg) so VNPay & CTA sit high on 375px screens */}
             <div className="space-y-2 pt-1">
-              <p className="text-[11px] font-mono uppercase tracking-wider font-semibold text-slate-500 dark:text-slate-400">
+              <button
+                type="button"
+                aria-expanded={mobileFeaturesOpen}
+                onClick={() => setMobileFeaturesOpen((prev) => !prev)}
+                className="lg:hidden w-full flex items-center justify-between gap-2 py-1.5 text-[11px] font-mono uppercase tracking-wider font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+              >
+                <span>
+                  {lang === 'vi'
+                    ? `Quyền lợi kích hoạt ngay (${features.length})`
+                    : `Instant activation includes (${features.length})`}
+                </span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                    mobileFeaturesOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+              <p className="hidden lg:block text-[11px] font-mono uppercase tracking-wider font-semibold text-slate-500 dark:text-slate-400">
                 {lang === 'vi'
                   ? 'Quyền lợi kích hoạt ngay:'
                   : 'Instant activation includes:'}
               </p>
-              <ul className="space-y-1.5 text-xs text-slate-700 dark:text-slate-300">
+              <ul
+                className={`${
+                  mobileFeaturesOpen ? 'block' : 'hidden'
+                } lg:block space-y-1.5 text-xs text-slate-700 dark:text-slate-300`}
+              >
                 {features.map((f) => (
                   <li key={f} className="flex items-start gap-2">
                     <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
@@ -1429,18 +1304,11 @@ export function StripeDemoCheckoutPage() {
             </div>
           </div>
 
-          <div className="pt-6 border-t border-[#E7E3D9] dark:border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 relative z-10 flex-wrap gap-2">
+          <div className="pt-5 mt-5 border-t border-[#E7E3D9] dark:border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 relative z-10 flex-wrap gap-2">
             <span className="flex items-center gap-1.5">
               <Lock className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
               {lang === 'vi' ? 'Xử lý bởi' : 'Powered by'}{' '}
-              <strong className="text-slate-900 dark:text-white">Stripe</strong>
-              {vnpayState.enabled && (
-                <>
-                  {' '}
-                  &amp;{' '}
-                  <strong className="text-[#005BAA] dark:text-sky-300">VNPAY</strong>
-                </>
-              )}
+              <strong className="text-[#005BAA] dark:text-sky-300">VNPAY</strong>
             </span>
             <span className="font-mono text-[10px]">
               {lang === 'vi' ? 'Bảo mật chuẩn ngân hàng' : 'Bank-grade security'}
@@ -1449,7 +1317,7 @@ export function StripeDemoCheckoutPage() {
         </div>
 
         {/* ============================================================
-            RIGHT COLUMN — Express Wallets + VNPay + International Card
+            RIGHT COLUMN — Pure VNPay-Only Gateway OR $0 Promo Waiver
             ============================================================ */}
         <div className="lg:col-span-7 p-5 sm:p-8 lg:p-10 flex flex-col justify-center">
           <div className="max-w-lg mx-auto w-full space-y-5">
@@ -1457,199 +1325,33 @@ export function StripeDemoCheckoutPage() {
             <div className="space-y-1">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
-                  {lang === 'vi'
-                    ? 'Phương thức thanh toán'
-                    : 'Payment Method'}
+                  {isPromoWaiver
+                    ? lang === 'vi'
+                      ? 'Kích hoạt gói ưu đãi miễn phí'
+                      : 'Free Plan Activation'
+                    : lang === 'vi'
+                      ? 'Thanh toán bảo mật qua VNPay'
+                      : 'CITRA × VNPay Secure Checkout'}
                 </h2>
-                <div className="flex items-center gap-1 flex-wrap">
-                  {vnpayState.enabled && <VNPayLogo active={paymentMethod === 'vnpay'} />}
-                  <VisaLogo active={paymentMethod === 'card' && cardBrand === 'visa'} />
-                  <MastercardLogo active={paymentMethod === 'card' && cardBrand === 'mastercard'} />
-                  <AmexLogo active={paymentMethod === 'card' && cardBrand === 'amex'} />
-                  <JcbLogo active={paymentMethod === 'card' && cardBrand === 'jcb'} />
-                </div>
+                {!isPromoWaiver && (
+                  <div className="flex items-center gap-1.5">
+                    <VNPayLogo active={vnpayState.enabled} />
+                    {vnpayState.isSandbox && (
+                      <span
+                        data-testid="vnpay-sandbox-badge"
+                        className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/70 border border-amber-300/90 dark:border-amber-700/80 text-amber-800 dark:text-amber-300 font-mono text-[10px] font-bold uppercase tracking-wider"
+                      >
+                        {t('checkout.vnpaySandboxBadge')}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {lang === 'vi'
                   ? `Tài khoản nhận gói: ${details.customer_email}`
                   : `Subscribing account: ${details.customer_email}`}
               </p>
-            </div>
-
-            {/* Express Checkout Buttons (Desktop/Tablet shortcut; hidden on mobile to avoid duplicate rows above tabs) */}
-            <div
-              className="hidden sm:block space-y-2"
-              data-testid="express-checkout-section"
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
-                  {lang === 'vi'
-                    ? 'Thanh toán nhanh 1 chạm'
-                    : 'Express One-Click Checkout'}
-                </span>
-                <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-400">
-                  {vnpayState.enabled
-                    ? lang === 'vi'
-                      ? 'VNPAY-QR · Sinh trắc học'
-                      : 'VNPAY-QR · Biometric'
-                    : lang === 'vi'
-                      ? 'Ví điện tử · Sinh trắc học'
-                      : 'Wallets · Biometric'}
-                </span>
-              </div>
-
-              <div
-                className={`grid grid-cols-1 gap-2.5 ${
-                  vnpayState.enabled ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
-                }`}
-              >
-                {/* Express VNPAY-QR / ATM Button — ONLY rendered when VNPay is enabled */}
-                {vnpayState.enabled && (
-                  <button
-                    type="button"
-                    data-testid="express-vnpay-btn"
-                    disabled={submitting}
-                    onClick={() => {
-                      handleSelectPaymentMethod('vnpay');
-                      void handleLaunchVNPayGateway('NCB', 'atm');
-                    }}
-                    className="h-11 rounded-xl bg-gradient-to-r from-[#005BAA] to-[#0072CE] hover:from-[#004A8F] hover:to-[#005BAA] text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer active:scale-[0.99] px-3"
-                  >
-                    <QrCode className="w-4 h-4 shrink-0" />
-                    <span className="tracking-tight font-sans font-bold">
-                      VNPAY-QR / ATM
-                    </span>
-                    {vnpayState.isSandbox && (
-                      <span
-                        data-testid="express-vnpay-sandbox-badge"
-                        className="px-1.5 py-0.5 rounded bg-white/20 border border-white/30 text-[9px] font-mono font-bold uppercase tracking-wider leading-none"
-                      >
-                        {t('checkout.vnpaySandboxBadge')}
-                      </span>
-                    )}
-                  </button>
-                )}
-
-                {/* Apple Pay Button */}
-                <button
-                  type="button"
-                  data-testid="express-apple-pay-btn"
-                  disabled={submitting}
-                  onClick={() => handleOpenWalletSheet('apple_pay')}
-                  className="h-11 rounded-xl bg-black hover:bg-neutral-800 dark:bg-white dark:hover:bg-neutral-100 text-white dark:text-black font-semibold text-sm flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer active:scale-[0.99]"
-                >
-                  <AppleLogoSvg className="w-4 h-4 -mt-0.5" />
-                  <span className="tracking-tight font-sans font-semibold">
-                    Apple Pay
-                  </span>
-                </button>
-
-                {/* Google Pay Button */}
-                <button
-                  type="button"
-                  data-testid="express-google-pay-btn"
-                  disabled={submitting}
-                  onClick={() => handleOpenWalletSheet('google_pay')}
-                  className="h-11 rounded-xl bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-900 dark:text-white border-2 border-slate-200 dark:border-slate-700 font-semibold text-sm flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer active:scale-[0.99]"
-                >
-                  <GooglePaySvg className="w-4 h-4" />
-                  <span className="tracking-tight font-sans font-semibold">
-                    Google Pay
-                  </span>
-                </button>
-              </div>
-            </div>
-
-            {/* Divider (visible on sm+ alongside Express row) */}
-            <div className="hidden sm:flex relative items-center py-0.5">
-              <div className="flex-grow border-t border-slate-200 dark:border-slate-800" />
-              <span className="flex-shrink mx-3 text-[11px] font-mono uppercase text-slate-400">
-                {lang === 'vi'
-                  ? 'Hoặc chọn cổng thanh toán'
-                  : 'Or select payment method'}
-              </span>
-              <div className="flex-grow border-t border-slate-200 dark:border-slate-800" />
-            </div>
-
-            {/* Payment Method Tabs (4 methods: Card, VNPay, Apple Pay, Google Pay) */}
-            <div
-              className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700"
-              role="tablist"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={paymentMethod === 'card'}
-                data-testid="method-tab-card"
-                onClick={() => handleSelectPaymentMethod('card')}
-                className={`py-2 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  paymentMethod === 'card'
-                    ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-300 shadow-sm ring-1 ring-indigo-500/20 dark:ring-indigo-400/35'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <CreditCard className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">{lang === 'vi' ? 'Thẻ quốc tế' : 'Card'}</span>
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={paymentMethod === 'vnpay'}
-                aria-disabled={!vnpayState.enabled}
-                disabled={!vnpayState.enabled}
-                title={
-                  !vnpayState.enabled
-                    ? t('checkout.vnpayTemporarilyDisabled')
-                    : undefined
-                }
-                data-testid="method-tab-vnpay"
-                onClick={() => handleSelectPaymentMethod('vnpay')}
-                className={`py-2 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
-                  !vnpayState.enabled
-                    ? 'opacity-60 cursor-not-allowed text-slate-500 dark:text-slate-400'
-                    : paymentMethod === 'vnpay'
-                      ? 'bg-white dark:bg-slate-900 text-[#005BAA] dark:text-sky-300 shadow-sm ring-1 ring-[#005BAA]/25 dark:ring-sky-400/45 cursor-pointer'
-                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer'
-                }`}
-              >
-                <VNPayLogo active={vnpayState.enabled && paymentMethod === 'vnpay'} />
-                <span className="truncate">
-                  {vnpayState.enabled ? 'VNPay' : t('checkout.vnpayUnavailableBadge')}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={paymentMethod === 'apple_pay'}
-                data-testid="method-tab-apple-pay"
-                onClick={() => handleSelectPaymentMethod('apple_pay')}
-                className={`py-2 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  paymentMethod === 'apple_pay'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm ring-1 ring-slate-300 dark:ring-slate-600'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <AppleLogoSvg className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">Apple Pay</span>
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={paymentMethod === 'google_pay'}
-                data-testid="method-tab-google-pay"
-                onClick={() => handleSelectPaymentMethod('google_pay')}
-                className={`py-2 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  paymentMethod === 'google_pay'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm ring-1 ring-slate-300 dark:ring-slate-600'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <GooglePaySvg className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">Google Pay</span>
-              </button>
             </div>
 
             {error && (
@@ -1662,254 +1364,121 @@ export function StripeDemoCheckoutPage() {
               </div>
             )}
 
-            {paymentMethod === 'card' ? (
-              <form onSubmit={handlePaySubmit} className="space-y-4">
-                {/* Collapsible Test Card Helper (only in Sandbox/Demo mode) */}
-                {isSandboxMode && (
-                  <details className="group rounded-2xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 px-3.5 py-2.5">
-                    <summary className="list-none flex items-center justify-between gap-2 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer select-none">
-                      <span className="inline-flex items-center gap-1.5">
-                        <CreditCard className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                        <span>
-                          {lang === 'vi'
-                            ? 'Hướng dẫn thẻ thử nghiệm'
-                            : 'Test card guide'}
+            {isPromoWaiver ? (
+              /* ============================================================
+                 1-CLICK $0.00 PROMO WAIVER ACTIVATION PANEL (e.g. VIP100)
+                 ============================================================ */
+              <div
+                className="p-5 sm:p-6 rounded-2xl border-2 border-emerald-400/60 dark:border-emerald-700/70 bg-gradient-to-b from-emerald-50/80 to-white dark:from-emerald-950/30 dark:to-slate-950 space-y-4"
+                data-testid="promo-waiver-panel"
+              >
+                <div className="flex items-start gap-3">
+                  <div className="w-11 h-11 rounded-2xl bg-emerald-500/15 dark:bg-emerald-500/20 border border-emerald-400/40 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                    <Gift className="h-5 w-5" />
+                  </div>
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                        {lang === 'vi'
+                          ? 'Miễn phí 100% với mã ưu đãi'
+                          : '100% Covered by Promo Waiver'}
+                      </h3>
+                      {details.promo_code && (
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white font-mono text-[10px] font-bold tracking-wider">
+                          {details.promo_code}
                         </span>
-                      </span>
-                      <ChevronDown className="h-3.5 w-3.5 text-slate-400 transition-transform duration-200 group-open:rotate-180" />
-                    </summary>
-                    <div className="grid grid-cols-3 gap-2 pt-2.5">
-                      <button
-                        type="button"
-                        data-testid="autofill-visa-btn"
-                        onClick={() => handleAutofillTestCard('visa')}
-                        className={`py-1.5 px-2.5 rounded-xl text-xs font-mono font-semibold border transition-all cursor-pointer ${
-                          cardBrand === 'visa'
-                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                            : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
-                        }`}
-                      >
-                        Visa •••• 4242
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="autofill-mastercard-btn"
-                        onClick={() => handleAutofillTestCard('mastercard')}
-                        className={`py-1.5 px-2.5 rounded-xl text-xs font-mono font-semibold border transition-all cursor-pointer ${
-                          cardBrand === 'mastercard'
-                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                            : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
-                        }`}
-                      >
-                        MC •••• 4444
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="autofill-amex-btn"
-                        onClick={() => handleAutofillTestCard('amex')}
-                        className={`py-1.5 px-2.5 rounded-xl text-xs font-mono font-semibold border transition-all cursor-pointer ${
-                          cardBrand === 'amex'
-                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                            : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
-                        }`}
-                      >
-                        Amex •••• 0005
-                      </button>
+                      )}
                     </div>
-                  </details>
-                )}
-
-                {/* Card Number with Network Detection Badge */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <Label htmlFor="card-number" className="text-xs font-semibold">
+                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                       {lang === 'vi'
-                        ? 'Số thẻ tín dụng / ghi nợ quốc tế'
-                        : 'Card number (VISA / Mastercard / Amex / JCB)'}
-                    </Label>
-                  </div>
-                  <div className="relative">
-                    <Input
-                      id="card-number"
-                      data-testid="stripe-card-number-input"
-                      value={cardNumber}
-                      onChange={(e) => handleCardNumberChange(e.target.value)}
-                      placeholder="4242 4242 4242 4242"
-                      autoComplete="cc-number"
-                      inputMode="numeric"
-                      className="font-mono text-sm h-11 rounded-xl pr-24"
-                      required={!(details.amount_usd <= 0 || details.payment_mode === 'promo_waiver')}
-                    />
-                    <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1 pointer-events-none">
-                      {cardBrand === 'visa' && <VisaLogo active />}
-                      {cardBrand === 'mastercard' && <MastercardLogo active />}
-                      {cardBrand === 'amex' && <AmexLogo active />}
-                      {cardBrand === 'jcb' && <JcbLogo active />}
-                    </div>
+                        ? 'Đơn hàng của bạn có tổng thanh toán 0 ₫. Không cần chuyển hướng sang cổng thanh toán VNPay — nhấn nút bên dưới để kích hoạt gói ngay lập tức.'
+                        : 'Your order total is $0.00 (0 ₫). No VNPay redirect is required — click below to activate your upgraded plan immediately.'}
+                    </p>
                   </div>
                 </div>
 
-                {/* Expiry & CVC */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="flex flex-col gap-1.5">
-                    <Label
-                      htmlFor="card-expiry"
-                      className="text-xs font-semibold flex items-center gap-1 h-4"
-                    >
-                      {lang === 'vi'
-                        ? 'Ngày hết hạn (MM/YY)'
-                        : 'Expiration (MM/YY)'}
-                    </Label>
-                    <Input
-                      id="card-expiry"
-                      data-testid="stripe-expiry-input"
-                      value={expiry}
-                      onChange={(e) => handleExpiryChange(e.target.value)}
-                      placeholder="12/28"
-                      autoComplete="cc-exp"
-                      inputMode="numeric"
-                      maxLength={5}
-                      className="font-mono text-sm h-11 rounded-xl"
-                      required={!(details.amount_usd <= 0 || details.payment_mode === 'promo_waiver')}
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <Label
-                      htmlFor="card-cvc"
-                      className="text-xs font-semibold flex items-center gap-1 h-4"
-                    >
-                      CVC / CVV
-                    </Label>
-                    <Input
-                      id="card-cvc"
-                      data-testid="stripe-cvc-input"
-                      value={cvc}
-                      onChange={(e) => {
-                        setCvc(e.target.value.replace(/\D/g, '').slice(0, 4));
-                        if (error) setError(null);
-                      }}
-                      placeholder="424"
-                      autoComplete="cc-csc"
-                      inputMode="numeric"
-                      maxLength={4}
-                      className="font-mono text-sm h-11 rounded-xl"
-                      required={!(details.amount_usd <= 0 || details.payment_mode === 'promo_waiver')}
-                    />
-                  </div>
-                </div>
-
-                {/* Cardholder Name */}
-                <div className="flex flex-col gap-1.5">
-                  <Label
-                    htmlFor="cardholder-name"
-                    className="text-xs font-semibold flex items-center gap-1 h-4"
-                  >
-                    {lang === 'vi'
-                      ? 'Họ và tên chủ thẻ (in trên thẻ)'
-                      : 'Cardholder name'}
-                  </Label>
-                  <Input
-                    id="cardholder-name"
-                    data-testid="stripe-cardholder-input"
-                    value={cardholderName}
-                    onChange={(e) => {
-                      setCardholderName(e.target.value.toUpperCase());
-                      if (error) setError(null);
-                    }}
-                    placeholder={lang === 'vi' ? 'HO TEN IN TREN THE' : 'FULL NAME ON CARD'}
-                    autoComplete="cc-name"
-                    className="text-sm h-11 rounded-xl uppercase"
-                    required={!(details.amount_usd <= 0 || details.payment_mode === 'promo_waiver')}
-                  />
-                </div>
-
-                {/* Billing Country & Postal Code (Stripe Address Element) */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="flex flex-col gap-1.5">
-                    <Label
-                      htmlFor="billing-country"
-                      className="text-xs font-semibold flex items-center gap-1 h-4"
-                    >
-                      <Globe className="h-3 w-3 text-slate-400 shrink-0" />
-                      <span>
-                        {lang === 'vi'
-                          ? 'Quốc gia thanh toán'
-                          : 'Billing country'}
-                      </span>
-                    </Label>
-                    <select
-                      id="billing-country"
-                      data-testid="stripe-billing-country-select"
-                      value={billingCountry}
-                      onChange={(e) => setBillingCountry(e.target.value)}
-                      className="w-full h-11 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                    >
-                      {BILLING_COUNTRIES.map((c) => (
-                        <option key={c.code} value={c.code}>
-                          {lang === 'vi' ? c.name_vi : c.name_en}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <Label
-                      htmlFor="billing-zip"
-                      className="text-xs font-semibold flex items-center gap-1 h-4"
-                    >
-                      <span>
-                        {lang === 'vi'
-                          ? 'Mã bưu chính (ZIP / Postal)'
-                          : 'Postal / ZIP code'}
-                      </span>
-                    </Label>
-                    <Input
-                      id="billing-zip"
-                      data-testid="stripe-billing-zip-input"
-                      value={billingZip}
-                      onChange={(e) => {
-                        setBillingZip(e.target.value.slice(0, 12));
-                        if (error) setError(null);
-                      }}
-                      placeholder="700000"
-                      autoComplete="postal-code"
-                      className="font-mono text-sm h-11 rounded-xl"
-                      required={!(details.amount_usd <= 0 || details.payment_mode === 'promo_waiver')}
-                    />
-                  </div>
+                <div className="p-3 rounded-xl bg-white dark:bg-slate-900/90 border border-emerald-200/80 dark:border-emerald-800/70 flex items-center justify-between text-xs">
+                  <span className="text-slate-600 dark:text-slate-300 font-medium">
+                    {lang === 'vi' ? 'Tổng thanh toán:' : 'Total due today:'}
+                  </span>
+                  <span className="font-mono text-base font-bold text-emerald-700 dark:text-emerald-300">
+                    {lang === 'vi' ? '0 ₫ ($0.00)' : '$0.00 (0 ₫)'}
+                  </span>
                 </div>
 
                 <Button
-                  type="submit"
-                  disabled={submitting}
-                  data-testid="stripe-pay-submit-btn"
-                  className="w-full h-12 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm shadow-lg cursor-pointer"
+                  type="button"
+                  disabled={submitting || switchingCycle}
+                  data-testid="promo-waiver-activate-btn"
+                  onClick={() => void handleConfirmPromoWaiver()}
+                  className="w-full h-12 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm shadow-lg cursor-pointer"
                 >
                   {submitting ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin mr-2" />
                       {lang === 'vi'
-                        ? 'Đang xử lý thanh toán...'
-                        : 'Processing payment...'}
+                        ? 'Đang kích hoạt gói miễn phí...'
+                        : 'Activating free plan...'}
                     </>
                   ) : (
                     <>
-                      <Lock className="h-4 w-4 mr-2" />
+                      <Sparkles className="h-4 w-4 mr-2" />
                       {lang === 'vi'
-                        ? `Thanh toán ${formatVnd(amountVnd)} & Kích hoạt ${displayPlanName}`
-                        : `Pay $${details.amount_usd.toFixed(2)} & Activate ${details.plan_name}`}
+                        ? `Kích hoạt miễn phí ngay · ${displayPlanName}`
+                        : `Activate Free Plan · ${details.plan_name}`}
                     </>
                   )}
                 </Button>
-              </form>
-            ) : paymentMethod === 'vnpay' && vnpayState.enabled ? (
-              /* Dedicated VNPay Payment Gateway Panel */
+              </div>
+            ) : !vnpayState.enabled ? (
+              /* ============================================================
+                 VNPAY DISABLED / TEMPORARILY UNAVAILABLE STATE
+                 ============================================================ */
+              <div
+                className="p-5 sm:p-6 rounded-2xl border border-amber-300/80 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30 space-y-4"
+                data-testid="vnpay-unavailable-panel"
+              >
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-900/60 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 flex items-center justify-center shrink-0">
+                    <AlertCircle className="h-5 w-5" />
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                        {lang === 'vi' ? 'Cổng thanh toán VNPay' : 'VNPay Payment Gateway'}
+                      </h3>
+                      <span
+                        data-testid="vnpay-unavailable-badge"
+                        className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-900/70 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 font-mono text-[10px] font-bold uppercase"
+                      >
+                        {t('checkout.vnpayUnavailableBadge')}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                      {t('checkout.vnpayTemporarilyDisabled')}
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  disabled
+                  data-testid="vnpay-launch-gateway-btn"
+                  className="w-full h-12 rounded-xl bg-slate-300 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-semibold text-sm cursor-not-allowed"
+                >
+                  {t('checkout.vnpayUnavailableBadge')}
+                </Button>
+              </div>
+            ) : (
+              /* ============================================================
+                 PURE VNPAY PAYMENT PANEL (3 VERIFIED CHANNELS, ZERO CODE 76)
+                 ============================================================ */
               <div
                 className="p-4 sm:p-5 rounded-2xl border border-[#005BAA]/30 dark:border-sky-400/35 bg-gradient-to-b from-sky-50/70 to-white dark:from-slate-900 dark:to-slate-950 space-y-4"
                 data-testid="vnpay-tab-panel"
               >
                 {/* Header & Amount in VND */}
                 <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-200/80 dark:border-slate-700/80">
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
                     <div
                       className="w-10 h-10 rounded-xl bg-white dark:bg-slate-950 border border-sky-200/90 dark:border-sky-400/35 shadow-sm flex items-center justify-center shrink-0"
                       data-testid="vnpay-panel-logo-badge"
@@ -1919,43 +1488,33 @@ export function StripeDemoCheckoutPage() {
                         <span className="text-[#005BAA] dark:text-sky-300">PAY</span>
                       </span>
                     </div>
-                    <div>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <h3 className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white">
-                          {lang === 'vi'
-                            ? 'Cổng thanh toán VNPAY-QR & ATM'
-                            : 'VNPAY-QR & Domestic ATM Gateway'}
-                        </h3>
-                        {vnpayState.isSandbox && (
-                          <span
-                            data-testid="vnpay-sandbox-badge"
-                            className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/70 border border-amber-300/90 dark:border-amber-700/80 text-amber-800 dark:text-amber-300 font-mono text-[10px] font-bold uppercase tracking-wider"
-                          >
-                            {t('checkout.vnpaySandboxBadge')}
-                          </span>
-                        )}
-                      </div>
+                    <div className="min-w-0">
+                      <h3 className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                        {lang === 'vi'
+                          ? 'Cổng thanh toán VNPAY'
+                          : 'VNPAY Payment Gateway'}
+                      </h3>
                       <p className="text-[11px] text-slate-600 dark:text-slate-300">
                         {lang === 'vi'
-                          ? 'Hỗ trợ 40+ Ngân hàng Việt Nam (VietQR, NCB, Vietcombank, BIDV, Techcombank...)'
-                          : 'Supports 40+ Vietnamese banks via VNPAY-QR, Domestic ATM & International Cards'}
+                          ? 'Hỗ trợ 40+ Ngân hàng Việt Nam (ATM/NAPAS, Ví VNPay & Thẻ quốc tế qua VNPay)'
+                          : 'Supports 40+ Vietnamese banks via VNPay Gateway, Domestic ATM & International Cards'}
                       </p>
                     </div>
                   </div>
                 </div>
 
-                {/* Transparent Sandbox Bank Hint when VNPay Sandbox is active (User Decision #3) */}
+                {/* ONE concise amber SANDBOX status strip (strictly hidden in live mode) */}
                 {vnpayState.isSandbox && (
                   <div
                     data-testid="vnpay-sandbox-hint"
-                    className="rounded-xl bg-amber-50/85 dark:bg-amber-950/40 border border-amber-200/90 dark:border-amber-800/70 px-3 py-2.5 text-[11px] leading-relaxed text-amber-900 dark:text-amber-200 flex items-start gap-2"
+                    className="rounded-xl bg-amber-50/90 dark:bg-amber-950/45 border border-amber-300/80 dark:border-amber-800/70 px-3 py-2 text-[11px] leading-relaxed text-amber-950 dark:text-amber-200 flex items-center gap-2"
                   >
-                    <ShieldCheck className="h-4 w-4 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5" />
+                    <ShieldCheck className="h-4 w-4 text-amber-700 dark:text-amber-300 shrink-0" />
                     <span>{t('checkout.vnpaySandboxHint')}</span>
                   </div>
                 )}
 
-                {/* VND Exchange Breakdown Box */}
+                {/* VND Settlement Breakdown Box */}
                 <div className="p-3 rounded-xl bg-sky-50/90 dark:bg-slate-950/90 border border-sky-200/80 dark:border-slate-700 text-slate-900 dark:text-white flex items-center justify-between gap-2 flex-wrap">
                   <div>
                     <span className="text-[10px] font-mono uppercase tracking-wider text-slate-600 dark:text-slate-300 block">
@@ -1977,7 +1536,7 @@ export function StripeDemoCheckoutPage() {
                   </div>
                 </div>
 
-                {/* Channel Selector */}
+                {/* 3 Verified VNPay Channels (zero VNPAYQR Code-76 button) */}
                 <div className="space-y-1.5">
                   <Label className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                     {lang === 'vi'
@@ -1985,24 +1544,47 @@ export function StripeDemoCheckoutPage() {
                       : '1. Select VNPay Payment Channel:'}
                   </Label>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {/* Channel 1: VNPay Gateway (All Methods — omits bank_code) */}
+                    <button
+                      type="button"
+                      data-testid="vnpay-channel-gateway"
+                      aria-pressed={vnpayChannel === 'gateway'}
+                      onClick={() => handleSelectVNPayChannel('gateway')}
+                      className={`min-h-[44px] p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                        vnpayChannel === 'gateway'
+                          ? 'border-[#005BAA] dark:border-sky-400 bg-sky-50/90 dark:bg-sky-950/80 text-[#005BAA] dark:text-sky-100 ring-1 ring-[#005BAA]/30 dark:ring-sky-400/40'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/90 text-slate-700 dark:text-slate-200 hover:border-sky-400/70'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-1 gap-1">
+                        <Wallet className="h-4 w-4 text-[#ED1C24] dark:text-rose-400 shrink-0" />
+                        <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-200 whitespace-nowrap">
+                          {lang === 'vi' ? 'Tất cả' : 'All Methods'}
+                        </span>
+                      </div>
+                      <p className="text-xs font-bold">
+                        {lang === 'vi' ? 'Cổng VNPay' : 'VNPay Gateway'}
+                      </p>
+                      <p className="text-[10px] text-slate-600 dark:text-slate-300">
+                        {lang === 'vi' ? 'Mọi kênh trên VNPay' : 'Choose on VNPay'}
+                      </p>
+                    </button>
+
+                    {/* Channel 2: Domestic ATM / NAPAS Bank Card */}
                     <button
                       type="button"
                       data-testid="vnpay-channel-atm"
-                      onClick={() => {
-                        setVnpayChannel('atm');
-                        if (vnpayBankCode === 'VNPAYQR' || vnpayBankCode === 'INTCARD') {
-                          setVnpayBankCode('NCB');
-                        }
-                      }}
-                      className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                      aria-pressed={vnpayChannel === 'atm'}
+                      onClick={() => handleSelectVNPayChannel('atm')}
+                      className={`min-h-[44px] p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                         vnpayChannel === 'atm'
                           ? 'border-[#005BAA] dark:border-sky-400 bg-sky-50/90 dark:bg-sky-950/80 text-[#005BAA] dark:text-sky-100 ring-1 ring-[#005BAA]/30 dark:ring-sky-400/40'
                           : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/90 text-slate-700 dark:text-slate-200 hover:border-sky-400/70'
                       }`}
                     >
-                      <div className="flex items-center justify-between mb-1">
-                        <Building2 className="h-4 w-4 text-[#005BAA] dark:text-sky-300" />
-                        <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-200">
+                      <div className="flex items-center justify-between mb-1 gap-1">
+                        <Building2 className="h-4 w-4 text-[#005BAA] dark:text-sky-300 shrink-0" />
+                        <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-200 whitespace-nowrap">
                           ATM / NAPAS
                         </span>
                       </div>
@@ -2014,73 +1596,52 @@ export function StripeDemoCheckoutPage() {
                       </p>
                     </button>
 
-                    <button
-                      type="button"
-                      data-testid="vnpay-channel-qr"
-                      onClick={() => {
-                        setVnpayChannel('qr');
-                        setVnpayBankCode('VNPAYQR');
-                      }}
-                      className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                        vnpayChannel === 'qr'
-                          ? 'border-[#005BAA] dark:border-sky-400 bg-sky-50/90 dark:bg-sky-950/80 text-[#005BAA] dark:text-sky-100 ring-1 ring-[#005BAA]/30 dark:ring-sky-400/40'
-                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/90 text-slate-700 dark:text-slate-200 hover:border-sky-400/70'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between mb-1">
-                        <QrCode className="h-4 w-4 text-[#ED1C24] dark:text-rose-400" />
-                        <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-200">
-                          VietQR
-                        </span>
-                      </div>
-                      <p className="text-xs font-bold">
-                        {lang === 'vi' ? 'Quét mã VNPAY-QR' : 'Scan VNPAY-QR'}
-                      </p>
-                      <p className="text-[10px] text-slate-600 dark:text-slate-300">
-                        {lang === 'vi' ? 'App Banking / Ví VNPay' : 'Banking App / VietQR'}
-                      </p>
-                    </button>
-
+                    {/* Channel 3: International Card via VNPay */}
                     <button
                       type="button"
                       data-testid="vnpay-channel-intcard"
-                      onClick={() => {
-                        setVnpayChannel('intcard');
-                        setVnpayBankCode('INTCARD');
-                      }}
-                      className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                      aria-pressed={vnpayChannel === 'intcard'}
+                      onClick={() => handleSelectVNPayChannel('intcard')}
+                      className={`min-h-[44px] p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                         vnpayChannel === 'intcard'
                           ? 'border-[#005BAA] dark:border-sky-400 bg-sky-50/90 dark:bg-sky-950/80 text-[#005BAA] dark:text-sky-100 ring-1 ring-[#005BAA]/30 dark:ring-sky-400/40'
                           : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/90 text-slate-700 dark:text-slate-200 hover:border-sky-400/70'
                       }`}
                     >
-                      <div className="flex items-center justify-between mb-1">
-                        <CreditCard className="h-4 w-4 text-indigo-600 dark:text-indigo-300" />
-                        <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-200">
-                          Visa / MC
+                      <div className="flex items-center justify-between mb-1 gap-1">
+                        <Globe className="h-4 w-4 text-indigo-600 dark:text-indigo-300 shrink-0" />
+                        <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-200 whitespace-nowrap">
+                          {lang === 'vi' ? 'Quốc tế' : 'Global'}
                         </span>
                       </div>
                       <p className="text-xs font-bold">
                         {lang === 'vi' ? 'Thẻ quốc tế VNPay' : 'Intl Card via VNPay'}
                       </p>
                       <p className="text-[10px] text-slate-600 dark:text-slate-300">
-                        Visa / MC / JCB
+                        {lang === 'vi' ? 'Xử lý qua cổng VNPay' : 'Direct via VNPay'}
                       </p>
                     </button>
                   </div>
                 </div>
 
-                {/* Bank Grid Selector (for ATM channel) */}
+                {/* 9-Bank Picker Grid (for Domestic ATM channel, >=44px mobile tap targets) */}
                 {vnpayChannel === 'atm' && (
-                  <div className="space-y-1.5">
+                  <div className="space-y-1.5" data-testid="vnpay-bank-picker">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <Label className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                         {lang === 'vi'
                           ? '2. Chọn ngân hàng thanh toán:'
                           : '2. Select Issuing Bank:'}
                       </Label>
+                      {vnpayState.isSandbox && (
+                        <span className="text-[10px] font-mono text-amber-700 dark:text-amber-300">
+                          {lang === 'vi'
+                            ? 'Khuyên dùng NCB cho thẻ test'
+                            : 'Use NCB for sandbox test card'}
+                        </span>
+                      )}
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <div className="grid grid-cols-3 gap-2">
                       {VNPAY_BANKS_UI.map((bank) => {
                         const selected = vnpayBankCode === bank.code;
                         return (
@@ -2088,16 +1649,32 @@ export function StripeDemoCheckoutPage() {
                             key={bank.code}
                             type="button"
                             data-testid={`vnpay-bank-${bank.code}`}
-                            onClick={() => setVnpayBankCode(bank.code)}
-                            className={`py-2 px-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-1 ${
+                            aria-pressed={selected}
+                            onClick={() => {
+                              setVnpayBankCode(bank.code);
+                              setError(null);
+                            }}
+                            title={lang === 'vi' ? bank.name_vi : bank.name_en}
+                            className={`min-h-[44px] py-2 px-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-1 ${
                               selected
                                 ? 'border-[#005BAA] dark:border-sky-400 bg-[#005BAA] dark:bg-sky-600 text-white font-bold shadow-sm'
                                 : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/90 text-slate-700 dark:text-slate-200 hover:border-sky-400'
                             }`}
                           >
-                            <span className="text-xs font-mono truncate">
-                              {bank.short}
-                            </span>
+                            <div className="min-w-0">
+                              <span className="text-xs font-mono block truncate leading-tight">
+                                {bank.short}
+                              </span>
+                              <span
+                                className={`text-[9px] block truncate leading-tight ${
+                                  selected
+                                    ? 'text-sky-100'
+                                    : 'text-slate-500 dark:text-slate-400'
+                                }`}
+                              >
+                                {lang === 'vi' ? bank.name_vi : bank.name_en}
+                              </span>
+                            </div>
                             {selected && <Check className="h-3.5 w-3.5 shrink-0" />}
                           </button>
                         );
@@ -2106,30 +1683,176 @@ export function StripeDemoCheckoutPage() {
                   </div>
                 )}
 
-                {/* Collapsible VNPay Test Card Guide (in Demo or VNPay Sandbox mode) */}
-                {(isSandboxMode || vnpayState.isSandbox) && (
-                  <details className="group rounded-xl bg-slate-50/90 dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-700 px-3 py-2.5 text-[11px] text-slate-700 dark:text-slate-200">
-                    <summary className="list-none flex items-center justify-between gap-2 font-medium cursor-pointer select-none">
-                      <span>
-                        {lang === 'vi'
-                          ? 'Hướng dẫn thẻ thử nghiệm (Ngân hàng NCB)'
-                          : 'Test card guide (NCB Bank)'}
+                {/* ONE Collapsible NCB Sandbox Test Card Helper with 1-Click Copy (STRICTLY hidden in live mode) */}
+                {vnpayState.isSandbox && (
+                  <details
+                    data-testid="vnpay-sandbox-card-helper"
+                    className="group rounded-xl bg-slate-50/95 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-700 px-3.5 py-2.5 text-[11px] text-slate-700 dark:text-slate-200"
+                  >
+                    <summary className="list-none [&::-webkit-details-marker]:hidden flex items-center justify-between gap-2 font-semibold cursor-pointer select-none min-h-[28px]">
+                      <span className="inline-flex items-center gap-1.5">
+                        <CreditCard className="h-3.5 w-3.5 text-[#005BAA] dark:text-sky-300 shrink-0" />
+                        <span>
+                          {lang === 'vi'
+                            ? 'Thẻ Test NCB Sandbox (nhấn để sao chép)'
+                            : 'NCB Sandbox Test Card (click to copy)'}
+                        </span>
                       </span>
-                      <ChevronDown className="h-3.5 w-3.5 text-slate-400 transition-transform duration-200 group-open:rotate-180" />
+                      <ChevronDown className="h-3.5 w-3.5 text-slate-400 transition-transform duration-200 group-open:rotate-180 shrink-0" />
                     </summary>
-                    <div className="font-mono text-[11px] grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-0.5 text-slate-600 dark:text-slate-300 pt-2">
-                      <span>• {lang === 'vi' ? 'Số thẻ' : 'Card'}: 9704198526191432198</span>
-                      <span>• {lang === 'vi' ? 'Chủ thẻ' : 'Holder'}: NGUYEN VAN A</span>
-                      <span>• {lang === 'vi' ? 'Ngày phát hành' : 'Issued'}: 07/15</span>
-                      <span>• OTP: 123456</span>
+
+                    <div className="pt-2.5 mt-2 border-t border-slate-200/80 dark:border-slate-700/80 space-y-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {[
+                          {
+                            id: 'card',
+                            testId: 'copy-sandbox-card',
+                            label: lang === 'vi' ? 'Số thẻ NCB' : 'Card Number',
+                            value: VNPAY_SANDBOX_SUCCESS_CARD.cardNumber,
+                          },
+                          {
+                            id: 'holder',
+                            testId: 'copy-sandbox-holder',
+                            label: lang === 'vi' ? 'Chủ thẻ' : 'Cardholder',
+                            value: VNPAY_SANDBOX_SUCCESS_CARD.cardHolder,
+                          },
+                          {
+                            id: 'issue',
+                            testId: 'copy-sandbox-issue',
+                            label: lang === 'vi' ? 'Ngày phát hành' : 'Issue Date',
+                            value: VNPAY_SANDBOX_SUCCESS_CARD.issueDate,
+                          },
+                          {
+                            id: 'otp',
+                            testId: 'copy-sandbox-otp',
+                            label: 'OTP',
+                            value: VNPAY_SANDBOX_SUCCESS_CARD.otp,
+                          },
+                        ].map((item) => {
+                          const isCopied = copiedField === item.id;
+                          return (
+                            <div
+                              key={item.id}
+                              className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800"
+                            >
+                              <div className="min-w-0">
+                                <span className="block text-[9.5px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                  {item.label}
+                                </span>
+                                <span className="font-mono text-[11px] font-semibold text-slate-900 dark:text-slate-100 select-all">
+                                  {item.value}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                data-testid={item.testId}
+                                onClick={() => void handleCopySandboxValue(item.id, item.value)}
+                                aria-label={
+                                  lang === 'vi'
+                                    ? `Sao chép ${item.label}`
+                                    : `Copy ${item.label}`
+                                }
+                                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium border transition-colors cursor-pointer shrink-0 ${
+                                  isCopied
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300'
+                                    : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#005BAA] hover:text-[#005BAA] dark:hover:text-sky-300'
+                                }`}
+                              >
+                                {isCopied ? (
+                                  <>
+                                    <Check className="h-3 w-3" />
+                                    <span>{lang === 'vi' ? 'Đã chép' : 'Copied'}</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="h-3 w-3" />
+                                    <span>{lang === 'vi' ? 'Chép' : 'Copy'}</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Live-verified error scenario test cards */}
+                      <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 space-y-1.5">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                          {lang === 'vi'
+                            ? 'Thẻ kiểm thử kịch bản lỗi (Sandbox)'
+                            : 'Error Scenario Test Cards (Sandbox)'}
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          {[
+                            {
+                              id: 'card-51',
+                              testId: 'copy-sandbox-card-51',
+                              label:
+                                lang === 'vi'
+                                  ? 'Mã 51 · Thiếu số dư'
+                                  : 'Code 51 · Insufficient funds',
+                              value: VNPAY_SANDBOX_ERROR_CARDS.insufficientFunds51,
+                            },
+                            {
+                              id: 'card-12',
+                              testId: 'copy-sandbox-card-12',
+                              label:
+                                lang === 'vi'
+                                  ? 'Mã 12 · Thẻ bị khóa'
+                                  : 'Code 12 · Card locked',
+                              value: VNPAY_SANDBOX_ERROR_CARDS.lockedCard12,
+                            },
+                          ].map((errCard) => {
+                            const isCopied = copiedField === errCard.id;
+                            return (
+                              <div
+                                key={errCard.id}
+                                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800"
+                              >
+                                <div className="min-w-0">
+                                  <span className="block text-[9.5px] text-amber-800 dark:text-amber-300 font-medium">
+                                    {errCard.label}
+                                  </span>
+                                  <span className="font-mono text-[10.5px] text-slate-800 dark:text-slate-200 select-all">
+                                    {errCard.value}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  data-testid={errCard.testId}
+                                  onClick={() =>
+                                    void handleCopySandboxValue(errCard.id, errCard.value)
+                                  }
+                                  aria-label={
+                                    lang === 'vi'
+                                      ? `Sao chép ${errCard.label}`
+                                      : `Copy ${errCard.label}`
+                                  }
+                                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium border transition-colors cursor-pointer shrink-0 ${
+                                    isCopied
+                                      ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300'
+                                      : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#005BAA] hover:text-[#005BAA] dark:hover:text-sky-300'
+                                  }`}
+                                >
+                                  {isCopied ? (
+                                    <Check className="h-3 w-3" />
+                                  ) : (
+                                    <Copy className="h-3 w-3" />
+                                  )}
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
                     </div>
                   </details>
                 )}
 
-                {/* Launch VNPay Gateway Button */}
+                {/* Primary VNPay CTA */}
                 <Button
                   type="button"
-                  disabled={submitting}
+                  disabled={submitting || switchingCycle}
                   data-testid="vnpay-launch-gateway-btn"
                   onClick={() => void handleLaunchVNPayGateway()}
                   className="w-full h-12 rounded-xl bg-gradient-to-r from-[#005BAA] to-[#0072CE] hover:from-[#004A8F] hover:to-[#005BAA] text-white font-semibold text-sm shadow-lg cursor-pointer"
@@ -2143,68 +1866,10 @@ export function StripeDemoCheckoutPage() {
                     </>
                   ) : (
                     <>
-                      <QrCode className="h-4 w-4 mr-2" />
+                      <Lock className="h-4 w-4 mr-2" />
                       {lang === 'vi'
                         ? `Thanh toán qua VNPay · ${formatVnd(amountVnd)}`
                         : `Pay with VNPay · ${formatVnd(amountVnd)} ($${details.amount_usd.toFixed(2)})`}
-                    </>
-                  )}
-                </Button>
-              </div>
-            ) : (
-              /* Dedicated Apple Pay / Google Pay Tab Panel */
-              <div
-                className="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 text-center space-y-4"
-                data-testid="wallet-tab-panel"
-              >
-                <div className="w-12 h-12 rounded-2xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 flex items-center justify-center mx-auto shadow-md">
-                  {paymentMethod === 'apple_pay' ? (
-                    <AppleLogoSvg className="w-6 h-6" />
-                  ) : (
-                    <GooglePaySvg className="w-6 h-6" />
-                  )}
-                </div>
-                <div className="space-y-1">
-                  <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
-                    {paymentMethod === 'apple_pay'
-                      ? lang === 'vi'
-                        ? 'Thanh toán qua Apple Pay (Touch ID / Face ID)'
-                        : 'Pay with Apple Pay (Touch ID / Face ID)'
-                      : lang === 'vi'
-                        ? 'Thanh toán nhanh với Google Pay'
-                        : 'Fast Checkout with Google Pay'}
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
-                    {lang === 'vi'
-                      ? 'Số thẻ thật của bạn được bảo mật trực tiếp trên thiết bị và không bao giờ chia sẻ với CITRA.'
-                      : 'Your real card number stays private on your device and is never shared with CITRA.'}
-                  </p>
-                </div>
-
-                <Button
-                  type="button"
-                  disabled={submitting}
-                  data-testid="wallet-tab-launch-btn"
-                  onClick={() =>
-                    handleOpenWalletSheet(
-                      paymentMethod === 'apple_pay' ? 'apple_pay' : 'google_pay',
-                    )
-                  }
-                  className="w-full h-12 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 font-semibold text-sm shadow-lg cursor-pointer"
-                >
-                  {paymentMethod === 'apple_pay' ? (
-                    <>
-                      <AppleLogoSvg className="w-4 h-4 mr-2" />
-                      {lang === 'vi'
-                        ? `Mở Apple Pay · ${formatVnd(amountVnd)}`
-                        : `Continue with Apple Pay · $${details.amount_usd.toFixed(2)} USD`}
-                    </>
-                  ) : (
-                    <>
-                      <GooglePaySvg className="w-4 h-4 mr-2" />
-                      {lang === 'vi'
-                        ? `Mở Google Pay · ${formatVnd(amountVnd)}`
-                        : `Continue with Google Pay · $${details.amount_usd.toFixed(2)} USD`}
                     </>
                   )}
                 </Button>
@@ -2240,17 +1905,17 @@ export function StripeDemoCheckoutPage() {
             <p className="text-[11px] text-center text-slate-500 flex items-center justify-center gap-1.5">
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
               {lang === 'vi'
-                ? 'Bảo mật thanh toán chuẩn ngân hàng: Không lưu số thẻ hay mã OTP. Nâng cấp tức thì.'
-                : 'Bank-grade checkout security: Card numbers and OTP are never stored. Instant upgrade.'}
+                ? 'Bảo mật thanh toán chuẩn ngân hàng qua VNPay: Không lưu số thẻ hay mã OTP. Nâng cấp tức thì.'
+                : 'Bank-grade VNPay checkout security: Card numbers and OTP are never stored. Instant upgrade.'}
             </p>
           </div>
         </div>
       </div>
 
       {/* ============================================================
-          VNPAY v2.1.0 INTERACTIVE SANDBOX PAYMENT GATEWAY MODAL
-          Implements official NCB ATM card + OTP flow & VNPAY-QR scan
-          with live HMAC-SHA512 signed URL inspection and ReturnURL verification.
+          LOCAL VNPAY SANDBOX SIMULATOR MODAL
+          Rendered ONLY when backend returns external_redirect === false
+          (local dev / automated unit tests; disabled in production).
           ============================================================ */}
       {vnpayModalPresence.mounted &&
         vnpayGatewayData &&
@@ -2355,8 +2020,8 @@ export function StripeDemoCheckoutPage() {
                   <Building2 className="h-3.5 w-3.5" />
                   <span>
                     {lang === 'vi'
-                      ? `Thẻ ATM (${vnpayBankCode === 'VNPAYQR' ? 'NCB' : vnpayBankCode})`
-                      : `ATM Card (${vnpayBankCode === 'VNPAYQR' ? 'NCB' : vnpayBankCode})`}
+                      ? `Thẻ ATM (${vnpayBankCode || 'NCB'})`
+                      : `ATM Card (${vnpayBankCode || 'NCB'})`}
                   </span>
                 </button>
                 <button
@@ -2389,8 +2054,8 @@ export function StripeDemoCheckoutPage() {
 
               {vnpayModalTab === 'atm' ? (
                 <div className="space-y-3">
-                  {/* 1-Click Test Card Helper (in Demo or VNPay Sandbox Mode) */}
-                  {(isSandboxMode || vnpayState.isSandbox) && (
+                  {/* 1-Click Test Card Helper (only in Sandbox mode) */}
+                  {vnpayState.isSandbox && (
                     <div className="space-y-1.5">
                       <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block">
                         {lang === 'vi'
@@ -2403,7 +2068,7 @@ export function StripeDemoCheckoutPage() {
                           data-testid="vnpay-testcard-00"
                           onClick={() => handleAutofillVNPayTestCard('00')}
                           className={`py-1.5 px-2 rounded-lg text-[11px] font-medium border transition-all cursor-pointer ${
-                            vnpayCardNumber === '9704198526191432198'
+                            vnpayCardNumber === VNPAY_SANDBOX_SUCCESS_CARD.cardNumber
                               ? 'bg-emerald-600 text-white border-emerald-600'
                               : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                           }`}
@@ -2415,7 +2080,7 @@ export function StripeDemoCheckoutPage() {
                           data-testid="vnpay-testcard-51"
                           onClick={() => handleAutofillVNPayTestCard('51')}
                           className={`py-1.5 px-2 rounded-lg text-[11px] font-medium border transition-all cursor-pointer ${
-                            vnpayCardNumber === '9704195798621412'
+                            vnpayCardNumber === VNPAY_SANDBOX_ERROR_CARDS.insufficientFunds51
                               ? 'bg-amber-600 text-white border-amber-600'
                               : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                           }`}
@@ -2427,7 +2092,7 @@ export function StripeDemoCheckoutPage() {
                           data-testid="vnpay-testcard-12"
                           onClick={() => handleAutofillVNPayTestCard('12')}
                           className={`py-1.5 px-2 rounded-lg text-[11px] font-medium border transition-all cursor-pointer ${
-                            vnpayCardNumber === '9704193360968149'
+                            vnpayCardNumber === VNPAY_SANDBOX_ERROR_CARDS.lockedCard12
                               ? 'bg-rose-600 text-white border-rose-600'
                               : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                           }`}
@@ -2489,7 +2154,7 @@ export function StripeDemoCheckoutPage() {
                         id="vnpay-issue-date"
                         data-testid="vnpay-issue-date-input"
                         value={vnpayIssueDate}
-                        onChange={(e) => setVnpayIssueDate(formatExpiryInput(e.target.value))}
+                        onChange={(e) => setVnpayIssueDate(formatIssueDateInput(e.target.value))}
                         placeholder="07/15"
                         maxLength={5}
                         className="font-mono text-xs h-10 rounded-xl"
@@ -2509,7 +2174,7 @@ export function StripeDemoCheckoutPage() {
                           ? 'Mã xác thực OTP'
                           : 'OTP Verification Code'}
                       </Label>
-                      {(isSandboxMode || vnpayState.isSandbox) && (
+                      {vnpayState.isSandbox && (
                         <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-400">
                           {lang === 'vi' ? 'Mã thử nghiệm: 123456' : 'Test code: 123456'}
                         </span>
@@ -2528,7 +2193,7 @@ export function StripeDemoCheckoutPage() {
                   </div>
                 </div>
               ) : (
-                /* VNPAY-QR / VietQR Interactive Scanner View */
+                /* VNPAY-QR / VietQR Interactive Scanner View (local simulator only) */
                 <div
                   className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 text-center space-y-3"
                   data-testid="vnpay-qr-scanner-view"
@@ -2588,7 +2253,7 @@ export function StripeDemoCheckoutPage() {
                   </div>
 
                   <p className="text-xs text-slate-600 dark:text-slate-400 max-w-xs mx-auto">
-                    {isSandboxMode || vnpayState.isSandbox
+                    {vnpayState.isSandbox
                       ? lang === 'vi'
                         ? 'Đây là cổng thanh toán thử nghiệm — nhấn nút bên dưới để xác nhận thanh toán không trừ tiền thật.'
                         : 'This is a sandbox checkout — click below to confirm the test QR payment with no real charge.'
@@ -2644,211 +2309,7 @@ export function StripeDemoCheckoutPage() {
         )}
 
       {/* ============================================================
-          APPLE PAY / GOOGLE PAY INTERACTIVE BIOMETRIC WALLET SHEET MODAL
-          Rendered via createPortal to document.body so it sits above
-          all AppLayout headers/footers on mobile & desktop viewports.
-          ============================================================ */}
-      {walletModalPresence.mounted &&
-        typeof document !== 'undefined' &&
-        (() => {
-          const activeWalletMethod = walletModalMethod ?? lastWalletModalMethod;
-          return createPortal(
-          <div
-            data-phase={walletModalPresence.phase}
-            className={`fixed inset-0 z-[100] bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fade-in transition-opacity duration-150 ${
-              walletModalPresence.phase === 'closing' ? 'opacity-0 pointer-events-none' : 'opacity-100'
-            }`}
-            data-testid="wallet-payment-modal"
-            onClick={(e) => {
-              if (e.target === e.currentTarget && !submitting) {
-                setWalletModalMethod(null);
-              }
-            }}
-          >
-            <div
-              {...walletDialog.dialogProps}
-              className={`w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-4 sm:space-y-5 outline-none transition-transform duration-150 ${
-                walletModalPresence.phase === 'closing' ? 'scale-95' : 'scale-100'
-              }`}
-            >
-              {/* Mobile Drag Handle Pill */}
-              <div className="sm:hidden w-10 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 mx-auto -mt-1 mb-1" />
-
-              {/* Modal Header */}
-              <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-                <div className="flex items-center gap-2">
-                  <div className="w-9 h-9 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 flex items-center justify-center">
-                    {activeWalletMethod === 'apple_pay' ? (
-                      <AppleLogoSvg className="w-5 h-5" />
-                    ) : (
-                      <GooglePaySvg className="w-5 h-5" />
-                    )}
-                  </div>
-                  <div>
-                    <h3
-                      id={walletDialog.titleId}
-                      className="font-display text-base font-bold text-slate-900 dark:text-white"
-                    >
-                      {activeWalletMethod === 'apple_pay'
-                        ? 'Apple Pay'
-                        : 'Google Pay'}
-                    </h3>
-                    <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                      {lang === 'vi' ? 'Thanh toán nhanh bảo mật' : 'Secure Express Checkout'}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  data-testid="wallet-modal-close-btn"
-                  onClick={() => setWalletModalMethod(null)}
-                  aria-label={lang === 'vi' ? 'Đóng ví điện tử' : 'Close wallet modal'}
-                  className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 cursor-pointer"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              {/* Simulated Wallet Card Selector */}
-              <div className="space-y-2">
-                <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                  {lang === 'vi' ? 'Thẻ liên kết trong ví:' : 'Wallet Payment Card:'}
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  {[
-                    {
-                      brand: 'visa' as CardBrand,
-                      last4: '4242',
-                      label: 'Visa Signature •••• 4242',
-                    },
-                    {
-                      brand: 'mastercard' as CardBrand,
-                      last4: '4444',
-                      label: 'Mastercard World •••• 4444',
-                    },
-                  ].map((c) => {
-                    const selected = walletSelectedCard.last4 === c.last4;
-                    return (
-                      <button
-                        key={c.last4}
-                        type="button"
-                        data-testid={`wallet-card-${c.brand}`}
-                        onClick={() => setWalletSelectedCard(c)}
-                        className={`p-2.5 rounded-xl border text-left text-xs font-mono transition-all cursor-pointer ${
-                          selected
-                            ? 'border-indigo-600 bg-indigo-50/80 dark:bg-indigo-950/60 text-indigo-900 dark:text-indigo-200 font-bold'
-                            : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between mb-1">
-                          {c.brand === 'visa' ? (
-                            <VisaLogo active={selected} />
-                          ) : (
-                            <MastercardLogo active={selected} />
-                          )}
-                          {selected && (
-                            <Check className="h-3.5 w-3.5 text-indigo-600" />
-                          )}
-                        </div>
-                        <span className="block truncate">•••• {c.last4}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Summary */}
-              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 space-y-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-500">
-                    {lang === 'vi' ? 'Đơn vị nhận:' : 'Pay to:'}
-                  </span>
-                  <span className="font-semibold text-slate-900 dark:text-white">
-                    {displayMerchantName}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-500">
-                    {lang === 'vi' ? 'Gói đăng ký:' : 'Subscription:'}
-                  </span>
-                  <span className="font-medium text-slate-800 dark:text-slate-200">
-                    {displayPlanName} ({billingCycleLabel})
-                  </span>
-                </div>
-                {details.promo_code && discountUsd > 0 && (
-                  <div className="flex items-center justify-between text-emerald-600 dark:text-emerald-400">
-                    <span>
-                      {lang === 'vi' ? 'Mã giảm giá' : 'Promo'} ({details.promo_code}):
-                    </span>
-                    <span className="font-mono">
-                      {lang === 'vi' ? `-${formatVnd(discountVnd)}` : `-$${discountUsd.toFixed(2)}`}
-                    </span>
-                  </div>
-                )}
-                <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-700 text-sm font-bold text-slate-900 dark:text-white">
-                  <span>{lang === 'vi' ? 'Tổng cộng:' : 'Total:'}</span>
-                  <span className="font-mono">
-                    {lang === 'vi'
-                      ? `${formatVnd(amountVnd)} ($${details.amount_usd.toFixed(2)})`
-                      : `$${details.amount_usd.toFixed(2)} USD`}
-                  </span>
-                </div>
-              </div>
-
-              {/* Biometric Confirmation */}
-              <div className="flex flex-col items-center gap-3 pt-1">
-                <div className="w-11 h-11 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-                  {activeWalletMethod === 'apple_pay' ? (
-                    <Fingerprint className="w-5 h-5" />
-                  ) : (
-                    <Smartphone className="w-5 h-5" />
-                  )}
-                </div>
-                <Button
-                  type="button"
-                  disabled={submitting}
-                  data-testid="wallet-confirm-pay-btn"
-                  onClick={handleConfirmWalletPayment}
-                  className="w-full h-12 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm shadow-lg cursor-pointer"
-                >
-                  {submitting ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                      {lang === 'vi'
-                        ? 'Đang xác nhận thanh toán...'
-                        : 'Confirming payment...'}
-                    </>
-                  ) : (
-                    <>
-                      <CheckCircle2 className="h-4 w-4 mr-2" />
-                      {lang === 'vi'
-                        ? `Xác nhận thanh toán ${formatVnd(amountVnd)}`
-                        : `Confirm & Pay $${details.amount_usd.toFixed(2)}`}
-                    </>
-                  )}
-                </Button>
-                <button
-                  type="button"
-                  data-testid="wallet-cancel-btn"
-                  disabled={submitting}
-                  onClick={() => setWalletModalMethod(null)}
-                  className="text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 py-1 cursor-pointer"
-                >
-                  {lang === 'vi' ? 'Hủy giao dịch' : 'Cancel'}
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body,
-          );
-        })()}
-
-      {/* ============================================================
-          POST-PAYMENT LUXURY LOADING & "WELCOME TO PLAN" CELEBRATION OVERLAY
-          3-stage cinematic transition:
-          1. 'verifying' -> Cryptographic & Bank Settlement Handshake
-          2. 'provisioning' -> Unlocking CITRA Pro / Ultra Quotas
-          3. 'welcome' -> Celebration Reveal ("Welcome to CITRA Pro / Ultra!")
+          POST-PAYMENT LOADING & "WELCOME TO PLAN" CELEBRATION OVERLAY
           ============================================================ */}
       {celebrationStage &&
         typeof document !== 'undefined' &&
@@ -2863,19 +2324,16 @@ export function StripeDemoCheckoutPage() {
                 className={`pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-72 h-72 rounded-full blur-3xl transition-all duration-700 ${
                   celebrationStage === 'welcome'
                     ? 'bg-emerald-400/25 dark:bg-emerald-500/20 scale-110'
-                    : 'bg-indigo-400/20 dark:bg-sky-500/15 scale-95'
+                    : 'bg-sky-400/20 dark:bg-sky-500/15 scale-95'
                 }`}
               />
 
-              {/* Visual Stage Icon / Orbital Spinner / Stroke-Draw Checkmark */}
+              {/* Visual Stage Icon */}
               <div className="relative z-10 flex items-center justify-center pt-1">
                 {celebrationStage !== 'welcome' ? (
                   <div className="relative w-20 h-20 flex items-center justify-center">
-                    {/* Outer Orbital Ring */}
-                    <div className="absolute inset-0 rounded-full border-2 border-dashed border-indigo-500/40 dark:border-sky-400/40 animate-orbital-spin" />
-                    {/* Inner Reverse Orbital Ring */}
+                    <div className="absolute inset-0 rounded-full border-2 border-dashed border-[#005BAA]/40 dark:border-sky-400/40 animate-orbital-spin" />
                     <div className="absolute inset-2 rounded-full border-2 border-transparent border-t-emerald-500 border-r-[#005BAA] dark:border-t-emerald-400 dark:border-r-sky-400 animate-orbital-reverse" />
-                    {/* Center Icon */}
                     <div className="w-12 h-12 rounded-2xl bg-[#F4F2EC] dark:bg-slate-800 border border-[#E7E3D9] dark:border-slate-700 flex items-center justify-center shadow-sm">
                       {celebrationStage === 'verifying' ? (
                         <ShieldCheck className="h-6 w-6 text-[#005BAA] dark:text-sky-400 animate-pulse" />
@@ -2905,25 +2363,17 @@ export function StripeDemoCheckoutPage() {
               {/* Gateway Badge */}
               <div className="relative z-10">
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F4F2EC] dark:bg-slate-800 border border-[#E7E3D9] dark:border-slate-700 text-[11px] font-mono font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
-                  {celebrationGateway === 'vnpay' ? (
+                  {celebrationGateway === 'promo_waiver' ? (
                     <>
-                      <VNPayLogo active />
-                      <span>{lang === 'vi' ? 'VNPAY ĐÃ XÁC THỰC' : 'VNPAY VERIFIED'}</span>
-                    </>
-                  ) : celebrationGateway === 'apple_pay' ? (
-                    <>
-                      <AppleLogoSvg className="w-3.5 h-3.5" />
-                      <span>APPLE PAY</span>
-                    </>
-                  ) : celebrationGateway === 'google_pay' ? (
-                    <>
-                      <GooglePaySvg className="w-3.5 h-3.5" />
-                      <span>GOOGLE PAY</span>
+                      <Gift className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <span>
+                        {lang === 'vi' ? 'MÃ ƯU ĐÃI 100% ĐÃ XÁC NHẬN' : 'PROMO WAIVER VERIFIED'}
+                      </span>
                     </>
                   ) : (
                     <>
-                      <Lock className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                      <span>{lang === 'vi' ? 'STRIPE BẢO MẬT' : 'STRIPE SECURED'}</span>
+                      <VNPayLogo active />
+                      <span>{lang === 'vi' ? 'VNPAY ĐÃ XÁC THỰC' : 'VNPAY VERIFIED'}</span>
                     </>
                   )}
                 </span>
@@ -2950,8 +2400,8 @@ export function StripeDemoCheckoutPage() {
                 <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 max-w-sm mx-auto">
                   {celebrationStage === 'verifying'
                     ? lang === 'vi'
-                      ? 'Đang xác nhận giao dịch với ngân hàng phát hành.'
-                      : 'Confirming your payment with the issuing bank.'
+                      ? 'Đang xác nhận giao dịch với hệ thống thanh toán.'
+                      : 'Confirming your upgrade with our billing system.'
                     : celebrationStage === 'provisioning'
                       ? lang === 'vi'
                         ? 'Mở khóa hạn mức tải bài viết, xuất báo cáo Word/PDF và 15+ thư viện học thuật.'
@@ -2971,44 +2421,32 @@ export function StripeDemoCheckoutPage() {
                         ? 'w-full bg-gradient-to-r from-emerald-500 to-teal-500'
                         : celebrationStage === 'provisioning'
                           ? 'w-2/3 bg-gradient-to-r from-[#005BAA] to-emerald-500'
-                          : 'w-1/3 bg-gradient-to-r from-indigo-600 to-[#005BAA]'
+                          : 'w-1/3 bg-gradient-to-r from-[#005BAA] to-sky-500'
                     }`}
                   />
                 </div>
-
-                <div className="grid grid-cols-3 gap-1.5 text-[10px] font-mono">
-                  <div
-                    className={`py-1 px-2 rounded-lg border flex items-center justify-center gap-1 ${
-                      celebrationStage === 'verifying'
-                        ? 'bg-sky-50 dark:bg-sky-950/60 border-sky-300 dark:border-sky-700 text-[#005BAA] dark:text-sky-300 font-bold'
-                        : 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 font-semibold'
-                    }`}
+                <div className="grid grid-cols-3 gap-2 text-[10px] font-mono">
+                  <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                    1. {lang === 'vi' ? 'Xác thực' : 'Verified'}
+                  </span>
+                  <span
+                    className={
+                      celebrationStage === 'provisioning' || celebrationStage === 'welcome'
+                        ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                        : 'text-slate-400'
+                    }
                   >
-                    <Check className="h-3 w-3 shrink-0" />
-                    <span className="truncate">{lang === 'vi' ? 'Xác thực' : 'Verified'}</span>
-                  </div>
-                  <div
-                    className={`py-1 px-2 rounded-lg border flex items-center justify-center gap-1 ${
-                      celebrationStage === 'verifying'
-                        ? 'bg-[#F4F2EC] dark:bg-slate-800/60 border-[#E7E3D9] dark:border-slate-800 text-slate-400'
-                        : celebrationStage === 'provisioning'
-                          ? 'bg-sky-50 dark:bg-sky-950/60 border-sky-300 dark:border-sky-700 text-[#005BAA] dark:text-sky-300 font-bold'
-                          : 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 font-semibold'
-                    }`}
-                  >
-                    <Sparkles className="h-3 w-3 shrink-0" />
-                    <span className="truncate">{lang === 'vi' ? 'Mở khóa' : 'Quotas'}</span>
-                  </div>
-                  <div
-                    className={`py-1 px-2 rounded-lg border flex items-center justify-center gap-1 ${
+                    2. {lang === 'vi' ? 'Mở hạn mức' : 'Quotas'}
+                  </span>
+                  <span
+                    className={
                       celebrationStage === 'welcome'
-                        ? 'bg-emerald-600 border-emerald-600 text-white font-bold shadow-sm'
-                        : 'bg-[#F4F2EC] dark:bg-slate-800/60 border-[#E7E3D9] dark:border-slate-800 text-slate-400'
-                    }`}
+                        ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                        : 'text-slate-400'
+                    }
                   >
-                    <CheckCircle2 className="h-3 w-3 shrink-0" />
-                    <span className="truncate">{lang === 'vi' ? 'Hoàn tất' : 'Welcome'}</span>
-                  </div>
+                    3. {lang === 'vi' ? 'Sẵn sàng!' : 'Ready!'}
+                  </span>
                 </div>
               </div>
             </div>
