@@ -62,6 +62,7 @@
 
 ## 3. Đối Chiếu Thực Nghiệm Cold-Cache (Uncached PyMuPDF + Live WAN API) vs. Warm-Cache (GROBID Cache + Local SQLite FTS5)
 
+### 3.1 Bài báo khoa học ngắn (12 trang, 24 tài liệu tham khảo, $n = 1$)
 - **Tài liệu đo:** `TDTU_PDF/098_uit_vnuhcm_Vietnamese_Hate_Speech_Detection_in_Gaming_Domain_Edited_Report.pdf` (12 trang, 24 tài liệu tham khảo)
 - **Nguồn WAN API thực tế:** `crossref, openalex` (11 HTTP 200 responses / 24 truy vấn)
 
@@ -69,6 +70,15 @@
 | :--- | ---: | ---: | ---: | ---: | :---: | :---: |
 | **Cold-Cache (Uncached + Live WAN API)** | 76.18 | 243.06 | 8635.83 | **9407.61** | 1.00x (Baseline) | 1.00x (Baseline) |
 | **Warm-Cache (GROBID TEI + Local FTS5)** | 95.98 | 87.08 | 12.54 | **484.76** | **688.72x nhanh hơn** | **19.41x nhanh hơn** |
+
+### 3.2 Khóa luận tốt nghiệp (50 trang, 32 tài liệu tham khảo, trung vị $n = 3$ tiến trình độc lập)
+- **Tài liệu đo:** `20-theses/109.pdf` (50 trang, 32 tài liệu tham khảo; trung vị 3 lần chạy tiến trình tách biệt `median_of_3_isolated_runs`)
+- **Ghi chú:** Trung vị tiến trình mới tách biệt ở chế độ có đệm (`2003.9 ms`) bao gồm chi phí nạp trang HĐH (cold PyMuPDF/SQLite OS page cache), so với trung vị liên tục trong tiến trình `1306.9 ms` (`P90 = 1325.1 ms`) ở Mục 1.
+
+| Chế độ thực thi | `parsing` (ms) | `extracting` (ms) | `retrieving` (ms) | Tổng 8 bước (`total`, ms) | Hệ số tăng tốc Truy hồi (`retrieving`) | Hệ số tăng tốc Toàn cục (`End-to-End`) |
+| :--- | ---: | ---: | ---: | ---: | :---: | :---: |
+| **Cold-Cache (Uncached + Live WAN API)** | 453.3 | 732.6 | 10687.8 | **12639.1** | 1.00x (Baseline) | 1.00x (Baseline) |
+| **Warm-Cache (GROBID TEI + Local FTS5)** | 452.1 | 730.6 | 70.7 | **2003.9** | **151.2x nhanh hơn** | **6.31x nhanh hơn** |
 
 ---
 
