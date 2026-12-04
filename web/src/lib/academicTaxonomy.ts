@@ -1437,7 +1437,62 @@ const ERROR_MAPPING_RULES: ErrorMappingRule[] = [
     en: 'Your account does not have an eligible active paid subscription for this action.',
   },
   {
-    pattern: /vnp_txnref|vnp_securehash|pci-dss|payment_status=unpaid|vnpay\s+amount\s+mismatch|\[vnpay\s+code|unsupported\s+vnpay\s+bank_code|cannot\s+create\s+a\s+vnpay|unable\s+to\s+verify\s+checkout\s+session|stripe\s+checkout\s+session|vnpay\s+sandbox\s+simulator\s+cannot\s+be\s+used/i,
+    pattern: /transactions\s+under\s+5,?000\s+vnd\s+cannot\s+be\s+processed\s+via\s+vnpay/i,
+    vi: 'Giao dịch dưới 5.000 ₫ không thể xử lý qua cổng VNPay. Với mã ưu đãi 100%, vui lòng kích hoạt gói miễn phí trực tiếp.',
+    en: 'Transactions under 5,000 VND cannot be processed via VNPay. For 100% promo waivers, please activate your plan directly for free.',
+  },
+  {
+    pattern: /\[vnpay\s+code\s+51\]/i,
+    vi: 'Giao dịch bị từ chối: Tài khoản ngân hàng không đủ số dư để thanh toán. Vui lòng kiểm tra số dư hoặc chọn thẻ khác.',
+    en: 'Payment declined: Insufficient funds in your bank account. Please check your balance or try another payment method.',
+  },
+  {
+    pattern: /\[vnpay\s+code\s+12\]/i,
+    vi: 'Giao dịch bị từ chối: Thẻ hoặc tài khoản ngân hàng đang bị khóa. Vui lòng liên hệ ngân hàng hoặc chọn thẻ khác.',
+    en: 'Payment declined: Your bank card or account is locked. Please contact your issuing bank or use a different card.',
+  },
+  {
+    pattern: /\[vnpay\s+code\s+13\]/i,
+    vi: 'Giao dịch không thành công: Mã xác thực OTP không chính xác. Vui lòng thử thanh toán lại và nhập đúng mã OTP.',
+    en: 'Payment failed: Incorrect OTP verification code. Please try again and enter the OTP from your bank.',
+  },
+  {
+    pattern: /\[vnpay\s+code\s+79\]/i,
+    vi: 'Giao dịch không thành công: Bạn đã nhập sai mật khẩu hoặc mã OTP vượt quá số lần cho phép. Vui lòng thử thanh toán lại.',
+    en: 'Payment failed: You exceeded the maximum number of OTP or password attempts. Please try again.',
+  },
+  {
+    pattern: /\[vnpay\s+code\s+09\]/i,
+    vi: 'Giao dịch bị từ chối: Thẻ hoặc tài khoản chưa đăng ký dịch vụ thanh toán trực tuyến (Internet Banking) tại ngân hàng.',
+    en: 'Payment declined: Your card or account is not registered for Internet Banking / online payments.',
+  },
+  {
+    pattern: /\[vnpay\s+code\s+11\]/i,
+    vi: 'Đã hết thời gian chờ thanh toán tại cổng VNPay. Vui lòng thử thanh toán lại.',
+    en: 'Your VNPay payment session timed out. Please try your payment again.',
+  },
+  {
+    pattern: /\[vnpay\s+code\s+24\]/i,
+    vi: 'Bạn đã hủy giao dịch thanh toán trên cổng VNPay. Tài khoản của bạn chưa bị trừ phí.',
+    en: 'You cancelled the payment on VNPay. No charge was made to your account.',
+  },
+  {
+    pattern: /\[vnpay\s+code\s+65\]/i,
+    vi: 'Giao dịch bị từ chối: Tài khoản đã vượt quá hạn mức giao dịch trong ngày. Vui lòng thử lại sau hoặc chọn thẻ khác.',
+    en: 'Payment declined: Your account has exceeded its daily transaction limit. Please try again tomorrow or use another card.',
+  },
+  {
+    pattern: /\[vnpay\s+code\s+75\]/i,
+    vi: 'Ngân hàng thanh toán đang tạm bảo trì. Vui lòng chọn ngân hàng khác hoặc thử lại sau ít phút.',
+    en: 'The selected bank is currently under maintenance. Please choose another bank or try again shortly.',
+  },
+  {
+    pattern: /\[vnpay\s+code\s+97\]|hmac-?sha512|vnp_securehash|vnpay\s+checksum|invalid\s+or\s+missing\s+vnpay.*signature/i,
+    vi: 'Giao dịch thanh toán chưa hoàn tất do không thể xác thực chữ ký bảo mật từ cổng VNPay. Vui lòng thử lại.',
+    en: 'Payment could not be completed because the VNPay security signature could not be verified. Please try again.',
+  },
+  {
+    pattern: /vnp_txnref|pci-dss|payment_status=unpaid|vnpay\s+amount\s+mismatch|\[vnpay\s+code|unsupported\s+vnpay\s+bank_code|cannot\s+create\s+a\s+vnpay|unable\s+to\s+verify\s+checkout\s+session|stripe\s+checkout\s+session|vnpay\s+sandbox\s+simulator\s+cannot\s+be\s+used/i,
     vi: 'Giao dịch thanh toán chưa hoàn tất. Vui lòng thử lại.',
     en: 'Payment could not be completed. Please try again.',
   },

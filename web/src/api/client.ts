@@ -1021,12 +1021,17 @@ export interface SubscriptionSummary {
   quota: UserQuota;
 }
 
-export type PaymentMethodType = 'card' | 'apple_pay' | 'google_pay' | 'vnpay';
+export type PaymentMethodType =
+  | 'vnpay'
+  | 'promo_waiver'
+  | 'card'
+  | 'apple_pay'
+  | 'google_pay';
 
 export interface VNPayBankOption {
   code: string;
   name: string;
-  type: 'qr' | 'atm' | 'intcard';
+  type: 'gateway' | 'qr' | 'atm' | 'intcard';
   logo_label?: string;
 }
 
@@ -1131,7 +1136,14 @@ export interface BillingTransactionItem {
 export interface CheckoutSessionResponse {
   session_id: string;
   checkout_url: string;
-  mode: 'stripe_live' | 'stripe_test' | 'stripe_demo' | 'promo_waiver';
+  mode:
+    | 'vnpay_pending'
+    | 'vnpay_sandbox'
+    | 'vnpay_live'
+    | 'promo_waiver'
+    | 'stripe_live'
+    | 'stripe_test'
+    | 'stripe_demo';
   vnpay_enabled?: boolean;
   vnpay_mode?: VNPayMode;
   plan_tier: PlanTier;
@@ -1157,8 +1169,21 @@ export interface AppliedPromoDetails {
 
 export interface CheckoutSessionDetails {
   session_id: string;
+  transaction_id?: number;
   status: string;
   payment_mode: string;
+  payment_method?: PaymentMethodType | string | null;
+  card_brand?: string | null;
+  card_last4?: string | null;
+  invoice_number?: string | null;
+  vnp_txn_ref?: string | null;
+  vnp_transaction_no?: string | null;
+  vnp_bank_code?: string | null;
+  vnp_card_type?: string | null;
+  vnp_response_code?: string | null;
+  completed_at?: string | null;
+  paid_at?: string | null;
+  created_at?: string | null;
   merchant_name: string;
   customer_email: string;
   customer_name: string;
@@ -2238,8 +2263,8 @@ export const api = {
   verifyCheckoutSession: (data: {
     session_id: string;
     payment_method?: PaymentMethodType;
-    card_last4?: string;
-    card_brand?: string;
+    card_last4?: string | null;
+    card_brand?: string | null;
     billing_country?: string;
     billing_zip?: string;
     promo_code?: string | null;
@@ -2274,7 +2299,7 @@ export const api = {
   authorizeVNPaySandbox: (data: {
     session_id: string;
     bank_code?: string;
-    payment_channel?: 'atm' | 'qr' | 'intcard';
+    payment_channel?: 'gateway' | 'atm' | 'qr' | 'intcard';
     card_number?: string;
     card_holder?: string;
     issue_date?: string;
