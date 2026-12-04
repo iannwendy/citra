@@ -676,9 +676,16 @@ class VNPayService:
         clean_locale = "en" if (locale or "").strip().lower() == "en" else "vn"
         clean_ip = sanitize_client_ip(ip_addr)
         clean_info = sanitize_order_info(order_info)
-        effective_return_url = validate_vnpay_return_url(
-            (return_url or self.return_url).strip()
+        candidate_return_url = (
+            return_url
+            if return_url is not None
+            and (
+                return_url.strip()
+                or any(ord(c) < 0x20 or ord(c) == 0x7F for c in return_url)
+            )
+            else self.return_url
         )
+        effective_return_url = validate_vnpay_return_url(candidate_return_url)
 
         vnp_params: dict[str, str] = {
             "vnp_Version": VNPAY_VERSION,

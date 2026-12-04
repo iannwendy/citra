@@ -425,6 +425,31 @@ def _validate_and_calculate_promo(
     return promo, discount_usd, final_amount_usd
 
 
+def _normalize_serialized_payment_fields(
+    tx: BillingTransaction,
+) -> tuple[str, str | None, str | None]:
+    """Normalize impossible legacy defaults (card/visa/4242) on pre-deploy VNPay & promo_waiver rows
+    while preserving genuine legacy card/wallet rows (e.g. stripe_demo INV-0004 Mastercard 4444)."""
+    mode = (tx.payment_mode or "").strip().lower()
+    raw_method = (getattr(tx, "payment_method", None) or "").strip().lower()
+    card_brand = tx.card_brand
+    card_last4 = tx.card_last4
+
+    if mode == "promo_waiver":
+        if card_brand == "visa" and card_last4 == "4242":
+            return "promo_waiver", "promo_waiver", None
+        if card_last4 == "FREE":
+            return "promo_waiver", card_brand or "promo_waiver", None
+        return "promo_waiver", card_brand or "promo_waiver", card_last4
+
+    if mode.startswith("vnpay_"):
+        if raw_method in ("", "card") and card_brand == "visa" and card_last4 == "4242":
+            return "vnpay", None, None
+        return "vnpay", card_brand, card_last4
+
+    return raw_method or "card", card_brand, card_last4
+
+
 def _serialize_transaction(tx: BillingTransaction) -> dict[str, Any]:
     policy = get_plan_policy(tx.plan_tier)
     subtotal = float(tx.subtotal_usd if tx.subtotal_usd and tx.subtotal_usd > 0 else tx.amount_usd)
@@ -435,6 +460,7 @@ def _serialize_transaction(tx: BillingTransaction) -> dict[str, Any]:
         if (raw_tx_vnd := getattr(tx, "amount_vnd", None)) is not None
         else vnpay.usd_to_vnd(float(tx.amount_usd))
     )
+    resolved_method, resolved_brand, resolved_last4 = _normalize_serialized_payment_fields(tx)
     return {
         "id": tx.id,
         "user_id": tx.user_id,
@@ -451,18 +477,9 @@ def _serialize_transaction(tx: BillingTransaction) -> dict[str, Any]:
         "currency": tx.currency,
         "status": tx.status,
         "payment_mode": tx.payment_mode,
-        "payment_method": (
-            getattr(tx, "payment_method", None)
-            or (
-                "promo_waiver"
-                if tx.payment_mode == "promo_waiver"
-                else "vnpay"
-                if (tx.payment_mode or "").startswith("vnpay_")
-                else "card"
-            )
-        ),
-        "card_brand": tx.card_brand,
-        "card_last4": tx.card_last4,
+        "payment_method": resolved_method,
+        "card_brand": resolved_brand,
+        "card_last4": resolved_last4,
         "invoice_number": f"INV-{int(tx.id):04d}" if tx.id is not None else None,
         "billing_country": getattr(tx, "billing_country", None) or "VN",
         "billing_zip": getattr(tx, "billing_zip", None),
@@ -518,8 +535,8 @@ def _build_checkout_session_details(
             }
 
     supported_methods = ["vnpay"] if vnpay_enabled else []
-    resolved_payment_method = getattr(tx, "payment_method", None) or (
-        "promo_waiver" if tx.payment_mode == "promo_waiver" else "vnpay"
+    resolved_payment_method, resolved_card_brand, resolved_card_last4 = (
+        _normalize_serialized_payment_fields(tx)
     )
     paid_at_iso = tx.paid_at.isoformat() if tx.paid_at else None
     return {
@@ -527,8 +544,8 @@ def _build_checkout_session_details(
         "status": tx.status,
         "payment_mode": tx.payment_mode,
         "payment_method": resolved_payment_method,
-        "card_brand": tx.card_brand,
-        "card_last4": tx.card_last4,
+        "card_brand": resolved_card_brand,
+        "card_last4": resolved_card_last4,
         "invoice_number": f"INV-{int(tx.id):04d}" if tx.id is not None else None,
         "vnp_txn_ref": getattr(tx, "vnp_txn_ref", None),
         "vnp_transaction_no": getattr(tx, "vnp_transaction_no", None),
@@ -793,6 +810,7 @@ def create_checkout_session(
                 amount_usd=amount_usd,
                 status="pending",
                 payment_mode=stripe_mode,
+                payment_method="card",
             )
             repo.commit()
             return {
@@ -1412,6 +1430,12 @@ def verify_checkout_session(
             detail="Demo checkout sessions are not allowed in production",
         )
 
+    if not is_promo_waiver and request.payment_method == "promo_waiver":
+        raise HTTPException(
+            status_code=400,
+            detail="Promo waiver payment method requires a 100% discount promo code.",
+        )
+
     stripe_secret = os.getenv("STRIPE_SECRET_KEY", "").strip()
     stripe_customer_id: str | None = None
     stripe_subscription_id: str | None = None
@@ -1507,7 +1531,13 @@ def create_vnpay_payment_url(
 
     frontend_url = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
     default_return_url = f"{frontend_url}/billing/success?session_id={tx.stripe_session_id}"
-    raw_return_url = (payload.return_url or "").strip() or default_return_url
+    if payload.return_url is not None and (
+        payload.return_url.strip()
+        or any(ord(c) < 0x20 or ord(c) == 0x7F for c in payload.return_url)
+    ):
+        raw_return_url = payload.return_url
+    else:
+        raw_return_url = default_return_url
     try:
         return_url = validate_vnpay_return_url(raw_return_url, frontend_url=frontend_url)
     except ValueError as exc:
