@@ -1,4 +1,4 @@
-\chapter{System Verification and Experimental Results}
+\chapter[System Verification and Experimental \texorpdfstring{\mbox{Results}}{Results}]{System Verification and Experimental Results}
 \label{chap:results}
 
 \section{Verification Strategy and Experimental Setup}
@@ -66,7 +66,7 @@ An OWASP Top~10:2025~\cite{owasp2025} audit remediated P0 to~P2 risks across 42 
 \hline
 \textbf{\texttt{FR-08}}, \textbf{\texttt{FR-09}} & \texttt{database/local\_db.py}, \texttt{retrieval/retrieval\_orchestrator.py} & 500-query FTS5 ($99.80\%$), 500-ref live 15-API ($98.00\%$) + Blind-100 ($94.00\%$), \& OOD Cats 1 and 3 to 5 & \textbf{Pass} \\
 \hline
-\textbf{\texttt{FR-10}}, \textbf{\texttt{FR-11}} & \texttt{matching/semantic.py}, \texttt{logic/rules.py}, \texttt{logic/calibration.py} & 120K disjoint benchmark ($N=18\text{K}$), \texttt{B6}/\texttt{B7} ablations, \& 2.4K OOD (Tables~\ref{tab:baselines} to~\ref{tab:calibration-results}) & \textbf{Pass} ($99.67\%$) \\
+\textbf{\texttt{FR-10}}, \textbf{\texttt{FR-11}} & \texttt{matching/semantic.py}, \texttt{logic/rules.py}, \texttt{logic/calibration.py} & 120,000-item disjoint benchmark ($N=18{,}000$), \texttt{B6}/\texttt{B7} ablations, \& 2,400 OOD (Tables~\ref{tab:baselines} to~\ref{tab:calibration-results}) & \textbf{Pass} ($99.67\%$) \\
 \hline
 \textbf{\texttt{FR-12}..\texttt{FR-14}} & \texttt{logic/cis.py}, \texttt{export/docx\_exporter.py}, share-report UI & CIS stability ($\rho = 0.9987$), DOCX repair, \& revocable share links & \textbf{Pass} ($100\%$) \\
 \hline
@@ -77,9 +77,9 @@ An OWASP Top~10:2025~\cite{owasp2025} audit remediated P0 to~P2 risks across 42 
 \multicolumn{4}{|l|}{\textbf{Group 2: Non-Functional \& Security SLAs (\texttt{NFR-01} to \texttt{NFR-10})}}\\*\noalign{\nobreak\hrule\nobreak}
 \textbf{\texttt{NFR-01}..\texttt{NFR-04}} & Full 8-layer pipeline, SQLite WAL, $4\text{\,GiB}$ GROBID & Warm/cold latency, RSS, 0-swap GROBID, \& 50/50 burst (Tables~\ref{tab:nfr-step-latency} to~\ref{tab:nfr-grobid-prod}) & \textbf{Pass} ($100\%$) \\
 \hline
-\textbf{\texttt{NFR-05}}, \textbf{\texttt{NFR-06}} & \texttt{logic/calibration.py}, \texttt{retrieval/html\_meta\_verifier.py}, \texttt{retrieval/link\_validator.py} & Platt ECE $0.0405$ / Brier $0.0067$, pinned-IP SSRF, CSP, \& +91 OWASP checks & \textbf{Pass} ($100\%$) \\
+\textbf{\texttt{NFR-05}}, \textbf{\texttt{NFR-06}} & \texttt{logic/calibration.py}, \texttt{retrieval/html\_meta\_verifier.py}, \texttt{retrieval/link\_validator.py} & Controlled Platt ECE $0.0405$ / Brier $0.0067$, pinned-IP SSRF, CSP, \& +91 OWASP checks & \textbf{Pass} ($100\%$) \\
 \hline
-\textbf{\texttt{NFR-07}..\texttt{NFR-10}} & React SPA (\texttt{web/}), Vite build, CPU Docker Compose & WCAG 2.1 AA, entry bundle $\le 80\text{\,kB}$ gzip, 3,371 checks, CPU-only boot & \textbf{Pass} ($100\%$) \\
+\textbf{\texttt{NFR-07}..\texttt{NFR-10}} & React SPA (\texttt{web/}), Vite build, CPU Docker Compose & WCAG 2.1 AA, entry JS chunk $72.21\text{--}72.38\text{\,kB}$ gzip ($271.26\text{\,kB}$ raw), 3,371 checks, CPU-only Docker boot & \textbf{Pass} ($100\%$) \\
 \hline
 \end{longtable}
 
@@ -100,9 +100,9 @@ Table~\ref{tab:dataset} summarizes the four evaluation suites separating control
 \hline
 \textbf{Dataset / Corpus} & \textbf{Scale / Split} & \textbf{Evaluation Purpose} \\
 \hline
-\textbf{Controlled Decision Benchmark} & \textbf{120,000 citations} & 43.2K \texttt{ver.}, 36.0K \texttt{hall.}, 26.4K \texttt{meta.}, 14.4K \texttt{unr.} across 15 sub-taxonomies (\texttt{V1} to~\texttt{U2}). \\
+\textbf{Controlled Decision Benchmark} & \textbf{120,000 citations} & 43,200 \texttt{ver.}, 36,000 \texttt{hal.}, 26,400 \texttt{meta.}, 14,400 \texttt{unr.} across 15 sub-taxonomies (\texttt{V1} to~\texttt{U2}). \\
 \hline
-\quad Train / Val / Test Splits & \textbf{84K / 18K / 18K} & Zero paper or title overlap; fits MLR ($C=0.25$), fits Platt ($a_{\text{cal}}, b_{\text{cal}}$), and evaluates \textbf{RQ1} \& \textbf{RQ3}. \\
+\quad Train / Val / Test Splits & \textbf{84,000 / 18,000 / 18,000} & Zero paper or title overlap; fits MLR ($C=0.25$), fits Platt ($a_{\text{cal}}, b_{\text{cal}}$), and evaluates \textbf{RQ1} \& \textbf{RQ3}. \\
 \hline
 \textbf{OOD Guardrail Stress Suite} & \textbf{2,400 citations} & 2,000 paper-unique i.i.d.\ cases (Cats 1 to 5) + 400 VN legal template cases (Cat 6) (\textbf{RQ2}). \\
 \hline
@@ -124,7 +124,7 @@ Classification is measured by accuracy, unweighted Macro-Precision, Macro-Recall
 \begin{equation}\label{eq:brier}
 \text{Brier} = \frac{1}{N} \sum_{i=1}^{N} \bigl(\hat{p}_i - \mathbb{I}[\hat{y}_i = y_i]\bigr)^2,
 \end{equation}
-where $B = 10$ partitions $[0, 1]$ into equal-width bins, $I_b$ is the index set in bin $b$, $\operatorname{acc}(I_b)$ and $\operatorname{conf}(I_b)$ denote empirical accuracy and mean confidence in $I_b$, and $(\hat{p}_i, \hat{y}_i, y_i)$ are predicted confidence, predicted label, and true label. Pairwise significance uses continuity-corrected McNemar $\chi^2$ tests~\cite{mcnemar1947}, \cite{dietterich1998approximate} with Holm-Bonferroni family-wise correction~\cite{holm1979simple}, 1,000-resample paired bootstrap $95\%$ intervals~\cite{bergkirkpatrick2012empirical}, \cite{dror2018hitchhiker}, Wilcoxon signed-rank tests~\cite{wilcoxon1945} for Brier reduction, and Clopper-Pearson binomial bounds~\cite{clopper1934} for zero-error cells.
+where $B = 10$ partitions $[0, 1]$ into equal-width bins, $I_b$ is the index set in bin $b$, $\operatorname{acc}(I_b)$ and $\operatorname{conf}(I_b)$ denote empirical accuracy and mean confidence in $I_b$, and $(\hat{p}_i, \hat{y}_i, y_i)$ are predicted confidence, predicted label, and true label. Pairwise significance uses continuity-corrected McNemar $\chi^2$ tests~\cite{mcnemar1947}, \cite{dietterich1998approximate} (and exact two-sided binomial McNemar tests for smaller discordant counts in the \textbf{RQ4} live progressions) with Holm-Bonferroni family-wise correction~\cite{holm1979simple}, 1,000-resample paired bootstrap $95\%$ intervals~\cite{bergkirkpatrick2012empirical}, \cite{dror2018hitchhiker}, Wilcoxon signed-rank tests~\cite{wilcoxon1945} for Brier reduction, and Clopper-Pearson binomial bounds~\cite{clopper1934} for zero-error cells.
 
 \section{RQ1: Controlled Verification Accuracy and Core-Pillar Ablation}
 
@@ -199,19 +199,19 @@ Three engineering conclusions follow from Table~\ref{tab:baselines} and Table~\r
 \begin{enumerate}
     \item \textbf{Single-signal verifiers hit hard ceilings:} Exact DOI lookup (\texttt{B0}) fails on conference papers lacking DOIs, Crossref-only lookup (\texttt{B1}) misses ACL and arXiv records, and raw embedding similarity (\texttt{B3}) confuses spliced same-domain titles with genuine articles. Combining symbolic rules with neural and statistical evidence eliminates \textbf{85.7\% of residual errors} relative to pure 16-feature logistic regression (\texttt{B5}, $414 \rightarrow 59$; Macro-F1 $95\%$ CI $[99.55\%, 99.74\%]$).
     \item \textbf{Neural SBERT gain comes from claim-abstract verification:} Stripping SBERT from the 68 symbolic rules (\texttt{B6}) triples residual errors ($59 \rightarrow 196$; restoring SBERT cuts errors by \textbf{69.9\%}). Factorizing the neural pillar clarifies why: removing title-only SBERT (\texttt{B6a}) produces virtually identical controlled accuracy ($99.68\%$, 58 vs.\ 59 errors; $\chi^2 = 0.00, p = 1.000$) because lexical and OCR title edits are already handled by RapidFuzz. In contrast, removing content-alignment SBERT (\texttt{B6b}) drops accuracy to $98.91\%$ (197 errors; $\chi^2 = 130.34, p_{\text{adj}} = 1.04 \times 10^{-29}$), showing that SBERT's controlled benefit stems almost entirely from semantic claim-abstract checking (\texttt{R-CONTENT-MISMATCH}), while title SBERT remains reserved for paraphrased and bilingual \texttt{VI}$\leftrightarrow$\texttt{EN} titles.
-    \item \textbf{Safe abstention prevents false misconduct accusations:} Removing \texttt{unresolved} imposes an algebraic $88.00\%$ ceiling on ID data, and the main operational effect is \textbf{error-destination asymmetry}. Hard rejection (\texttt{B7-Hard}) inflates false hallucination accusations by \textbf{543.8$\times$} ($4 \rightarrow 2{,}175$). Even the strongest learned non-abstaining fallback (\texttt{B7-MLR}) still routes $40.9\%$ ($884/2{,}160$) of uncertain citations into false hallucination flags ($4 \rightarrow 888$, a \textbf{222$\times$} surge). With safe abstention enabled, \texttt{Proposed} records \textbf{zero verified-to-hallucination inversions} ($0/6{,}480$; $95\%$ Clopper-Pearson upper bound $0.057\%$) and zero fabricated references accepted as verified ($0/5{,}400$; bound $0.068\%$).
+    \item \textbf{Safe abstention prevents false accusations:} Disabling \texttt{unresolved} imposes an algebraic $88.00\%$ ceiling on ID data, and the main operational effect is \textbf{error-destination asymmetry}. Hard rejection (\texttt{B7-Hard}) inflates false hallucination accusations by \textbf{543.8$\times$} ($4 \rightarrow 2{,}175$). Even the strongest learned non-abstaining fallback (\texttt{B7-MLR}) still routes $40.9\%$ ($884/2{,}160$) of uncertain citations into false hallucination flags ($4 \rightarrow 888$, a \textbf{222$\times$} surge). With safe abstention enabled, \texttt{Proposed} records \textbf{zero verified-to-hallucination inversions} ($0/6{,}480$; $95\%$ Clopper-Pearson upper bound $0.057\%$) and zero fabricated references accepted as verified ($0/5{,}400$; bound $0.068\%$).
 \end{enumerate}
 
 \rqanswer{RQ1}{On 18,000 paper-disjoint held-out citations, CITRA reaches $99.67\%$ accuracy and $99.65\%$ Macro-F1, cutting errors by $85.7\%$ over \texttt{B5} and $69.9\%$ over lexical-only rules \texttt{B6} (driven by semantic claim-abstract alignment \texttt{B6b}), and avoids a $222\times$ to $543.8\times$ surge in false hallucination accusations with zero verified-to-hallucination inversions ($0/6{,}480$).}
 
 \section{RQ2: Out-of-Distribution Symbolic Guardrail Enforcement}
 
-Table~\ref{tab:ood-stress} and Figure~\ref{fig:ood-guardrails} contrast \texttt{B4}, \texttt{B7}, \texttt{B5}, and \texttt{Proposed} across the 2,400-item OOD guardrail suite, separating the 2,000 paper-unique i.i.d.\ cases (Categories~1 to~5) from the 10-template Vietnamese statutory stress check (Category~6).
+Table~\ref{tab:ood-stress} contrasts \texttt{B4}, \texttt{B7}, \texttt{B5}, and \texttt{Proposed} across the 2,400-item OOD guardrail suite---while Figure~\ref{fig:ood-guardrails} visualizes the three primary comparators (\texttt{B7}, \texttt{B5}, and \texttt{Proposed})---separating the 2,000 paper-unique i.i.d.\ cases (Categories~1 to~5) from the 10-template Vietnamese statutory stress check (Category~6).
 
 \begin{table}[!htbp]
 \centering
 \caption[Out-of-distribution symbolic guardrail evaluation (N = 2,400)]{Out-of-distribution symbolic guardrail evaluation separating i.i.d.\ Categories~1 to~5 ($N=2{,}000$) from statutory template Category~6 ($10 \times 40 = 400$).}\label{tab:ood-stress}
-\begin{tabular}{|L{0.31}|L{0.21}|C{0.09}|C{0.13}|C{0.10}|C{0.16}|}
+\begin{tabular}{|L{0.30}|L{0.23}|C{0.09}|C{0.13}|C{0.10}|C{0.15}|}
 \hline
 \textbf{OOD Category ($N = 400$ each)} & \textbf{Primary Guardrail} & \textbf{\texttt{B4} (\%)} & \textbf{\texttt{B7}\textsuperscript{\S} (\%)} & \textbf{\texttt{B5} (\%)} & \textbf{\texttt{Proposed} (\%)} \\
 \hline
@@ -223,7 +223,7 @@ Table~\ref{tab:ood-stress} and Figure~\ref{fig:ood-guardrails} contrast \texttt{
 \hline
 \textbf{4. Regional DOIs lacking CSL}\textsuperscript{*} & \texttt{R-DOI-RA-\allowbreak NO-CSL} & 0.00 & \textbf{0.00} & 100.00 & \textbf{100.00} \\
 \hline
-\textbf{5. Upstream HTTP~429 exhaustion}\textsuperscript{*} & \texttt{R-RATE-LIMITED-\allowbreak{}ABSTAIN} & 0.00 & \textbf{0.00} & 100.00 & \textbf{100.00} \\
+\textbf{5. Upstream HTTP~429 exhaustion}\textsuperscript{*} & \texttt{R-RATE-\allowbreak{}LIMITED-\allowbreak{}ABSTAIN} & 0.00 & \textbf{0.00} & 100.00 & \textbf{100.00} \\
 \hline
 \textbf{Subtotal: Cats 1 to 5 i.i.d.\ ($N=2{,}000$)} & \textbf{$\chi^2{=}801$ (\texttt{B5}) / $798$ (\texttt{B7})} & 0.00 & 59.95 & 59.80 & \textbf{99.95} \\
 \hline
@@ -289,49 +289,51 @@ Full-Set Accuracy at $100\%$ Coverage & 99.67\% & \textbf{99.67\%} & $0.00$\,pp 
 \begin{table}[!htbp]
 \centering
 \caption[Live 15-API selective risk and non-abstaining counterfactual (N = 500 and Blind-100)]{Live 15-API Pure-Live selective risk-coverage and non-abstaining counterfactual ($N = 500$ Round~2 final and post-freeze \texttt{Final-Blind-100}).}\label{tab:live-selective-risk}
-\begin{tabular}{|L{0.42}|C{0.20}|C{0.20}|C{0.18}|}
+\begin{tabular}{|L{0.41}|C{0.21}|C{0.20}|C{0.18}|}
 \hline
-\textbf{Live 15-API Metric ($N = 500$ R2)} & \textbf{No-Abstain} & \textbf{CITRA (Full)} & \textbf{Impact} \\
+\textbf{Live 15-API Metric ($N{=}500$ R2 \& Final-Blind-100)} & \textbf{No-Abstain\textsuperscript{\S}} & \textbf{CITRA (Full)} & \textbf{Impact} \\
 \hline
-Full-Set Accuracy ($100\%$ coverage) & 89.20\% (446/500) & \textbf{98.00\%} (490/500) & \textbf{$+8.80$\,pp} \\
+Full-Set Accuracy ($N{=}500$, $100\%$ cov.) & 89.20\% (446/500) & \textbf{98.00\%} (490/500) & \textbf{$+8.80$\,pp} \\
 \hline
-Five-Class Macro-F1\textsuperscript{*} & 75.63\% & \textbf{97.30\%} & \textbf{$+21.67$\,pp} \\
+Five-Class Macro-F1 ($N{=}500$)\textsuperscript{*} & 75.63\% & \textbf{97.30\%} & \textbf{$+21.67$\,pp} \\
 \hline
-False Hallucination Accusations ($\downarrow$) & 53 (incl.\ 5 \texttt{ver}$\rightarrow$\texttt{hal}) & \textbf{4} ($0/151$ \texttt{ver}$\rightarrow$\texttt{hal}) & \textbf{$-49$ ($-92.5\%$)\textsuperscript{\dag}} \\
+False Hallucinations ($N{=}500$, $\downarrow$) & 53 (5 \texttt{ver}$\rightarrow$\texttt{hal}) & \textbf{4} ($0/151$ \texttt{ver}$\rightarrow$\texttt{hal}) & \textbf{$-49$ ($-92.5\%$)\textsuperscript{\dag}} \\
 \hline
-Live Calibration (ECE / Brier) & N/A & \textbf{0.0589 / 0.0318} & $3.91\times$ Brier cut\textsuperscript{\ddag} \\
+Live Calibration ($N{=}500$, ECE / Brier) & N/A & \textbf{0.0589 / 0.0318} & $3.91\times$ Brier cut\textsuperscript{\ddag} \\
 \hline
-Non-Abstained Selective Acc.\ ($90.20\%$) & N/A & \textbf{98.89\%} (446/451) & \textbf{$+0.89$\,pp} vs.\ full \\
+Selective Acc.\ ($N{=}500$, $90.20\%$ cov.) & N/A & \textbf{98.89\%} (446/451) & \textbf{$+0.89$\,pp} vs.\ full \\
 \hline
-Post-Freeze \texttt{Final-Blind-100} ($91.0\%$) & 87.00\% (8 false hal.) & \textbf{94.51\%} (86/91) & \textbf{0 false hal.} \\
+\texttt{Final-Blind-100}: Full-Set ($100\%$ cov.) & 87.00\% (87/100; 8 false hal.) & \textbf{94.00\%} (94/100; \textbf{0} false hal.) & \textbf{$+7.00$\,pp} ($-8$ false hal.) \\
 \hline
-\multicolumn{4}{p{\dimexpr\textwidth-2\tabcolsep\relax}}{\footnotesize\textsuperscript{*}Four-class scholarly Macro-F1 drops $96.63\% \rightarrow 69.54\%$ ($-27.09$\,pp) when disabling safe abstention on $N=500$, and $91.93\% \rightarrow 67.61\%$ ($-24.32$\,pp) on \texttt{Final-Blind-100}. \textsuperscript{\dag}Reduces false accusations by $92.5\%$ ($53 \rightarrow 4$), preventing a $13.25\times$ surge ($+1{,}225\%$); on \texttt{Blind-380} and \texttt{Final-Blind-100}, false accusations are $0/380$ and $0/100$. \textsuperscript{\ddag}Compared with pre-optimization Baseline $N=500$ (ECE $0.1003$, Brier $0.1244$).}
+\texttt{Final-Blind-100}: Selective ($91.00\%$ cov.) & N/A & \textbf{94.51\%} (86/91) & \textbf{$+0.51$\,pp} vs.\ full \\
+\hline
+\multicolumn{4}{p{\dimexpr\textwidth-2\tabcolsep\relax}}{\footnotesize\textsuperscript{*}Four-class scholarly Macro-F1 drops $96.63\% \rightarrow 69.54\%$ ($-27.09$\,pp) without abstention on $N=500$, and $91.93\% \rightarrow 67.61\%$ ($-24.32$\,pp) on \texttt{Final-Blind-100} (5-class Macro-F1 $93.54\% \rightarrow 74.09\%$). \textsuperscript{\S}Evaluates the strict \texttt{B7-Hard} non-abstaining counterfactual (routing every abstained entry to \texttt{suspected\_hallucination}, matching Table~\ref{tab:baselines}; a softer candidate-aware fallback routing candidate-bearing abstentions to \texttt{metadata\_error} still produces $39$ false hallucination accusations on $N=500$). \textsuperscript{\dag}Cuts false accusations by $92.5\%$ ($53 \rightarrow 4$), preventing a $13.25\times$ surge ($+1{,}225\%$); on \texttt{Blind-380} and \texttt{Final-Blind-100}, CITRA records $0/380$ and $0/100$ false accusations. \textsuperscript{\ddag}Compared with pre-optimization Baseline $N=500$ (ECE $0.1003$, Brier $0.1244$); live WAN ECE ($0.0589$) reflects upstream API variance outside the controlled held-out calibration target ($\text{ECE} \le 0.05$).}
 \end{tabular}
 \end{table}
 
 \begin{figure}[!htbp]
     \centering
     \includegraphics[width=0.84\textwidth,keepaspectratio]{picture/figures/fig5_5_live_coverage.png}
-    \caption[Live 15-API selective accuracy versus coverage progression (N = 500 and Blind-100)]{Live 15-API Pure-Live selective accuracy versus coverage across Baseline ($87.00\%$), Round~1 strict blind ($91.20\%$), Round~2 final ($98.00\%$; $98.89\%$ at $90.2\%$ coverage), and the post-freeze \texttt{Final-Blind-100} operating point ($94.51\%$ at $91.0\%$ coverage, $0$ false hallucinations).}
+    \caption[Live 15-API selective accuracy versus coverage progression (N = 500 and Blind-100)]{Live 15-API Pure-Live selective accuracy versus coverage across Baseline ($87.00\%$), Round~1 strict blind ($91.20\%$), Round~2 final ($98.00\%$; $98.89\%$ at $90.20\%$ coverage), and the post-freeze \texttt{Final-Blind-100} operating point ($94.00\%$ full-set; $94.51\%$ selective at $91.00\%$ coverage, $0$ false hallucinations).}
     \label{fig:live-coverage}
 \end{figure}
 
-On controlled data (Table~\ref{tab:calibration-results}, Figure~\ref{fig:platt-reliability}), logit-space Platt scaling corrects raw symbolic underconfidence, lowering both ECE and Brier Score without altering abstention coverage. On live 15-API traffic across $N=500$ citations (Table~\ref{tab:live-selective-risk}, Figure~\ref{fig:live-coverage}), iterative engineering improvements shift the entire selective-accuracy curve upward: Baseline spans $85.6\%$ to $88.0\%$, Round~1 blind reaches $89.2\%$ to $91.8\%$, and Round~2 final achieves $98.0\%$ to $98.9\%$, cutting live Brier Score $3.91\times$ ($0.1244 \rightarrow 0.0318$). \textbf{Symbolic class-level abstention} lifts non-abstained accuracy to \textbf{98.89\%} ($446/451$) on $N=500$ and \textbf{94.51\%} ($86/91$) on \texttt{Final-Blind-100}, keeping \texttt{verified}$\rightarrow$\texttt{hallucination} errors at \textbf{0/151} and \textbf{0/30}. Disabling abstention on live traffic triggers a \textbf{13.25$\times$} surge in false hallucination accusations ($4 \rightarrow 53$, including 5 genuine papers).
+On controlled data (Table~\ref{tab:calibration-results}, Figure~\ref{fig:platt-reliability}), logit-space Platt scaling corrects raw symbolic underconfidence, lowering both ECE and Brier Score without altering abstention coverage. On live 15-API traffic across $N=500$ citations (Table~\ref{tab:live-selective-risk}, Figure~\ref{fig:live-coverage}), iterative engineering improvements shift the entire selective-accuracy curve upward: Baseline spans $85.6\%$ to $88.0\%$, Round~1 blind reaches $89.2\%$ to $91.8\%$, and Round~2 final achieves $98.00\%$ to $98.89\%$, cutting live Brier Score $3.91\times$ ($0.1244 \rightarrow 0.0318$). \textbf{Symbolic class-level abstention} lifts non-abstained accuracy to \textbf{98.89\%} ($446/451$) on $N=500$ and \textbf{94.51\%} ($86/91$) on \texttt{Final-Blind-100}, keeping \texttt{verified}$\rightarrow$\texttt{hallucination} errors at \textbf{0/151} and \textbf{0/30}. Disabling abstention under the strict \texttt{B7-Hard} counterfactual triggers a \textbf{13.25$\times$} surge in false hallucination accusations ($4 \rightarrow 53$, including 5 genuine papers).
 
 Perturbing default CIS rubric weights across 20 normalized simplex vectors over 300 manuscript profiles confirms stable grading ranks (mean Spearman $\rho = 0.9987$, $\min \rho = 0.9964$, Kendall $\tau = 0.9765$, mean absolute shift $1.75$ points).
 
-\rqanswer{RQ3}{Platt scaling cuts controlled ECE by $6.12\times$ ($0.0405$) and Brier by $12.58\times$ ($0.0067$). On $N=500$ Pure-Live 15-API queries, Round~2 lowers live Brier $3.91\times$ ($0.0318$), and symbolic abstention achieves $98.89\%$ selective accuracy at $90.2\%$ coverage ($94.51\%$ on post-freeze \texttt{Final-Blind-100}) with zero verified-to-hallucination errors. Disabling abstention cuts 5-class Macro-F1 by $21.67$\,pp ($97.30\% \rightarrow 75.63\%$) and inflates false hallucinations $13.25\times$ ($4 \rightarrow 53$). Across rubric weight perturbations, CIS rankings stay stable ($\rho = 0.9987$).}
+\rqanswer{RQ3}{Platt scaling cuts controlled ECE by $6.12\times$ ($0.0405$) and Brier by $12.58\times$ ($0.0067$). On $N=500$ Pure-Live 15-API queries, Round~2 lowers live Brier $3.91\times$ ($0.0318$), and symbolic abstention achieves $98.89\%$ selective accuracy at $90.20\%$ coverage ($94.00\%$ full-set / $94.51\%$ selective at $91.00\%$ coverage on post-freeze \texttt{Final-Blind-100}) with zero verified-to-hallucination errors. Disabling abstention (\texttt{B7-Hard}) cuts 5-class Macro-F1 by $21.67$\,pp ($97.30\% \rightarrow 75.63\%$) and inflates false hallucinations $13.25\times$ ($4 \rightarrow 53$). Across rubric weight perturbations, CIS rankings stay stable ($\rho = 0.9987$).}
 
-\section{RQ4: Live 15+ API Generalization, Error Analysis, and Real Manuscripts}
+\section[RQ4: Live 15+ API Generalization and Real Manuscripts]{RQ4: Live 15+ API Generalization, Error Analysis, and Real Manuscripts}
 \label{sec:rq4}
 
-\subsection{Controlled (99.67\%) vs.\ Expanded Pure-Live 15-API ($N = 500$ and Post-Freeze Blind-100)}
+\subsection{Controlled (99.67\%) vs.\ Expanded Pure-Live 15-API (\texorpdfstring{$N = 500$}{N = 500} and Post-Freeze Blind-100)}
 
-Empirical evaluation requires measuring live WAN performance without local index shortcuts or overfitting. Initial v1 live testing on 120 references yielded $89.17\%$ ($107/120$, Macro-F1 $86.90\%$). To eliminate small-sample variance and head-paper bias, we expanded the live evaluation $4.17\times$ to \textbf{500 unique references}, preserving all 120 Diagnostic~v1 entries verbatim and adding 380 disjoint, live-verified long-tail \texttt{Blind-380} citations with zero overlap against \texttt{local\_papers.db}. All runs executed strictly in Pure-Live mode (\texttt{--no-local-db --no-cache --no-serpapi}) under a \textbf{three-stage anti-leakage protocol} (Table~\ref{tab:e2e-gold}):
+Empirical evaluation requires measuring live WAN performance without local index shortcuts or overfitting. Initial v1 live testing on 120 references (Nov.\ 26, 2026) yielded $89.17\%$ ($107/120$, Macro-F1 $86.90\%$), rising to $93.33\%$ ($112/120$, Macro-F1 $92.05\%$) when re-executed verbatim inside the Nov.\ 30 \texttt{v3.91.3-pre} baseline after transient Crossref \texttt{circuit\_open} errors on five references cleared. To eliminate small-sample variance and head-paper bias, we expanded the live evaluation $4.17\times$ to \textbf{500 unique references}, preserving all 120 Diagnostic~v1 entries verbatim and adding 380 disjoint, live-verified long-tail \texttt{Blind-380} citations with zero overlap against \texttt{local\_papers.db}. All runs executed strictly in Pure-Live mode (\texttt{--no-local-db --no-cache --no-serpapi}) under a \textbf{three-stage anti-leakage protocol} (Table~\ref{tab:e2e-gold}):
 \begin{enumerate}\setlength{\itemsep}{1pt}\setlength{\parsep}{0pt}
-    \item \textbf{Pre-Optimization Baseline (\texttt{v3.91.3-pre}):} Scored \textbf{87.00\%} overall ($435/500$, Macro-F1 $86.02\%$) and \textbf{85.00\%} on the sealed long-tail \texttt{Blind-380} split ($323/380$, $3$ \texttt{ver}$\rightarrow$\texttt{hal}, $13$ false hallucinations).
+    \item \textbf{Pre-Optimization Baseline (\texttt{v3.91.3-pre}):} Scored \textbf{87.00\%} overall ($435/500$, Macro-F1 $86.02\%$, $13$ false hallucinations: $5$ on Diagnostic~v1 and $8$ on \texttt{Blind-380}) and \textbf{85.00\%} on the sealed long-tail \texttt{Blind-380} split ($323/380$, $3$ \texttt{ver}$\rightarrow$\texttt{hal}, $8$ false hallucinations).
     \item \textbf{Round~1 (Strict Zero-Peeking Blind):} We applied five generalizable fixes derived \emph{exclusively} from Diagnostic~v1 errors without inspecting \texttt{Blind-380}. These fixes covered agency-first bare-year Vietnamese legal parsing, DOI-conflict title disambiguation separating colliding DOI typos from chimeric DOIs, canonical registry URL priority for PyPI/NPM/GitHub/Hugging Face, Vietnamese cross-order author and middle-name ``Văn'' guards, and authoritative Handle \texttt{doi\_ra} refutation with polite Crossref pacing. On unseen \texttt{Blind-380}, accuracy jumped \textbf{+4.74\,pp} ($85.00\% \rightarrow 89.74\%$, Macro-F1 $84.00\% \rightarrow 89.61\%$, McNemar $p = 1.21 \times 10^{-4}$), lifting \texttt{All-500} to \textbf{91.20\%} ($p = 4.92 \times 10^{-5}$).
-    \item \textbf{Round~2 (Post-Audit Systemic + API Resilience) \& Post-Freeze \texttt{Final-Blind-100}:} Auditing the 44 residual Round~1 misses exposed seven systemic defects across parsing, domain rules, and API limits. On the parser side, we fixed Harvard comma-title truncation and hyphenated co-author backtracking, APA lowercase package-author swaps and \texttt{U.S.} splitting, and MLA parenthesized DOIs alongside AMA \texttt{Ed.} splits. For domain and registry matching, we added short package-name filtering and oversized ($>2\text{\,MB}$) NPM packument fallback via \texttt{/latest} and \texttt{deps.dev}, resolved Vietnamese implementing-decree parent-law collisions and fabricated \emph{Bộ luật} hijacking, and closed cross-domain \texttt{venue\_swap} blindspots on non-``Journal'' periodicals using publisher, preprint, and abbreviation guards. For live API resilience, we honored Crossref's \texttt{x-concurrency-limit: 3} and \texttt{3/1s} bibliographic cap via \texttt{Semaphore(3)} at $2.5\text{\,req/s}$ and isolated OpenAlex metered search quota from \$0 singleton \texttt{/works/doi:} lookups. Re-evaluation caused \textbf{zero regression} on 18,000 ID ($99.67\%$) and 2,000 OOD ($99.95\%$) and raised \texttt{All-500} to \textbf{98.00\%} ($490/500$, Macro-F1 \textbf{97.30\%}, $p = 4.87 \times 10^{-13}$, \textbf{0/151} \texttt{ver}$\rightarrow$\texttt{hal}). After \textbf{freezing all code}, a new disjoint 100-reference \texttt{Final-Blind-100} audit independently reached \textbf{94.00\%} accuracy (Macro-F1 \textbf{93.54\%}, \textbf{0/100} false hallucinations).
+    \item \textbf{Round~2 (Post-Audit Systemic + API Resilience) \& Post-Freeze \texttt{Final-\allowbreak{}Blind-\allowbreak{}100}:} Auditing the 44 residual Round~1 misses exposed seven systemic defects across parsing, domain rules, and API limits. On the parser side, we fixed Harvard comma-title truncation and hyphenated co-author backtracking, APA lowercase package-author swaps and \texttt{U.S.} splitting, and MLA parenthesized DOIs alongside AMA \texttt{Ed.} splits. For domain and registry matching, we added short package-name filtering and oversized ($>2\text{\,MB}$) NPM packument fallback via \texttt{/latest} and \texttt{deps.dev}, resolved Vietnamese implementing-decree parent-law collisions and fabricated \emph{Bộ luật} hijacking, and closed cross-domain \texttt{venue\_swap} blindspots on non-``Journal'' periodicals using publisher, preprint, and abbreviation guards. For live API resilience, we honored Crossref's \texttt{x-concurrency-limit: 3} and \texttt{3/1s} bibliographic cap via \texttt{Semaphore(3)} at $2.5\text{\,req/s}$ and isolated OpenAlex metered search quota from \$0 singleton \texttt{/works/doi:} lookups. Re-evaluation caused \textbf{zero regression} on 18,000 ID ($99.67\%$) and 2,000 OOD ($99.95\%$) and raised \texttt{All-500} to \textbf{98.00\%} ($490/500$, Macro-F1 \textbf{97.30\%}, $p = 4.87 \times 10^{-13}$, \textbf{0/151} \texttt{ver}$\rightarrow$\texttt{hal}). After \textbf{freezing all code}, a new disjoint 100-reference \texttt{Final-Blind-100} audit independently reached \textbf{94.00\%} accuracy (Macro-F1 \textbf{93.54\%}, \textbf{0/100} false hallucinations).
 \end{enumerate}
 
 \begin{table}[!htbp]
@@ -343,9 +345,9 @@ Empirical evaluation requires measuring live WAN performance without local index
 \hline
 \textbf{Offline Deterministic} (Dev-120 + 15 adv.) & 135 & 100.00 & 100.00 & Zero-noise parser/rule floor \\
 \hline
-\textbf{Baseline (\texttt{v3.91.3-pre}, All-500)} & 500 & 87.00 & 86.02 & [83.77, 89.67]; 3 \texttt{ver}$\rightarrow$\texttt{hal} \\
+\textbf{Baseline (\texttt{v3.91.3-pre}, All-500)} & 500 & 87.00 & 86.02 & [83.77, 89.67]; 3 \texttt{ver}$\rightarrow$\texttt{hal}; 13 false hal. \\
 \hline
-\hangindent=1em\hangafter=1 \hspace*{0.8em}Diagnostic~v1 / Blind-380 (Base) & 120 / 380 & 93.33 / 85.00 & 92.05 / 84.00 & 0 / 3 \texttt{ver}$\rightarrow$\texttt{hal}; 13 false hal. \\
+\hangindent=1em\hangafter=1 \hspace*{0.8em}Diagnostic~v1 / Blind-380 (Base) & 120 / 380 & 93.33 / 85.00 & 92.05 / 84.00 & 0 / 3 \texttt{ver}$\rightarrow$\texttt{hal}; 5 / 8 false hal. \\
 \hline
 \textbf{Round~1 (Strict Blind, All-500)} & 500 & 91.20 & 90.67 & $+4.20$\,pp ($p{=}4.92{\times}10^{-5}$) \\
 \hline
@@ -374,11 +376,11 @@ To diagnose why $10/500$ Round~2 references and $6/100$ post-freeze blind refere
 \hline
 \textbf{Diagnostic Cluster} & \textbf{Cnt} & \textbf{Case IDs \& Rules} & \textbf{Split} & \textbf{Transition \& Verified Root Cause} \\
 \hline
-\textbf{1. Transient API safe abstention} & \textbf{5} & \texttt{E2E-139/142/143} (\texttt{R-RATE-\allowbreak LIMITED}), \texttt{205/267} (\texttt{R-WEAK-\allowbreak EVIDENCE}) & \texttt{Blind-380} & \texttt{verified} $\rightarrow$ \texttt{unresolved} on no-DOI papers during transient Crossref 429 + OpenAlex daily search cap (\$0); \textbf{0 false hal.} \\
+\textbf{1. Transient API safe abstention} & \textbf{5} & \texttt{E2E-139/142/143} (\texttt{R-RATE-\allowbreak LIMITED-\allowbreak ABSTAIN}), \texttt{205/267} (\texttt{R-WEAK-\allowbreak EVIDENCE}) & \texttt{Blind-380} & \texttt{verified} $\rightarrow$ \texttt{unresolved} on no-DOI papers during transient Crossref 429 + OpenAlex daily search cap (\$0); \textbf{0 false hal.} \\
 \hline
-\textbf{2. Unregistered Dev-120 regional DOIs} & \textbf{3} & \texttt{E2E-017/037/057}; \texttt{R-NONEXISTENT-\allowbreak DOI} & \texttt{Dev-120} & \texttt{unresolved} $\rightarrow$ \texttt{hall.} on synthetic JP/IT/KR DOIs returning HTTP~200 ``DOI does not exist'' at \texttt{doi.org/doiRA} (benchmark artifact; unwhitelisted). \\
+\textbf{2. Unregistered Dev-120 regional DOIs} & \textbf{3} & \texttt{E2E-017/037/057}; \texttt{R-NONEXISTENT-\allowbreak DOI} & \texttt{Dev-120} & \texttt{unresolved} $\rightarrow$ \texttt{hal.} on synthetic JP/IT/KR DOIs returning HTTP~200 ``DOI does not exist'' at \texttt{doi.org/doiRA} (benchmark artifact; unwhitelisted). \\
 \hline
-\textbf{3. Colliding DOI under backoff} & \textbf{1} & \texttt{E2E-049}; \texttt{R-CHIMERIC-\allowbreak DOI-MISMATCH} & \texttt{Dev-120} & \texttt{metadata\_error} $\rightarrow$ \texttt{hall.} as Crossref backoff skipped title-only disambiguation during OpenAlex search-cap exhaustion. \\
+\textbf{3. Colliding DOI under backoff} & \textbf{1} & \texttt{E2E-049}; \texttt{R-CHIMERIC-\allowbreak DOI-MISMATCH} & \texttt{Dev-120} & \texttt{metadata\_error} $\rightarrow$ \texttt{hal.} as Crossref backoff skipped title-only disambiguation during OpenAlex search-cap exhaustion. \\
 \hline
 \textbf{4. Domestic VN partial title hit} & \textbf{1} & \texttt{E2E-308}; \texttt{R-SINGLE-\allowbreak SOURCE-\allowbreak PARTIAL} & \texttt{Blind-380} & \texttt{unresolved} $\rightarrow$ \texttt{meta.} on an unindexed VN Economics article matching a partial single Crossref record. \\
 \hline
@@ -386,7 +388,7 @@ To diagnose why $10/500$ Round~2 references and $6/100$ post-freeze blind refere
 \end{tabular}
 \end{table}
 
-As reported in Tables~\ref{tab:e2e-gold} and~\ref{tab:live-error-taxonomy}, the Round~1 and Round~2 fixes narrow the controlled-to-live gap from $12.67$\,pp on the $N=500$ Baseline ($87.00\%$; $10.50$\,pp on the v1 $N=120$ diagnostic set) to \textbf{1.67\,pp} on Round~2 ($98.00\%$) and \textbf{5.67\,pp} on the unseen post-freeze \texttt{Final-Blind-100} ($94.00\%$, zero false hallucination accusations). All 8 live-verified registered CNKI regional DOIs lacking public CSL metadata in \texttt{Blind-380} routed to \texttt{unresolved}. The 3 residual Dev-120 regional DOI misses (\texttt{E2E-017/037/057}), however, were independently confirmed via \texttt{doi.org/doiRA} to be unregistered synthetic handles, which CITRA refuses to whitelist by prefix.
+As reported in Tables~\ref{tab:e2e-gold} and~\ref{tab:live-error-taxonomy}, the Round~1 and Round~2 fixes narrow the controlled-to-live gap from $12.67$\,pp on the $N=500$ Baseline ($87.00\%$; $10.50$\,pp on the initial Nov.\ 26 v1 $N=120$ diagnostic run) to \textbf{1.67\,pp} on Round~2 ($98.00\%$) and \textbf{5.67\,pp} on the unseen post-freeze \texttt{Final-Blind-100} ($94.00\%$, zero false hallucination accusations). All 8 live-verified registered CNKI regional DOIs lacking public CSL metadata in \texttt{Blind-380} routed to \texttt{unresolved}. The 3 residual Dev-120 regional DOI misses (\texttt{E2E-017/037/057}), however, were independently confirmed via \texttt{doi.org/doiRA} to be unregistered synthetic handles, which CITRA refuses to whitelist by prefix.
 
 \FloatBarrier
 \subsection{Multi-Style PDF Extraction and Real Manuscript Audits}
@@ -412,7 +414,7 @@ VN Legal Corpus (Real, Pre-v3.80) & 30 & 27 / 30 (90.0\%) & 164 (15 Legal) & 109
 \end{tabular}
 \end{table}
 
-Table~\ref{tab:samples} summarizes nine representative manuscripts from the 21-PDF (835-page, 329-reference) production audit run with GROBID and live 15+ APIs enabled. Six contrast manuscripts re-executed in Pure-Live mode (local corpus and seminal registry disabled) achieved \textbf{100.0\% verdict and CIS parity}. Safe \texttt{unresolved} abstentions protect student authors citing unindexed Vietnamese domestic textbooks (such as \textit{TDTU Capstone Report}), while manuscripts omitting in-text citations trigger the $s_{\text{link}} \le 0.50$ safeguard (\textit{SE Capstone Report B}). A live 7-file batch upload (five valid, two malformed PDFs) also confirmed atomic CAS quota accounting ($5/5$) and $5.5\text{\,ms}$ HTTP~400 rejection of corrupt uploads.
+Table~\ref{tab:samples} summarizes eight representative manuscripts from the 21-PDF (835-page, 329-reference) production audit run with GROBID and live 15+ APIs enabled, together with the seeded capstone fixture used for UI walkthroughs. Six contrast manuscripts re-executed in Pure-Live mode (local corpus and seminal registry disabled) achieved \textbf{100.0\% verdict and CIS parity}. Safe \texttt{unresolved} abstentions prevent false fabrication accusations on both unindexed Vietnamese domestic publications across the full 21-PDF cohort and noisy or mismatched English citations (such as the three unresolved entries in the English \textit{TDTU Capstone Report}), while manuscripts omitting in-text citations trigger the $s_{\text{link}} \le 0.50$ safeguard (\textit{SE Capstone Report B}). A live 7-file batch upload (five valid, two malformed PDFs) also confirmed atomic CAS quota accounting ($5/5$) and $5.5\text{\,ms}$ HTTP~400 rejection of corrupt uploads.
 
 \begin{table}[!htbp]
 \centering
@@ -443,23 +445,23 @@ Table~\ref{tab:samples} summarizes nine representative manuscripts from the 21-P
 \end{tabular}
 \end{table}
 
-Figures~\ref{fig:demo-debugger} and~\ref{fig:demo-trace-context} illustrate the four-tab workspace on the seeded capstone fixture ($\text{CIS} = 75.08$, shown as \texttt{75.1 / 100}). Figure~\ref{fig:demo-debugger} contrasts a chimeric AlphaFold2 DOI (\textit{Source Not Found}) against its resolved Crossref record alongside a publication-year drift (\textit{Details Mismatch}), while Figure~\ref{fig:demo-trace-context} expands the Tier-3 drawer showing calibrated confidence, \texttt{VI}$\leftrightarrow$\texttt{EN} semantic alignment ($86\%$), and instructor override controls.
+Figures~\ref{fig:demo-debugger} and~\ref{fig:demo-trace-context} illustrate the four-tab workspace on the seeded capstone fixture ($\text{CIS} = 75.08$, shown as \texttt{75.1 / 100}). Figure~\ref{fig:demo-debugger} inspects Reference~[2] (\textit{Harrison \& Nguyen, 2025}), contrasting a chimeric DOI flagged as \textit{Source Not Found} against the resolved \textit{Nature} AlphaFold record (Jumper et al., 2021) alongside Reference~[3]'s publication-year drift (\textit{Details Mismatch}). Figure~\ref{fig:demo-trace-context} then expands the Tier-3 drawer for Reference~[3] (\textit{Devlin et al., 2021}), showing calibrated confidence ($95\%$), \texttt{VI}$\leftrightarrow$\texttt{EN} semantic alignment ($86\%$), and instructor override controls.
 
 \begin{figure}[!htbp]
     \centering
     \fboxsep=0pt\fboxrule=0.4pt\fbox{\includegraphics[width=\dimexpr\textwidth-1pt\relax,keepaspectratio]{picture/figures/05-verification-report.png}}
-    \caption[Consolidated Citations workspace contrasting chimeric DOI and metadata drift]{Consolidated Citations workspace on the seeded capstone ($\text{CIS} = 75.1 / 100$, exact $75.08$; the Issues (3) filter comprises two flagged entries plus one uncited entry surfaced in Link Check), contrasting a chimeric-DOI Source Not Found (\texttt{suspected\_hallucination}) against its resolved AlphaFold2 Crossref record alongside Details Mismatch (\texttt{metadata\_error}).}
+    \caption[Consolidated Citations workspace contrasting chimeric DOI and metadata drift]{Consolidated Citations workspace on the seeded capstone ($\text{CIS} = 75.1 / 100$, exact $75.08$; the Issues (3) filter comprises two flagged entries plus one uncited entry surfaced in Link Check), inspecting Reference~[2] (\textit{Harrison \& Nguyen, 2025}) as Source Not Found (\texttt{suspected\_hallucination}) against the resolved \textit{Nature} AlphaFold record (Jumper et al., 2021) alongside Reference~[3] as Details Mismatch (\texttt{metadata\_error}).}
     \label{fig:demo-debugger}
 \end{figure}
 
 \begin{figure}[!htbp]
     \centering
-    \fboxsep=0pt\fboxrule=0.4pt\fbox{\includegraphics[width=0.68\textwidth,keepaspectratio]{picture/figures/07-logic-trace.png}}
-    \caption[Tier-3 Verification Details drawer with VI-EN alignment and instructor override]{Expanded Tier-3 View Verification Details drawer (tab 3.~Content Match) showing the calibrated $95\%$ match confidence, $100\%$ title match, $86\%$ abstract and passage alignment via \texttt{VI}$\leftrightarrow$\texttt{EN} cross-lingual bridging, and top Instructor Review override controls.}
+    \fboxsep=0pt\fboxrule=0.4pt\fbox{\includegraphics[width=0.92\textwidth,keepaspectratio]{picture/figures/07-logic-trace.png}}
+    \caption[Tier-3 Verification Details drawer with VI-EN alignment and instructor override]{Expanded Tier-3 View Verification Details drawer for Reference~[3] (\textit{Devlin et al., 2021}, tab 3.~Content Match) showing the calibrated $95\%$ match confidence, $100\%$ title match, $86\%$ abstract and passage alignment via \texttt{VI}$\leftrightarrow$\texttt{EN} cross-lingual bridging, and top Instructor Review (\textit{Update Review Result}) override controls.}
     \label{fig:demo-trace-context}
 \end{figure}
 
-\FloatBarrier
+\clearpage
 \rqanswer{RQ4}{On the expanded 500-reference Pure-Live 15-API benchmark, iterative engineering optimizations lift accuracy from $87.00\%$ (Baseline) to $91.20\%$ in strict zero-peeking blind testing ($+4.74$\,pp on unseen \texttt{Blind-380}, $p = 1.21 \times 10^{-4}$) and $98.00\%$ after Round~2 systemic and API-concurrency fixes (Macro-F1 $97.30\%$, $98.89\%$ non-abstained selective accuracy, $0/151$ \texttt{ver}$\rightarrow$\texttt{hal}). A post-freeze \texttt{Final-Blind-100} audit independently confirms $94.00\%$ accuracy with $0$ false hallucinations. Across 310 PDFs, PyMuPDF-only recall reaches $99.7\%$ ($88.4\%$ open-access and $99.7\%$ VN legal linking), and audited real manuscripts achieve $100.0\%$ Pure-Live parity.}
 
 \section{RQ5: Latency, Caching Efficiency, and Concurrency Scalability}
@@ -556,7 +558,7 @@ HTTP \texttt{POST /api/essays} & \textbf{50} & \textbf{50 / 50} & 1,530.2 / 1,94
     \label{fig:io-burst}
 \end{figure}
 
-On the production GCE VM (Table~\ref{tab:nfr-grobid-prod}), sizing the GROBID container to $4\text{\,GiB}$ with a $768\text{\,MB}$ JVM heap eliminates swap thrashing, cuts major page faults by $99.74\%$, accelerates uncached parsing $5.48\times$ ($95.53\text{\,s} \rightarrow 17.44\text{\,s}$), and handles two concurrent 117-page drafts with $885\text{\,MiB}$ RAM headroom. The remaining platform SLAs also hold: WCAG~2.1~AA accessibility with zero horizontal overflow (\texttt{NFR-07}), a $72.38\text{\,kB}$ gzipped React entry bundle ($\le 80\text{\,kB}$, \texttt{NFR-08}), 3,371 default automated checks (\texttt{NFR-09}), and GPU-free three-container startup within budget (\texttt{NFR-10}).
+On the production GCE VM (Table~\ref{tab:nfr-grobid-prod}), sizing the GROBID container to $4\text{\,GiB}$ with a $768\text{\,MiB}$ JVM heap eliminates swap thrashing, cuts major page faults by $99.74\%$, accelerates uncached parsing $5.48\times$ ($95.53\text{\,s} \rightarrow 17.44\text{\,s}$), and handles two concurrent 117-page drafts with $885\text{\,MiB}$ RAM headroom. The remaining platform SLAs also hold: WCAG~2.1~AA accessibility with zero horizontal overflow (\texttt{NFR-07}), a code-split React entry JS chunk of $271.26\text{\,kB}$ raw / $72.21\text{--}72.38\text{\,kB}$ gzipped ($\le 300\text{\,kB}$ raw and $\le 80\text{\,kB}$ gzip, \texttt{NFR-08}), 3,371 default automated checks (\texttt{NFR-09}), and GPU-free three-container Docker Compose boot verified within the $60\text{\,s}$ warm / $120\text{\,s}$ cold health-check budget (\texttt{NFR-10}).
 
 \begin{table}[!htbp]
 \centering
@@ -565,7 +567,7 @@ On the production GCE VM (Table~\ref{tab:nfr-grobid-prod}), sizing the GROBID co
 \hline
 \textbf{Production Configuration} & \textbf{GROBID Time} & \textbf{Swap Peak} & \textbf{Major Faults} & \textbf{TEI Size} & \textbf{Refs / Cits} \\
 \hline
-Legacy $3\text{\,GiB}$ ($1{,}280\text{\,MB}$ heap, 10-worker pool) & 95.53\,s & 2.19\,GiB & 91,718 & 236.3\,kB & 46 / 73 \\
+Legacy $3\text{\,GiB}$ ($1{,}280\text{\,MiB}$ heap, 10-worker pool) & 95.53\,s & 2.19\,GiB & 91,718 & 236.3\,kB & 46 / 73 \\
 \hline
 \textbf{Tuned $4\text{\,GiB}$\textsuperscript{*}: Cold JIT (uncached)} & \textbf{46.93\,s} ($2.04\times$) & \textbf{0\,B} & \textbf{239 (+0 run)} & \textbf{227.3\,kB} & \textbf{46 / 73} \\
 \hline
@@ -573,7 +575,7 @@ Legacy $3\text{\,GiB}$ ($1{,}280\text{\,MB}$ heap, 10-worker pool) & 95.53\,s & 
 \hline
 \textbf{Tuned $4\text{\,GiB}$\textsuperscript{*}: 2$\times$ Concurrent (234\,pp.)} & \textbf{31.31\,s wall} & \textbf{0\,B} & \textbf{239 (+0 run)} & \textbf{227.3\,kB} & \textbf{46 / 73 ($\times 2$)} \\
 \hline
-\multicolumn{6}{p{\dimexpr\textwidth-2\tabcolsep\relax}}{\footnotesize\textsuperscript{*}Tuned $4\text{\,GiB}$ (\texttt{4G} Docker limit) sets a $768\text{\,MB}$ G1GC heap (\texttt{-Xmx768m}), two concurrent workers, preloaded models, and omitted bounding-box coordinates.}
+\multicolumn{6}{p{\dimexpr\textwidth-2\tabcolsep\relax}}{\footnotesize\textsuperscript{*}Tuned $4\text{\,GiB}$ (\texttt{4G} Docker limit) sets a $768\text{\,MiB}$ G1GC heap (\texttt{-Xmx768m}), two concurrent workers, preloaded models, and omitted bounding-box coordinates.}
 \end{tabular}
 \end{table}
 

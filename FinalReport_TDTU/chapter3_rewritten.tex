@@ -49,7 +49,7 @@ Table~\ref{tab:fr} defines twenty testable Functional Requirements (FRs) across 
 \multicolumn{5}{|l|}{\textbf{Subsystem 4: Neuro-Symbolic Verification, Scoring, and Remediation}} \\*\noalign{\nobreak\hrule\nobreak}
 \textbf{\texttt{FR-10}} & System (UC-01) & Score lexical, semantic, and cross-lingual (\texttt{VI}$\leftrightarrow$\texttt{EN}) alignment between in-text claims and retrieved abstracts. & \textbf{Must} & Contradictions and \texttt{VI}$\leftrightarrow$\texttt{EN} matches scored in $[0,1]$. \\
 \hline
-\textbf{\texttt{FR-11}} & System (UC-01) & Emit five-class verdict, Platt-calibrated probability, and ordered symbolic rule IDs per work-level reference. & \textbf{Must} & Controlled acc.\ \textbf{$\ge 99\%$}, \textbf{$\text{ECE} \le 0.05$}, \textbf{$100\%$} trace. \\
+\textbf{\texttt{FR-11}} & System (UC-01) & Emit five-class verdict, Platt-calibrated probability, and ordered symbolic rule IDs per work-level reference. & \textbf{Must} & Controlled acc.\ \textbf{$\ge 99\%$}, controlled \textbf{$\text{ECE} \le 0.05$}, \textbf{$100\%$} trace. \\
 \hline
 \textbf{\texttt{FR-12}} & System (UC-01) & Compute five-component Citation Integrity Score (CIS $\in [0,100]$) with deterministic EN/VI explanations. & \textbf{Must} & Weights sum to $1.00$; EN \& VI explanations rendered. \\
 \hline
@@ -78,7 +78,7 @@ Table~\ref{tab:fr} defines twenty testable Functional Requirements (FRs) across 
 Ten quantitative Non-Functional Requirements (NFRs) targeting GPU-free university CPU hosts are mapped to ISO/IEC 25010:2023 in Table~\ref{tab:nfr}. Each requirement defines an objective Service-Level Agreement (SLA) verified empirically in Chapter~\ref{chap:results}.
 
 \begin{longtable}{|C{0.10}|L{0.23}|L{0.42}|L{0.25}|}
-\caption[Quantitative non-functional requirements (ISO/IEC 25010:2023)]{Quantitative non-functional requirements mapped to ISO/IEC 25010:2023.}\label{tab:nfr}\\
+\caption[Non-functional requirements (ISO/IEC 25010:2023)]{Quantitative non-functional requirements mapped to ISO/IEC 25010:2023.}\label{tab:nfr}\\
 \hline
 \textbf{ID} & \textbf{ISO/IEC 25010 Attribute} & \textbf{Quality Requirement} & \textbf{Target Metric / SLA} \\
 \hline
@@ -95,19 +95,19 @@ Ten quantitative Non-Functional Requirements (NFRs) targeting GPU-free universit
 \endlastfoot
 \textbf{\texttt{NFR-01}} & \textbf{Performance} (Time) & 50-page capstone ($\sim$32 refs) latency on CPU (warm cache vs.\ cold WAN). & Warm \textbf{$P_{90} \le 2.5\text{\,s}$}; cold \textbf{$\le 15\text{\,s}$}. \\
 \hline
-\textbf{\texttt{NFR-02}} & \textbf{Performance} (Resources) & Peak Python RSS on 150-page monograph and bounded GROBID container RAM. & API \textbf{$\text{RSS} \le 1.5\text{\,GB}$} ($\Delta \le 25\text{\,MB}$); GROBID \textbf{$\le 4\text{\,GiB}$}. \\
+\textbf{\texttt{NFR-02}} & \textbf{Performance} (Resources) & Peak Python RSS on 150-page monograph and bounded GROBID container RAM. & API \textbf{$\text{RSS} \le 1.5\text{\,GB}$} ($\Delta \le 25\text{\,MB}$); GROBID container \textbf{$\le 4\text{\,GiB}$}. \\
 \hline
 \textbf{\texttt{NFR-03}} & \textbf{Performance} (Capacity) & Simultaneous deadline uploads under FIFO queue without SQLite locks or 5xx. & \textbf{$50$ concurrent uploads, $0\%$ HTTP 5xx}. \\
 \hline
 \textbf{\texttt{NFR-04}} & \textbf{Reliability} (Fault Tolerance) & Graceful degradation on GROBID/upstream timeout or HTTP 429 rate limits. & PyMuPDF fallback; \textbf{$100\%$ safe abstention}. \\
 \hline
-\textbf{\texttt{NFR-05}} & \textbf{Functional Suitability} & Near-zero false hallucination accusations and calibrated confidence probabilities. & Verified$\rightarrow$Hall.\ \textbf{$\le 0.1\%$}, \textbf{$\text{ECE} \le 0.05$}. \\
+\textbf{\texttt{NFR-05}} & \textbf{Functional Suitability} & Near-zero false hallucination accusations and calibrated confidence probabilities. & Verified$\rightarrow$Hall.\ \textbf{$\le 0.1\%$}, controlled \textbf{$\text{ECE} \le 0.05$}. \\
 \hline
 \textbf{\texttt{NFR-06}} & \textbf{Security} (OWASP 2025) & Enforce Content Security Policy (CSP) and defenses against SSRF, IDOR, XSS, OOXML zip bombs, CSV injection, and session/webhook replay. & \textbf{Pinned-IP SSRF}; \texttt{bcrypt} + SHA-256 tokens. \\
 \hline
 \textbf{\texttt{NFR-07}} & \textbf{Interaction} (Usability) & Accessible Light/Dark editorial UI with progressive disclosure and EN/VI localization. & \textbf{WCAG 2.1 AA} ($\ge 4.5:1$); $0\text{\,px}$ overflow. \\
 \hline
-\textbf{\texttt{NFR-08}} & \textbf{Performance} (Client Load) & Code-split SPA bundle for fast initial campus rendering. & Wire \textbf{$\le 80\text{\,kB}$ gzip} (\textbf{$\le 300\text{\,kB}$} raw). \\
+\textbf{\texttt{NFR-08}} & \textbf{Performance} (Client Load) & Code-split SPA entry JS chunk for fast initial campus rendering. & Wire \textbf{$\le 80\text{\,kB}$ gzip} (\textbf{$\le 300\text{\,kB}$} raw). \\
 \hline
 \textbf{\texttt{NFR-09}} & \textbf{Maintainability} (Testing) & Acyclic 8-layer Python design and automated backend/frontend/E2E suites. & \textbf{$\ge 3{,}000$} automated tests, $0$ failures. \\
 \hline
@@ -187,7 +187,7 @@ Tables~\ref{tab:uc01} to~\ref{tab:uc05} specify the five primary use cases gover
 \hline
 \textbf{Use Case ID \& Name} & \textbf{UC-03:} Adjudicate and Override Citation Verdict (\texttt{FR-15}) \\
 \hline
-\textbf{Primary Actor} & \textbf{Teacher or Administrator with \texttt{can\_override\_verdicts = true}} \\
+\textbf{Primary Actor} & Teacher or Administrator with \texttt{can\_override\_verdicts = true} \\
 \hline
 \textbf{Preconditions} & Actor supervises the manuscript's class (or is an administrator) and holds explicit override authorization. \\
 \hline
@@ -268,7 +268,7 @@ Two deployment topologies are supported: an \emph{inline} single-process mode (c
 
 \subsection{Relational Schema and Tier-0 Offline Stores}
 
-The relational persistence layer comprises \textbf{eighteen SQLAlchemy ORM tables} managed through \textbf{fourteen SHA-256 checksummed migrations (\texttt{0001} to \texttt{0014})}, paired with two read-mostly Tier-0 offline stores: the 129,137-record SQLite FTS5 scholarly corpus (82,887 abstracts) and the 101-entry seminal papers registry. Figure~\ref{fig:data-model} presents the full Crow's Foot Entity-Relationship Diagram (ERD) across three logical bands, summarized in Table~\ref{tab:schema}.
+The relational persistence layer comprises \textbf{eighteen SQLAlchemy ORM tables} managed through \textbf{fourteen SHA-256 checksummed migrations (\texttt{0001} to \texttt{0014})}, paired with two read-mostly Tier-0 offline stores: the 129,137-record frozen benchmark snapshot of the SQLite FTS5 scholarly corpus (82,887 abstracts) and the 101-entry seminal papers registry. Figure~\ref{fig:data-model} presents the full Crow's Foot Entity-Relationship Diagram (ERD) across three logical bands, summarized in Table~\ref{tab:schema}.
 
 \begin{figure}[!htbp]
     \centering
@@ -328,7 +328,7 @@ The relational persistence layer comprises \textbf{eighteen SQLAlchemy ORM table
 \hline
 \end{longtable}
 
-\subsection{Schema Migrations, SQLite WAL Tuning, and Design Trade-Offs}
+\subsection[Schema Migrations, SQLite WAL, and Design Trade-Offs]{Schema Migrations, SQLite WAL Tuning, and Design Trade-Offs}
 
 Startup initialization executes fourteen SHA-256 checksummed schema migrations (\texttt{0001} to \texttt{0014}) verified against \texttt{schema\_migrations}. Migration~\texttt{0014} upgraded stored credentials and auditability by hashing active session tokens to SHA-256, adding API-key expiry, introducing revocable database-backed share links, and creating a cascade-decoupled security event ledger. Adaptive SQLite initialization enables \texttt{journal\_mode=WAL}, \texttt{synchronous=NORMAL}, and a 30-second busy timeout on local POSIX filesystems while degrading safely to \texttt{DELETE} mode on virtualized or network mounts.
 

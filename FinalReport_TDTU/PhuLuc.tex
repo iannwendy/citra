@@ -47,7 +47,9 @@ STRIPE_SECRET_KEY=
 VNPAY_HASH_SECRET=change-me-in-production-vnpay-hmac-sha512-secret
 \end{lstlisting}
 
+\clearpage
 \appsection{Development Container Topology}{app:docker}
+\enlargethispage{-4pt}
 \setcounter{lstlisting}{0}
 
 Listing~\ref{app:compose-listing} excerpts the hardened three-service development Docker Compose topology (\texttt{docker-compose.yml}, \texttt{v3.91.3}): all published host ports bind to loopback \texttt{127.0.0.1}, runtime secrets are injected via \texttt{env\_file} without mounting \texttt{.env} into the container filesystem, and \texttt{grobid/grobid:0.9.1-crf} enforces a \texttt{4G} container limit with \texttt{-Xmx768m} via \texttt{grobid-entrypoint.sh}.
@@ -119,23 +121,23 @@ volumes:
 
 \begin{description}\setlength{\itemsep}{1pt}\setlength{\parsep}{0pt}\setlength{\topsep}{2pt}
     \item[\texttt{verified}] The cited publication exists in at least one authoritative scholarly database (Local FTS5 Corpus, Crossref, OpenAlex, DataCite, DOAJ, OpenAIRE/HAL, NCBI/bioRxiv, DBLP, arXiv, OpenLibrary, Europe PMC, or ACL Anthology). The normalized title matches closely, author surnames agree without fabricated co-authors, the publication year differs by at most one year (or matches an arXiv-to-proceedings transition), the work is not retracted, and any cited DOI resolves to the same publication. If a dead external URL appears on an otherwise verified record, CITRA attaches the advisory \texttt{R-DOMAIN-EXCEPTION} flag (\texttt{domain\_exception = true}) \emph{without altering} the \texttt{verified} verdict.
-    \item[\texttt{metadata\_error}] The underlying scholarly work is genuine, but one or more bibliographic or contextual attributes are inaccurate: publication year off by two or more years, truncated or altered title, missing or grafted co-authors, mismatched venue, retracted status (\texttt{R-RETRACTED-PAPER}), contradicted body claim (\texttt{R-CONTENT-MISMATCH}), statutory issuing-authority mismatch (\texttt{R-VN-LEGAL-MISMATCH}), or \texttt{R-DOMAIN-EXCEPTION} \emph{only when accompanied by a title mismatch}.
+    \item[\texttt{metadata\_error}] The underlying scholarly work is genuine, but one or more bibliographic or contextual attributes are inaccurate: publication year off by two or more years, truncated or altered title, missing or grafted co-authors, mismatched venue, retracted status (\texttt{R-RETRACTED-PAPER}), contradicted body claim (\texttt{R-\allowbreak{}CONTENT-\allowbreak{}MISMATCH}), statutory issuing-authority mismatch (\texttt{R-VN-LEGAL-MISMATCH}), or \texttt{R-DOMAIN-EXCEPTION} \emph{only when accompanied by a title mismatch}.
     \item[\texttt{suspected\_hallucination}] No matching record is found across queried registries while live APIs returned clean HTTP~200 responses, or the citation contains an unregistered DOI prefix, a cross-work chimeric DOI splice (\texttt{R-CHIMERIC-\allowbreak DOI-\allowbreak MISMATCH}), an RFC~2606 placeholder or non-existent domain, or an impossible future publication year.
     \item[\texttt{unresolved}] Available evidence is insufficient to verify or refute the source, such as when external APIs hit HTTP~429 rate-limit exhaustion (\texttt{R-RATE-\allowbreak LIMITED-\allowbreak ABSTAIN} or \texttt{R-API\_EXHAUSTED}), a regional DOI agency registers the handle without public CSL metadata (\texttt{R-DOI-RA-NO-CSL}), or title similarity falls inside the closed $[0.40, 0.60]$ abstention band (\texttt{R-ABSTENTION-\allowbreak BORDER}).
-    \item[\texttt{resource}] The entry refers to a non-article web page, open-source repository, Hugging Face model or dataset card, IETF RFC or PyPI package specification, official technical manual, or Vietnamese statutory document (\begin{vietnamese}\textit{Luật}, \textit{Nghị định}, \textit{Thông tư}, \textit{Quyết định}\end{vietnamese}).
+    \item[\texttt{resource}] The entry refers to a non-article web page, open-source repository, Hugging Face model or dataset card, IETF RFC, PyPI/NPM package, or GitHub repository specification, official technical manual, or Vietnamese statutory document (\begin{vietnamese}\textit{Luật}, \textit{Nghị định}, \textit{Thông tư}, \textit{Quyết định}\end{vietnamese}).
 \end{description}
 
 \appsection{Reproducibility and Codebase Inventory}{app:packages}
 
 Release \textbf{CITRA} \texttt{v3.91.3} organizes the verification platform into 13 backend Python packages (\texttt{src/integrity\_checker/}) and a React 18.3 / TypeScript 5.9 web client (\texttt{web/src/}):
 \begin{itemize}\setlength{\itemsep}{0pt}\setlength{\parsep}{0pt}\setlength{\topsep}{1pt}
-    \item \textbf{8-Layer Pipeline:} \texttt{extraction/} (GROBID \texttt{0.9.1-crf}, PyMuPDF, \texttt{pdfplumber}, Tesseract, DOCX, 12 styles), \texttt{linking/} (7 methods, 8 statuses), \texttt{database/} (SQLite FTS5, 129,137 records), \texttt{retrieval/} (4-tier 15+ APIs, Retraction Watch, cache, pinned-IP SSRF), \texttt{matching/} (RapidFuzz, SBERT, ONNX INT8), \texttt{logic/} (68 rules, 16D MLR, Platt, CIS, VN legal), \texttt{pipeline/}, \texttt{models/}, \texttt{evaluation/}, and \texttt{export/}.
+    \item \textbf{8-Layer Pipeline:} \texttt{extraction/} (GROBID \texttt{0.9.1-crf}, PyMuPDF, \texttt{pdf\allowbreak{}plumber}, Tesseract, DOCX, 12 styles), \texttt{linking/} (7 methods, 8 statuses), \texttt{database/} (SQLite FTS5, 129,137 frozen-snapshot records), \texttt{retrieval/} (4-tier 15+ APIs, Retraction Watch, cache, pinned-IP SSRF), \texttt{matching/} (RapidFuzz, SBERT, ONNX INT8), \texttt{logic/} (68 rules, 16D MLR, Platt, CIS, VN legal), \texttt{pipeline/}, \texttt{models/}, \texttt{evaluation/}, and \texttt{export/}.
     \item \textbf{Persistence, Security \& Web:} \texttt{db/}, \texttt{billing/}, and \texttt{api/} implement \textbf{18 ORM models}, \textbf{fourteen SHA-256 checksummed schema migrations (\texttt{0001} to \texttt{0014})}, OWASP Top~10:2025 hardening (SHA-256 sessions, audit log, revocable shares, Law 91/2025~\cite{law91-2025} erasure/locking), and optional quota hooks (Stripe, VNPay v2.1.0); \texttt{web/} delivers the 4-tab React SPA.
     \item \textbf{Automated Verification Suites (3,371 default / 3,380 total):} \textbf{2,548} default \texttt{pytest} checks (2,557 total), \textbf{638} \texttt{Vitest} checks across \textbf{68} suites, and \textbf{185} \texttt{Playwright} E2E cases across \textbf{21} suites (181 mock + 4 live smoke).
     \item \textbf{Reproducibility Commands (inside the project virtual environment):}
     \begin{enumerate}\setlength{\itemsep}{0pt}\setlength{\parsep}{0pt}
         \item Controlled benchmark, OOD suite, Platt calibration, and CIS: \texttt{python scripts/train\_neuro\_symbolic\_model.py}
-        \item Core-pillar ablations (\texttt{B6}/\texttt{B7}) \& live 15-API ($N=500$ + Blind-100): \texttt{python scripts/run\_core\_pillar\_ablations.py}
+        \item Live 15-API ($N=500$ + Blind-100) \& core-pillar ablations (\texttt{B6}/\texttt{B7}): \texttt{python scripts/evaluation/run\_ground\_truth\_evaluation.py} followed by \texttt{python scripts/run\_core\_pillar\_ablations.py}
         \item Full test suites: \texttt{pytest -q}, \texttt{cd web \&\& npm test -- --run}, and \texttt{npx playwright test}.
     \end{enumerate}
 \end{itemize}

@@ -22,7 +22,7 @@ Following the three automated evaluation paradigms defined in Chapter~\ref{chap:
 \begin{figure}[!htbp]
     \centering
     \includegraphics[width=\textwidth,keepaspectratio]{picture/figures/fig2_1_verification_paradigm.png}
-    \caption[Stylometric attribution versus external bibliographic verification]{Comparison between stylometric attribution of machine-generated text and external bibliographic verification with provenance-aware abstention.}
+    \caption[Stylometric attribution vs.\ external bibliographic verification]{Comparison between stylometric attribution of machine-generated text and external bibliographic verification with provenance-aware abstention.}
     \label{fig:verification-paradigm}
 \end{figure}
 
@@ -39,13 +39,13 @@ The smart citation service \texttt{scite.ai} indexed over 880 million publisher 
 \begin{table}[!htbp]
 \centering
 \caption[Capability comparison between existing verification tools and CITRA (\texttt{v3.91.3})]{Capability comparison between existing verification tools and CITRA (\texttt{v3.91.3}).}\label{tab:related-work}
-\begin{tabular}{|L{0.185}|C{0.100}|C{0.095}|C{0.120}|C{0.095}|C{0.115}|C{0.095}|C{0.095}|C{0.100}|}
+\begin{tabular}{|L{0.177}|C{0.095}|C{0.095}|C{0.123}|C{0.095}|C{0.115}|C{0.110}|C{0.095}|C{0.095}|}
 \hline
-\textbf{System / Tool} & \textbf{Closed Arch.} & \textbf{Multi-Style} & \textbf{Bipartite Link} & \textbf{Multi-Reg.} & \textbf{Claim Align.} & \textbf{Safe Abstain} & \textbf{Calib.\ Prob.} & \textbf{Stat.\ / Non-DOI} \\
+\textbf{System / Tool} & \textbf{Closed Arch.} & \textbf{Multi-Style} & \textbf{Bipartite Link} & \textbf{Multi-Reg.} & \textbf{Claim Align.} & \textbf{Safe \mbox{Abstain}} & \textbf{Calib.\ Prob.} & \textbf{Stat.\ / Non-DOI} \\
 \hline
 Turnitin / iThenticate & \textbf{Yes} & Partial & No & No & No & No & No & No \\
 \hline
-GPTZero / Watermarks~\cite{kirchenbauer2023watermark} & No & No & No & No & No & No & Partial & No \\
+GPTZero / Water\-marks~\cite{kirchenbauer2023watermark} & No & No & No & No & No & No & Partial & No \\
 \hline
 Prompt-Only LLM Checkers & No & Partial & No & No & Partial & No & No & No \\
 \hline
@@ -57,11 +57,11 @@ GROBID~\cite{Lopez2009} & No & Yes & Partial & No & No & No & No & No \\
 \hline
 Zotero & No & No & No & Partial & No & No & No & No \\
 \hline
-SciFact~\cite{wadden2020scifact} / RefChecker~\cite{hu2024refchecker} & No & No & No & No & Yes & Partial & No & No \\
+SciFact~\cite{wadden2020scifact} / Ref\-Checker~\cite{hu2024refchecker} & No & No & No & No & Yes & Partial & No & No \\
 \hline
 \textbf{CITRA (\texttt{v3.91.3})} & No & \textbf{Yes (12)} & \textbf{Yes (8)} & \textbf{Yes (15+)} & \textbf{VI$\leftrightarrow$EN} & \textbf{Yes} & \textbf{Platt} & \textbf{Yes}\textsuperscript{*} \\
 \hline
-\multicolumn{9}{p{\dimexpr\textwidth-2\tabcolsep\relax}}{\footnotesize\textsuperscript{*}CITRA counts: (12) = 11 international scholarly styles plus Vietnamese legal statutes; (8) = eight structural mapping statuses; (15+) = fifteen or more public scholarly, technical, and archival registries; Statutory/Non-DOI covers Vietnamese legal statutes, IETF RFCs, PyPI, and Hugging Face artifacts. Closed Archive denotes proprietary publisher full-text or student-submission plagiarism repositories.}
+\multicolumn{9}{p{\dimexpr\textwidth-2\tabcolsep\relax}}{\footnotesize\textsuperscript{*}CITRA counts: (12) = 11 international scholarly styles plus Vietnamese legal statutes; (8) = eight structural mapping statuses; (15+) = fifteen or more public scholarly, technical, and archival registries; Statutory/Non-DOI covers Vietnamese legal statutes, IETF RFCs, PyPI, NPM, GitHub, and Hugging Face artifacts. Closed Archive denotes proprietary publisher full-text or student-submission plagiarism repositories.}
 \end{tabular}
 \end{table}
 
@@ -89,7 +89,7 @@ Commercial licensed databases such as Scopus and Web of Science are excluded to 
 \endfoot
 \hline
 \endlastfoot
-\textbf{Offline Scholarly Corpus} & \textbf{129,137 records} (82,887 abstracts; $98.42\%$ ACL Anthology~\cite{acl-anthology}) & Local disk; zero WAN quota & Sub-100\,ms SQLite FTS5 BM25~\cite{robertson2009bm25} local lookup \\
+\textbf{Offline Scholarly Corpus} & \textbf{129,137 records} (frozen snapshot; 82,887 abstracts; $98.42\%$ ACL Anthology~\cite{acl-anthology}) & Local disk; zero WAN quota & Sub-100\,ms SQLite FTS5 BM25~\cite{robertson2009bm25} local lookup \\
 \hline
 \textbf{Seminal Papers Registry} & \textbf{101} foundational CS, AI, NLP, and deep learning articles & In-memory lookup table; zero WAN & Instant canonical lookup for classic citations \\
 \hline
@@ -107,7 +107,7 @@ Commercial licensed databases such as Scopus and Web of Science are excluded to 
 \hline
 \textbf{OpenLibrary}~\cite{openlibrary} \& \textbf{Google Books} & Textbooks, monographs, ISBN metadata, and multi-edition printings & Public REST (opt.\ key) & ISBN lookup and cross-edition publication-year tolerance \\
 \hline
-\textbf{Hugging Face, IETF RFC, PyPI, Wikidata \& OpenCitations} & ML models/datasets, RFC standards, Python packages, structured entities, and open citation links & Public JSON/REST & Software, technical standard, and open citation verification \\
+\textbf{Hugging Face, IETF RFC, PyPI, NPM, GitHub, Wikidata \& OpenCitations} & ML models/datasets, RFC standards, Python/Node packages, code repositories, structured entities, and open citation links & Public JSON/REST & Software, technical standard, and open citation verification \\
 \hline
 \textbf{Serper / SerpAPI} & Academic web index fallback & Paid key (disabled default) & Fallback search when scholarly APIs return zero candidates \\
 \hline
@@ -115,7 +115,7 @@ Commercial licensed databases such as Scopus and Web of Science are excluded to 
 \hline
 \end{longtable}
 
-\subsection{DOI Resolution, Retraction Screening, and Statutory Provenance}
+\subsection[DOI Resolution, Retraction, and Statutory Provenance]{DOI Resolution, Retraction Screening, and Statutory Provenance}
 
 A Digital Object Identifier (DOI) provides a persistent handle for scholarly objects~\cite{doi-handbook}, yet syntactic validity does not guarantee existence. LLMs often invent unregistered suffixes under genuine publisher prefixes or splice a real DOI from a landmark paper onto a fabricated title. At the same time, legitimate Asian or European journals registered through agencies such as JaLC, CNKI, KISTI, or mEDRA resolve through the Global DOI Registration Agency (RA) service without publishing Citation Style Language (CSL) metadata in Crossref. Querying the Global DOI RA service lets \textbf{CITRA} abstain safely on valid regional DOIs while flagging unregistered and chimeric DOIs.
 
@@ -127,7 +127,7 @@ Following Crossref's September 2023 open acquisition of the Retraction Watch dat
 
 Bibliographic titles vary across styles due to subtitle omission, punctuation, hyphenation, and edition markers. \textbf{CITRA} therefore combines lexical similarity with dense neural embeddings. At the lexical layer, RapidFuzz computes token-set ratios (invariant to word reordering), normalized Levenshtein ratios (sensitive to character typos), and guarded prefix ratios (tolerant of truncated subtitles after colons).
 
-At the semantic layer, titles are encoded into L2-normalized 384-dimensional unit vectors $\mathbf{e}: \mathcal{T} \to \mathbb{S}^{383} \subset \mathbb{R}^{384}$ (where $\mathcal{T}$ denotes the space of text strings) using the Transformer architecture~\cite{vaswani2017}, pre-trained as BERT~\cite{bert}, compressed via task-agnostic self-attention distillation in MiniLM~\cite{wang2020minilm}, and fine-tuned as a Siamese Sentence-BERT checkpoint (\texttt{all-MiniLM-L6-v2})~\cite{reimers2019sbert}. Whenever bilingual Vietnamese-English alignment is needed in either direction (\texttt{VI}$\leftrightarrow$\texttt{EN}), \textbf{CITRA} activates a quantized ONNX INT8 multilingual encoder (\texttt{paraphrase-multilingual-MiniLM-L12-v2}) trained via multilingual knowledge distillation~\cite{reimers2020multilingual}.
+At the semantic layer, titles are encoded into L2-normalized 384-dimensional unit vectors $\mathbf{e}: \mathcal{T} \to \mathbb{S}^{383} \subset \mathbb{R}^{384}$ (where $\mathcal{T}$ denotes the space of text strings) using the Transformer architecture~\cite{vaswani2017}, pre-trained as BERT~\cite{bert}, compressed via task-agnostic self-attention distillation in MiniLM~\cite{wang2020minilm}, and fine-tuned as a Siamese Sentence-BERT checkpoint (\texttt{all-MiniLM-L6-v2})~\cite{reimers2019sbert}. For bilingual Vietnamese-English alignment in either direction (\texttt{VI}$\leftrightarrow$\texttt{EN}), \textbf{CITRA} activates a quantized ONNX INT8 multilingual encoder (\texttt{paraphrase-multilingual-MiniLM-L12-v2}) trained via multilingual knowledge distillation~\cite{reimers2020multilingual}.
 
 \subsection{Multi-Sentence Context Alignment}
 
@@ -159,15 +159,18 @@ P_{\text{cal}} &= \begin{cases}
 \end{align}
 where $\tilde{p} = \min(\max(p_{\text{blend}}, 10^{-4}), 1 - 10^{-4})$ prevents numerical overflow and $\sigma(u) = (1 + e^{-u})^{-1}$ is the logistic sigmoid. The scalar Platt parameters $(a_{\text{cal}}, b_{\text{cal}})$~\cite{platt1999} are fitted on a disjoint validation split of size $n_{\text{val}}$ by minimizing a regularized convex combination of two strictly proper scoring rules, namely binary negative log-likelihood (NLL) and the Brier score~\cite{brier1950}, with empirically selected weights $(0.7, 0.3, 0.05)$ shown in Equation~\eqref{eq:platt-obj}:
 \begin{equation}\label{eq:platt-obj}
-\mathcal{L}(a_{\text{cal}}, b_{\text{cal}}) = 0.7\,\mathrm{NLL}(a_{\text{cal}}, b_{\text{cal}}) + 0.3\,\mathrm{Brier}(a_{\text{cal}}, b_{\text{cal}}) + 0.05\bigl((a_{\text{cal}} - 1)^2 + b_{\text{cal}}^2\bigr),
+\begin{aligned}
+\mathcal{L}(a_{\text{cal}}, b_{\text{cal}}) &= 0.7\,\mathrm{NLL}(a_{\text{cal}}, b_{\text{cal}}) + 0.3\,\mathrm{Brier}(a_{\text{cal}}, b_{\text{cal}}) \\
+&\quad + 0.05\bigl((a_{\text{cal}} - 1)^2 + b_{\text{cal}}^2\bigr),
+\end{aligned}
 \end{equation}
-where for each validation sample $i \in \{1, \dots, n_{\text{val}}\}$, $z_i = \mathbb{I}[y_{\text{sym},i} = y_i] \in \{0, 1\}$ indicates top-label correctness, $\hat{p}_i = \sigma\bigl(a_{\text{cal}}\ln(\tilde{p}_i / (1 - \tilde{p}_i)) + b_{\text{cal}}\bigr)$ is the calibrated correctness probability, $\mathrm{NLL} = -\frac{1}{n_{\text{val}}}\sum_{i=1}^{n_{\text{val}}}[z_i\ln\hat{p}_i + (1 - z_i)\ln(1 - \hat{p}_i)]$, and $\mathrm{Brier} = \frac{1}{n_{\text{val}}}\sum_{i=1}^{n_{\text{val}}}(\hat{p}_i - z_i)^2$.
+where for each validation sample $i \in \{1, \dots, n_{\text{val}}\}$, $z_i = \mathbb{I}[y_{\text{sym},i} = y_i] \in \{0, 1\}$ indicates top-label correctness, $\hat{p}_i = \sigma\bigl(a_{\text{cal}}\ln(\tilde{p}_i / (1 - \tilde{p}_i)) + b_{\text{cal}}\bigr)$ is the calibrated correctness probability, $\mathrm{NLL} = -(1/n_{\text{val}})\sum_{i=1}^{n_{\text{val}}}[z_i\ln\hat{p}_i + (1 - z_i)\ln(1 - \hat{p}_i)]$, and $\mathrm{Brier} = (1/n_{\text{val}})\sum_{i=1}^{n_{\text{val}}}(\hat{p}_i - z_i)^2$.
 
 \subsection{Paper-Disjoint Evaluation Design}
 
 Following Empirical Software Engineering experimentation principles~\cite{wohlin2012experimentation} and claim-verification benchmarks~\cite{thorne2018fever}, \cite{wadden2020scifact}, evaluating a hybrid verifier requires explicit safeguards against data leakage and annotation artifacts~\cite{gururangan2018annotation}, \cite{poliak2018hypothesis}. Partitioning perturbed variants of the same source article across training and test sets allows classifiers to memorize paper-level feature distributions, while clamping semantic context features artificially on non-verified classes creates trivial shortcut cues.
 
-All controlled quantitative experiments in Chapter~\ref{chap:results} therefore split source publications strictly prior to perturbation and preserve live Sentence-BERT similarity distributions across all classes. Differences are evaluated using continuity-corrected McNemar tests~\cite{mcnemar1947}, \cite{dietterich1998approximate}, Clopper-Pearson exact binomial intervals~\cite{clopper1934}, Wilcoxon signed-rank tests~\cite{wilcoxon1945}, Holm-Bonferroni multiple-comparison adjustments~\cite{holm1979simple}, and paired bootstrap resampling~\cite{bergkirkpatrick2012empirical}, \cite{dror2018hitchhiker}.
+All controlled quantitative experiments in Chapter~\ref{chap:results} therefore split source publications strictly prior to perturbation and preserve live Sentence-BERT similarity distributions across all classes. Differences are evaluated using continuity-corrected McNemar tests~\cite{mcnemar1947}, \cite{dietterich1998approximate} (switching to exact two-sided binomial McNemar tests when discordant counts are small in live progressions), Clopper-Pearson exact binomial intervals~\cite{clopper1934}, Wilcoxon signed-rank tests~\cite{wilcoxon1945}, Holm-Bonferroni multiple-comparison adjustments~\cite{holm1979simple}, and paired bootstrap resampling~\cite{bergkirkpatrick2012empirical}, \cite{dror2018hitchhiker}.
 
 \section{Chapter Summary}
 
