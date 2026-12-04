@@ -70,7 +70,8 @@
   basicstyle=\ttfamily\footnotesize,
   columns=fullflexible,
   xleftmargin=26pt,
-  xrightmargin=2pt,
+  xrightmargin=4pt,
+  framesep=2.5pt,
   numbers=left,
   stepnumber=1,
   frame=single,
@@ -95,6 +96,10 @@
 % Font setup
 \setmainfont{Times New Roman}
 \setmonofont[Scale=MatchLowercase]{Menlo}
+% Disable microtype character protrusion on monospace Menlo so hyphens/dashes
+% never protrude across table column rules or listing margins.
+\SetProtrusion{encoding=*,family=\ttdefault}{}
+\frenchspacing
 
 % Typographic hygiene: prevent widows/orphans across pages
 \widowpenalty=10000
@@ -178,7 +183,7 @@
 \usepackage{fancyhdr}
 \pagestyle{fancy}
 \fancyhf{}
-\fancyhead[C]{\thepage}
+\fancyhead[C]{\fontsize{13pt}{15.6pt}\selectfont\thepage}
 % Keep the header aligned with the text block.  With the asymmetric margins
 % (left 3.5cm, right 2cm), the text-block centre is intentionally to the
 % right of the physical A4-page centre.
@@ -188,17 +193,20 @@
 % header there so page numbers remain top-centred on every page.
 \fancypagestyle{plain}{%
   \fancyhf{}%
-  \fancyhead[C]{\thepage}%
+  \fancyhead[C]{\fontsize{13pt}{15.6pt}\selectfont\thepage}%
   \renewcommand{\headrulewidth}{0pt}%
   \renewcommand{\footrulewidth}{0pt}%
 }
 
-% Allow clean line breaks inside long URLs (hyphens, slashes, dots, underscores)
+% Allow clean line breaks inside long URLs (slashes, hyphens, dots, underscores)
+% without splitting immediately after the scheme colon (e.g., https: //...).
 \PassOptionsToPackage{hyphens}{url}
 % Keep citations and other hyperlinks in plain black text.
 \usepackage[hidelinks]{hyperref}
 \makeatletter
 \g@addto@macro{\UrlBreaks}{\do\/\do\-\do\.\do\_}
+\def\UrlBigBreaks{\do\/\do@url@hyp}
+\g@addto@macro{\UrlNoBreaks}{\do\:}
 \def\UrlBreakPenalty{100}
 \def\UrlBigBreakPenalty{50}
 \makeatother
@@ -232,6 +240,7 @@
 \tdtudatatablefalse
 \AddToHook{env/longtable/begin}{\iftdtudatatable\changefontsizes{12pt}\setstretch{1.15}\renewcommand{\arraystretch}{1.15}\setlength{\tabcolsep}{3.2pt}\fi}
 \AddToHook{env/table/begin}{\iftdtudatatable\changefontsizes{12pt}\setstretch{1.15}\renewcommand{\arraystretch}{1.15}\setlength{\tabcolsep}{3.2pt}\fi}
+\AddToHook{env/lstlisting/begin}{\setstretch{1.05}}
 
 \renewcommand{\arraystretch}{1.15}
 \setlength{\emergencystretch}{3em}
@@ -270,7 +279,7 @@
 \renewcommand{\l@chapter}[2]{%
   \ifnum \c@tocdepth >\m@ne
     \addpenalty{-\@highpenalty}%
-    \vskip 1.8pt \@plus \p@
+    \vskip 0.8pt \@plus \p@
     \setlength\@tempdima{1.5em}%
     \begingroup
       \parindent \z@ \rightskip 2.8em
@@ -279,15 +288,15 @@
       \advance\leftskip\@tempdima
       \hskip -\leftskip
       \renewcommand{\numberline}[1]{\MakeUppercase{Chương~##1.} }%
-      \MakeUppercase{#1}\nobreak
-      \leaders\hbox{$\m@th \mkern \@dotsep mu\hbox{.}\mkern \@dotsep mu$}\hfill
+      \MakeUppercase{#1}\nobreak\kern 3pt
+      \leaders\hbox{$\m@th \mkern \@dotsep mu\hbox{.}\mkern \@dotsep mu$}\hskip 1.8em plus 1fill
       \nobreak\kern 2pt{\bfseries \normalcolor #2}\par
     \endgroup
   \fi}
 \renewcommand{\l@section}[2]{%
   \ifnum \c@tocdepth >\m@ne
     \addpenalty{-\@highpenalty}%
-    \vskip 0.4pt \@plus \p@
+    \vskip 0.1pt \@plus \p@
     \setlength\@tempdima{2.2em}%
     \begingroup
       \parindent \z@ \rightskip 2.8em
@@ -295,15 +304,15 @@
       \leavevmode
       \advance\leftskip\@tempdima
       \hskip -\leftskip
-      #1\nobreak
-      \leaders\hbox{$\m@th \mkern \@dotsep mu\hbox{.}\mkern \@dotsep mu$}\hfill
+      #1\nobreak\kern 3pt
+      \leaders\hbox{$\m@th \mkern \@dotsep mu\hbox{.}\mkern \@dotsep mu$}\hskip 1.8em plus 1fill
       \nobreak\kern 2pt{\normalcolor #2}\par
     \endgroup
   \fi}
 \renewcommand{\l@subsection}[2]{%
   \ifnum \c@tocdepth >1\relax
     \addpenalty{-\@highpenalty}%
-    \vskip 0.3pt \@plus \p@
+    \vskip 0.1pt \@plus \p@
     \setlength\@tempdima{3.2em}%
     \begingroup
       \parindent \z@ \rightskip 2.8em
@@ -312,8 +321,8 @@
       \advance\leftskip 2.2em\relax
       \advance\leftskip\@tempdima
       \hskip -\@tempdima
-      #1\nobreak
-      \leaders\hbox{$\m@th \mkern \@dotsep mu\hbox{.}\mkern \@dotsep mu$}\hfill
+      #1\nobreak\kern 3pt
+      \leaders\hbox{$\m@th \mkern \@dotsep mu\hbox{.}\mkern \@dotsep mu$}\hskip 1.8em plus 1fill
       \nobreak\kern 2pt{\normalcolor #2}\par
     \endgroup
   \fi}
@@ -322,7 +331,7 @@
 \renewcommand{\l@subsubsection}[2]{%
   \ifnum \c@tocdepth >2\relax
     \addpenalty{-\@highpenalty}%
-    \vskip 0.5pt \@plus \p@
+    \vskip 0.2pt \@plus \p@
     \setlength\@tempdima{4.0em}%
     \begingroup
       \parindent \z@ \rightskip 2.8em
@@ -331,8 +340,8 @@
       \advance\leftskip 5.4em\relax
       \advance\leftskip\@tempdima
       \hskip -\@tempdima
-      #1\nobreak
-      \leaders\hbox{$\m@th \mkern \@dotsep mu\hbox{.}\mkern \@dotsep mu$}\hfill
+      #1\nobreak\kern 3pt
+      \leaders\hbox{$\m@th \mkern \@dotsep mu\hbox{.}\mkern \@dotsep mu$}\hskip 1.8em plus 1fill
       \nobreak\kern 2pt{\normalcolor #2}\par
     \endgroup
   \fi}
@@ -350,8 +359,8 @@
       \advance\leftskip\@tempdima
       \hskip -\leftskip
       \renewcommand{\numberline}[1]{\hb@xt@\@tempdima{Hình~##1:\hfil}}%
-      #1\nobreak
-      \leaders\hbox{$\m@th \mkern 1.5mu\hbox{.}\mkern 1.5mu$}\hfill
+      #1\nobreak\kern 3pt
+      \leaders\hbox{$\m@th \mkern 1.5mu\hbox{.}\mkern 1.5mu$}\hskip 1.8em plus 1fill
       \nobreak\kern 2pt{\normalcolor #2}\par
     \endgroup
   \fi}
@@ -367,8 +376,8 @@
       \advance\leftskip\@tempdima
       \hskip -\leftskip
       \renewcommand{\numberline}[1]{\hb@xt@\@tempdima{Bảng~##1:\hfil}}%
-      #1\nobreak
-      \leaders\hbox{$\m@th \mkern 1.5mu\hbox{.}\mkern 1.5mu$}\hfill
+      #1\nobreak\kern 3pt
+      \leaders\hbox{$\m@th \mkern 1.5mu\hbox{.}\mkern 1.5mu$}\hskip 1.8em plus 1fill
       \nobreak\kern 2pt{\normalcolor #2}\par
     \endgroup
   \fi}

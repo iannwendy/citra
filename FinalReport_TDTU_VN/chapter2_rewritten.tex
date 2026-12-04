@@ -61,7 +61,7 @@ SciFact~\cite{wadden2020scifact} / RefChecker~\cite{hu2024refchecker} & Không &
 \hline
 \textbf{CITRA (\texttt{v3.91.3})} & Không & \textbf{Có (12)} & \textbf{Có (8)} & \textbf{Có (15+)} & \textbf{VI$\leftrightarrow$EN} & \textbf{Có} & \textbf{Platt} & \textbf{Có}\textsuperscript{*} \\
 \hline
-\multicolumn{9}{p{\dimexpr\textwidth-2\tabcolsep\relax}}{\footnotesize\textsuperscript{*}Các chỉ số của CITRA: (12) = 11 chuẩn học thuật quốc tế cùng văn bản pháp luật VN; (8) = tám trạng thái ánh xạ cấu trúc; (15+) = từ 15 cơ sở dữ liệu học thuật, kỹ thuật và lưu trữ công khai trở lên; Pháp lý / Phi DOI bao gồm luật Việt Nam, IETF RFC, PyPI và Hugging Face. Kho đóng chỉ kho bài nộp sinh viên và toàn văn nhà xuất bản có bản quyền.}
+\multicolumn{9}{p{\dimexpr\textwidth-2\tabcolsep\relax}}{\footnotesize\textsuperscript{*}Các chỉ số của CITRA: (12) = 11 chuẩn học thuật quốc tế cùng văn bản pháp luật VN; (8) = tám trạng thái ánh xạ cấu trúc; (15+) = từ 15 cơ sở dữ liệu học thuật, kỹ thuật và lưu trữ công khai trở lên; Pháp lý / Phi DOI bao gồm luật Việt Nam, IETF RFC, PyPI, NPM, GitHub và Hugging Face. Kho đóng chỉ kho bài nộp sinh viên và toàn văn nhà xuất bản có bản quyền.}
 \end{tabular}
 \end{table}
 
@@ -89,7 +89,7 @@ Các cơ sở dữ liệu thương mại có bản quyền như Scopus và Web o
 \endfoot
 \hline
 \endlastfoot
-\textbf{Kho ngoại tuyến cục bộ} & \textbf{129,137 bản ghi} (82,887 tóm tắt; $98.42\%$ ACL Anthology~\cite{acl-anthology}) & Đĩa cục bộ; không dùng WAN & Chỉ mục SQLite FTS5 BM25~\cite{robertson2009bm25} tra cứu dưới 100\,ms \\
+\textbf{Kho ngoại tuyến cục bộ} & \textbf{129,137 bản ghi} (bản chụp đóng băng; 82,887 tóm tắt; $98.42\%$ ACL Anthology~\cite{acl-anthology}) & Đĩa cục bộ; không dùng WAN & Chỉ mục SQLite FTS5 BM25~\cite{robertson2009bm25} tra cứu dưới 100\,ms \\
 \hline
 \textbf{Danh sách kinh điển} & \textbf{101} bài báo nền tảng khoa học máy tính, AI, NLP và học sâu & Bảng tra cứu bộ nhớ; không dùng WAN & Đối khớp chuẩn tức thời cho trích dẫn kinh điển \\
 \hline
@@ -107,7 +107,7 @@ Các cơ sở dữ liệu thương mại có bản quyền như Scopus và Web o
 \hline
 \textbf{OpenLibrary}~\cite{openlibrary} \& \textbf{Google Books} & Giáo trình, sách chuyên khảo, mã ISBN và các ấn bản khác nhau & REST công khai (khóa tùy chọn) & Kiểm chứng ISBN và dung sai năm giữa các lần tái bản \\
 \hline
-\textbf{Hugging Face, IETF RFC, PyPI \& Wikidata} & Mô hình/tập dữ liệu ML, đặc tả RFC, gói Python và OpenCitations & JSON/REST công khai & Xác thực phần mềm, tiêu chuẩn kỹ thuật và trích dẫn mở \\
+\textbf{Hugging Face, IETF RFC, PyPI/\allowbreak NPM, GitHub, Wikidata \& OpenCitations} & Mô hình/tập dữ liệu ML, đặc tả RFC, gói phần mềm, kho mã nguồn và thực thể có cấu trúc & JSON/REST công khai & Xác thực phần mềm, tiêu chuẩn kỹ thuật và trích dẫn mở \\
 \hline
 \textbf{Serper / SerpAPI} & Chỉ mục tìm kiếm học thuật trên web dự phòng & Khóa trả phí (mặc định tắt) & Tra cứu dự phòng khi kho học thuật không trả về ứng viên \\
 \hline
@@ -159,15 +159,18 @@ P_{\text{cal}} &= \begin{cases}
 \end{align}
 trong đó $\tilde{p} = \min(\max(p_{\text{blend}}, 10^{-4}), 1 - 10^{-4})$ ngăn tràn số học và $\sigma(u) = (1 + e^{-u})^{-1}$ là hàm sigmoid logistic. Cặp tham số vô hướng Platt $(a_{\text{cal}}, b_{\text{cal}})$~\cite{platt1999} được ước lượng trên tập kiểm định tách rời kích thước $n_{\text{val}}$ bằng cách cực tiểu hóa tổ hợp lồi có điều chuẩn giữa hai quy tắc chấm điểm chặt (\textit{strictly proper scoring rules}) là log-hợp lý âm (NLL) và điểm Brier~\cite{brier1950} với trọng số thực nghiệm $(0.7, 0.3, 0.05)$ tại Phương trình~\eqref{eq:platt-obj}:
 \begin{equation}\label{eq:platt-obj}
-\mathcal{L}(a_{\text{cal}}, b_{\text{cal}}) = 0.7\,\mathrm{NLL}(a_{\text{cal}}, b_{\text{cal}}) + 0.3\,\mathrm{Brier}(a_{\text{cal}}, b_{\text{cal}}) + 0.05\bigl((a_{\text{cal}} - 1)^2 + b_{\text{cal}}^2\bigr),
+\begin{aligned}
+\mathcal{L}(a_{\text{cal}}, b_{\text{cal}}) &= 0.7\,\mathrm{NLL}(a_{\text{cal}}, b_{\text{cal}}) + 0.3\,\mathrm{Brier}(a_{\text{cal}}, b_{\text{cal}}) \\
+&\quad + 0.05\bigl((a_{\text{cal}} - 1)^2 + b_{\text{cal}}^2\bigr),
+\end{aligned}
 \end{equation}
-trong đó với mỗi mẫu kiểm định $i \in \{1, \dots, n_{\text{val}}\}$, $z_i = \mathbb{I}[y_{\text{sym},i} = y_i] \in \{0, 1\}$ biểu thị tính đúng của nhãn dự đoán $y_{\text{sym},i}$, $\hat{p}_i = \sigma\bigl(a_{\text{cal}}\ln(\tilde{p}_i / (1 - \tilde{p}_i)) + b_{\text{cal}}\bigr)$ là xác suất đúng đã hiệu chỉnh, $\mathrm{NLL} = -\frac{1}{n_{\text{val}}}\sum_{i=1}^{n_{\text{val}}}[z_i\ln\hat{p}_i + (1 - z_i)\ln(1 - \hat{p}_i)]$ và $\mathrm{Brier} = \frac{1}{n_{\text{val}}}\sum_{i=1}^{n_{\text{val}}}(\hat{p}_i - z_i)^2$.
+trong đó với mỗi mẫu kiểm định $i \in \{1, \dots, n_{\text{val}}\}$, $z_i = \mathbb{I}[y_{\text{sym},i} = y_i] \in \{0, 1\}$ biểu thị tính đúng của nhãn dự đoán $y_{\text{sym},i}$, $\hat{p}_i = \sigma\bigl(a_{\text{cal}}\ln(\tilde{p}_i / (1 - \tilde{p}_i)) + b_{\text{cal}}\bigr)$ là xác suất đúng đã hiệu chỉnh, $\mathrm{NLL} = -(1/n_{\text{val}})\sum_{i=1}^{n_{\text{val}}}[z_i\ln\hat{p}_i + (1 - z_i)\ln(1 - \hat{p}_i)]$ và $\mathrm{Brier} = (1/n_{\text{val}})\sum_{i=1}^{n_{\text{val}}}(\hat{p}_i - z_i)^2$.
 
 \subsection{Thiết kế thực nghiệm phân tách độc lập theo bài báo gốc}
 
 Tuân thủ nguyên tắc thực nghiệm trong Kỹ thuật phần mềm thực nghiệm~\cite{wohlin2012experimentation} và các bộ chuẩn kiểm chứng nhận định~\cite{thorne2018fever}, \cite{wadden2020scifact}, quá trình đánh giá bộ kiểm chứng lai cần phòng ngừa rò rỉ dữ liệu và sai lệch phát sinh từ quy trình gán nhãn (\textit{annotation artifacts})~\cite{gururangan2018annotation}, \cite{poliak2018hypothesis}. Nếu các biến thể nhiễu sinh từ cùng một bài báo gốc xuất hiện ở cả tập huấn luyện và tập kiểm thử, mô hình có thể ghi nhớ đặc trưng riêng của bài báo đó. Tương tự, việc gán cứng điểm ngữ cảnh bằng $0$ ở các lớp lỗi sẽ tạo tín hiệu tắt nhân tạo làm sai lệch đánh giá.
 
-Vì vậy, toàn bộ thực nghiệm định lượng có kiểm soát tại Chương~\ref{chap:results} tách rời hoàn toàn tập bài báo gốc trước khi sinh nhiễu và giữ nguyên phân phối tương đồng Sentence-BERT thực trên mọi lớp. Khác biệt thống kê được kiểm định bằng phép kiểm McNemar hiệu chỉnh liên tục~\cite{mcnemar1947}, \cite{dietterich1998approximate}, khoảng tin cậy nhị thức chính xác Clopper-Pearson~\cite{clopper1934}, phép kiểm hạng có dấu Wilcoxon~\cite{wilcoxon1945}, điều chỉnh đa so sánh Holm-Bonferroni~\cite{holm1979simple} và lấy mẫu lại bootstrap bắt cặp~\cite{bergkirkpatrick2012empirical}, \cite{dror2018hitchhiker}.
+Vì vậy, toàn bộ thực nghiệm định lượng có kiểm soát tại Chương~\ref{chap:results} tách rời hoàn toàn tập bài báo gốc trước khi sinh nhiễu và giữ nguyên phân phối tương đồng Sentence-BERT thực trên mọi lớp. Khác biệt thống kê được kiểm định bằng phép kiểm McNemar hiệu chỉnh liên tục (và kiểm định nhị thức chính xác hai phía khi số cặp bất đồng nhỏ)~\cite{mcnemar1947}, \cite{dietterich1998approximate}, khoảng tin cậy nhị thức chính xác Clopper-Pearson~\cite{clopper1934}, phép kiểm hạng có dấu Wilcoxon~\cite{wilcoxon1945}, điều chỉnh đa so sánh Holm-Bonferroni~\cite{holm1979simple} và lấy mẫu lại bootstrap bắt cặp~\cite{bergkirkpatrick2012empirical}, \cite{dror2018hitchhiker}.
 
 \section{Tóm tắt chương}
 

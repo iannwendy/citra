@@ -47,6 +47,7 @@ STRIPE_SECRET_KEY=
 VNPAY_HASH_SECRET=change-me-in-production-vnpay-hmac-sha512-secret
 \end{lstlisting}
 
+\clearpage
 \appsection{Cấu trúc triển khai container phát triển}{app:docker}
 \setcounter{lstlisting}{0}
 
@@ -122,20 +123,20 @@ volumes:
     \item[\texttt{metadata\_error}] Công trình học thuật gốc có thật nhưng một hoặc nhiều thuộc tính thư mục hay ngữ cảnh bị sai lệch: lệch năm từ hai năm trở lên, tiêu đề cắt cụt hoặc biến đổi, thiếu hoặc ghép sai đồng tác giả, sai nơi công bố, bài báo bị rút lại (\texttt{R-RETRACTED-PAPER}), nhận định mâu thuẫn nội dung gốc (\texttt{R-CONTENT-MISMATCH}), sai thẩm quyền văn bản pháp luật (\texttt{R-VN-LEGAL-MISMATCH}), hoặc ngoại lệ \texttt{R-DOMAIN-EXCEPTION} \emph{chỉ khi đi kèm sai lệch tiêu đề}.
     \item[\texttt{suspected\_hallucination}] Không tìm thấy bản ghi khớp khi các API trực tuyến trả về HTTP~200 hợp lệ không lỗi mạng, hoặc mục trích dẫn chứa tiền tố DOI chưa đăng ký, DOI lai ghép từ công trình khác vào tiêu đề bịa đặt (\texttt{R-CHIMERIC-\allowbreak DOI-\allowbreak MISMATCH}), tên miền giữ chỗ RFC~2606/không tồn tại, hoặc năm xuất bản ở tương lai phi thực tế.
     \item[\texttt{unresolved}] Bằng chứng chưa đủ để xác nhận hay bác bỏ, chẳng hạn khi API chạm giới hạn tần suất HTTP~429 (\texttt{R-RATE-\allowbreak LIMITED-\allowbreak ABSTAIN} hoặc \texttt{R-API\_EXHAUSTED}), cơ quan DOI khu vực ghi nhận định danh nhưng không công khai CSL (\texttt{R-DOI-RA-NO-CSL}), hoặc độ tương đồng tiêu đề nằm trong khoảng chuyển tiếp $[0.40, 0.60]$ (\texttt{R-ABSTENTION-\allowbreak BORDER}).
-    \item[\texttt{resource}] Mục tham chiếu tới trang web thông tin chung, kho mã nguồn mở, thẻ mô hình/tập dữ liệu Hugging Face, đặc tả IETF RFC hoặc gói PyPI, tài liệu hướng dẫn kỹ thuật chính thức, hoặc văn bản quy phạm pháp luật Việt Nam (\textit{Luật}, \textit{Nghị định}, \textit{Thông tư}, \textit{Quyết định}).
+    \item[\texttt{resource}] Mục tham chiếu tới trang web thông tin chung, kho mã nguồn mở (GitHub), thẻ mô hình/tập dữ liệu Hugging Face, đặc tả IETF RFC hoặc gói PyPI/NPM, tài liệu hướng dẫn kỹ thuật chính thức, hoặc văn bản quy phạm pháp luật Việt Nam (\textit{Luật}, \textit{Nghị định}, \textit{Thông tư}, \textit{Quyết định}).
 \end{description}
 
 \appsection{Kiểm kê mã nguồn và hướng dẫn tái lập thực nghiệm}{app:packages}
 
 Phiên bản \textbf{CITRA} \texttt{v3.91.3} tổ chức nền tảng kiểm chứng thành 13 gói Python backend (\texttt{src/integrity\_checker/}) và giao diện web React 18.3 / TypeScript 5.9 (\texttt{web/src/}):
 \begin{itemize}\setlength{\itemsep}{0pt}\setlength{\parsep}{0pt}\setlength{\topsep}{1pt}
-    \item \textbf{Đường ống 8 tầng:} \texttt{extraction/} (GROBID \texttt{0.9.1-crf}, PyMuPDF, \texttt{pdfplumber}, Tesseract, DOCX, 12 chuẩn), \texttt{linking/} (7 phương pháp, 8 trạng thái), \texttt{database/} (SQLite FTS5, 129,137 bản ghi), \texttt{retrieval/} (4 tầng 15+ API, Retraction Watch, đệm, SSRF ghim IP), \texttt{matching/} (RapidFuzz, SBERT, ONNX INT8), \texttt{logic/} (68 luật, MLR 16D, Platt, CIS, luật VN), \texttt{pipeline/}, \texttt{models/}, \texttt{evaluation/} và \texttt{export/}.
+    \item \textbf{Đường ống 8 tầng:} \texttt{extraction/} (GROBID \texttt{0.9.1-crf}, PyMuPDF, \texttt{pdfplumber}, Tesseract, DOCX, 12 chuẩn), \texttt{linking/} (7 phương pháp, 8 trạng thái), \texttt{database/} (SQLite FTS5, 129,137 bản ghi bản chụp đóng băng), \texttt{retrieval/} (4 tầng 15+ API, Retraction Watch, đệm, SSRF ghim IP), \texttt{matching/} (RapidFuzz, SBERT, ONNX INT8), \texttt{logic/} (68 luật, MLR 16D, Platt, CIS, luật VN), \texttt{pipeline/}, \texttt{models/}, \texttt{evaluation/} và \texttt{export/}.
     \item \textbf{Lưu trữ, an ninh \& web:} \texttt{db/}, \texttt{billing/} và \texttt{api/} hiện thực \textbf{18 mô hình ORM}, \textbf{mười bốn bản di trú xác thực bằng mã băm SHA-256 (\texttt{0001} đến \texttt{0014})}, tăng cường OWASP Top~10:2025 (băm SHA-256 phiên, nhật ký bảo mật, chia sẻ thu hồi, xóa/khóa Luật 91/2025~\cite{law91-2025}) và cổng nâng hạn mức tùy chọn (Stripe, VNPay v2.1.0); \texttt{web/} cung cấp SPA React 4 thẻ.
-    \item \textbf{Bộ kiểm thử tự động (3,371 mặc định / 3,380 tổng):} \textbf{2,548} ca \texttt{pytest} mặc định (2,557 tổng), \textbf{638} ca \texttt{Vitest} trên \textbf{68} bộ và \textbf{185} ca \texttt{Playwright} E2E trên \textbf{21} bộ (181 kịch bản E2E + 4 kiểm thử khói (smoke)).
+    \item \textbf{Bộ kiểm thử tự động (3,371 mặc định / 3,380 tổng):} \textbf{2,548} ca \texttt{pytest} mặc định (2,557 tổng), \textbf{638} ca \texttt{Vitest} trên \textbf{68} bộ và \textbf{185} ca \texttt{Playwright} E2E trên \textbf{21} bộ (181 kịch bản E2E + 4 kiểm thử khói).
     \item \textbf{Lệnh tái lập thực nghiệm (trong môi trường ảo Python của dự án):}
     \begin{enumerate}\setlength{\itemsep}{0pt}\setlength{\parsep}{0pt}
         \item Bộ chuẩn có kiểm soát, tập OOD, hiệu chỉnh Platt và CIS: \texttt{python scripts/train\_neuro\_symbolic\_model.py}
-        \item Loại bỏ thành phần cốt lõi (\texttt{B6}/\texttt{B7}) và 15~API trực tuyến ($N=500$ + Blind-100): \texttt{python scripts/run\_core\_pillar\_ablations.py}
+        \item Đánh giá 15~API trực tuyến ($N=500$ + Blind-100) và tổng hợp loại bỏ thành phần cốt lõi (\texttt{B6}/\texttt{B7}): \texttt{python scripts/evaluation/run\_ground\_truth\_evaluation.py} và \texttt{python scripts/run\_core\_pillar\_ablations.py}
         \item Toàn bộ kiểm thử: \texttt{pytest -q}, \texttt{cd web \&\& npm test -- --run} và \texttt{npx playwright test}.
     \end{enumerate}
 \end{itemize}

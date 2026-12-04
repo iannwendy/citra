@@ -49,7 +49,7 @@ Bảng~\ref{tab:fr} đặc tả hai mươi Yêu cầu chức năng (FR) kiểm t
 \multicolumn{5}{|l|}{\textbf{Phân hệ 4: Kiểm chứng lai Nơ-ron/Ký hiệu, chấm điểm và chuẩn hóa}} \\*\noalign{\nobreak\hrule\nobreak}
 \textbf{\texttt{FR-10}} & Hệ thống (UC-01) & Chấm độ tương đồng từ vựng, ngữ nghĩa và xuyên ngữ (\texttt{VI}$\leftrightarrow$\texttt{EN}) giữa nhận định nội văn với tóm tắt nguồn. & \textbf{Bắt buộc} & Mâu thuẫn và khớp \texttt{VI}$\leftrightarrow$\texttt{EN} chấm trong $[0,1]$. \\
 \hline
-\textbf{\texttt{FR-11}} & Hệ thống (UC-01) & Gán nhãn 5 lớp, xác suất hiệu chỉnh Platt và danh sách mã luật ký hiệu kích hoạt cho từng công trình. & \textbf{Bắt buộc} & Chính xác kiểm soát \textbf{$\ge 99\%$}, \textbf{$\text{ECE} \le 0.05$}, \textbf{$100\%$} vết luật. \\
+\textbf{\texttt{FR-11}} & Hệ thống (UC-01) & Gán nhãn 5 lớp, xác suất hiệu chỉnh Platt và danh sách mã luật ký hiệu kích hoạt cho từng công trình. & \textbf{Bắt buộc} & Chính xác kiểm soát \textbf{$\ge 99\%$}, \textbf{$\text{ECE} \le 0.05$} (kiểm soát), \textbf{$100\%$} vết luật. \\
 \hline
 \textbf{\texttt{FR-12}} & Hệ thống (UC-01) & Tính Điểm toàn vẹn trích dẫn (CIS $\in [0,100]$) năm thành phần và lời giải thích song ngữ EN/VI tất định. & \textbf{Bắt buộc} & Tổng trọng số $1.00$; hiển thị đủ EN \& VI. \\
 \hline
@@ -95,19 +95,19 @@ Mười Yêu cầu phi chức năng (NFR) định lượng cho máy chủ CPU đ
 \endlastfoot
 \textbf{\texttt{NFR-01}} & \textbf{Hiệu năng} (Thời gian) & Độ trễ đồ án 50 trang ($\sim$32 mục) trên CPU (khi có bộ đệm so với truy vấn WAN chưa đệm). & Có đệm \textbf{$P_{90} \le 2.5\text{\,s}$}; chưa đệm \textbf{$\le 15\text{\,s}$}. \\
 \hline
-\textbf{\texttt{NFR-02}} & \textbf{Hiệu năng} (Tài nguyên) & Bộ nhớ RSS cực đại của Python trên chuyên khảo 150 trang và trần RAM GROBID. & API \textbf{$\text{RSS} \le 1.5\text{\,GB}$} ($\Delta \le 25\text{\,MB}$); GROBID \textbf{$\le 4\text{\,GiB}$}. \\
+\textbf{\texttt{NFR-02}} & \textbf{Hiệu năng} (Tài nguyên) & Bộ nhớ RSS cực đại của Python trên chuyên khảo 150 trang và trần RAM GROBID. & API \textbf{$\text{RSS} \le 1.5\text{\,GB}$} ($\Delta \le 25\text{\,MB}$); container GROBID \textbf{$\le 4\text{\,GiB}$}. \\
 \hline
 \textbf{\texttt{NFR-03}} & \textbf{Hiệu năng} (Dung lượng) & Tải đột biến cuối kỳ dưới hàng đợi FIFO không lỗi khóa SQLite hay 5xx. & \textbf{$50$ lượt đồng thời, $0\%$ HTTP 5xx}. \\
 \hline
 \textbf{\texttt{NFR-04}} & \textbf{Độ tin cậy} (Chịu lỗi) & Chuyển chế độ dự phòng an toàn khi GROBID hoặc API ngoài quá hạn hay trả HTTP 429. & Dự phòng PyMuPDF; \textbf{$100\%$ từ chối an toàn}. \\
 \hline
-\textbf{\texttt{NFR-05}} & \textbf{Phù hợp chức năng} & Tỷ lệ gán nhầm hợp lệ sang ảo giác gần $0$ và xác suất hiệu chỉnh tốt. & Hợp lệ$\rightarrow$Ảo giác \textbf{$\le 0.1\%$}, \textbf{$\text{ECE} \le 0.05$}. \\
+\textbf{\texttt{NFR-05}} & \textbf{Phù hợp chức năng} & Tỷ lệ gán nhầm hợp lệ sang ảo giác gần $0$ và xác suất hiệu chỉnh tốt. & Hợp lệ$\rightarrow$Ảo giác \textbf{$\le 0.1\%$}, \textbf{$\text{ECE} \le 0.05$} (kiểm soát). \\
 \hline
 \textbf{\texttt{NFR-06}} & \textbf{Bảo mật} (OWASP 2025) & Phòng vệ SSRF, IDOR, CSP/XSS, bom nén OOXML, chèn CSV và tấn công phát lại (phiên và webhook). & \textbf{Chặn SSRF có ghim IP}; \texttt{bcrypt} + token SHA-256. \\
 \hline
 \textbf{\texttt{NFR-07}} & \textbf{Tương tác} (Khả dụng) & Giao diện Sáng/Tối dễ tiếp cận, hiển thị theo cấp độ và song ngữ EN/VI. & \textbf{WCAG 2.1 AA} ($\ge 4.5:1$); $0\text{\,px}$ tràn lề. \\
 \hline
-\textbf{\texttt{NFR-08}} & \textbf{Hiệu năng} (Tải trình khách) & Phân tách gói SPA tối ưu tốc độ tải đầu trên mạng trường đại học. & Truyền tải \textbf{$\le 80\text{\,kB}$ gzip} (\textbf{$\le 300\text{\,kB}$} gốc). \\
+\textbf{\texttt{NFR-08}} & \textbf{Hiệu năng} (Tải trình khách) & Phân tách gói khởi tạo (entry JS chunk) của SPA tối ưu tốc độ tải đầu trên mạng trường đại học. & Gói khởi tạo \textbf{$\le 80\text{\,kB}$ gzip} (\textbf{$\le 300\text{\,kB}$} gốc). \\
 \hline
 \textbf{\texttt{NFR-09}} & \textbf{Bảo trì} (Kiểm thử) & Kiến trúc Python 8 tầng phi chu trình cùng bộ kiểm thử tự động đa tầng. & \textbf{$\ge 3{,}000$} ca kiểm thử tự động, $0$ lỗi. \\
 \hline
@@ -136,7 +136,7 @@ Từ Bảng~\ref{tab:uc01} đến Bảng~\ref{tab:uc05}, đồ án đặc tả r
 
 \begin{table}[!htbp]
 \centering
-\caption[Đặc tả Ca sử dụng UC-01: Tải lên bản thảo và theo dõi kiểm chứng SSE]{Đặc tả Ca sử dụng UC-01: Tải lên bản thảo và theo dõi kiểm chứng SSE.}\label{tab:uc01}
+\caption[Đặc tả UC-01: Tải lên bản thảo và theo dõi kiểm chứng SSE]{Đặc tả Ca sử dụng UC-01: Tải lên bản thảo và theo dõi kiểm chứng SSE.}\label{tab:uc01}
 \begin{tabular}{|L{0.24}|L{0.76}|}
 \hline
 \textbf{Mục đặc tả} & \textbf{Nội dung chi tiết} \\
@@ -158,7 +158,7 @@ Từ Bảng~\ref{tab:uc01} đến Bảng~\ref{tab:uc05}, đồ án đặc tả r
 
 \begin{table}[!htbp]
 \centering
-\caption[Đặc tả Ca sử dụng UC-02: Chuẩn hóa thư mục và xuất bản thảo]{Đặc tả Ca sử dụng UC-02: Chuẩn hóa thư mục và xuất bản thảo.}\label{tab:uc02}
+\caption[Đặc tả UC-02: Chuẩn hóa thư mục và xuất bản thảo]{Đặc tả Ca sử dụng UC-02: Chuẩn hóa thư mục và xuất bản thảo.}\label{tab:uc02}
 \begin{tabular}{|L{0.24}|L{0.76}|}
 \hline
 \textbf{Mục đặc tả} & \textbf{Nội dung chi tiết} \\
@@ -180,14 +180,14 @@ Từ Bảng~\ref{tab:uc01} đến Bảng~\ref{tab:uc05}, đồ án đặc tả r
 
 \begin{table}[!htbp]
 \centering
-\caption[Đặc tả Ca sử dụng UC-03: Thẩm định và ghi đè phán quyết trích dẫn]{Đặc tả Ca sử dụng UC-03: Thẩm định và ghi đè phán quyết trích dẫn.}\label{tab:uc03}
+\caption[Đặc tả UC-03: Thẩm định và ghi đè phán quyết trích dẫn]{Đặc tả Ca sử dụng UC-03: Thẩm định và ghi đè phán quyết trích dẫn.}\label{tab:uc03}
 \begin{tabular}{|L{0.24}|L{0.76}|}
 \hline
 \textbf{Mục đặc tả} & \textbf{Nội dung chi tiết} \\
 \hline
 \textbf{Mã \& Tên UC} & \textbf{UC-03:} Thẩm định và ghi đè phán quyết trích dẫn (\texttt{FR-15}) \\
 \hline
-\textbf{Tác nhân chính} & \textbf{Giảng viên hoặc Quản trị viên bật cờ \texttt{can\_override\_verdicts = true}} \\
+\textbf{Tác nhân chính} & Giảng viên hoặc Quản trị viên bật cờ \texttt{can\_override\_verdicts = true} \\
 \hline
 \textbf{Tiền điều kiện} & Tác nhân phụ trách lớp chứa bài nộp (hoặc là quản trị viên) và có cờ quyền ghi đè. \\
 \hline
@@ -195,14 +195,14 @@ Từ Bảng~\ref{tab:uc01} đến Bảng~\ref{tab:uc05}, đồ án đặc tả r
 \hline
 \textbf{Luồng sự kiện chính} & \textbf{1.} Tác nhân kiểm tra trích dẫn bị gắn cờ hoặc mở danh mục \textit{Chờ thẩm định}. \newline \textbf{2.} Tác nhân chọn nhãn mới (kèm tùy chọn sửa liên kết) và nhập ghi chú giải trình bắt buộc. \newline \textbf{3.} Máy chủ xác minh vai trò, cờ quyền ghi đè và quyền sở hữu lớp học. \newline \textbf{4.} Trong \textbf{một giao dịch cơ sở dữ liệu duy nhất}, hệ thống cập nhật phán quyết, tính lại CIS năm thành phần và ghi bổ sung bản ghi kiểm toán bất biến. \newline \textbf{5.} Giao diện cập nhật biểu đồ điểm CIS và gắn huy hiệu đã thẩm định. \\
 \hline
-\textbf{Ngoại lệ / Rẽ nhánh} & \textbf{3a. Cờ quyền ghi đè tắt:} Hủy giao dịch và trả về \textbf{HTTP 403 Forbidden}. \newline \textbf{3b. Truy cập chéo bài nộp (IDOR):} Từ chối với \textbf{HTTP 403/404}. \\
+\textbf{Ngoại lệ / Rẽ nhánh} & \textbf{3a. Cờ quyền ghi đè tắt:} Hủy giao dịch và trả về \textbf{HTTP 403}. \newline \textbf{3b. Truy cập chéo bài nộp (IDOR):} Từ chối với \textbf{HTTP 403/404}. \\
 \hline
 \end{tabular}
 \end{table}
 
 \begin{table}[!htbp]
 \centering
-\caption[Đặc tả Ca sử dụng UC-04: Giám sát lớp học phần và bất thường chung]{Đặc tả Ca sử dụng UC-04: Giám sát lớp học phần và bất thường chung.}\label{tab:uc04}
+\caption[Đặc tả UC-04: Giám sát lớp học phần và bất thường chung]{Đặc tả Ca sử dụng UC-04: Giám sát lớp học phần và bất thường chung.}\label{tab:uc04}
 \begin{tabular}{|L{0.24}|L{0.76}|}
 \hline
 \textbf{Mục đặc tả} & \textbf{Nội dung chi tiết} \\
@@ -224,7 +224,7 @@ Từ Bảng~\ref{tab:uc01} đến Bảng~\ref{tab:uc05}, đồ án đặc tả r
 
 \begin{table}[!htbp]
 \centering
-\caption[Đặc tả Ca sử dụng UC-05: Giám sát vận hành và đặt lại bộ ngắt mạch]{Đặc tả Ca sử dụng UC-05: Giám sát vận hành và đặt lại bộ ngắt mạch.}\label{tab:uc05}
+\caption[Đặc tả UC-05: Giám sát vận hành và đặt lại bộ ngắt mạch]{Đặc tả Ca sử dụng UC-05: Giám sát vận hành và đặt lại bộ ngắt mạch.}\label{tab:uc05}
 \begin{tabular}{|L{0.24}|L{0.76}|}
 \hline
 \textbf{Mục đặc tả} & \textbf{Nội dung chi tiết} \\
@@ -268,7 +268,7 @@ Hệ thống hỗ trợ hai cấu trúc triển khai: chế độ \emph{nội tu
 
 \subsection{Lược đồ quan hệ và kho học thuật ngoại tuyến Tầng 0}
 
-Tầng lưu trữ quan hệ gồm \textbf{mười tám bảng SQLAlchemy ORM} quản lý qua \textbf{mười bốn bản di trú kiểm tổng SHA-256 (\texttt{0001} đến \texttt{0014})}, song hành với hai kho ngoại tuyến Tầng~0 chỉ đọc: kho học thuật SQLite FTS5 gồm 129,137 bản ghi (82,887 tóm tắt) và danh mục 101 công trình kinh điển. Hình~\ref{fig:data-model} trình bày sơ đồ Thực thể liên kết (ERD) ký hiệu chân chim theo ba phân vùng chức năng, chi tiết hóa tại Bảng~\ref{tab:schema}.
+Tầng lưu trữ quan hệ gồm \textbf{mười tám bảng SQLAlchemy ORM} quản lý qua \textbf{mười bốn bản di trú kiểm tổng SHA-256 (\texttt{0001} đến \texttt{0014})}, song hành với hai kho ngoại tuyến Tầng~0 chỉ đọc: kho học thuật SQLite FTS5 gồm 129,137 bản ghi (bản chụp đóng băng; 82,887 tóm tắt) và danh mục 101 công trình kinh điển. Hình~\ref{fig:data-model} trình bày sơ đồ Thực thể liên kết (ERD) ký hiệu chân chim theo ba phân vùng chức năng, chi tiết hóa tại Bảng~\ref{tab:schema}.
 
 \begin{figure}[!htbp]
     \centering
@@ -328,7 +328,7 @@ Tầng lưu trữ quan hệ gồm \textbf{mười tám bảng SQLAlchemy ORM} qu
 \hline
 \end{longtable}
 
-\subsection{Di trú lược đồ, tinh chỉnh SQLite WAL và các quyết định thiết kế}
+\subsection[Di trú lược đồ, SQLite WAL và quyết định thiết kế]{Di trú lược đồ, tinh chỉnh SQLite WAL và các quyết định thiết kế}
 
 Khi khởi động, hệ thống thực thi mười bốn bản di trú kiểm tổng SHA-256 (\texttt{0001} đến \texttt{0014}) đối chiếu với \texttt{schema\_migrations}. Bản di trú~\texttt{0014} tăng cường lưu trữ mật mã bằng cách băm SHA-256 toàn bộ phiên đăng nhập, bổ sung hạn dùng khóa API, thay liên kết chia sẻ tĩnh bằng bảng thu hồi được và thêm sổ cái bảo mật không bị xóa dây chuyền. Tầng SQLite thích ứng bật \texttt{journal\_mode=WAL}, \texttt{synchronous=NORMAL} và chờ khóa 30 giây trên hệ thống tệp cục bộ hỗ trợ POSIX, tự hạ về \texttt{DELETE} trên ổ ảo hóa hoặc ổ mạng.
 
