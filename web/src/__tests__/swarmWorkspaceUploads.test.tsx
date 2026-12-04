@@ -89,7 +89,7 @@ describe('Stage B — Workspace, History, Upload, Processing & Batch Upload Suit
   // 1. DashboardPage (#62 Consensus + [DASH-02..06] + [HIST-01] + [UX-03])
   // =========================================================================
   describe('DashboardPage upgrades', () => {
-    it('renders dynamic CIS band color (Academic Sky for 70-84), locale number formatting, compact 1-line Verdict Distribution bar, Citations column, 10-row cap, and report returnTo state', async () => {
+    it('renders dynamic CIS band color (Academic Sky for 70-84), locale number formatting, omits Verdict Distribution bar, renders Citations column, 10-row cap, and report returnTo state', async () => {
       const twelveEssays: EssaySummary[] = Array.from({ length: 12 }, (_, idx) =>
         makeEssay({
           id: idx + 1,
@@ -127,12 +127,8 @@ describe('Stage B — Workspace, History, Upload, Processing & Batch Upload Suit
       const cisKpiVal = screen.getByTestId('dashboard-kpi-value-cis');
       expect(cisKpiVal.className).toContain('text-sky-700');
 
-      // Compact 1-line Verdict Distribution bar renders all canonical segments incl. Web/Legal
-      const distBar = await screen.findByTestId('dashboard-verdict-distribution');
-      expect(distBar.textContent).toContain('Verified');
-      expect(distBar.textContent).toContain('Details Mismatch');
-      expect(distBar.textContent).toContain('Source Not Found');
-      expect(distBar.textContent).toContain('Web / Legal Source');
+      // Verdict Distribution bar removed from Dashboard
+      expect(screen.queryByTestId('dashboard-verdict-distribution')).toBeNull();
 
       // Recent Activity capped at 10 rows with "View all 12 in History" link
       const rowLinks = container.querySelectorAll('[data-testid^="dashboard-essay-link-"]');

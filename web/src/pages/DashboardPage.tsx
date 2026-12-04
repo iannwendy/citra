@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
   FileText,
@@ -30,7 +29,7 @@ import {
   User as UserIcon,
   FolderOpen,
 } from 'lucide-react';
-import { api, type EssayStats, type TeacherDashboard } from '@/api/client';
+import { api, type TeacherDashboard } from '@/api/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { ConfirmationModal } from '@/components/ConfirmationModal';
@@ -49,7 +48,6 @@ import {
   formatLocalizedDateTime,
   formatUserError,
   getCisBand,
-  getVerdictDisplay,
   resolveAcademicLang,
 } from '@/lib/academicTaxonomy';
 import { matchesVietnameseSearch } from '@/lib/reportSelectors';
@@ -82,8 +80,8 @@ import {
 
 /* ============================================================
    CITRA — Dashboard Page Component (Lean Solva Consensus #62)
-   4 balanced KPIs + compact 1-line Verdict Distribution bar +
-   10-row Recent Activity + 0px window drag-over & empty-state drop
+   4 balanced KPIs + 10-row Recent Activity +
+   0px window drag-over & empty-state drop
    ============================================================ */
 
 const RECENT_ACTIVITY_LIMIT = 10;
@@ -173,16 +171,6 @@ function formatDocumentMeta(
   return formatLabel;
 }
 
-function isValidEssayStatsPayload(value: unknown): value is EssayStats {
-  if (!value || typeof value !== 'object') return false;
-  const v = value as Record<string, unknown>;
-  return (
-    typeof v.verified === 'number' &&
-    typeof v.metadata_error === 'number' &&
-    typeof v.suspected_hallucination === 'number'
-  );
-}
-
 export function DashboardPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -212,24 +200,6 @@ export function DashboardPage() {
   const errorMessage = error
     ? formatUserError(error, lang, t('error.network'))
     : null;
-
-  const {
-    data: verdictStats = null,
-    refetch: refetchDistribution,
-  } = useQuery({
-    queryKey: ['dashboard-verdict-distribution', essays.length],
-    queryFn: async () => {
-      try {
-        const res = await api.getEssayStats();
-        return isValidEssayStatsPayload(res) ? res : null;
-      } catch {
-        return null;
-      }
-    },
-    enabled: essays.length > 0 && !errorMessage,
-    staleTime: 30_000,
-    retry: false,
-  });
 
   useEffect(() => {
     if (!isTeacher || typeof api.getTeacherDashboard !== 'function') {
@@ -473,66 +443,9 @@ export function DashboardPage() {
     },
   ];
 
-  // Compact 1-line Verdict Distribution bar segments (#62 Consensus + RC-3)
-  const verdictDistribution = useMemo(() => {
-    if (!verdictStats || hasError || essays.length === 0) return null;
-    const verified = Math.max(0, verdictStats.verified ?? 0);
-    const metadataError = Math.max(0, verdictStats.metadata_error ?? 0);
-    const suspected = Math.max(0, verdictStats.suspected_hallucination ?? 0);
-    const unresolved = Math.max(0, verdictStats.unresolved ?? 0);
-    const resource = Math.max(0, verdictStats.resource ?? 0);
-    const total = verified + metadataError + suspected + unresolved + resource;
-    if (total <= 0) return null;
-
-    const segments = [
-      {
-        key: 'verified' as const,
-        label: getVerdictDisplay('verified', lang).label,
-        count: verified,
-        barClass: 'bg-emerald-500 dark:bg-emerald-400',
-        dotClass: 'bg-emerald-500',
-      },
-      {
-        key: 'metadata_error' as const,
-        label: getVerdictDisplay('metadata_error', lang).label,
-        count: metadataError,
-        barClass: 'bg-amber-500 dark:bg-amber-400',
-        dotClass: 'bg-amber-500',
-      },
-      {
-        key: 'suspected_hallucination' as const,
-        label: getVerdictDisplay('suspected_hallucination', lang).label,
-        count: suspected,
-        barClass: 'bg-rose-500 dark:bg-rose-400',
-        dotClass: 'bg-rose-500',
-      },
-      ...(unresolved > 0
-        ? [
-            {
-              key: 'unresolved' as const,
-              label: getVerdictDisplay('unresolved', lang).label,
-              count: unresolved,
-              barClass: 'bg-slate-400 dark:bg-slate-500',
-              dotClass: 'bg-slate-400',
-            },
-          ]
-        : []),
-      {
-        key: 'resource' as const,
-        label: getVerdictDisplay('resource', lang).label,
-        count: resource,
-        barClass: 'bg-violet-500 dark:bg-violet-400',
-        dotClass: 'bg-violet-500',
-      },
-    ];
-
-    return { total, segments };
-  }, [verdictStats, hasError, essays.length, lang]);
-
   const handleRetryAll = () => {
     void refetch();
     void refetchStats();
-    void refetchDistribution();
   };
 
   return (
@@ -717,60 +630,6 @@ export function DashboardPage() {
           );
         })}
       </div>
-
-      {/* Compact 1-Line Verdict Distribution Bar (#62 Consensus) */}
-      {verdictDistribution && (
-        <div
-          data-testid="dashboard-verdict-distribution"
-          className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 px-4 sm:px-5 py-3.5 shadow-sm space-y-2.5"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="font-sans font-semibold text-slate-700 dark:text-slate-200">
-              {lang === 'vi' ? 'Phân bố kết quả trích dẫn' : 'Verdict Distribution'}
-            </span>
-            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-slate-600 dark:text-slate-300">
-              {verdictDistribution.segments.map((seg) => (
-                <span
-                  key={seg.key}
-                  data-testid={`dashboard-verdict-seg-${seg.key}`}
-                  className="inline-flex items-center gap-1.5 whitespace-nowrap"
-                >
-                  <span
-                    className={`w-2 h-2 rounded-full shrink-0 ${seg.dotClass}`}
-                    aria-hidden="true"
-                  />
-                  <span>{seg.label}</span>
-                  <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
-                    {formatLocaleInteger(seg.count, lang)}
-                  </span>
-                </span>
-              ))}
-            </div>
-          </div>
-          <div
-            className="h-2 w-full rounded-full overflow-hidden flex bg-slate-100 dark:bg-slate-800"
-            role="img"
-            aria-label={
-              lang === 'vi'
-                ? 'Biểu đồ phân bố phán quyết trích dẫn'
-                : 'Citation verdict distribution bar'
-            }
-          >
-            {verdictDistribution.segments.map((seg) => {
-              if (seg.count <= 0) return null;
-              const pct = (seg.count / verdictDistribution.total) * 100;
-              return (
-                <div
-                  key={seg.key}
-                  style={{ width: `${pct}%` }}
-                  title={`${seg.label}: ${formatLocaleInteger(seg.count, lang)} (${Math.round(pct)}%)`}
-                  className={`h-full transition-[width] duration-300 ${seg.barClass}`}
-                />
-              );
-            })}
-          </div>
-        </div>
-      )}
 
       {/* Inline Error Alert with Retry (when cached rows exist alongside an error) */}
       {errorMessage && essays.length > 0 && (
