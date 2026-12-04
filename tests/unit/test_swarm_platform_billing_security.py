@@ -280,7 +280,8 @@ def test_vnpay_production_modes_disabled_sandbox_live_and_simulated(
         dis_details = get_dis.json()
         assert dis_details["vnpay_enabled"] is False
         assert dis_details["vnpay_mode"] == "disabled"
-        assert "vnpay" not in dis_details["supported_payment_methods"]
+        assert dis_details["supported_payment_methods"] == []
+        assert dis_details["supported_card_brands"] == []
         assert dis_details["vnpay"]["enabled"] is False
         assert dis_details["vnpay"]["sandbox_test_cards"] == {}
 
@@ -312,7 +313,8 @@ def test_vnpay_production_modes_disabled_sandbox_live_and_simulated(
         dis2_data = get_dis2.json()
         assert dis2_data["vnpay_enabled"] is False
         assert dis2_data["vnpay_mode"] == "disabled"
-        assert "vnpay" not in dis2_data["supported_payment_methods"]
+        assert dis2_data["supported_payment_methods"] == []
+        assert dis2_data["supported_card_brands"] == []
         assert (
             client.post(
                 "/api/billing/vnpay/create-payment-url",
@@ -345,7 +347,8 @@ def test_vnpay_production_modes_disabled_sandbox_live_and_simulated(
         sbox_data = get_sbox.json()
         assert sbox_data["vnpay_enabled"] is True
         assert sbox_data["vnpay_mode"] == "sandbox"
-        assert "vnpay" in sbox_data["supported_payment_methods"]
+        assert sbox_data["supported_payment_methods"] == ["vnpay"]
+        assert sbox_data["supported_card_brands"] == []
         assert sbox_data["vnpay"]["sandbox_test_cards"] == {}
 
         url_sbox = client.post(

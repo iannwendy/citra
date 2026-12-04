@@ -752,14 +752,14 @@ def test_vnpay_sandbox_authorize_cards_and_return_url_verification() -> None:
         headers=headers,
     )
 
-    # 1. Test NCB Insufficient Funds Card (9704195798621412 -> code '51')
+    # 1. Test NCB Insufficient Funds Card (9704195798459170488 -> code '51')
     insufficient_resp = client.post(
         "/api/billing/vnpay/sandbox-authorize",
         json={
             "session_id": session_id,
             "bank_code": "NCB",
             "payment_channel": "atm",
-            "card_number": "9704195798621412",
+            "card_number": "9704195798459170488",
             "card_holder": "NGUYEN VAN A",
             "issue_date": "07/15",
             "otp_code": "123456",
@@ -772,14 +772,14 @@ def test_vnpay_sandbox_authorize_cards_and_return_url_verification() -> None:
     assert ins_data["vnp_response_code"] == "51"
     assert ins_data["transaction"]["status"] == "pending"
 
-    # 2. Test NCB Locked Card (9704193360968149 -> code '12')
+    # 2. Test NCB Locked Card (9704193370791314 -> code '12')
     locked_resp = client.post(
         "/api/billing/vnpay/sandbox-authorize",
         json={
             "session_id": session_id,
             "bank_code": "NCB",
             "payment_channel": "atm",
-            "card_number": "9704193360968149",
+            "card_number": "9704193370791314",
             "card_holder": "NGUYEN VAN A",
             "issue_date": "07/15",
             "otp_code": "123456",
@@ -1589,6 +1589,764 @@ def test_essay_status_falls_back_to_db_when_in_memory_tracker_cleared() -> None:
     fail_data = fail_resp.json()
     assert fail_data["status"] == "failed"
     assert "Analysis failed" in (fail_data["error"] or "")
+
+
+# ==============================================================================
+# PHASE 2: VNPay-Only Active Checkout Surface, Promo Waiver & Hardening Tests
+# ==============================================================================
+
+
+def test_vnpay_only_checkout_session_surface_and_bank_code_omission(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """GET /checkout-session/{id} exposes VNPay-only methods + full receipt fields, and bank_code=None omits vnp_BankCode."""
+    import urllib.parse
+
+    from integrity_checker.billing.vnpay import VNPAY_SANDBOX_TEST_CARDS, get_vnpay_service
+
+    # Verify live-verified official VNPay sandbox error cards (#182-E4)
+    assert VNPAY_SANDBOX_TEST_CARDS["insufficient_funds"]["card_number"] == "9704195798459170488"
+    assert VNPAY_SANDBOX_TEST_CARDS["locked_card"]["card_number"] == "9704193370791314"
+
+    client = TestClient(app)
+    token, _ = _login_user(client, "user", "user123")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    checkout = client.post(
+        "/api/billing/create-checkout-session",
+        json={"plan_tier": "pro", "billing_cycle": "monthly"},
+        headers=headers,
+    ).json()
+    session_id = checkout["session_id"]
+
+    # 1. GET /checkout-session/{id} advertises strictly ["vnpay"] and empty supported_card_brands
+    #    with no bogus visa/4242 defaults and full receipt fields
+    details_resp = client.get(f"/api/billing/checkout-session/{session_id}", headers=headers)
+    assert details_resp.status_code == 200
+    details = details_resp.json()
+    assert details["supported_payment_methods"] == ["vnpay"]
+    assert details["supported_card_brands"] == []
+    assert details["status"] == "pending"
+    assert details["payment_method"] == "vnpay"
+    assert details["card_brand"] is None
+    assert details["card_last4"] is None
+    assert details["invoice_number"].startswith("INV-")
+    for field in (
+        "status",
+        "payment_mode",
+        "payment_method",
+        "card_brand",
+        "card_last4",
+        "invoice_number",
+        "vnp_txn_ref",
+        "vnp_transaction_no",
+        "vnp_bank_code",
+        "vnp_card_type",
+        "vnp_response_code",
+        "completed_at",
+        "created_at",
+    ):
+        assert field in details
+    assert details["completed_at"] is None
+    assert details["created_at"] is not None
+
+    # 2. bank_code=None / omitted / empty string omits vnp_BankCode cleanly per VNPay v2.1.0 spec
+    for body_payload in (
+        {"session_id": session_id},
+        {"session_id": session_id, "bank_code": None},
+        {"session_id": session_id, "bank_code": "   "},
+    ):
+        url_resp = client.post(
+            "/api/billing/vnpay/create-payment-url",
+            json=body_payload,
+            headers=headers,
+        )
+        assert url_resp.status_code == 200, url_resp.text
+        vnp_data = url_resp.json()
+        assert vnp_data["bank_code"] == ""
+        assert "vnp_BankCode" not in vnp_data["vnp_params"]
+        parsed_qs = urllib.parse.parse_qs(urllib.parse.urlsplit(vnp_data["payment_url"]).query)
+        assert "vnp_BankCode" not in parsed_qs
+        assert get_vnpay_service().verify_return_url(vnp_data["vnp_params"]).is_verified is True
+
+    # 3. Valid explicit channels (VNBANK, INTCARD, TPBANK, etc.) still populate vnp_BankCode
+    for code in ("VNBANK", "INTCARD", "TPBANK", "VIETCOMBANK"):
+        r_ok = client.post(
+            "/api/billing/vnpay/create-payment-url",
+            json={"session_id": session_id, "bank_code": code},
+            headers=headers,
+        )
+        assert r_ok.status_code == 200, r_ok.text
+        assert r_ok.json()["vnp_params"]["vnp_BankCode"] == code
+
+    # 4. Unsupported bank_code returns static HTTP 400 with ZERO reflection (#181-F5)
+    malicious_bank = "EVILBANK_REFLECT_999"
+    bad_bank = client.post(
+        "/api/billing/vnpay/create-payment-url",
+        json={"session_id": session_id, "bank_code": malicious_bank},
+        headers=headers,
+    )
+    assert bad_bank.status_code == 400
+    assert bad_bank.json()["detail"] == "Unsupported VNPay bank_code."
+    assert malicious_bank not in bad_bank.text
+
+    bad_sim_bank = client.post(
+        "/api/billing/vnpay/sandbox-authorize",
+        json={"session_id": session_id, "bank_code": malicious_bank, "payment_channel": "qr"},
+        headers=headers,
+    )
+    assert bad_sim_bank.status_code == 400
+    assert bad_sim_bank.json()["detail"] == "Unsupported VNPay bank_code."
+    assert malicious_bank not in bad_sim_bank.text
+
+    # 5. Disabled VNPay in production returns supported_payment_methods == []
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.delenv("VNPAY_HASH_SECRET", raising=False)
+    monkeypatch.setenv("ALLOW_VNPAY_SANDBOX_IN_PROD", "false")
+    monkeypatch.setenv("VNPAY_EXTERNAL_REDIRECT", "false")
+    with patch("integrity_checker.api.routes.billing.is_test_runtime", return_value=False):
+        dis_resp = client.get(f"/api/billing/checkout-session/{session_id}", headers=headers)
+        assert dis_resp.status_code == 200
+        assert dis_resp.json()["supported_payment_methods"] == []
+        assert dis_resp.json()["supported_card_brands"] == []
+
+
+def test_vnpay_promo_waiver_and_min_amount_guard(monkeypatch: pytest.MonkeyPatch) -> None:
+    """VIP100 ($0) uses payment_method='promo_waiver' with card_last4=None, and VNPay rejects < 5,000 VND."""
+    from integrity_checker.billing.vnpay import VNPayService
+
+    client = TestClient(app)
+    admin_token, _ = _login_user(client, "admin", "admin123")
+    user_token, _ = _login_user(client, "user", "user123")
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+    user_headers = {"Authorization": f"Bearer {user_token}"}
+
+    # Direct VNPayService minimum-amount guard (0 VND and 2,500 VND < 5,000 VND)
+    svc = VNPayService()
+    for low_usd in (0.0, -5.0, 0.10):
+        with pytest.raises(ValueError, match="5,000 VND"):
+            svc.build_payment_url(
+                txn_ref="CITRA1VNP00000001",
+                amount_usd=low_usd,
+                order_info="Low amount check",
+            )
+
+    # Seed VIP100 (100% off Pro Monthly), TINY999 ($19.90 fixed off -> $0.10 = 2,500 VND), and CITRA2 (20% off)
+    for promo_payload in (
+        {
+            "code": "VIP100",
+            "discount_type": "percent",
+            "discount_value": 100.0,
+            "applicable_tiers": "pro",
+            "applicable_cycles": "monthly",
+        },
+        {
+            "code": "TINY999",
+            "discount_type": "fixed",
+            "discount_value": 19.90,
+            "applicable_tiers": "pro",
+            "applicable_cycles": "monthly",
+        },
+        {
+            "code": "CITRA2",
+            "discount_type": "percent",
+            "discount_value": 20.0,
+        },
+    ):
+        res_p = client.post("/api/billing/admin/promos", json=promo_payload, headers=admin_headers)
+        assert res_p.status_code == 201, res_p.text
+
+    # 1. Creating checkout directly with VIP100 sets promo_waiver + card_last4=None
+    direct_waiver = client.post(
+        "/api/billing/create-checkout-session",
+        json={"plan_tier": "pro", "billing_cycle": "monthly", "promo_code": "VIP100"},
+        headers=user_headers,
+    )
+    assert direct_waiver.status_code == 200
+    direct_sid = direct_waiver.json()["session_id"]
+    direct_details = client.get(
+        f"/api/billing/checkout-session/{direct_sid}", headers=user_headers
+    ).json()
+    assert direct_details["payment_mode"] == "promo_waiver"
+    assert direct_details["payment_method"] == "promo_waiver"
+    assert direct_details["card_brand"] == "promo_waiver"
+    assert direct_details["card_last4"] is None
+
+    # VNPay create-payment-url MUST reject $0 promo_waiver with HTTP 400
+    vnp_zero = client.post(
+        "/api/billing/vnpay/create-payment-url",
+        json={"session_id": direct_sid},
+        headers=user_headers,
+    )
+    assert vnp_zero.status_code == 400
+    assert (
+        vnp_zero.json()["detail"]
+        == "Transactions under 5,000 VND cannot be processed via VNPay. Complete activation directly for $0 promo waivers."
+    )
+
+    # 2. Applying VIP100 via /promo updates metadata, swapping to CITRA2 restores vnpay/None,
+    #    and sub-5,000 VND (TINY999 -> $0.10 = 2,500 VND) is also rejected with HTTP 400
+    paid_sid = client.post(
+        "/api/billing/create-checkout-session",
+        json={"plan_tier": "pro", "billing_cycle": "monthly"},
+        headers=user_headers,
+    ).json()["session_id"]
+
+    # Apply TINY999 -> $0.10 (2,500 VND < 5,000 VND)
+    tiny_resp = client.post(
+        f"/api/billing/checkout-session/{paid_sid}/promo",
+        json={"code": "TINY999"},
+        headers=user_headers,
+    )
+    assert tiny_resp.status_code == 200
+    assert tiny_resp.json()["amount_vnd"] == 2500
+    vnp_tiny = client.post(
+        "/api/billing/vnpay/create-payment-url",
+        json={"session_id": paid_sid},
+        headers=user_headers,
+    )
+    assert vnp_tiny.status_code == 400
+    assert "5,000 VND" in vnp_tiny.json()["detail"]
+
+    # Apply VIP100 -> $0 promo_waiver
+    waiver_apply = client.post(
+        f"/api/billing/checkout-session/{paid_sid}/promo",
+        json={"code": "VIP100"},
+        headers=user_headers,
+    )
+    assert waiver_apply.status_code == 200
+    waiver_json = waiver_apply.json()
+    assert waiver_json["payment_mode"] == "promo_waiver"
+    assert waiver_json["payment_method"] == "promo_waiver"
+    assert waiver_json["card_brand"] == "promo_waiver"
+    assert waiver_json["card_last4"] is None
+
+    # Swap to partial promo CITRA2 -> restores vnpay / None / None
+    partial_swap = client.post(
+        f"/api/billing/checkout-session/{paid_sid}/promo",
+        json={"code": "CITRA2"},
+        headers=user_headers,
+    )
+    assert partial_swap.status_code == 200
+    partial_json = partial_swap.json()
+    assert partial_json["payment_method"] == "vnpay"
+    assert partial_json["card_brand"] is None
+    assert partial_json["card_last4"] is None
+
+    # Re-apply VIP100 and remove -> restores vnpay / None / None
+    client.post(
+        f"/api/billing/checkout-session/{paid_sid}/promo",
+        json={"code": "VIP100"},
+        headers=user_headers,
+    )
+    removed = client.post(
+        f"/api/billing/checkout-session/{paid_sid}/promo",
+        json={"code": ""},
+        headers=user_headers,
+    ).json()
+    assert removed["payment_method"] == "vnpay"
+    assert removed["card_brand"] is None
+    assert removed["card_last4"] is None
+
+    # 3. Completing $0 promo_waiver via POST /verify-session in production forces promo_waiver / None
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.delenv("ALLOW_DEMO_CHECKOUT_IN_PROD", raising=False)
+    with patch("integrity_checker.api.routes.billing.is_test_runtime", return_value=False):
+        verified = client.post(
+            "/api/billing/verify-session",
+            json={
+                "session_id": direct_sid,
+                "payment_method": "promo_waiver",
+                "card_brand": "promo_waiver",
+            },
+            headers=user_headers,
+        )
+        assert verified.status_code == 200, verified.text
+        tx = verified.json()["transaction"]
+        assert tx["status"] == "succeeded"
+        assert tx["payment_mode"] == "promo_waiver"
+        assert tx["payment_method"] == "promo_waiver"
+        assert tx["card_brand"] == "promo_waiver"
+        assert tx["card_last4"] is None
+
+
+def test_vnpay_paid_callbacks_honor_expired_or_exhausted_promo_and_clear_bogus_card_metadata(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Paid VNPay ReturnURL & IPN honor promos that expired/exhausted mid-checkout (#183),
+    store card_last4=None (never '2198' or '4242'), clear stale retry fields (#182-E6), and keep
+    already-paid cs_vnp_pending_* verify-session idempotent in production ([X-VNPAY-01])."""
+    from integrity_checker.billing.vnpay import VNPayService
+
+    client = TestClient(app)
+    admin_token, _ = _login_user(client, "admin", "admin123")
+    user_token, user_data = _login_user(client, "user", "user123")
+    teacher_token, _ = _login_user(client, "teacher", "teacher123")
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+    user_headers = {"Authorization": f"Bearer {user_token}"}
+    teacher_headers = {"Authorization": f"Bearer {teacher_token}"}
+
+    # Seed two promos that will expire / exhaust mid-checkout
+    for code in ("LASTSLOT", "EXPIRING"):
+        r = client.post(
+            "/api/billing/admin/promos",
+            json={
+                "code": code,
+                "discount_type": "percent",
+                "discount_value": 20.0,
+                "max_uses": 1,
+                "max_uses_per_user": 1,
+            },
+            headers=admin_headers,
+        )
+        assert r.status_code == 201
+
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("FRONTEND_URL", "https://citra.io.vn")
+    monkeypatch.setenv("VNPAY_TMN_CODE", "PRODTNM2")
+    monkeypatch.setenv("VNPAY_HASH_SECRET", "ProdStrongVNPaySecretKey2026ForHardeningTest")
+    monkeypatch.setenv("VNPAY_PAYMENT_URL", "https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html")
+    monkeypatch.setenv("VNPAY_EXTERNAL_REDIRECT", "true")
+    monkeypatch.delenv("ALLOW_DEMO_CHECKOUT_IN_PROD", raising=False)
+
+    with patch("integrity_checker.api.routes.billing.is_test_runtime", return_value=False):
+        # --- Path A: ReturnURL honors promo that hits max_uses mid-checkout + [X-VNPAY-01] ---
+        sess_ret = client.post(
+            "/api/billing/create-checkout-session",
+            json={"plan_tier": "pro", "billing_cycle": "monthly", "promo_code": "LASTSLOT"},
+            headers=user_headers,
+        ).json()
+        sid_ret = sess_ret["session_id"]
+        assert sid_ret.startswith("cs_vnp_pending_")
+
+        # Inject legacy bogus visa/4242 + stale failed VNPay fields onto pending row to test [X-VNPAY-02] & #182-E6
+        db_s = get_session()
+        try:
+            row = (
+                db_s.query(BillingTransaction)
+                .filter(BillingTransaction.stripe_session_id == sid_ret)
+                .one()
+            )
+            row.payment_method = "card"
+            row.card_brand = "visa"
+            row.card_last4 = "4242"
+            row.status = "failed"
+            row.vnp_txn_ref = "CITRA_STALE_REF_1"
+            row.vnp_transaction_no = "15759050"
+            row.vnp_card_type = "ATM"
+            row.vnp_response_code = "79"
+            db_s.commit()
+        finally:
+            db_s.close()
+
+        # Retry via create-payment-url must clear stale fields + bogus visa/4242 + mint fresh txn_ref
+        u_ret = client.post(
+            "/api/billing/vnpay/create-payment-url",
+            json={"session_id": sid_ret, "bank_code": "VIETCOMBANK"},
+            headers=user_headers,
+        )
+        assert u_ret.status_code == 200, u_ret.text
+        txn_ref_ret = u_ret.json()["vnp_txn_ref"]
+        assert txn_ref_ret != "CITRA_STALE_REF_1"
+
+        ret_details = client.get(
+            f"/api/billing/checkout-session/{sid_ret}", headers=user_headers
+        ).json()
+        assert ret_details["status"] == "pending"
+        assert ret_details["payment_method"] == "vnpay"
+        assert ret_details["card_brand"] is None
+        assert ret_details["card_last4"] is None
+        assert ret_details["vnp_transaction_no"] is None
+        assert ret_details["vnp_card_type"] is None
+        assert ret_details["vnp_response_code"] is None
+
+        # Exhaust LASTSLOT mid-checkout while user is on VNPay Gateway
+        db_s = get_session()
+        try:
+            p = db_s.query(PromoCode).filter(PromoCode.code == "LASTSLOT").one()
+            p.used_count = 1
+            db_s.commit()
+        finally:
+            db_s.close()
+
+        vnp_svc = VNPayService(is_prod_runtime=True)
+        paid_ret_params = vnp_svc.build_signed_return_params(
+            txn_ref=txn_ref_ret,
+            amount_vnd=u_ret.json()["amount_vnd"],
+            order_info=u_ret.json()["order_info"],
+            bank_code="VIETCOMBANK",
+            card_type="ATM",
+            response_code="00",
+        )
+        verify_ret = client.post(
+            "/api/billing/vnpay/verify-return",
+            json={"session_id": sid_ret, "vnp_params": paid_ret_params},
+            headers=user_headers,
+        )
+        assert verify_ret.status_code == 200, verify_ret.text
+        ret_tx = verify_ret.json()["transaction"]
+        assert ret_tx["status"] == "succeeded"
+        assert ret_tx["payment_method"] == "vnpay"
+        assert ret_tx["card_brand"] == "vietcombank"
+        assert ret_tx["card_last4"] is None  # NEVER hardcoded "2198" or "4242"
+        assert ret_tx["vnp_bank_code"] == "VIETCOMBANK"
+        assert ret_tx["vnp_card_type"] == "ATM"
+
+        # [X-VNPAY-01]: Refreshing plain ?session_id=cs_vnp_pending_* via POST /verify-session
+        # in production returns HTTP 200 receipt idempotently (NOT HTTP 403!)
+        refresh_verify = client.post(
+            "/api/billing/verify-session",
+            json={"session_id": sid_ret},
+            headers=user_headers,
+        )
+        assert refresh_verify.status_code == 200, refresh_verify.text
+        assert refresh_verify.json()["status"] == "succeeded"
+        assert refresh_verify.json()["transaction"]["card_last4"] is None
+
+        # GET /checkout-session/{sid_ret} also returns completed_at and full VNPay receipt metadata
+        paid_details = client.get(
+            f"/api/billing/checkout-session/{sid_ret}", headers=user_headers
+        ).json()
+        assert paid_details["status"] == "succeeded"
+        assert paid_details["completed_at"] is not None
+        assert paid_details["vnp_transaction_no"] == paid_ret_params["vnp_TransactionNo"]
+        assert paid_details["vnp_bank_code"] == "VIETCOMBANK"
+        assert paid_details["vnp_card_type"] == "ATM"
+        assert paid_details["vnp_response_code"] == "00"
+
+        # --- Path B: IPN honors promo that expired mid-checkout & sets card_last4=None ---
+        sess_ipn = client.post(
+            "/api/billing/create-checkout-session",
+            json={"plan_tier": "ultra", "billing_cycle": "monthly", "promo_code": "EXPIRING"},
+            headers=teacher_headers,
+        ).json()
+        sid_ipn = sess_ipn["session_id"]
+        u_ipn = client.post(
+            "/api/billing/vnpay/create-payment-url",
+            json={"session_id": sid_ipn, "bank_code": "TECHCOMBANK"},
+            headers=teacher_headers,
+        ).json()
+
+        # Unpaid cs_vnp_pending_* MUST STILL return 403 on verify-session in production
+        unpaid_verify = client.post(
+            "/api/billing/verify-session",
+            json={"session_id": sid_ipn},
+            headers=teacher_headers,
+        )
+        assert unpaid_verify.status_code == 403
+
+        # Expire EXPIRING mid-checkout before VNPay IPN arrives
+        db_s = get_session()
+        try:
+            p2 = db_s.query(PromoCode).filter(PromoCode.code == "EXPIRING").one()
+            p2.expires_at = datetime.now(UTC) - timedelta(minutes=5)
+            db_s.commit()
+        finally:
+            db_s.close()
+
+        paid_ipn_params = vnp_svc.build_signed_return_params(
+            txn_ref=u_ipn["vnp_txn_ref"],
+            amount_vnd=u_ipn["amount_vnd"],
+            order_info=u_ipn["order_info"],
+            bank_code="TECHCOMBANK",
+            card_type="ATM",
+            response_code="00",
+        )
+        ipn_resp = client.get("/api/billing/vnpay/ipn", params=paid_ipn_params)
+        assert ipn_resp.status_code == 200
+        assert ipn_resp.json() == {"RspCode": "00", "Message": "Confirm Success"}
+
+        ipn_details = client.get(
+            f"/api/billing/checkout-session/{sid_ipn}", headers=teacher_headers
+        ).json()
+        assert ipn_details["status"] == "succeeded"
+        assert ipn_details["payment_method"] == "vnpay"
+        assert ipn_details["card_brand"] == "techcombank"
+        assert ipn_details["card_last4"] is None
+
+        # --- Path C: Non-00 ReturnURL & IPN clear legacy bogus card/visa/4242 ---
+        sess_cancel = client.post(
+            "/api/billing/create-checkout-session",
+            json={"plan_tier": "pro", "billing_cycle": "monthly"},
+            headers=user_headers,
+        ).json()
+        sid_cancel = sess_cancel["session_id"]
+        u_cancel = client.post(
+            "/api/billing/vnpay/create-payment-url",
+            json={"session_id": sid_cancel, "bank_code": "NCB"},
+            headers=user_headers,
+        ).json()
+        db_s = get_session()
+        try:
+            row_c = (
+                db_s.query(BillingTransaction)
+                .filter(BillingTransaction.stripe_session_id == sid_cancel)
+                .one()
+            )
+            row_c.payment_method = "card"
+            row_c.card_brand = "visa"
+            row_c.card_last4 = "4242"
+            db_s.commit()
+        finally:
+            db_s.close()
+
+        cancel_params = vnp_svc.build_signed_return_params(
+            txn_ref=u_cancel["vnp_txn_ref"],
+            amount_vnd=u_cancel["amount_vnd"],
+            order_info=u_cancel["order_info"],
+            bank_code="NCB",
+            card_type="ATM",
+            response_code="24",
+        )
+        cancel_ret = client.post(
+            "/api/billing/vnpay/verify-return",
+            json={"session_id": sid_cancel, "vnp_params": cancel_params},
+            headers=user_headers,
+        )
+        assert cancel_ret.status_code == 400
+        cancel_details = client.get(
+            f"/api/billing/checkout-session/{sid_cancel}", headers=user_headers
+        ).json()
+        assert cancel_details["status"] == "canceled"
+        assert cancel_details["payment_method"] == "vnpay"
+        assert cancel_details["card_brand"] is None
+        assert cancel_details["card_last4"] is None
+        assert cancel_details["vnp_response_code"] == "24"
+
+        # Non-00 IPN (Code 79) also clears legacy bogus card/visa/4242
+        sess_fail_ipn = client.post(
+            "/api/billing/create-checkout-session",
+            json={"plan_tier": "pro", "billing_cycle": "monthly"},
+            headers=user_headers,
+        ).json()
+        sid_fail_ipn = sess_fail_ipn["session_id"]
+        u_fail_ipn = client.post(
+            "/api/billing/vnpay/create-payment-url",
+            json={"session_id": sid_fail_ipn, "bank_code": "NCB"},
+            headers=user_headers,
+        ).json()
+        db_s = get_session()
+        try:
+            row_f = (
+                db_s.query(BillingTransaction)
+                .filter(BillingTransaction.stripe_session_id == sid_fail_ipn)
+                .one()
+            )
+            row_f.payment_method = "card"
+            row_f.card_brand = "visa"
+            row_f.card_last4 = "4242"
+            db_s.commit()
+        finally:
+            db_s.close()
+
+        fail_ipn_params = vnp_svc.build_signed_return_params(
+            txn_ref=u_fail_ipn["vnp_txn_ref"],
+            amount_vnd=u_fail_ipn["amount_vnd"],
+            order_info=u_fail_ipn["order_info"],
+            bank_code="NCB",
+            card_type="ATM",
+            response_code="79",
+        )
+        fail_ipn_resp = client.get("/api/billing/vnpay/ipn", params=fail_ipn_params)
+        assert fail_ipn_resp.status_code == 200
+        assert fail_ipn_resp.json() == {"RspCode": "00", "Message": "Confirm Success"}
+        fail_ipn_details = client.get(
+            f"/api/billing/checkout-session/{sid_fail_ipn}", headers=user_headers
+        ).json()
+        assert fail_ipn_details["status"] == "failed"
+        assert fail_ipn_details["payment_method"] == "vnpay"
+        assert fail_ipn_details["card_brand"] is None
+        assert fail_ipn_details["card_last4"] is None
+        assert fail_ipn_details["vnp_response_code"] == "79"
+
+        # Verify legacy historical card row (e.g. INV-0004 Mastercard 4444) remains intact
+        db_s = get_session()
+        try:
+            Repository(db_s).create_billing_transaction(
+                user_id=user_data["id"],
+                stripe_session_id="cs_test_legacy_inv0004",
+                plan_tier="pro",
+                billing_cycle="monthly",
+                amount_usd=20.0,
+                status="succeeded",
+                payment_mode="stripe_demo",
+                payment_method="card",
+                card_brand="mastercard",
+                card_last4="4444",
+            )
+            db_s.commit()
+        finally:
+            db_s.close()
+
+        sub_resp = client.get("/api/billing/subscription", headers=user_headers)
+        assert sub_resp.status_code == 200
+        legacy_rows = [
+            t
+            for t in sub_resp.json()["transactions"]
+            if t["stripe_session_id"] == "cs_test_legacy_inv0004"
+        ]
+        assert len(legacy_rows) == 1
+        assert legacy_rows[0]["payment_method"] == "card"
+        assert legacy_rows[0]["card_brand"] == "mastercard"
+        assert legacy_rows[0]["card_last4"] == "4444"
+
+
+def test_vnpay_security_hardening_f2_f3_f4_f6(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify F2 (return_url control chars & path allowlist), F3 (rate limiter), F4 (ownership before session_id_hint), and F6 (no duplicate session_id)."""
+    import urllib.parse
+
+    from integrity_checker.api.routes import billing as billing_mod
+    from integrity_checker.billing.vnpay import VNPayService, validate_vnpay_return_url
+
+    monkeypatch.setenv("FRONTEND_URL", "https://citra.io.vn")
+
+    # --- F2: validate_vnpay_return_url rejects ASCII control chars & arbitrary same-origin paths ---
+    for bad_url in (
+        "https://citra.io.vn/billing/success\t?session_id=cs_1",
+        "\thttps://citra.io.vn/billing/success",
+        "https://citra.io.vn/billing/success\x00",
+        "https://citra.io.vn/billing/success\x7f",
+        "https://citra.io.vn/billing/success\r\nSet-Cookie: a=b",
+        "https://citra.io.vn/arbitrary-path",
+        "https://citra.io.vn/billing/checkout?session_id=cs_1",
+        "https://citra.io.vn/billing/success/../admin",
+        "https://citra.io.vn//billing/success",
+        "/arbitrary-path",
+    ):
+        with pytest.raises(ValueError):
+            validate_vnpay_return_url(bad_url, frontend_url="https://citra.io.vn")
+
+    for good_url in (
+        "https://citra.io.vn/billing/success",
+        "https://citra.io.vn/billing/success?session_id=cs_vnp_pending_abc",
+        "https://citra.io.vn/billing/success/",
+        "https://citra.io.vn/api/billing/vnpay/return",
+        "https://citra.io.vn/api/billing/vnpay/return?session_id=cs_vnp_pending_abc",
+        "/billing/success?session_id=cs_vnp_pending_abc",
+    ):
+        assert validate_vnpay_return_url(good_url, frontend_url="https://citra.io.vn")
+
+    client = TestClient(app)
+    alice_token, _ = _login_user(client, "user", "user123")
+    bob_token, _ = _login_user(client, "teacher", "teacher123")
+    alice_headers = {"Authorization": f"Bearer {alice_token}"}
+    bob_headers = {"Authorization": f"Bearer {bob_token}"}
+
+    sid_alice = client.post(
+        "/api/billing/create-checkout-session",
+        json={"plan_tier": "pro", "billing_cycle": "monthly"},
+        headers=alice_headers,
+    ).json()["session_id"]
+
+    # F2 via HTTP endpoint: arbitrary same-origin path and control char rejected with 400
+    for bad_http_url in (
+        "https://citra.io.vn/arbitrary-path",
+        "https://citra.io.vn/billing/success\t?x=1",
+        "https://citra.io.vn/billing/success\x00",
+    ):
+        r_f2 = client.post(
+            "/api/billing/vnpay/create-payment-url",
+            json={"session_id": sid_alice, "return_url": bad_http_url},
+            headers=alice_headers,
+        )
+        assert r_f2.status_code == 400
+        assert r_f2.json()["detail"] == "Invalid or untrusted VNPay return_url."
+
+    url_alice = client.post(
+        "/api/billing/vnpay/create-payment-url",
+        json={"session_id": sid_alice, "bank_code": "NCB"},
+        headers=alice_headers,
+    )
+    assert url_alice.status_code == 200
+    u_data = url_alice.json()
+
+    # --- F4: Ownership check (403) executes BEFORE session_id_hint mismatch (400) ---
+    vnp_svc = VNPayService()
+    signed_alice = vnp_svc.build_signed_return_params(
+        txn_ref=u_data["vnp_txn_ref"],
+        amount_vnd=u_data["amount_vnd"],
+        order_info=u_data["order_info"],
+        bank_code="NCB",
+        card_type="ATM",
+        response_code="00",
+    )
+    bob_replay_wrong_hint = client.post(
+        "/api/billing/vnpay/verify-return",
+        json={"session_id": "cs_wrong_hint_from_bob", "vnp_params": signed_alice},
+        headers=bob_headers,
+    )
+    assert bob_replay_wrong_hint.status_code == 403
+
+    alice_wrong_hint = client.post(
+        "/api/billing/vnpay/verify-return",
+        json={"session_id": "cs_wrong_hint_from_alice", "vnp_params": signed_alice},
+        headers=alice_headers,
+    )
+    assert alice_wrong_hint.status_code == 400
+
+    # --- F6: GET /api/billing/vnpay/return does not prepend duplicate session_id ---
+    params_with_sid = {"session_id": sid_alice, **signed_alice}
+    ret_with_sid = client.get(
+        "/api/billing/vnpay/return",
+        params=params_with_sid,
+        follow_redirects=False,
+    )
+    assert ret_with_sid.status_code == 302
+    loc_with_sid = ret_with_sid.headers["location"]
+    qs_with_sid = urllib.parse.parse_qs(urllib.parse.urlsplit(loc_with_sid).query)
+    assert qs_with_sid["session_id"] == [sid_alice]
+
+    # Without session_id in incoming query, GET /vnpay/return injects it exactly once
+    ret_without_sid = client.get(
+        "/api/billing/vnpay/return",
+        params=signed_alice,
+        follow_redirects=False,
+    )
+    assert ret_without_sid.status_code == 302
+    loc_without_sid = ret_without_sid.headers["location"]
+    qs_without_sid = urllib.parse.parse_qs(urllib.parse.urlsplit(loc_without_sid).query)
+    assert qs_without_sid["session_id"] == [sid_alice]
+
+    # --- F3: Per-user rate limiter (20/min) on POST /vnpay/create-payment-url ---
+    sid_rl = client.post(
+        "/api/billing/create-checkout-session",
+        json={"plan_tier": "pro", "billing_cycle": "monthly"},
+        headers=bob_headers,
+    ).json()["session_id"]
+    sid_alice_2 = client.post(
+        "/api/billing/create-checkout-session",
+        json={"plan_tier": "pro", "billing_cycle": "monthly"},
+        headers=alice_headers,
+    ).json()["session_id"]
+
+    billing_mod._vnpay_url_limiter.clear_all()
+    billing_mod._vnpay_url_limiter.enforce_in_tests = True
+    try:
+        for _ in range(20):
+            r_ok = client.post(
+                "/api/billing/vnpay/create-payment-url",
+                json={"session_id": sid_rl},
+                headers=bob_headers,
+            )
+            assert r_ok.status_code == 200
+        r_429 = client.post(
+            "/api/billing/vnpay/create-payment-url",
+            json={"session_id": sid_rl},
+            headers=bob_headers,
+        )
+        assert r_429.status_code == 429
+
+        # Different user (Alice) is NOT affected by Bob's per-user rate limit bucket
+        r_alice_ok = client.post(
+            "/api/billing/vnpay/create-payment-url",
+            json={"session_id": sid_alice_2},
+            headers=alice_headers,
+        )
+        assert r_alice_ok.status_code == 200
+    finally:
+        billing_mod._vnpay_url_limiter.clear_all()
+        billing_mod._vnpay_url_limiter.enforce_in_tests = False
+
 
 
 

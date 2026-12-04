@@ -661,8 +661,17 @@ def test_vip100_promo_waiver_succeeds_in_production_and_atomic_per_user_redempti
         with SessionLocal() as check_s:
             redemptions = check_s.query(PromoRedemption).filter(PromoRedemption.code == "VIP100").count()
             promo_row = check_s.query(PromoCode).filter(PromoCode.code == "VIP100").one()
+            succeeded_tx = (
+                check_s.query(BillingTransaction)
+                .filter(BillingTransaction.status == "succeeded")
+                .one()
+            )
             assert redemptions == 1
             assert promo_row.used_count == 1
+            assert succeeded_tx.payment_mode == "promo_waiver"
+            assert succeeded_tx.payment_method == "promo_waiver"
+            assert succeeded_tx.card_brand == "promo_waiver"
+            assert succeeded_tx.card_last4 is None
     finally:
         app.dependency_overrides.pop(get_db, None)
         engine.dispose()
