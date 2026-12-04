@@ -338,22 +338,6 @@ export function LoginPage() {
         </CardHeader>
 
         <CardContent className="px-5 sm:px-7 pb-5 sm:pb-6">
-          {/* Public Demo Environment Notice (Decision #1, [SEC-01]) */}
-          {isDemoMode && (
-            <Alert
-              role="status"
-              data-testid="login-public-demo-banner"
-              className="mb-4 px-3.5 py-2.5 rounded-[12px] border-amber-300/90 dark:border-amber-800/80 bg-amber-50/90 dark:bg-amber-950/45 text-amber-900 dark:text-amber-200 flex items-start gap-2.5 [&>svg]:static [&>svg]:mt-0.5 [&>svg]:shrink-0 [&>svg~*]:pl-0 [&>svg+div]:translate-y-0"
-            >
-              <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-              <AlertDescription className="text-xs sm:text-[13px] font-medium text-amber-900 dark:text-amber-200">
-                {lang === 'vi'
-                  ? 'Môi trường Demo Công khai — Không tải lên luận văn mật'
-                  : 'Public Demo — Do not upload confidential theses'}
-              </AlertDescription>
-            </Alert>
-          )}
-
           {/* Session Expired Notice ([EDGE-05]) */}
           {sessionExpiredParam && !error && !activatedParam && !resetParam && !resentSuccess && (
             <Alert

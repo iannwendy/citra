@@ -33,7 +33,7 @@ import {
 } from 'lucide-react';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useAuth, useDemoMode } from '@/contexts/AuthContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { useVerificationProgress } from '@/contexts/VerificationProgressContext';
 import { getQuotaView } from '@/lib/quotaDisplay';
 import { useRole, type UserCapability, type UserRole } from '@/hooks/useRole';
@@ -110,7 +110,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     batchStats,
   } = useVerificationProgress();
   const { has, role, planTier, isBasic, quota, canBatchUpload, isAdmin } = useRole();
-  const isDemoMode = useDemoMode();
   const { theme, setTheme } = useTheme();
   const toast = useToast();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -1219,20 +1218,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           tabIndex={-1}
           className="relative flex-1 min-h-[calc(100dvh-4rem)] overflow-y-auto overflow-x-hidden flex flex-col pt-[4.5rem] sm:pt-20 lg:pt-8 focus:outline-none"
         >
-          {isDemoMode && (
-            <div
-              role="status"
-              data-testid="app-public-demo-banner"
-              className="mx-3.5 sm:mx-6 lg:mx-8 xl:mx-10 mb-4 rounded-xl border border-amber-300/80 dark:border-amber-800/80 bg-amber-50/90 dark:bg-amber-950/45 px-3.5 py-2 flex items-center gap-2 text-xs font-medium text-amber-900 dark:text-amber-200"
-            >
-              <AlertCircle className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-              <span>
-                {currentLang === 'vi'
-                  ? 'Môi trường Demo Công khai — Không tải lên luận văn mật'
-                  : 'Public Demo — Do not upload confidential theses'}
-              </span>
-            </div>
-          )}
           <div
             data-testid="app-main-container"
             data-sidebar-collapsed={isDesktopCollapsed ? 'true' : 'false'}

@@ -743,7 +743,7 @@ describe('Stage A — Auth P0, Routing RC-1, Selectors, Taxonomy, Client, Shell 
   // 4. AppLayout & Auth Pages (Decision #1, [AUTH-03..11], [RESP-05/09], [DASH-07], [EDGE-09])
   // ==========================================================================
   describe('AppLayout & Auth Pages hardening', () => {
-    it('Decision #1 & [DASH-07] & [RESP-05/09] & [PERF-08]: AppLayout shows Public Demo banner, locks mobile scroll, opens Help via ?, and omits 100% bar on Unlimited', async () => {
+    it('[DASH-07] & [RESP-05/09] & [PERF-08]: AppLayout omits Public Demo confidential banner, locks mobile scroll, opens Help via ?, and omits 100% bar on Unlimited', async () => {
       reportDemoMode(true);
       renderWithProviders(
         <AppLayout>
@@ -752,8 +752,9 @@ describe('Stage A — Auth P0, Routing RC-1, Selectors, Taxonomy, Client, Shell 
         { user: makeUser('admin', 'ultra') },
       );
 
-      // Public Demo notice visible
-      expect(screen.getByTestId('app-public-demo-banner').textContent).toContain(
+      // Public Demo confidential warning banner removed
+      expect(screen.queryByTestId('app-public-demo-banner')).toBeNull();
+      expect(document.body.textContent).not.toContain(
         'Public Demo — Do not upload confidential theses',
       );
 
@@ -785,7 +786,7 @@ describe('Stage A — Auth P0, Routing RC-1, Selectors, Taxonomy, Client, Shell 
       expect(await screen.findByRole('dialog')).toBeDefined();
     });
 
-    it('Decision #1 & [AUTH-03/04/05/09/11] & [EDGE-09]: LoginPage renders <h1>/<main>, Public Demo notice, proper Tab order, live EN<->VI errors, non-red ACCOUNT_NOT_ACTIVATED, rememberMe, and double-submit guard', async () => {
+    it('[AUTH-03/04/05/09/11] & [EDGE-09]: LoginPage renders <h1>/<main>, omits Public Demo confidential banner, preserves proper Tab order, live EN<->VI errors, non-red ACCOUNT_NOT_ACTIVATED, rememberMe, and double-submit guard', async () => {
       reportDemoMode(true);
       let resolveLogin!: () => void;
       const loginMock = vi.fn().mockImplementation(
@@ -802,8 +803,9 @@ describe('Stage A — Auth P0, Routing RC-1, Selectors, Taxonomy, Client, Shell 
       expect(document.querySelector('main#auth-main')).not.toBeNull();
       expect(document.querySelector('a[href="#auth-main"]')).not.toBeNull();
 
-      // Public Demo notice + no contradictory "Private & Secure" copy ([SEC-01])
-      expect(screen.getByTestId('login-public-demo-banner').textContent).toContain(
+      // Public Demo confidential warning banner removed; no contradictory "Private & Secure" copy ([SEC-01])
+      expect(screen.queryByTestId('login-public-demo-banner')).toBeNull();
+      expect(document.body.textContent).not.toContain(
         'Public Demo — Do not upload confidential theses',
       );
       expect(document.body.textContent).not.toContain('Private & Secure');
