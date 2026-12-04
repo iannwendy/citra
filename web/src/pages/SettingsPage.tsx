@@ -93,6 +93,11 @@ function formatTransactionStatusLabel(
   if (norm === 'succeeded') return lang === 'vi' ? 'Thành công' : 'Paid';
   if (norm === 'pending') return lang === 'vi' ? 'Đang xử lý' : 'Pending';
   if (norm === 'failed') return lang === 'vi' ? 'Thất bại' : 'Failed';
+  if (norm === 'canceled' || norm === 'cancelled') {
+    return lang === 'vi' ? 'Đã hủy' : 'Cancelled';
+  }
+  if (norm === 'refunded') return lang === 'vi' ? 'Đã hoàn tiền' : 'Refunded';
+  if (norm === 'disputed') return lang === 'vi' ? 'Đang khiếu nại' : 'Disputed';
   return status ?? '';
 }
 
@@ -100,11 +105,32 @@ function formatPaymentMethodSummary(
   tx: BillingTransactionItem,
   lang: 'vi' | 'en',
 ): string {
-  const last4 = tx.card_last4 ? ` •••• ${tx.card_last4}` : '';
-  if (tx.payment_method === 'vnpay') {
-    const bank = (tx.vnp_bank_code || tx.card_brand || '').toUpperCase();
-    return bank ? `VNPay · ${bank}${last4}` : `VNPay${last4}`;
+  if (
+    tx.payment_method === 'promo_waiver' ||
+    tx.payment_mode === 'promo_waiver' ||
+    tx.card_brand === 'promo_waiver'
+  ) {
+    return lang === 'vi' ? 'Mã ưu đãi' : 'Promo Waiver';
   }
+  const isVNPay =
+    tx.payment_method === 'vnpay' ||
+    tx.payment_mode?.startsWith('vnpay') ||
+    Boolean(tx.vnp_txn_ref);
+  if (isVNPay) {
+    const rawBank = (
+      tx.vnp_bank_code ||
+      (tx.card_brand &&
+      !['visa', 'mastercard', 'amex', 'jcb', 'vnpay', 'promo_waiver'].includes(
+        tx.card_brand.toLowerCase(),
+      )
+        ? tx.card_brand
+        : '')
+    ).toUpperCase();
+    const cardType = tx.vnp_card_type ? ` (${tx.vnp_card_type.toUpperCase()})` : '';
+    return rawBank ? `VNPay · ${rawBank}${cardType}` : 'VNPay';
+  }
+  // Preserve read-only historical rendering for legacy card / wallet rows (e.g. INV-0004)
+  const last4 = tx.card_last4 ? ` •••• ${tx.card_last4}` : '';
   if (tx.payment_method === 'apple_pay') {
     return `Apple Pay${last4}`;
   }
@@ -132,6 +158,15 @@ function getTransactionStatusBadgeClass(status: string | null | undefined): stri
   }
   if (norm === 'failed') {
     return 'border-red-200 dark:border-red-800 bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300';
+  }
+  if (norm === 'canceled' || norm === 'cancelled') {
+    return 'border-slate-300 dark:border-slate-700 bg-slate-100 text-slate-600 dark:bg-slate-800/80 dark:text-slate-300';
+  }
+  if (norm === 'refunded') {
+    return 'border-sky-200 dark:border-sky-800 bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300';
+  }
+  if (norm === 'disputed') {
+    return 'border-orange-200 dark:border-orange-800 bg-orange-50 text-orange-700 dark:bg-orange-950/60 dark:text-orange-300';
   }
   return 'border-slate-200 dark:border-slate-700 bg-slate-50 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
 }
@@ -291,15 +326,24 @@ export function SettingsPage(): JSX.Element {
     }
   }, [isAdmin, apiKeys.length, apiSectionTouched]);
 
-  // Smoothly scroll to Delete Account section when navigated via /settings#delete-account-section
+  // Smoothly scroll to Plan & Billing (?tab=billing) or Delete Account (#delete-account-section)
   useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const tab = (params.get('tab') || '').toLowerCase();
+    if (tab === 'billing' || location.hash === '#billing-section') {
+      const billingTarget = document.getElementById('billing-section');
+      if (billingTarget && typeof billingTarget.scrollIntoView === 'function') {
+        billingTarget.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+      return;
+    }
     if (location.hash === '#delete-account-section') {
       const target = document.getElementById('delete-account-section');
       if (target && typeof target.scrollIntoView === 'function') {
         target.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
     }
-  }, [location.hash]);
+  }, [location.hash, location.search]);
 
   useEffect(() => {
     if (!user) return;
@@ -858,7 +902,8 @@ export function SettingsPage(): JSX.Element {
 
       {/* Plan & Billing Section */}
       <div
-        className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden"
+        id="billing-section"
+        className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden scroll-mt-24"
         data-testid="settings-billing-section"
       >
         <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 bg-slate-50/90 dark:bg-slate-900/90 border-b border-slate-200/80 dark:border-slate-800">
@@ -1049,6 +1094,9 @@ export function SettingsPage(): JSX.Element {
                 {transactions.slice(0, 5).map((tx) => {
                   const txDate = formatLocalizedDate(tx.paid_at || tx.created_at, lang);
                   const txRef = formatTransactionReference(tx);
+                  const isVNPaySandboxRow = Boolean(
+                    tx.payment_mode?.toLowerCase().includes('vnpay_sandbox'),
+                  );
                   return (
                     <div
                       key={tx.id}
@@ -1064,6 +1112,15 @@ export function SettingsPage(): JSX.Element {
                           >
                             {formatTransactionStatusLabel(tx.status, lang)}
                           </Badge>
+                          {isVNPaySandboxRow && (
+                            <Badge
+                              variant="outline"
+                              data-testid={`settings-tx-sandbox-${tx.id}`}
+                              className="bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-700 text-[10px] font-bold uppercase whitespace-nowrap"
+                            >
+                              SANDBOX
+                            </Badge>
+                          )}
                           <span className="font-semibold text-slate-800 dark:text-slate-200">
                             CITRA {tx.plan_name} (
                             {formatBillingCycleLabel(tx.billing_cycle, lang)})

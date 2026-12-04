@@ -10,8 +10,16 @@ import {
   ShieldCheck,
   AlertTriangle,
   ArrowLeft,
+  RotateCcw,
+  Clock,
+  Gift,
 } from 'lucide-react';
-import { api, type BillingTransactionItem, type SubscriptionSummary } from '@/api/client';
+import {
+  api,
+  type BillingTransactionItem,
+  type CheckoutSessionDetails,
+  type SubscriptionSummary,
+} from '@/api/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -28,9 +36,91 @@ import {
 import { Badge } from '@/components/ui/badge';
 
 /* ============================================================
-   CITRA — Billing Success & Receipt Page (v2.2)
-   Confirms Stripe Demo/Test session & displays unlocked quotas
+   CITRA — VNPay Billing Success & Receipt Page (v3.0)
+   Verifies VNPay ReturnURL callbacks (including Code 24 cancel sync),
+   handles plain ?session_id= refreshes safely, & displays unlocked quotas.
    ============================================================ */
+
+type VerificationState =
+  | 'verifying'
+  | 'verified'
+  | 'cancelled'
+  | 'pending'
+  | 'missing'
+  | 'error';
+
+function buildTransactionFromDetails(
+  details: CheckoutSessionDetails,
+): BillingTransactionItem {
+  const idFromInvoice =
+    typeof details.invoice_number === 'string' && /^INV-(\d+)$/i.test(details.invoice_number)
+      ? Number.parseInt(details.invoice_number.replace(/^INV-/i, ''), 10)
+      : 0;
+  return {
+    id: details.transaction_id ?? idFromInvoice,
+    user_id: 0,
+    stripe_session_id: details.session_id,
+    stripe_payment_intent_id: null,
+    plan_tier: details.plan_tier,
+    plan_name: details.plan_name,
+    billing_cycle: details.billing_cycle,
+    subtotal_usd: details.subtotal_usd,
+    discount_usd: details.discount_usd,
+    promo_code: details.promo_code ?? null,
+    amount_usd: details.amount_usd,
+    amount_vnd: details.amount_vnd,
+    subtotal_vnd: details.subtotal_vnd,
+    discount_vnd: details.discount_vnd,
+    usd_to_vnd_rate: details.usd_to_vnd_rate,
+    currency: details.currency || 'usd',
+    status: details.status,
+    payment_mode: details.payment_mode,
+    payment_method: details.payment_method ?? undefined,
+    card_brand: details.card_brand ?? null,
+    card_last4: details.card_last4 ?? null,
+    vnp_txn_ref: details.vnp_txn_ref ?? details.vnpay?.vnp_txn_ref ?? null,
+    vnp_transaction_no: details.vnp_transaction_no ?? null,
+    vnp_bank_code: details.vnp_bank_code ?? null,
+    vnp_card_type: details.vnp_card_type ?? null,
+    vnp_response_code: details.vnp_response_code ?? null,
+    created_at: details.created_at ?? null,
+    paid_at: details.completed_at ?? details.paid_at ?? null,
+  };
+}
+
+function formatReceiptPaymentMethod(
+  tx: BillingTransactionItem,
+  isVNPay: boolean,
+  isPromoWaiver: boolean,
+  lang: 'vi' | 'en',
+): string {
+  if (isPromoWaiver) {
+    return lang === 'vi' ? 'Miễn phí (Mã ưu đãi 100%)' : 'Promo Waiver (100% Off)';
+  }
+  if (isVNPay) {
+    const rawBank = (
+      tx.vnp_bank_code ||
+      (tx.card_brand &&
+      !['visa', 'mastercard', 'amex', 'jcb', 'vnpay', 'promo_waiver'].includes(
+        tx.card_brand.toLowerCase(),
+      )
+        ? tx.card_brand
+        : '')
+    ).toUpperCase();
+    const cardType = tx.vnp_card_type ? ` (${tx.vnp_card_type.toUpperCase()})` : '';
+    return rawBank ? `VNPay · ${rawBank}${cardType}` : 'VNPay';
+  }
+  // Read-only historical fallback for legacy card / wallet transactions
+  const last4 = tx.card_last4 ? ` •••• ${tx.card_last4}` : '';
+  const brand = (tx.card_brand || 'CARD').toUpperCase();
+  if (tx.payment_method === 'apple_pay') {
+    return `APPLE PAY (${brand}${last4})`;
+  }
+  if (tx.payment_method === 'google_pay') {
+    return `GOOGLE PAY (${brand}${last4})`;
+  }
+  return `${brand}${last4}`;
+}
 
 export function BillingSuccessPage() {
   const { i18n } = useTranslation();
@@ -39,17 +129,107 @@ export function BillingSuccessPage() {
   const lang = resolveAcademicLang(i18n.language);
 
   const sessionId = searchParams.get('session_id') || '';
+  const searchKey = searchParams.toString();
 
   const [loading, setLoading] = useState(true);
-  const [verificationState, setVerificationState] = useState<
-    'verifying' | 'verified' | 'cancelled' | 'missing' | 'error'
-  >('verifying');
+  const [verificationState, setVerificationState] =
+    useState<VerificationState>('verifying');
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [subscription, setSubscription] = useState<SubscriptionSummary | null>(null);
   const [transaction, setTransaction] = useState<BillingTransactionItem | null>(null);
 
+  // Dynamic <title> synced to current payment verification state & language
+  useEffect(() => {
+    const titles: Record<VerificationState, { vi: string; en: string }> = {
+      verifying: {
+        vi: 'CITRA - Đang xác thực thanh toán',
+        en: 'CITRA - Verifying Payment',
+      },
+      verified: {
+        vi: 'CITRA - Thanh toán thành công',
+        en: 'CITRA - Payment Confirmed',
+      },
+      cancelled: {
+        vi: 'CITRA - Giao dịch đã hủy',
+        en: 'CITRA - Payment Cancelled',
+      },
+      pending: {
+        vi: 'CITRA - Chờ hoàn tất thanh toán',
+        en: 'CITRA - Payment Pending',
+      },
+      missing: {
+        vi: 'CITRA - Không tìm thấy phiên thanh toán',
+        en: 'CITRA - Missing Checkout Session',
+      },
+      error: {
+        vi: 'CITRA - Xác thực thanh toán không thành công',
+        en: 'CITRA - Payment Verification Failed',
+      },
+    };
+    document.title = titles[verificationState][lang];
+  }, [verificationState, lang]);
+
   useEffect(() => {
     let active = true;
+
+    async function hydrateFromSessionDetails(details: CheckoutSessionDetails): Promise<boolean> {
+      const normalizedStatus = (details.status || '').toLowerCase();
+      if (normalizedStatus === 'canceled' || normalizedStatus === 'cancelled' || details.vnp_response_code === '24') {
+        if (active) setVerificationState('cancelled');
+        return true;
+      }
+      if (normalizedStatus === 'failed') {
+        const failErr = details.vnp_response_code
+          ? new Error(`[VNPay Code ${details.vnp_response_code}] Payment failed`)
+          : new Error('Payment failed');
+        if (active) {
+          setErrorMessage(
+            formatUserError(
+              failErr,
+              lang,
+              lang === 'vi'
+                ? 'Giao dịch thanh toán không thành công. Vui lòng thử thanh toán lại.'
+                : 'Your payment did not succeed. Please try checkout again.',
+            ),
+          );
+          setVerificationState('error');
+        }
+        return true;
+      }
+      if (normalizedStatus === 'pending' || normalizedStatus === 'open') {
+        if (active) setVerificationState('pending');
+        return true;
+      }
+      if (normalizedStatus === 'succeeded') {
+        let resolvedTx: BillingTransactionItem | null = buildTransactionFromDetails(details);
+        let resolvedSub: SubscriptionSummary | null = null;
+        try {
+          const verified = await api.verifyCheckoutSession({ session_id: sessionId });
+          if (verified?.transaction) resolvedTx = verified.transaction;
+          if (verified?.subscription) resolvedSub = verified.subscription;
+        } catch {
+          try {
+            const subRes = await api.getMySubscription();
+            resolvedSub = subRes?.subscription ?? null;
+            const matched = subRes?.transactions?.find(
+              (txItem) => txItem.stripe_session_id === sessionId,
+            );
+            if (matched) resolvedTx = matched;
+          } catch {
+            // Keep transaction constructed from checkout-session details
+          }
+        }
+        if (active) {
+          setTransaction(resolvedTx);
+          setSubscription(resolvedSub);
+          setVerificationState('verified');
+        }
+        await refreshUser();
+        return true;
+      }
+      return false;
+    }
+
     async function finalize() {
       try {
         // Collect any vnp_* parameters if redirected from VNPay ReturnURL
@@ -60,59 +240,110 @@ export function BillingSuccessPage() {
           }
         });
 
-        // Gracefully handle explicit user cancellations (VNPay code 24 or ?canceled=1)
-        if (
-          vnpParams.vnp_ResponseCode === '24' ||
-          searchParams.get('canceled') === '1'
-        ) {
+        const hasSignedVNPayReturn = Boolean(
+          vnpParams.vnp_SecureHash && vnpParams.vnp_TxnRef,
+        );
+        const isExplicitCancel24 = vnpParams.vnp_ResponseCode === '24';
+
+        // 1. Signed VNPay ReturnURL callback — ALWAYS call backend verifyVNPayReturn
+        //    (including Code 24 cancellations!) so backend marks DB status="canceled"
+        //    idempotently even when VNPay IPN is delayed or unreachable.
+        if (hasSignedVNPayReturn) {
+          try {
+            const vnpRes = await api.verifyVNPayReturn({
+              vnp_params: vnpParams,
+              session_id: sessionId || null,
+            });
+            if (isExplicitCancel24 || vnpRes.vnp_response_code === '24') {
+              if (active) {
+                setVerificationState('cancelled');
+              }
+              return;
+            }
+            if (!vnpRes.is_success || vnpRes.status !== 'succeeded') {
+              const codePrefix = vnpRes.vnp_response_code
+                ? `[VNPay Code ${vnpRes.vnp_response_code}] `
+                : '';
+              throw new Error(
+                `${codePrefix}${
+                  (lang === 'vi' ? vnpRes.message_vi : vnpRes.message_en) ||
+                  vnpRes.message ||
+                  (lang === 'vi'
+                    ? 'Giao dịch VNPay không thành công hoặc chữ ký không hợp lệ.'
+                    : 'VNPay transaction did not succeed or signature verification failed.')
+                }`,
+              );
+            }
+            if (active) {
+              setSubscription(vnpRes.subscription ?? null);
+              setTransaction(vnpRes.transaction ?? null);
+              setVerificationState('verified');
+            }
+            await refreshUser();
+            return;
+          } catch (vnpErr) {
+            if (isExplicitCancel24) {
+              if (active) {
+                setVerificationState('cancelled');
+              }
+              return;
+            }
+            throw vnpErr;
+          }
+        }
+
+        // 2. Unsigned explicit cancellation query params (e.g. ?canceled=1 or unsigned Code 24)
+        if (isExplicitCancel24 || searchParams.get('canceled') === '1') {
           if (active) {
             setVerificationState('cancelled');
           }
           return;
         }
 
-        if (vnpParams.vnp_SecureHash && vnpParams.vnp_TxnRef) {
-          const vnpRes = await api.verifyVNPayReturn({
-            vnp_params: vnpParams,
-            session_id: sessionId || null,
-          });
-          if (vnpRes.vnp_response_code === '24') {
-            if (active) {
-              setVerificationState('cancelled');
+        // 3. Plain ?session_id=... refresh or bookmark without vnp_* params
+        if (sessionId) {
+          // For VNPay pending/sandbox/live sessions, inspect GET /checkout-session/{id} first
+          // so Paid / Cancelled / Failed / Pending states render accurately and NEVER trigger
+          // a misleading "Simulated demo checkout is disabled in production" 403 error.
+          if (sessionId.startsWith('cs_vnp_pending_')) {
+            const details = await api.getCheckoutSessionDetails(sessionId);
+            const handled = await hydrateFromSessionDetails(details);
+            if (handled) return;
+          }
+
+          try {
+            const res = await api.verifyCheckoutSession({ session_id: sessionId });
+            if (res.status !== 'succeeded') {
+              throw new Error(
+                res.message ||
+                  (lang === 'vi'
+                    ? 'Phiên thanh toán chưa hoàn tất xác thực.'
+                    : 'Checkout session has not been verified as paid.'),
+              );
             }
-            return;
+            if (active) {
+              setSubscription(res.subscription);
+              setTransaction(res.transaction);
+              setVerificationState('verified');
+            }
+            await refreshUser();
+          } catch (verifyErr) {
+            // If verify-session failed with a prod guard / unpaid status, try checkout-session details
+            const errStatus =
+              verifyErr && typeof verifyErr === 'object' && 'status' in verifyErr
+                ? Number((verifyErr as { status?: unknown }).status)
+                : 0;
+            if (errStatus === 403 || errStatus === 400) {
+              try {
+                const details = await api.getCheckoutSessionDetails(sessionId);
+                const handled = await hydrateFromSessionDetails(details);
+                if (handled) return;
+              } catch {
+                // Fall through to original verification error
+              }
+            }
+            throw verifyErr;
           }
-          if (!vnpRes.is_success || vnpRes.status !== 'succeeded') {
-            throw new Error(
-              (lang === 'vi' ? vnpRes.message_vi : vnpRes.message_en) ||
-                vnpRes.message ||
-                (lang === 'vi'
-                  ? 'Giao dịch VNPay không thành công hoặc chữ ký không hợp lệ.'
-                  : 'VNPay transaction did not succeed or signature verification failed.'),
-            );
-          }
-          if (active) {
-            setSubscription(vnpRes.subscription ?? null);
-            setTransaction(vnpRes.transaction ?? null);
-            setVerificationState('verified');
-          }
-          await refreshUser();
-        } else if (sessionId) {
-          const res = await api.verifyCheckoutSession({ session_id: sessionId });
-          if (res.status !== 'succeeded') {
-            throw new Error(
-              res.message ||
-                (lang === 'vi'
-                  ? 'Phiên thanh toán chưa hoàn tất xác thực.'
-                  : 'Checkout session has not been verified as paid.'),
-            );
-          }
-          if (active) {
-            setSubscription(res.subscription);
-            setTransaction(res.transaction);
-            setVerificationState('verified');
-          }
-          await refreshUser();
         } else {
           if (active) {
             setVerificationState('missing');
@@ -140,7 +371,11 @@ export function BillingSuccessPage() {
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionId]);
+  }, [sessionId, searchKey]);
+
+  const retryCheckoutUrl = sessionId
+    ? `/billing/checkout?session_id=${encodeURIComponent(sessionId)}`
+    : null;
 
   if (loading) {
     return (
@@ -158,10 +393,55 @@ export function BillingSuccessPage() {
           </p>
           <p className="text-xs font-mono text-slate-500 dark:text-slate-400">
             {lang === 'vi'
-              ? 'Đang xác nhận giao dịch và mở khóa hạn mức Premium...'
-              : 'Confirming payment and unlocking Premium quotas...'}
+              ? 'Đang xác nhận giao dịch VNPay và mở khóa hạn mức...'
+              : 'Confirming your VNPay transaction and unlocking quotas...'}
           </p>
         </div>
+      </div>
+    );
+  }
+
+  if (verificationState === 'pending') {
+    return (
+      <div
+        className="max-w-xl mx-auto py-8 sm:py-12 px-4"
+        data-testid="billing-verification-pending"
+      >
+        <Card className="rounded-3xl border border-sky-200 dark:border-sky-800/80 bg-white dark:bg-slate-900 p-6 sm:p-9 shadow-xl text-center space-y-5">
+          <div className="w-16 h-16 rounded-2xl bg-sky-500/15 border border-sky-500/30 text-[#005BAA] dark:text-sky-400 flex items-center justify-center mx-auto">
+            <Clock className="h-8 w-8" />
+          </div>
+          <div className="space-y-2">
+            <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
+              {lang === 'vi' ? 'Giao dịch đang chờ thanh toán' : 'Payment awaiting completion'}
+            </h1>
+            <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+              {lang === 'vi'
+                ? 'Phiên thanh toán VNPay này chưa được hoàn tất. Bạn có thể tiếp tục quay lại cổng VNPay để hoàn thành đơn hàng hoặc chọn lại gói trên trang Bảng giá.'
+                : 'This VNPay checkout session has not been paid yet. You can continue to VNPay Checkout to finish your upgrade or return to Pricing.'}
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1">
+            {retryCheckoutUrl && (
+              <Button
+                asChild
+                data-testid="billing-continue-checkout-btn"
+                className="w-full sm:w-auto rounded-xl bg-gradient-to-r from-[#005BAA] to-[#0072CE] hover:from-[#004A8F] hover:to-[#005BAA] text-white h-10 px-5 font-semibold"
+              >
+                <Link to={retryCheckoutUrl}>
+                  <RotateCcw className="h-4 w-4 mr-2" />
+                  {lang === 'vi' ? 'Tiếp tục thanh toán VNPay' : 'Continue to VNPay Checkout'}
+                </Link>
+              </Button>
+            )}
+            <Button asChild variant="outline" className="w-full sm:w-auto rounded-xl h-10 px-5">
+              <Link to="/pricing">
+                <ArrowLeft className="h-4 w-4 mr-2" />
+                {lang === 'vi' ? 'Quay lại Bảng giá' : 'Back to Pricing'}
+              </Link>
+            </Button>
+          </div>
+        </Card>
       </div>
     );
   }
@@ -182,14 +462,31 @@ export function BillingSuccessPage() {
             </h1>
             <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
               {lang === 'vi'
-                ? 'Bạn đã hủy giao dịch thanh toán. Tài khoản của bạn chưa bị trừ phí — bạn có thể quay lại chọn gói nâng cấp bất cứ lúc nào.'
-                : 'You cancelled the payment transaction. No charge was made — you can return to Pricing to select a plan whenever you are ready.'}
+                ? 'Bạn đã hủy giao dịch thanh toán VNPay. Tài khoản của bạn chưa bị trừ phí — bạn có thể thử thanh toán lại hoặc quay về Bảng giá bất cứ lúc nào.'
+                : 'You cancelled the VNPay transaction. No charge was made — you can retry payment or return to Pricing whenever you are ready.'}
             </p>
           </div>
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1">
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1 flex-wrap">
+            {retryCheckoutUrl && (
+              <Button
+                asChild
+                data-testid="billing-retry-checkout-btn"
+                className="w-full sm:w-auto rounded-xl bg-gradient-to-r from-[#005BAA] to-[#0072CE] hover:from-[#004A8F] hover:to-[#005BAA] text-white h-10 px-5 font-semibold"
+              >
+                <Link to={retryCheckoutUrl}>
+                  <RotateCcw className="h-4 w-4 mr-2" />
+                  {lang === 'vi' ? 'Thử thanh toán lại' : 'Try Again'}
+                </Link>
+              </Button>
+            )}
             <Button
               asChild
-              className="w-full sm:w-auto rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white h-10 px-5 font-semibold"
+              variant={retryCheckoutUrl ? 'outline' : 'default'}
+              className={
+                retryCheckoutUrl
+                  ? 'w-full sm:w-auto rounded-xl h-10 px-5'
+                  : 'w-full sm:w-auto rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white h-10 px-5 font-semibold'
+              }
             >
               <Link to="/pricing">
                 <ArrowLeft className="h-4 w-4 mr-2" />
@@ -197,7 +494,7 @@ export function BillingSuccessPage() {
               </Link>
             </Button>
             <Button asChild variant="outline" className="w-full sm:w-auto rounded-xl h-10 px-5">
-              <Link to="/settings">
+              <Link to="/settings?tab=billing">
                 <Settings className="h-4 w-4 mr-2" />
                 {lang === 'vi' ? 'Xem gói hiện tại' : 'Subscription Settings'}
               </Link>
@@ -232,15 +529,32 @@ export function BillingSuccessPage() {
             <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
               {isMissing
                 ? lang === 'vi'
-                  ? 'Trang biên lai này chỉ hiển thị sau khi hoàn tất thanh toán qua cổng Stripe hoặc VNPay. Bạn có thể chọn gói nâng cấp tại Bảng giá hoặc xem lịch sử hóa đơn trong Cài đặt.'
-                  : 'This receipt page requires a valid Stripe or VNPay return session. Choose a plan on the Pricing page or view existing invoices in Settings.'
+                  ? 'Trang biên lai này chỉ hiển thị sau khi hoàn tất thanh toán qua cổng VNPay. Bạn có thể chọn gói nâng cấp tại Bảng giá hoặc xem lịch sử hóa đơn trong Cài đặt.'
+                  : 'This receipt page requires a valid VNPay checkout session. Choose a plan on the Pricing page or view existing invoices in Settings.'
                 : errorMessage}
             </p>
           </div>
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1">
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1 flex-wrap">
+            {!isMissing && retryCheckoutUrl && (
+              <Button
+                asChild
+                data-testid="billing-retry-checkout-btn"
+                className="w-full sm:w-auto rounded-xl bg-gradient-to-r from-[#005BAA] to-[#0072CE] hover:from-[#004A8F] hover:to-[#005BAA] text-white h-10 px-5 font-semibold"
+              >
+                <Link to={retryCheckoutUrl}>
+                  <RotateCcw className="h-4 w-4 mr-2" />
+                  {lang === 'vi' ? 'Thử thanh toán lại' : 'Try Again'}
+                </Link>
+              </Button>
+            )}
             <Button
               asChild
-              className="w-full sm:w-auto rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white h-10 px-5 font-semibold"
+              variant={!isMissing && retryCheckoutUrl ? 'outline' : 'default'}
+              className={
+                !isMissing && retryCheckoutUrl
+                  ? 'w-full sm:w-auto rounded-xl h-10 px-5'
+                  : 'w-full sm:w-auto rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white h-10 px-5 font-semibold'
+              }
             >
               <Link to="/pricing">
                 <ArrowLeft className="h-4 w-4 mr-2" />
@@ -248,7 +562,7 @@ export function BillingSuccessPage() {
               </Link>
             </Button>
             <Button asChild variant="outline" className="w-full sm:w-auto rounded-xl h-10 px-5">
-              <Link to="/settings">
+              <Link to="/settings?tab=billing">
                 <Settings className="h-4 w-4 mr-2" />
                 {lang === 'vi' ? 'Xem gói hiện tại' : 'Subscription Settings'}
               </Link>
@@ -259,12 +573,17 @@ export function BillingSuccessPage() {
     );
   }
 
-  const tier = subscription?.plan_tier || 'pro';
+  const tier = subscription?.plan_tier || transaction?.plan_tier || 'pro';
   const quota = subscription?.quota;
+  const isPromoWaiver =
+    transaction?.payment_method === 'promo_waiver' ||
+    transaction?.payment_mode === 'promo_waiver' ||
+    transaction?.card_brand === 'promo_waiver';
   const isVNPay =
-    transaction?.payment_method === 'vnpay' ||
-    transaction?.payment_mode?.startsWith('vnpay') ||
-    Boolean(transaction?.vnp_txn_ref);
+    !isPromoWaiver &&
+    (transaction?.payment_method === 'vnpay' ||
+      transaction?.payment_mode?.startsWith('vnpay') ||
+      Boolean(transaction?.vnp_txn_ref));
   const isVNPaySandbox =
     isVNPay && Boolean(transaction?.payment_mode?.toLowerCase().includes('sandbox'));
   const paidDateStr = formatLocalizedDateTime(
@@ -272,7 +591,8 @@ export function BillingSuccessPage() {
     lang,
   );
   const invoiceCode = transaction
-    ? transaction.vnp_txn_ref || `INV-${String(transaction.id).padStart(4, '0')}`
+    ? transaction.vnp_txn_ref ||
+      (transaction.id > 0 ? `INV-${String(transaction.id).padStart(4, '0')}` : '')
     : '';
   const amountVnd =
     transaction?.amount_vnd ??
@@ -304,14 +624,22 @@ export function BillingSuccessPage() {
 
         <div className="relative z-10 space-y-2.5">
           <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/80 border border-emerald-200 dark:border-emerald-800 text-xs font-mono font-bold text-emerald-700 dark:text-emerald-300 shadow-sm">
-            <Sparkles className="h-3.5 w-3.5" />
-            {isVNPay
+            {isPromoWaiver ? (
+              <Gift className="h-3.5 w-3.5" />
+            ) : (
+              <Sparkles className="h-3.5 w-3.5" />
+            )}
+            {isPromoWaiver
               ? lang === 'vi'
-                ? 'THANH TOÁN THÀNH CÔNG · ĐÃ XÁC NHẬN QUA VNPAY'
-                : 'PAYMENT CONFIRMED · VNPAY'
-              : lang === 'vi'
-                ? 'THANH TOÁN THÀNH CÔNG · ĐÃ XÁC NHẬN QUA STRIPE'
-                : 'PAYMENT CONFIRMED · STRIPE'}
+                ? 'KÍCH HOẠT THÀNH CÔNG · MÃ ƯU ĐÃI 100%'
+                : 'ACTIVATED · PROMO WAIVER'
+              : isVNPay
+                ? lang === 'vi'
+                  ? 'THANH TOÁN THÀNH CÔNG · ĐÃ XÁC NHẬN QUA VNPAY'
+                  : 'PAYMENT CONFIRMED · VNPAY'
+                : lang === 'vi'
+                  ? 'THANH TOÁN THÀNH CÔNG · ĐÃ XÁC NHẬN'
+                  : 'PAYMENT CONFIRMED'}
           </div>
           <h1 className="font-display text-2xl sm:text-4xl font-bold text-slate-900 dark:text-white tracking-tight">
             {lang === 'vi'
@@ -353,13 +681,17 @@ export function BillingSuccessPage() {
           >
             <div className="flex items-center justify-between gap-2 flex-wrap font-mono text-slate-500 pb-2 border-b border-slate-200 dark:border-slate-700">
               <span>
-                {isVNPay
+                {isPromoWaiver
                   ? lang === 'vi'
-                    ? 'BIÊN LAI THANH TOÁN VNPAY'
-                    : 'VNPAY PAYMENT RECEIPT'
-                  : lang === 'vi'
-                    ? 'BIÊN LAI THANH TOÁN STRIPE'
-                    : 'STRIPE PAYMENT RECEIPT'}
+                    ? 'BIÊN LAI KÍCH HOẠT GÓI ƯU ĐÃI'
+                    : 'PROMO WAIVER RECEIPT'
+                  : isVNPay
+                    ? lang === 'vi'
+                      ? 'BIÊN LAI THANH TOÁN VNPAY'
+                      : 'VNPAY PAYMENT RECEIPT'
+                    : lang === 'vi'
+                      ? 'BIÊN LAI THANH TOÁN'
+                      : 'PAYMENT RECEIPT'}
               </span>
               <div className="flex items-center gap-1.5">
                 {isVNPaySandbox && (
@@ -413,23 +745,27 @@ export function BillingSuccessPage() {
                   ? lang === 'vi'
                     ? `${formatVndStr(amountVnd)} (~$${transaction.amount_usd.toFixed(2)})`
                     : `${formatVndStr(amountVnd)} ($${transaction.amount_usd.toFixed(2)} USD)`
-                  : `$${transaction.amount_usd.toFixed(2)} USD`}
+                  : isPromoWaiver
+                    ? lang === 'vi'
+                      ? '0 ₫ ($0.00)'
+                      : '$0.00 USD (0 ₫)'
+                    : `$${transaction.amount_usd.toFixed(2)} USD`}
               </span>
             </div>
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-slate-500">{lang === 'vi' ? 'Phương thức:' : 'Payment method:'}</span>
               <span
-                className="font-mono uppercase text-slate-700 dark:text-slate-300 flex items-center gap-1"
+                className={`font-mono text-slate-700 dark:text-slate-300 flex items-center gap-1 ${
+                  isPromoWaiver ? '' : 'uppercase'
+                }`}
                 data-testid="receipt-payment-method"
               >
-                <CreditCard className="h-3.5 w-3.5 text-indigo-500" />
-                {isVNPay
-                  ? `VNPAY · ${(transaction.vnp_bank_code || transaction.card_brand || 'NCB').toUpperCase()} •••• ${transaction.card_last4 || '2198'}`
-                  : transaction.payment_method === 'apple_pay'
-                    ? `APPLE PAY (${(transaction.card_brand || 'VISA').toUpperCase()} •••• ${transaction.card_last4 || '4242'})`
-                    : transaction.payment_method === 'google_pay'
-                      ? `GOOGLE PAY (${(transaction.card_brand || 'VISA').toUpperCase()} •••• ${transaction.card_last4 || '4242'})`
-                      : `${transaction.card_brand || 'VISA'} •••• ${transaction.card_last4 || '4242'}`}
+                {isPromoWaiver ? (
+                  <Gift className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+                ) : (
+                  <CreditCard className="h-3.5 w-3.5 text-[#005BAA] dark:text-sky-400 shrink-0" />
+                )}
+                {formatReceiptPaymentMethod(transaction, isVNPay, isPromoWaiver, lang)}
               </span>
             </div>
             {paidDateStr && paidDateStr !== '—' && (
@@ -512,7 +848,7 @@ export function BillingSuccessPage() {
             variant="outline"
             className="w-full sm:w-auto rounded-xl h-11 px-5"
           >
-            <Link to="/settings">
+            <Link to="/settings?tab=billing">
               <Settings className="h-4 w-4 mr-2" />
               {lang === 'vi' ? 'Quản lý gói cước & Hóa đơn' : 'Manage Subscription'}
             </Link>
