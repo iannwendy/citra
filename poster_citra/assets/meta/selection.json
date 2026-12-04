@@ -1,0 +1,67 @@
+{
+  "schema_version": "paper2poster.composition.v1",
+  "sampler_version": 4,
+  "seed_source": "resolved_output_path",
+  "seed_sha256": "bbf49c38474e0eb123efec6a87ddcc4e2e0aac3a662fde7a537849f26f6aef02",
+  "variant_index": null,
+  "variant_seed_sha256": null,
+  "variant_joint_axes": [],
+  "variant_combination_space": null,
+  "requested": {
+    "orientation": "landscape",
+    "layout": "half",
+    "style": "solid",
+    "header": "v1",
+    "scan": "aside",
+    "theme": "blue",
+    "math": null
+  },
+  "resolved": {
+    "orientation": "landscape",
+    "layout": "half",
+    "style": "solid",
+    "header": "v1",
+    "scan": "aside",
+    "theme": "blue",
+    "math": "katex"
+  },
+  "catalog": {
+    "layouts": [
+      "3col",
+      "full",
+      "half"
+    ],
+    "styles": [
+      "double-rule",
+      "elevated",
+      "framed",
+      "left-bar",
+      "legend-frame",
+      "neo-brutal",
+      "simple",
+      "solid",
+      "tag",
+      "tinted",
+      "underline"
+    ],
+    "headers": [
+      "v1",
+      "v2",
+      "v3",
+      "v4",
+      "v5"
+    ],
+    "themes": [
+      "blue",
+      "burgundy",
+      "green",
+      "mono",
+      "plum",
+      "purple",
+      "rust",
+      "slate",
+      "teal"
+    ]
+  },
+  "catalog_digest": "e0d94ce1b2a438424d56c4e6f8a5234f73f0d76fb5d55c5206aa50e19bf6eaae"
+}

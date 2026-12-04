@@ -1,0 +1,84 @@
+{
+  "schema_version": "paper2poster.figure-selection.v2",
+  "source": "assets/meta/figures.json",
+  "mode": "semantic",
+  "semantics_available": true,
+  "thresholds": {
+    "motivation_min_confidence": 0.62,
+    "role_min_confidence": 0.55,
+    "motivation_veto_confidence": 0.55
+  },
+  "selections": {
+    "method": {
+      "figure_id": "figure-4-1",
+      "file": "assets/figures/figure2.png",
+      "role": "method",
+      "confidence": 0.87,
+      "section_relevance": 0.87,
+      "evidence": [
+        "caption phrase: \"system architecture\"",
+        "caption phrase: \"architecture\"",
+        "early-figure prior: ordinal 2"
+      ],
+      "caption": "Overview of our proposed CITRA eight-layer neuro-symbolic system architecture (v3.90.7), detailing extraction, 7-method linking, 15-registry retrieval, dual-encoder matching, 68-rule verification with Platt calibration, and graceful degradation contracts.",
+      "caption_provenance": {
+        "selected_source": "tex",
+        "quality": {
+          "status": "trusted",
+          "source": "tex",
+          "character_count": 255,
+          "word_count": 35,
+          "reasons": []
+        },
+        "semantic_evidence_text": "Overview of our proposed CITRA eight-layer neuro-symbolic system architecture (v3.90.7), detailing extraction, 7-method linking, 15-registry retrieval, dual-encoder matching, 68-rule verification with Platt calibration, and graceful degradation contracts."
+      }
+    },
+    "motivation": {
+      "figure_id": "figure-2-1",
+      "file": "assets/figures/figure1.png",
+      "role": "motivation",
+      "confidence": 0.72,
+      "section_relevance": 0.74,
+      "evidence": [
+        "caption phrase: \"motivation\""
+      ],
+      "caption": "Motivation paradigm comparison: why surface AI-text stylometry fails on fabricated citations vs. CITRA grounded external bibliographic verification with provenance-aware abstention.",
+      "caption_provenance": {
+        "selected_source": "tex",
+        "quality": {
+          "status": "trusted",
+          "source": "tex",
+          "character_count": 181,
+          "word_count": 22,
+          "reasons": []
+        },
+        "semantic_evidence_text": "Motivation paradigm comparison: why surface AI-text stylometry fails on fabricated citations vs. CITRA grounded external bibliographic verification with provenance-aware abstention."
+      }
+    },
+    "result": {
+      "figure_id": "figure-5-1",
+      "file": "assets/figures/figure3.png",
+      "role": "result",
+      "confidence": 0.86,
+      "section_relevance": 0.86,
+      "evidence": [
+        "caption phrase: \"experimental results\"",
+        "caption phrase: \"accuracy\"",
+        "caption phrase: \"results\""
+      ],
+      "caption": "Quantitative experimental results: (a) in-distribution baseline ablation (N=18,000), (b) four-class confusion matrix highlighting zero-harm safety, (c) OOD symbolic guardrail stress test (N=2,400), and (d) Platt reliability curve with selective coverage-accuracy inset.",
+      "caption_provenance": {
+        "selected_source": "tex",
+        "quality": {
+          "status": "trusted",
+          "source": "tex",
+          "character_count": 269,
+          "word_count": 39,
+          "reasons": []
+        },
+        "semantic_evidence_text": "Quantitative experimental results: (a) in-distribution baseline ablation (N=18,000), (b) four-class confusion matrix highlighting zero-harm safety, (c) OOD symbolic guardrail stress test (N=2,400), and (d) Platt reliability curve with selective coverage-accuracy inset."
+      }
+    }
+  },
+  "warnings": []
+}

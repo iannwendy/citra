@@ -1,0 +1,54 @@
+{
+  "schema_version": "paper2assets.v1",
+  "layout": "v2-assets",
+  "created_at": "2026-11-25T06:32:45Z",
+  "package_generation": "95a81d97601e4f302b2138f2bd24535d22d7a08342ff5289ceaaf3dc5737ac9d",
+  "figure_semantics_generation": "e81daa5fd4a51fa69ae5c551147bdfbd71a6a470f98c86262ff920cc829a7c54",
+  "artifacts": {
+    "figures": {
+      "path": "assets/meta/figures.json",
+      "sha256": "e81daa5fd4a51fa69ae5c551147bdfbd71a6a470f98c86262ff920cc829a7c54",
+      "hash_scope": "semantic-selection-fields"
+    },
+    "sections": {
+      "path": "assets/meta/sections.json",
+      "sha256": "69ddf5a0b0813e88fe407a27a1e1bb27a87a0d6b968101fba9d62d788d2769f1",
+      "hash_scope": "normalized-json"
+    },
+    "narration": {
+      "path": "assets/meta/narration.json",
+      "sha256": "b692968b83a64a0f5be23f606f39fedb39ad0cf36366f6bf863a94473799f102",
+      "hash_scope": "normalized-json"
+    }
+  },
+  "source": {
+    "pdf": "/Users/iannwendy/Desktop/DATN/essay-integrity-checker/FinalReport_TDTU/thesis.pdf",
+    "filename": "thesis.pdf",
+    "bytes": 10626624,
+    "sha256": "4862d92df1abc1a6a52580f864d4a29b102aaf837d62d17c95959c93581c1e51"
+  },
+  "extractor": {
+    "script": "skills/paper2assets/scripts/extract_pdf.py",
+    "command": null,
+    "skipped": true
+  },
+  "files": {
+    "text": "assets/meta/text.txt",
+    "metadata": "assets/meta/metadata.json",
+    "captions": "assets/meta/captions.json",
+    "figures": "assets/meta/figures.json",
+    "figures_dir": "assets/figures",
+    "sections": "assets/meta/sections.json",
+    "narration": "assets/meta/narration.json",
+    "logos_dir": "assets/logos",
+    "qr_dir": "assets/qr",
+    "audio_dir": "assets/audio",
+    "paper_spec": "assets/meta/paper_spec.md"
+  },
+  "counts": {
+    "text_chars": 209891,
+    "captions": 11,
+    "figures": 3,
+    "metadata_populated_fields": 7
+  }
+}

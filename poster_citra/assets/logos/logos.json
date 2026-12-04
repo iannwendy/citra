@@ -1,0 +1,35 @@
+{
+  "version": 2,
+  "logos": [
+    {
+      "name": "Ton Duc Thang University (Faculty of Information Technology)",
+      "institution_key": "ton-duc-thang-university-faculty-of-information-technology",
+      "institution_keys": [
+        "ton-duc-thang-university-faculty-of-information-technology"
+      ],
+      "slug": "ton-duc-thang-university-faculty-of-information-technology",
+      "path": "assets/logos/ton-duc-thang-university-faculty-of-information-technology.jpg",
+      "source": "file:///Users/iannwendy/Desktop/DATN/essay-integrity-checker/FinalReport_TDTU/picture/logo.jpg",
+      "approved": true,
+      "decision": "approved",
+      "fingerprint": "ff8fff8ff117f1b7f1f733273f277f6f3e6d3e4d266927f963d36ad36b536a63",
+      "quality": {
+        "accepted": true,
+        "reason": "accepted",
+        "width": 640,
+        "height": 354,
+        "has_transparency": false,
+        "foreground_fraction": 0.47342,
+        "contrast_mean": 213.127,
+        "unique_colors": 130,
+        "color_entropy": 2.7112,
+        "edge_density": 0.23114,
+        "palette_concentration": 0.84201,
+        "flat_fraction": 0.68865,
+        "fingerprint": "ff8fff8ff117f1b7f1f733273f277f6f3e6d3e4d266927f963d36ad36b536a63"
+      }
+    }
+  ],
+  "missing": [],
+  "rejected": []
+}

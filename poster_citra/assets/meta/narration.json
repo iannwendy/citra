@@ -1,0 +1,58 @@
+{
+  "schema_version": "paper_narration.v1",
+  "created_at": "2026-11-25T06:32:45Z",
+  "provider": "edge",
+  "voice": null,
+  "sections": [
+    {
+      "id": "title",
+      "heading": "Title",
+      "text": "\"Welcome to CITRA, an explainable neuro-symbolic platform for automated citation integrity verification and source hallucination detection, developed as a Software Engineering Graduation Project at Ton Duc Thang University.\""
+    },
+    {
+      "id": "problem",
+      "heading": "Problem",
+      "text": "Large language models make academic writing faster, yet they frequently hallucinate realistic citations that point to nonexistent papers, retracted articles, or mismatched DOIs. Existing plagiarism and AI-text detectors look only at writing style without checking external bibliographic databases, while pure machine-learning matchers miss discrete provenance violations and mistake rate-limit errors for fabricated sources."
+    },
+    {
+      "id": "motivation",
+      "heading": "Motivation",
+      "text": "In university grading, falsely accusing an honest student of hallucination is unacceptable. Stylistic AI detectors can be bypassed by paraphrasing and never verify whether cited papers actually exist. A trustworthy checker must verify citations against real registries, abstain cleanly when APIs hit rate limits, and present transparent evidence that instructors can audit."
+    },
+    {
+      "id": "contribution",
+      "heading": "Contribution",
+      "text": "Our graduation project contributes CITRA, a full-stack eight-layer verification platform integrating twelve citation styles, a local index of over 129,000 papers, fifteen live scholarly APIs, sixty-eight symbolic provenance rules, and Platt-calibrated machine learning. We also evaluate it rigorously on 120,000 paper-disjoint citations, 2,400 out-of-distribution stress cases, and 310 real manuscripts."
+    },
+    {
+      "id": "method",
+      "heading": "Method",
+      "text": "CITRA operates as an eight-layer pipeline. It extracts references from PDF, Word, BibTeX, or RIS files across twelve citation styles, links in-text mentions through a seven-method waterfall, and queries a local FTS5 database alongside fifteen external registries. A matching layer computes sixteen lexical and bilingual semantic features, which feed both sixty-eight priority symbolic rules and a logistic regression scorer. Finally, logit-space Platt calibration aligns predicted confidence with empirical accuracy, while provenance rules abstain on rate limits or borderline scores and compute a five-part Citation Integrity Score."
+    },
+    {
+      "id": "dataset-benchmark",
+      "heading": "Dataset / Benchmark",
+      "text": "We evaluated CITRA across three main benchmarks: a 120,000-citation paper-disjoint dataset split into 84,000 training, 18,000 validation, and 18,000 test citations; a 2,400-citation out-of-distribution stress suite covering retracted papers, chimeric DOIs, fake URLs, rate limits, and Vietnamese law mismatches; and 310 real multi-style academic and legal PDFs."
+    },
+    {
+      "id": "key-result",
+      "heading": "Key Result",
+      "text": "On the 18,000-citation paper-disjoint test set, CITRA reaches 99.67 percent accuracy and 99.65 percent Macro-F1, cutting classification errors by 85.7 percent relative to the strongest machine-learning baseline with zero false hallucination accusations across 6,480 genuine citations. On the 2,400-sample out-of-distribution stress test, symbolic guardrails boost accuracy from 57.33 percent to 99.96 percent, while warm caching accelerates verification by over nineteen times."
+    },
+    {
+      "id": "ablation-study",
+      "heading": "Ablation Study",
+      "text": "Ablation experiments confirm that both symbolic rules and probability calibration are essential. Removing symbolic guardrails collapses out-of-distribution accuracy from 99.96 percent down to 57.33 percent, failing completely on retracted papers and fake URLs. Adding Platt calibration reduces expected calibration error by 83.6 percent from 0.2477 to 0.0405 and cuts Brier score by 92.1 percent without losing coverage."
+    },
+    {
+      "id": "headline-numbers",
+      "heading": "Headline Numbers",
+      "text": "The four headline takeaways are 99.67 percent in-distribution accuracy with an 85.7 percent error reduction, 99.96 percent out-of-distribution guardrail accuracy, zero false hallucination accusations across 6,480 genuine references, and an 83.6 percent drop in expected calibration error down to 0.0405."
+    },
+    {
+      "id": "takeaway",
+      "heading": "Takeaway",
+      "text": "In short, combining priority-ordered symbolic provenance rules with Platt-calibrated neural matching delivers reliable, auditable, zero-false-accusation citation verification ready for real university grading and peer review."
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "title": "CITRA: Automated Essay Grading and Source Hallucination Detection via Neuro-Symbolic Logic Checker",
+  "authors": [
+    "Nguyen Bao Minh",
+    "Tran Gia Thanh",
+    "M.Sc. Vo Thi Kim Anh (Advisor)"
+  ],
+  "author_index_map": {
+    "Nguyen Bao Minh": [
+      1
+    ],
+    "Tran Gia Thanh": [
+      1
+    ],
+    "M.Sc. Vo Thi Kim Anh (Advisor)": [
+      1
+    ]
+  },
+  "institutes": [
+    "Ton Duc Thang University (Faculty of Information Technology)"
+  ],
+  "venue": "TDTU Graduation Project 2026",
+  "paper_url": "",
+  "code_url": "https://github.com/iannwendy/citra",
+  "qr": [
+    {
+      "kind": "paper",
+      "url": "https://github.com/iannwendy/citra",
+      "path": "assets/qr/paper.png",
+      "label": "Code"
+    }
+  ]
+}

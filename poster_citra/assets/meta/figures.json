@@ -1,0 +1,376 @@
+[
+  {
+    "page": 10,
+    "original_label": "Figure 2.1",
+    "caption_label": "Figure 2.1",
+    "caption": "Motivation paradigm comparison: why surface AI-text stylometry fails on fabricated citations vs. CITRA grounded external bibliographic verification with provenance-aware abstention.",
+    "caption_candidates": [
+      {
+        "label": "Figure 2.1",
+        "text": "Motivation paradigm comparison: why surface AI-text stylometry fails on fabricated citations vs. CITRA grounded external bibliographic verification with provenance-aware abstention.",
+        "source": "tex"
+      }
+    ],
+    "source_label": "Figure 2.1",
+    "source_caption": "Motivation paradigm comparison: why surface AI-text stylometry fails on fabricated citations vs. CITRA grounded external bibliographic verification with provenance-aware abstention.",
+    "source_order": 1,
+    "file": "assets/figures/figure1.png",
+    "page_width": 1948,
+    "page_height": 1096,
+    "width": 1948,
+    "height": 1096,
+    "column": "full",
+    "num_columns": 1,
+    "source": "original",
+    "caption_alignment": {
+      "method": "verbatim-latex-source",
+      "status": "aligned",
+      "confidence": 1.0,
+      "margin": 1.0,
+      "reverse_margin": 1.0
+    },
+    "caption_provenance": {
+      "selected_source": "tex",
+      "quality": {
+        "status": "trusted",
+        "source": "tex",
+        "character_count": 181,
+        "word_count": 22,
+        "reasons": []
+      },
+      "semantic_evidence_text": "Motivation paradigm comparison: why surface AI-text stylometry fails on fabricated citations vs. CITRA grounded external bibliographic verification with provenance-aware abstention."
+    },
+    "figure_id": "figure-2-1",
+    "semantic_schema_version": "figure_semantics.v2",
+    "semantic_eligible": true,
+    "semantic_status": "classified",
+    "semantic_role": "motivation",
+    "semantic_confidence": 0.72,
+    "semantic_roles": [
+      {
+        "role": "motivation",
+        "confidence": 0.72,
+        "evidence": [
+          "caption phrase: \"motivation\""
+        ]
+      }
+    ],
+    "section_exclusions": [],
+    "section_relevance": [
+      {
+        "section_id": "motivation",
+        "confidence": 0.74,
+        "evidence": [
+          "semantic role motivation: 0.72",
+          "caption/spec overlap: abstention, bibliographic, citations, external, motivation, verification"
+        ]
+      },
+      {
+        "section_id": "key-result",
+        "confidence": 0.54,
+        "evidence": [
+          "lexical-only caption/spec overlap (no semantic role support): abstention, citations, citra, verification"
+        ]
+      },
+      {
+        "section_id": "method",
+        "confidence": 0.54,
+        "evidence": [
+          "lexical-only caption/spec overlap (no semantic role support): abstention, citations, citra, external"
+        ]
+      },
+      {
+        "section_id": "problem",
+        "confidence": 0.54,
+        "evidence": [
+          "lexical-only caption/spec overlap (no semantic role support): ai-text, bibliographic, citations, external, fabricated, surface"
+        ]
+      },
+      {
+        "section_id": "contribution",
+        "confidence": 0.49,
+        "evidence": [
+          "lexical-only caption/spec overlap (no semantic role support): citations, citra, verification"
+        ]
+      },
+      {
+        "section_id": "takeaway",
+        "confidence": 0.49,
+        "evidence": [
+          "lexical-only caption/spec overlap (no semantic role support): abstention, citra, verification"
+        ]
+      },
+      {
+        "section_id": "dataset-benchmark",
+        "confidence": 0.39,
+        "evidence": [
+          "lexical-only caption/spec overlap (no semantic role support): citations, citra"
+        ]
+      }
+    ]
+  },
+  {
+    "page": 38,
+    "original_label": "Figure 4.1",
+    "caption_label": "Figure 4.1",
+    "caption": "Overview of our proposed CITRA eight-layer neuro-symbolic system architecture (v3.90.7), detailing extraction, 7-method linking, 15-registry retrieval, dual-encoder matching, 68-rule verification with Platt calibration, and graceful degradation contracts.",
+    "caption_candidates": [
+      {
+        "label": "Figure 4.1",
+        "text": "Overview of our proposed CITRA eight-layer neuro-symbolic system architecture (v3.90.7), detailing extraction, 7-method linking, 15-registry retrieval, dual-encoder matching, 68-rule verification with Platt calibration, and graceful degradation contracts.",
+        "source": "tex"
+      }
+    ],
+    "source_label": "Figure 4.1",
+    "source_caption": "Overview of our proposed CITRA eight-layer neuro-symbolic system architecture (v3.90.7), detailing extraction, 7-method linking, 15-registry retrieval, dual-encoder matching, 68-rule verification with Platt calibration, and graceful degradation contracts.",
+    "source_order": 2,
+    "file": "assets/figures/figure2.png",
+    "page_width": 1944,
+    "page_height": 1108,
+    "width": 1944,
+    "height": 1108,
+    "column": "full",
+    "num_columns": 1,
+    "source": "original",
+    "caption_alignment": {
+      "method": "verbatim-latex-source",
+      "status": "aligned",
+      "confidence": 1.0,
+      "margin": 1.0,
+      "reverse_margin": 1.0
+    },
+    "caption_provenance": {
+      "selected_source": "tex",
+      "quality": {
+        "status": "trusted",
+        "source": "tex",
+        "character_count": 255,
+        "word_count": 35,
+        "reasons": []
+      },
+      "semantic_evidence_text": "Overview of our proposed CITRA eight-layer neuro-symbolic system architecture (v3.90.7), detailing extraction, 7-method linking, 15-registry retrieval, dual-encoder matching, 68-rule verification with Platt calibration, and graceful degradation contracts."
+    },
+    "figure_id": "figure-4-1",
+    "semantic_schema_version": "figure_semantics.v2",
+    "semantic_eligible": true,
+    "semantic_status": "classified",
+    "semantic_role": "method",
+    "semantic_confidence": 0.87,
+    "semantic_roles": [
+      {
+        "role": "method",
+        "confidence": 0.87,
+        "evidence": [
+          "caption phrase: \"system architecture\"",
+          "caption phrase: \"architecture\"",
+          "early-figure prior: ordinal 2"
+        ]
+      }
+    ],
+    "section_exclusions": [
+      {
+        "section_id": "motivation",
+        "role": "method",
+        "confidence": 0.87,
+        "evidence": [
+          "caption phrase: \"system architecture\"",
+          "caption phrase: \"architecture\"",
+          "early-figure prior: ordinal 2"
+        ]
+      }
+    ],
+    "section_relevance": [
+      {
+        "section_id": "contribution",
+        "confidence": 0.87,
+        "evidence": [
+          "semantic role method: 0.87",
+          "caption/spec overlap: calibration, citra, eight-layer, neuro-symbolic, platt, verification"
+        ]
+      },
+      {
+        "section_id": "method",
+        "confidence": 0.87,
+        "evidence": [
+          "semantic role method: 0.87",
+          "caption/spec overlap: calibration, citra, dual-encoder, eight-layer, matching, method, platt"
+        ]
+      },
+      {
+        "section_id": "takeaway",
+        "confidence": 0.54,
+        "evidence": [
+          "lexical-only caption/spec overlap (no semantic role support): citra, matching, rule, verification"
+        ]
+      },
+      {
+        "section_id": "ablation-study",
+        "confidence": 0.49,
+        "evidence": [
+          "lexical-only caption/spec overlap (no semantic role support): calibration, matching, platt"
+        ]
+      },
+      {
+        "section_id": "headline-numbers",
+        "confidence": 0.49,
+        "evidence": [
+          "lexical-only caption/spec overlap (no semantic role support): calibration, platt, retrieval"
+        ]
+      },
+      {
+        "section_id": "key-result",
+        "confidence": 0.49,
+        "evidence": [
+          "lexical-only caption/spec overlap (no semantic role support): citra, retrieval, verification"
+        ]
+      },
+      {
+        "section_id": "dataset-benchmark",
+        "confidence": 0.39,
+        "evidence": [
+          "lexical-only caption/spec overlap (no semantic role support): citra, system"
+        ]
+      },
+      {
+        "section_id": "motivation",
+        "confidence": 0.39,
+        "evidence": [
+          "lexical-only caption/spec overlap (no semantic role support): rule, verification"
+        ]
+      }
+    ]
+  },
+  {
+    "page": 65,
+    "original_label": "Figure 5.1",
+    "caption_label": "Figure 5.1",
+    "caption": "Quantitative experimental results: (a) in-distribution baseline ablation (N=18,000), (b) four-class confusion matrix highlighting zero-harm safety, (c) OOD symbolic guardrail stress test (N=2,400), and (d) Platt reliability curve with selective coverage-accuracy inset.",
+    "caption_candidates": [
+      {
+        "label": "Figure 5.1",
+        "text": "Quantitative experimental results: (a) in-distribution baseline ablation (N=18,000), (b) four-class confusion matrix highlighting zero-harm safety, (c) OOD symbolic guardrail stress test (N=2,400), and (d) Platt reliability curve with selective coverage-accuracy inset.",
+        "source": "tex"
+      }
+    ],
+    "source_label": "Figure 5.1",
+    "source_caption": "Quantitative experimental results: (a) in-distribution baseline ablation (N=18,000), (b) four-class confusion matrix highlighting zero-harm safety, (c) OOD symbolic guardrail stress test (N=2,400), and (d) Platt reliability curve with selective coverage-accuracy inset.",
+    "source_order": 3,
+    "file": "assets/figures/figure3.png",
+    "page_width": 4418,
+    "page_height": 2743,
+    "width": 4418,
+    "height": 2743,
+    "column": "full",
+    "num_columns": 1,
+    "source": "original",
+    "caption_alignment": {
+      "method": "verbatim-latex-source",
+      "status": "aligned",
+      "confidence": 1.0,
+      "margin": 1.0,
+      "reverse_margin": 1.0
+    },
+    "caption_provenance": {
+      "selected_source": "tex",
+      "quality": {
+        "status": "trusted",
+        "source": "tex",
+        "character_count": 269,
+        "word_count": 39,
+        "reasons": []
+      },
+      "semantic_evidence_text": "Quantitative experimental results: (a) in-distribution baseline ablation (N=18,000), (b) four-class confusion matrix highlighting zero-harm safety, (c) OOD symbolic guardrail stress test (N=2,400), and (d) Platt reliability curve with selective coverage-accuracy inset."
+    },
+    "figure_id": "figure-5-1",
+    "semantic_schema_version": "figure_semantics.v2",
+    "semantic_eligible": true,
+    "semantic_status": "classified",
+    "semantic_role": "result",
+    "semantic_confidence": 0.86,
+    "semantic_roles": [
+      {
+        "role": "result",
+        "confidence": 0.86,
+        "evidence": [
+          "caption phrase: \"experimental results\"",
+          "caption phrase: \"accuracy\"",
+          "caption phrase: \"results\""
+        ]
+      },
+      {
+        "role": "ablation",
+        "confidence": 0.84,
+        "evidence": [
+          "caption phrase: \"ablation\""
+        ]
+      }
+    ],
+    "section_exclusions": [
+      {
+        "section_id": "motivation",
+        "role": "result",
+        "confidence": 0.86,
+        "evidence": [
+          "caption phrase: \"experimental results\"",
+          "caption phrase: \"accuracy\"",
+          "caption phrase: \"results\""
+        ]
+      },
+      {
+        "section_id": "motivation",
+        "role": "ablation",
+        "confidence": 0.84,
+        "evidence": [
+          "caption phrase: \"ablation\""
+        ]
+      }
+    ],
+    "section_relevance": [
+      {
+        "section_id": "headline-numbers",
+        "confidence": 0.86,
+        "evidence": [
+          "semantic role result: 0.86",
+          "caption/spec overlap: guardrail, in-distribution, ood, platt"
+        ]
+      },
+      {
+        "section_id": "key-result",
+        "confidence": 0.86,
+        "evidence": [
+          "semantic role result: 0.86",
+          "caption/spec overlap: baseline, ood, stress, symbolic, test"
+        ]
+      },
+      {
+        "section_id": "ablation-study",
+        "confidence": 0.84,
+        "evidence": [
+          "semantic role ablation: 0.84",
+          "caption/spec overlap: ablation, ood, platt, selective, symbolic"
+        ]
+      },
+      {
+        "section_id": "contribution",
+        "confidence": 0.54,
+        "evidence": [
+          "lexical-only caption/spec overlap (no semantic role support): guardrail, platt, stress, symbolic"
+        ]
+      },
+      {
+        "section_id": "dataset-benchmark",
+        "confidence": 0.54,
+        "evidence": [
+          "lexical-only caption/spec overlap (no semantic role support): guardrail, ood, reliability, stress, test"
+        ]
+      },
+      {
+        "section_id": "method",
+        "confidence": 0.49,
+        "evidence": [
+          "lexical-only caption/spec overlap (no semantic role support): platt, selective, symbolic"
+        ]
+      }
+    ]
+  }
+]
