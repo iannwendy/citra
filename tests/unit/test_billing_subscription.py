@@ -1848,6 +1848,18 @@ def test_vnpay_promo_waiver_and_min_amount_guard(monkeypatch: pytest.MonkeyPatch
     assert removed["card_brand"] is None
     assert removed["card_last4"] is None
 
+    # Forged payment_method="promo_waiver" on a paid ($20) session must be rejected with HTTP 400
+    forged_waiver_resp = client.post(
+        "/api/billing/verify-session",
+        json={"session_id": paid_sid, "payment_method": "promo_waiver"},
+        headers=user_headers,
+    )
+    assert forged_waiver_resp.status_code == 400
+    assert (
+        forged_waiver_resp.json()["detail"]
+        == "Promo waiver payment method requires a 100% discount promo code."
+    )
+
     # 3. Completing $0 promo_waiver via POST /verify-session in production forces promo_waiver / None
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.delenv("ALLOW_DEMO_CHECKOUT_IN_PROD", raising=False)
@@ -2159,10 +2171,38 @@ def test_vnpay_paid_callbacks_honor_expired_or_exhausted_promo_and_clear_bogus_c
         assert fail_ipn_details["card_last4"] is None
         assert fail_ipn_details["vnp_response_code"] == "79"
 
-        # Verify legacy historical card row (e.g. INV-0004 Mastercard 4444) remains intact
+        # Verify pre-existing pre-deploy dirty rows (vnpay_pending & promo_waiver with legacy
+        # card/visa/4242) serialize cleanly without VISA 4242, while genuine legacy stripe_demo
+        # row (e.g. INV-0004 Mastercard 4444) remains 100% intact
         db_s = get_session()
         try:
-            Repository(db_s).create_billing_transaction(
+            repo_s = Repository(db_s)
+            repo_s.create_billing_transaction(
+                user_id=user_data["id"],
+                stripe_session_id="cs_vnp_pending_predeploy_dirty",
+                plan_tier="pro",
+                billing_cycle="monthly",
+                amount_usd=20.0,
+                status="pending",
+                payment_mode="vnpay_pending",
+                payment_method="card",
+                card_brand="visa",
+                card_last4="4242",
+            )
+            repo_s.create_billing_transaction(
+                user_id=user_data["id"],
+                stripe_session_id="cs_promo_waiver_predeploy_dirty",
+                plan_tier="pro",
+                billing_cycle="monthly",
+                amount_usd=0.0,
+                amount_vnd=0,
+                status="pending",
+                payment_mode="promo_waiver",
+                payment_method="card",
+                card_brand="visa",
+                card_last4="4242",
+            )
+            repo_s.create_billing_transaction(
                 user_id=user_data["id"],
                 stripe_session_id="cs_test_legacy_inv0004",
                 plan_tier="pro",
@@ -2178,17 +2218,35 @@ def test_vnpay_paid_callbacks_honor_expired_or_exhausted_promo_and_clear_bogus_c
         finally:
             db_s.close()
 
+        # Check GET /checkout-session/{id} normalization on both pre-deploy dirty rows
+        dirty_vnp_details = client.get(
+            "/api/billing/checkout-session/cs_vnp_pending_predeploy_dirty",
+            headers=user_headers,
+        ).json()
+        assert dirty_vnp_details["payment_method"] == "vnpay"
+        assert dirty_vnp_details["card_brand"] is None
+        assert dirty_vnp_details["card_last4"] is None
+
+        dirty_waiver_details = client.get(
+            "/api/billing/checkout-session/cs_promo_waiver_predeploy_dirty",
+            headers=user_headers,
+        ).json()
+        assert dirty_waiver_details["payment_method"] == "promo_waiver"
+        assert dirty_waiver_details["card_brand"] == "promo_waiver"
+        assert dirty_waiver_details["card_last4"] is None
+
         sub_resp = client.get("/api/billing/subscription", headers=user_headers)
         assert sub_resp.status_code == 200
-        legacy_rows = [
-            t
-            for t in sub_resp.json()["transactions"]
-            if t["stripe_session_id"] == "cs_test_legacy_inv0004"
-        ]
-        assert len(legacy_rows) == 1
-        assert legacy_rows[0]["payment_method"] == "card"
-        assert legacy_rows[0]["card_brand"] == "mastercard"
-        assert legacy_rows[0]["card_last4"] == "4444"
+        tx_by_sid = {t["stripe_session_id"]: t for t in sub_resp.json()["transactions"]}
+        assert tx_by_sid["cs_vnp_pending_predeploy_dirty"]["payment_method"] == "vnpay"
+        assert tx_by_sid["cs_vnp_pending_predeploy_dirty"]["card_brand"] is None
+        assert tx_by_sid["cs_vnp_pending_predeploy_dirty"]["card_last4"] is None
+        assert tx_by_sid["cs_promo_waiver_predeploy_dirty"]["payment_method"] == "promo_waiver"
+        assert tx_by_sid["cs_promo_waiver_predeploy_dirty"]["card_brand"] == "promo_waiver"
+        assert tx_by_sid["cs_promo_waiver_predeploy_dirty"]["card_last4"] is None
+        assert tx_by_sid["cs_test_legacy_inv0004"]["payment_method"] == "card"
+        assert tx_by_sid["cs_test_legacy_inv0004"]["card_brand"] == "mastercard"
+        assert tx_by_sid["cs_test_legacy_inv0004"]["card_last4"] == "4444"
 
 
 def test_vnpay_security_hardening_f2_f3_f4_f6(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2238,10 +2296,15 @@ def test_vnpay_security_hardening_f2_f3_f4_f6(monkeypatch: pytest.MonkeyPatch) -
         headers=alice_headers,
     ).json()["session_id"]
 
-    # F2 via HTTP endpoint: arbitrary same-origin path and control char rejected with 400
+    # F2 via HTTP endpoint: arbitrary same-origin path and leading/trailing/embedded control chars rejected with 400
     for bad_http_url in (
         "https://citra.io.vn/arbitrary-path",
         "https://citra.io.vn/billing/success\t?x=1",
+        "\thttps://citra.io.vn/billing/success",
+        "https://citra.io.vn/billing/success\t",
+        "https://citra.io.vn/billing/success\r\n",
+        "\r\nhttps://citra.io.vn/billing/success",
+        "\t",
         "https://citra.io.vn/billing/success\x00",
     ):
         r_f2 = client.post(
@@ -2249,8 +2312,19 @@ def test_vnpay_security_hardening_f2_f3_f4_f6(monkeypatch: pytest.MonkeyPatch) -
             json={"session_id": sid_alice, "return_url": bad_http_url},
             headers=alice_headers,
         )
-        assert r_f2.status_code == 400
+        assert r_f2.status_code == 400, f"Expected 400 for return_url={bad_http_url!r}"
         assert r_f2.json()["detail"] == "Invalid or untrusted VNPay return_url."
+
+    # Also verify direct VNPayService.build_payment_url rejects leading/trailing control chars
+    direct_vnp = VNPayService()
+    for bad_svc_url in ("\thttps://citra.io.vn/billing/success", "https://citra.io.vn/billing/success\r\n", "\t"):
+        with pytest.raises(ValueError):
+            direct_vnp.build_payment_url(
+                txn_ref="CITRA1VNPCTRL0001",
+                amount_usd=20.0,
+                order_info="Control char check",
+                return_url=bad_svc_url,
+            )
 
     url_alice = client.post(
         "/api/billing/vnpay/create-payment-url",
