@@ -172,7 +172,7 @@ class EmailConfig(BaseModel):
     smtp_user: str = "noreply@citra.edu.vn"
     smtp_password: str = ""
     from_email: str = "noreply@citra.edu.vn"
-    from_name: str = "CITRA — Academic Source Verification"
+    from_name: str = "CITRA"
     frontend_url: str = "http://localhost:5173"
     enabled: bool = True
 

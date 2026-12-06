@@ -1,10 +1,12 @@
-"""Transactional HTML Email Service for CITRA (Register Activation & Password Reset).
+"""Transactional HTML Email Service for CITRA.
 
-Designed to match the CITRA 'Scholarly Precision' UI/UX aesthetic:
-- Slate/Indigo/Emerald palette (#0f172a, #4f46e5, #10b981)
-- Multipart/alternative MIME messages (Plain-text + Responsive HTML)
+Aligned with CITRA's live Solva Warm Editorial Monochrome design system:
+- Canvas #F4F2EC, elevated white card #FFFFFF, hairline #E7E3D9, deep espresso ink/CTA #1C1A15
+- Responsive table-based HTML (max-width 560px), 100% inline styles + mobile & dark-mode CSS
+- Hidden preheader with zero-width padding, bulletproof MSO-safe CTA, auto-link prevention
+- Multipart/alternative MIME messages (Plain-text + HTML)
 - Supports Gmail App Password over SMTP_SSL (port 465) and STARTTLS (port 587)
-- Records sent messages in an in-memory outbox during tests for deterministic assertions
+- Records sent messages in an in-memory outbox during explicit dev/test runtimes
 """
 
 from __future__ import annotations
@@ -38,6 +40,46 @@ _TEST_ONLY_RESERVED_DOMAINS = (
     "@university.edu.vn",
 )
 
+# Brand constants (aligned with CITRA production web identity)
+_BRAND_NAME = "CITRA"
+_BRAND_DOMAIN = "citra.io.vn"
+_BRAND_URL = "https://citra.io.vn"
+_SUPPORT_EMAIL = "privacy@citra.io.vn"
+
+# Solva Warm Editorial Monochrome tokens (matches web/src/index.css --solva-* tokens)
+_COLOR_CANVAS = "#F4F2EC"
+_COLOR_CARD = "#FFFFFF"
+_COLOR_BORDER = "#E7E3D9"
+_COLOR_HAIRLINE = "#EDEAE1"
+_COLOR_META_BG = "#FBFAF6"
+_COLOR_CALLOUT_BG = "#F7F5EE"
+_COLOR_INK = "#1C1A15"
+_COLOR_BODY = "#3D3A34"
+_COLOR_MUTED = "#5E5A52"
+_COLOR_FOOTER = "#666159"
+_COLOR_CTA_BG = "#1C1A15"
+_COLOR_CTA_FG = "#FBFAF6"
+_COLOR_ALERT_ACCENT = "#B45309"
+
+# Dark mode equivalents
+_DARK_CANVAS = "#141310"
+_DARK_CARD = "#1E1C17"
+_DARK_BORDER = "#332F26"
+_DARK_INK = "#FBFAF6"
+_DARK_BODY = "#D8D3C8"
+_DARK_MUTED = "#A8A296"
+_DARK_ALERT_ACCENT = "#D97706"
+
+_FONT_SANS = (
+    "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
+)
+_FONT_MONO = (
+    "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace"
+)
+
+# Zero-width preheader padding prevents inbox previews from leaking visible card copy.
+_PREHEADER_PAD = "&#847;&zwnj;&nbsp;" * 80
+
 
 def _mask_email_for_log(email_addr: str) -> str:
     """Return privacy-safe masked email address for logs (e.g. a***@example.com)."""
@@ -64,11 +106,20 @@ class SentEmailMessage:
     subject: str
     html_body: str
     text_body: str
-    template_type: str  # "activation" | "password_reset" | "password_changed"
+    template_type: str  # "activation" | "password_reset" | "password_changed" | "google_welcome"
     action_url: str | None = None
     token: str | None = None
     delivered_via_smtp: bool = False
     sent_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+
+@dataclass(frozen=True)
+class _MetaRow:
+    """Single key-value metadata row inside the compact account details box."""
+
+    label: str
+    value: str
+    tabular_nums: bool = False
 
 
 def _is_reserved_test_email(email: str) -> bool:
@@ -80,193 +131,433 @@ def _is_reserved_test_email(email: str) -> bool:
     return False
 
 
-def _render_scholarly_email_shell(
+def _esc(value: str) -> str:
+    """Escape dynamic text/attributes strictly for HTML interpolation."""
+    return html.escape(value, quote=True)
+
+
+def _render_cta_button(*, label: str, url: str) -> str:
+    """Render a left-aligned, MSO-safe, solid primary CTA button (44px height)."""
+    escaped_url = _esc(url)
+    escaped_label = _esc(label)
+    return (
+        '<table role="presentation" cellpadding="0" cellspacing="0" border="0" '
+        'style="margin: 20px 0 0 0; border-collapse: separate; border-spacing: 0;">'
+        "<tr>"
+        f'<td align="left" class="cta-td" bgcolor="{_COLOR_CTA_BG}" '
+        f'style="background-color: {_COLOR_CTA_BG}; color: {_COLOR_CTA_FG}; border-radius: 8px;">'
+        f'<a href="{escaped_url}" target="_blank" rel="noopener noreferrer" class="cta-link" '
+        f'style="display: inline-block; padding: 13px 24px; font-family: {_FONT_SANS}; '
+        f"font-size: 14px; font-weight: 600; line-height: 18px; color: {_COLOR_CTA_FG}; "
+        f'text-decoration: none; border-radius: 8px; background-color: {_COLOR_CTA_BG}; '
+        'mso-padding-alt: 0;">'
+        '<!--[if mso]><i style="mso-font-width: 150%; mso-text-raise: 26pt;" hidden>&emsp;</i>'
+        '<span style="mso-text-raise: 13pt;"><![endif]-->'
+        f"{escaped_label}"
+        '<!--[if mso]></span><i style="mso-font-width: 150%;" hidden>&emsp;&#8203;</i><![endif]-->'
+        "</a>"
+        "</td>"
+        "</tr>"
+        "</table>"
+    )
+
+
+def _render_meta_box(meta_rows: list[_MetaRow]) -> str:
+    """Render a compact, zero-overflow account metadata box (2-col desktop, stacked mobile)."""
+    if not meta_rows:
+        return ""
+
+    rendered_rows: list[str] = []
+    last_idx = len(meta_rows) - 1
+    for idx, row in enumerate(meta_rows):
+        border_css = (
+            f"border-bottom: 1px solid {_COLOR_HAIRLINE};"
+            if idx < last_idx
+            else "border-bottom: none;"
+        )
+        border_cls = " meta-cell-border" if idx < last_idx else ""
+        tabular_css = " font-variant-numeric: tabular-nums;" if row.tabular_nums else ""
+        rendered_rows.append(
+            '<tr class="meta-row">'
+            f'<td width="100" valign="top" class="meta-label email-muted{border_cls}" '
+            f'style="width: 100px; box-sizing: border-box; padding: 10px 8px 10px 14px; '
+            f"font-family: {_FONT_SANS}; font-size: 12px; font-weight: 500; line-height: 18px; "
+            f'color: {_COLOR_MUTED}; white-space: nowrap; vertical-align: top; {border_css}">'
+            f"{_esc(row.label)}"
+            "</td>"
+            f'<td valign="top" class="meta-value email-ink{border_cls}" '
+            f'style="box-sizing: border-box; padding: 10px 14px 10px 8px; '
+            f"font-family: {_FONT_SANS}; font-size: 13px; font-weight: 500; line-height: 18px; "
+            f"color: {_COLOR_INK}; vertical-align: top; word-break: break-word; "
+            f'overflow-wrap: anywhere;{tabular_css} {border_css}">'
+            f"{_esc(row.value)}"
+            "</td>"
+            "</tr>"
+        )
+
+    return (
+        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" '
+        f'class="meta-box" bgcolor="{_COLOR_META_BG}" '
+        f'style="margin: 20px 0 0 0; width: 100%; background-color: {_COLOR_META_BG}; '
+        f"border: 1px solid {_COLOR_BORDER}; border-radius: 8px; "
+        'border-collapse: separate; border-spacing: 0;">'
+        "<tr>"
+        '<td style="padding: 0;">'
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" '
+        'class="meta-table" style="width: 100%; table-layout: fixed; border-collapse: collapse;">'
+        "<tbody>"
+        f"{''.join(rendered_rows)}"
+        "</tbody>"
+        "</table>"
+        "</td>"
+        "</tr>"
+        "</table>"
+    )
+
+
+def _render_security_and_fallback(
+    *,
+    is_vi: bool,
+    security_note: str | None = None,
+    security_callout_html: str | None = None,
+    fallback_url: str | None = None,
+) -> str:
+    """Render the quiet lower section beneath a hairline divider."""
+    parts: list[str] = []
+
+    if security_callout_html:
+        parts.append(
+            '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" '
+            'style="width: 100%; border-collapse: separate; border-spacing: 0;">'
+            "<tr>"
+            f'<td class="security-callout email-body" bgcolor="{_COLOR_CALLOUT_BG}" '
+            f'style="padding: 12px 14px; background-color: {_COLOR_CALLOUT_BG}; '
+            f"border: 1px solid {_COLOR_HAIRLINE}; border-left: 3px solid {_COLOR_ALERT_ACCENT}; "
+            f'border-radius: 0 6px 6px 0; font-family: {_FONT_SANS}; font-size: 13px; '
+            f'line-height: 1.55; color: {_COLOR_BODY};">'
+            f"{security_callout_html}"
+            "</td>"
+            "</tr>"
+            "</table>"
+        )
+    elif security_note:
+        parts.append(
+            f'<p class="email-muted" style="margin: 0; font-family: {_FONT_SANS}; '
+            f'font-size: 13px; line-height: 1.55; color: {_COLOR_MUTED};">'
+            f"{_esc(security_note)}"
+            "</p>"
+        )
+
+    if fallback_url:
+        escaped_url = _esc(fallback_url)
+        fallback_prompt = (
+            "Nếu nút trên không hoạt động, hãy sao chép liên kết sau vào trình duyệt:"
+            if is_vi
+            else "If the button doesn't work, copy and paste this link into your browser:"
+        )
+        top_margin = "14px" if parts else "0"
+        parts.append(
+            f'<p class="email-muted" style="margin: {top_margin} 0 4px 0; font-family: {_FONT_SANS}; '
+            f'font-size: 12px; line-height: 1.55; color: {_COLOR_MUTED};">'
+            f"{_esc(fallback_prompt)}"
+            "</p>"
+            f'<p style="margin: 0; font-family: {_FONT_MONO}; font-size: 11.5px; '
+            'line-height: 1.5; word-break: break-all; overflow-wrap: anywhere;">'
+            f'<a href="{escaped_url}" target="_blank" rel="noopener noreferrer" '
+            f'class="fallback-link" style="color: {_COLOR_MUTED}; text-decoration: underline; '
+            f'word-break: break-all; overflow-wrap: anywhere;">{escaped_url}</a>'
+            "</p>"
+        )
+
+    if not parts:
+        return ""
+
+    return (
+        f'<div class="email-hairline" style="margin: 20px 0 0 0; padding: 16px 0 0 0; '
+        f'border-top: 1px solid {_COLOR_HAIRLINE};">'
+        f"{''.join(parts)}"
+        "</div>"
+    )
+
+
+def _render_email_shell(
     *,
     lang: str,
-    badge_label: str,
+    preheader: str,
     headline: str,
-    subtitle: str,
-    greeting_html: str,
-    body_html: str,
+    greeting: str,
+    body: str,
     cta_label: str | None = None,
     cta_url: str | None = None,
-    meta_rows: list[tuple[str, str]] | None = None,
-    security_notice: str | None = None,
-    expire_badge: str | None = None,
+    expiry_note: str | None = None,
+    meta_rows: list[_MetaRow] | None = None,
+    security_note: str | None = None,
+    security_callout_html: str | None = None,
+    show_fallback_url: bool = True,
 ) -> str:
-    """Render a responsive, email-client-safe HTML document in CITRA Scholarly Precision style."""
+    """Render a minimal, responsive, BigTech SaaS HTML email in CITRA Solva Monochrome style."""
     is_vi = lang.lower().startswith("vi")
-    workspace_tag = (
-        "KIẾN TRÚC KIỂM CHỨNG TRÍCH DẪN 2 LỚP"
+    safe_lang = _esc(lang)
+    footer_tagline = (
+        f"{_BRAND_NAME} · Nền tảng xác minh trích dẫn học thuật"
         if is_vi
-        else "TWO-LAYER ACADEMIC CITATION VERIFICATION"
+        else f"{_BRAND_NAME} · Academic Citation Verification"
     )
-    fallback_link_title = (
-        "Hoặc sao chép và dán liên kết dưới đây vào trình duyệt của bạn:"
-        if is_vi
-        else "Or copy and paste this direct link into your browser:"
+    support_prefix = "Hỗ trợ" if is_vi else "Support"
+
+    cta_html = _render_cta_button(label=cta_label, url=cta_url) if cta_label and cta_url else ""
+
+    expiry_html = ""
+    if expiry_note:
+        expiry_html = (
+            f'<p class="email-muted" style="margin: 12px 0 0 0; font-family: {_FONT_SANS}; '
+            f'font-size: 13px; line-height: 1.55; color: {_COLOR_MUTED};">'
+            f"{_esc(expiry_note)}"
+            "</p>"
+        )
+
+    meta_html = _render_meta_box(meta_rows or [])
+    lower_html = _render_security_and_fallback(
+        is_vi=is_vi,
+        security_note=security_note,
+        security_callout_html=security_callout_html,
+        fallback_url=cta_url if (show_fallback_url and cta_url) else None,
     )
-    footer_disclaimer = (
-        "Hệ thống Hỗ trợ Quyết định Học thuật — Không tự động kết luận gian lận học thuật."
-        if is_vi
-        else "Academic Decision-Support System — Assists human review with explainable verification."
+    footer_links_html = (
+        f'<a href="{_BRAND_URL}" target="_blank" rel="noopener noreferrer" class="footer-link" '
+        f'style="color: {_COLOR_FOOTER}; text-decoration: none;">{_BRAND_DOMAIN}</a>'
+        f" &middot; {_esc(support_prefix)}: "
+        f'<a href="mailto:{_SUPPORT_EMAIL}" class="footer-link" '
+        f'style="color: {_COLOR_FOOTER}; text-decoration: none;">{_SUPPORT_EMAIL}</a>'
     )
-
-    meta_table_html = ""
-    if meta_rows:
-        rows_html = []
-        for label, value in meta_rows:
-            rows_html.append(
-                f"""
-                <tr>
-                  <td style="padding: 8px 12px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; border-bottom: 1px solid #e2e8f0; width: 38%;">
-                    {html.escape(label)}
-                  </td>
-                  <td style="padding: 8px 12px; font-size: 13px; font-weight: 600; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; color: #0f172a; border-bottom: 1px solid #e2e8f0;">
-                    {html.escape(value)}
-                  </td>
-                </tr>
-                """
-            )
-        meta_table_html = f"""
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin: 20px 0; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
-          <tbody>
-            {''.join(rows_html)}
-          </tbody>
-        </table>
-        """
-
-    expire_pill_html = ""
-    if expire_badge:
-        expire_pill_html = f"""
-        <span style="display: inline-block; padding: 4px 10px; border-radius: 999px; background-color: #ecfdf5; border: 1px solid #a7f3d0; color: #047857; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; font-weight: 700; letter-spacing: 0.03em;">
-          {html.escape(expire_badge)}
-        </span>
-        """
-
-    cta_section_html = ""
-    if cta_label and cta_url:
-        escaped_url = html.escape(cta_url, quote=True)
-        cta_section_html = f"""
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin: 26px 0 22px 0;">
-          <tr>
-            <td align="center">
-              <a href="{escaped_url}" target="_blank" style="display: inline-block; background-color: #4f46e5; background-image: linear-gradient(135deg, #4f46e5 0%, #4338ca 100%); color: #ffffff; font-size: 15px; font-weight: 700; text-decoration: none; padding: 14px 32px; border-radius: 12px; box-shadow: 0 6px 16px rgba(79, 70, 229, 0.25); letter-spacing: 0.01em;">
-                {html.escape(cta_label)} &rarr;
-              </a>
-            </td>
-          </tr>
-        </table>
-        <div style="margin-top: 18px; padding: 14px 16px; background-color: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 10px;">
-          <p style="margin: 0 0 6px 0; font-size: 12px; color: #64748b; font-weight: 500;">
-            {html.escape(fallback_link_title)}
-          </p>
-          <p style="margin: 0; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; word-break: break-all; color: #4f46e5;">
-            <a href="{escaped_url}" target="_blank" style="color: #4f46e5; text-decoration: underline;">{escaped_url}</a>
-          </p>
-        </div>
-        """
-
-    security_html = ""
-    if security_notice:
-        security_html = f"""
-        <div style="margin-top: 22px; padding: 14px 16px; background-color: #fffbeb; border: 1px solid #fde68a; border-radius: 12px;">
-          <p style="margin: 0; font-size: 12.5px; line-height: 1.55; color: #92400e;">
-            <strong>&#128274; {"Lưu ý Bảo mật" if is_vi else "Security Notice"}:</strong> {html.escape(security_notice)}
-          </p>
-        </div>
-        """
 
     return f"""<!DOCTYPE html>
-<html lang="{html.escape(lang)}">
+<html lang="{safe_lang}" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>{html.escape(headline)} — CITRA</title>
+  <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+  <meta name="x-apple-disable-message-reformatting" />
+  <meta name="format-detection" content="telephone=no, address=no, email=no, date=no, url=no" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="supported-color-schemes" content="light dark" />
+  <title>{_esc(headline)} — {_BRAND_NAME}</title>
+  <!--[if mso]>
+  <noscript>
+    <xml>
+      <o:OfficeDocumentSettings>
+        <o:AllowPNG/>
+        <o:PixelsPerInch>96</o:PixelsPerInch>
+      </o:OfficeDocumentSettings>
+    </xml>
+  </noscript>
+  <![endif]-->
+  <style type="text/css">
+    :root {{
+      color-scheme: light dark;
+      supported-color-schemes: light dark;
+    }}
+    html, body {{
+      margin: 0 !important;
+      padding: 0 !important;
+      width: 100% !important;
+      -webkit-text-size-adjust: 100%;
+      -ms-text-size-adjust: 100%;
+    }}
+    table, td {{
+      mso-table-lspace: 0pt !important;
+      mso-table-rspace: 0pt !important;
+    }}
+    #MessageViewBody .meta-value a,
+    u + #body .meta-value a {{
+      color: inherit !important;
+      text-decoration: none !important;
+      font-size: inherit !important;
+      font-family: inherit !important;
+      font-weight: inherit !important;
+      line-height: inherit !important;
+    }}
+    u + #body a.cta-link,
+    #MessageViewBody a.cta-link {{
+      color: {_COLOR_CTA_FG} !important;
+      text-decoration: none !important;
+    }}
+    a.inline-link {{
+      color: {_COLOR_BODY} !important;
+      text-decoration: underline !important;
+    }}
+    a.fallback-link {{
+      color: {_COLOR_MUTED} !important;
+      text-decoration: underline !important;
+    }}
+    a.footer-link {{
+      color: {_COLOR_FOOTER} !important;
+      text-decoration: none !important;
+    }}
+    @media only screen and (max-width: 600px) {{
+      .email-outer {{
+        padding: 16px 10px !important;
+      }}
+      .email-card-pad {{
+        padding: 22px 20px !important;
+      }}
+      .email-h1 {{
+        font-size: 20px !important;
+        line-height: 1.3 !important;
+      }}
+      .meta-table,
+      .meta-table tbody,
+      .meta-table tr,
+      .meta-table td {{
+        display: block !important;
+        width: 100% !important;
+        box-sizing: border-box !important;
+      }}
+      .meta-label {{
+        padding: 10px 14px 2px 14px !important;
+        border-bottom: none !important;
+      }}
+      .meta-value {{
+        padding: 0 14px 10px 14px !important;
+      }}
+      .email-footer {{
+        padding: 16px 4px 4px 4px !important;
+      }}
+    }}
+    @media (prefers-color-scheme: dark) {{
+      body, .email-bg {{
+        background-color: {_DARK_CANVAS} !important;
+      }}
+      .email-card {{
+        background-color: {_DARK_CARD} !important;
+        border-color: {_DARK_BORDER} !important;
+      }}
+      .email-hairline {{
+        border-color: {_DARK_BORDER} !important;
+      }}
+      .email-ink {{
+        color: {_DARK_INK} !important;
+      }}
+      .email-body {{
+        color: {_DARK_BODY} !important;
+      }}
+      .email-muted, .email-footer-text {{
+        color: {_DARK_MUTED} !important;
+      }}
+      .meta-box {{
+        background-color: {_DARK_CANVAS} !important;
+        border-color: {_DARK_BORDER} !important;
+      }}
+      .meta-cell-border {{
+        border-color: {_DARK_BORDER} !important;
+      }}
+      .security-callout {{
+        background-color: {_DARK_CANVAS} !important;
+        border-color: {_DARK_BORDER} !important;
+        border-left-color: {_DARK_ALERT_ACCENT} !important;
+      }}
+      .cta-td {{
+        background-color: {_DARK_INK} !important;
+        color: {_COLOR_INK} !important;
+      }}
+      .cta-link,
+      u + #body a.cta-link,
+      #MessageViewBody a.cta-link {{
+        background-color: {_DARK_INK} !important;
+        color: {_COLOR_INK} !important;
+      }}
+      a.inline-link {{
+        color: {_DARK_BODY} !important;
+      }}
+      a.fallback-link {{
+        color: {_DARK_MUTED} !important;
+      }}
+      a.footer-link {{
+        color: {_DARK_MUTED} !important;
+      }}
+    }}
+  </style>
+  <style type="text/css">
+    /* Separate block so strict parsers never drop responsive/dark rules above */
+    a[x-apple-data-detectors] {{
+      color: inherit !important;
+      text-decoration: none !important;
+      font-size: inherit !important;
+      font-family: inherit !important;
+      font-weight: inherit !important;
+      line-height: inherit !important;
+    }}
+  </style>
 </head>
-<body style="margin: 0; padding: 0; background-color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; color: #0f172a; -webkit-font-smoothing: antialiased;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #f1f5f9; padding: 36px 16px;">
+<body id="body" class="email-bg" bgcolor="{_COLOR_CANVAS}" style="margin: 0; padding: 0; width: 100%; background-color: {_COLOR_CANVAS}; font-family: {_FONT_SANS}; color: {_COLOR_INK}; -webkit-font-smoothing: antialiased;">
+  <!-- Hidden Preheader -->
+  <div style="display: none; font-size: 1px; line-height: 1px; max-height: 0; max-width: 0; opacity: 0; overflow: hidden; mso-hide: all;" aria-hidden="true">{_esc(preheader)}{_PREHEADER_PAD}</div>
+
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="email-bg" bgcolor="{_COLOR_CANVAS}" style="width: 100%; background-color: {_COLOR_CANVAS}; border-collapse: collapse;">
     <tr>
-      <td align="center">
-        <!-- Main Container -->
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 18px; overflow: hidden; box-shadow: 0 12px 32px -8px rgba(15, 23, 42, 0.08);">
-          <!-- Top Gradient Accent Bar (Indigo -> Emerald) -->
+      <td align="center" class="email-outer" style="padding: 40px 16px;">
+        <!--[if mso]>
+        <table role="presentation" align="center" border="0" cellpadding="0" cellspacing="0" width="560">
+        <tr>
+        <td>
+        <![endif]-->
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width: 560px; width: 100%; margin: 0 auto; border-collapse: collapse;">
+          <!-- Main Card -->
           <tr>
-            <td style="height: 6px; background: linear-gradient(90deg, #4f46e5 0%, #6366f1 55%, #10b981 100%); font-size: 0; line-height: 0;">&nbsp;</td>
-          </tr>
-
-          <!-- Brand Header -->
-          <tr>
-            <td style="padding: 28px 32px 20px 32px; border-bottom: 1px solid #f1f5f9;">
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+            <td>
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="email-card" bgcolor="{_COLOR_CARD}" style="width: 100%; background-color: {_COLOR_CARD}; border: 1px solid {_COLOR_BORDER}; border-radius: 12px; border-collapse: separate; border-spacing: 0;">
                 <tr>
-                  <td align="left" valign="middle">
-                    <div style="display: inline-block; vertical-align: middle;">
-                      <span style="display: inline-block; padding: 6px 11px; border-radius: 10px; background-color: #0f172a; color: #ffffff; font-weight: 800; font-size: 16px; letter-spacing: 0.04em;">
-                        CITRA
-                      </span>
-                      <span style="display: inline-block; margin-left: 10px; font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: 0.05em;">
-                        {html.escape(workspace_tag)}
-                      </span>
+                  <td align="left" class="email-card-pad" style="padding: 36px 40px;">
+                    <!-- Brand Wordmark -->
+                    <div class="email-hairline" style="padding: 0 0 16px 0; border-bottom: 1px solid {_COLOR_HAIRLINE};">
+                      <span class="email-ink" style="font-family: {_FONT_SANS}; font-size: 17px; font-weight: 700; letter-spacing: 0.08em; line-height: 22px; color: {_COLOR_INK};">{_BRAND_NAME}</span>
                     </div>
-                  </td>
-                  <td align="right" valign="middle">
-                    {expire_pill_html}
+
+                    <!-- Headline -->
+                    <h1 class="email-h1 email-ink" style="margin: 20px 0 12px 0; font-family: {_FONT_SANS}; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.3; color: {_COLOR_INK};">
+                      {_esc(headline)}
+                    </h1>
+
+                    <!-- Greeting & Concise Body -->
+                    <p class="email-body" style="margin: 0 0 10px 0; font-family: {_FONT_SANS}; font-size: 15px; font-weight: 400; line-height: 1.6; color: {_COLOR_BODY};">
+                      {_esc(greeting)}
+                    </p>
+                    <p class="email-body" style="margin: 0; font-family: {_FONT_SANS}; font-size: 15px; font-weight: 400; line-height: 1.6; color: {_COLOR_BODY};">
+                      {_esc(body)}
+                    </p>
+
+                    <!-- Primary CTA -->
+                    {cta_html}
+
+                    <!-- Expiry / Session Note -->
+                    {expiry_html}
+
+                    <!-- Account Details -->
+                    {meta_html}
+
+                    <!-- Security Notice & Fallback Link -->
+                    {lower_html}
                   </td>
                 </tr>
               </table>
             </td>
           </tr>
 
-          <!-- Main Content -->
+          <!-- Quiet Footer Outside Card -->
           <tr>
-            <td style="padding: 28px 32px 32px 32px;">
-              <!-- Badge -->
-              <div style="margin-bottom: 14px;">
-                <span style="display: inline-block; padding: 4px 10px; border-radius: 6px; background-color: #eef2ff; border: 1px solid #c7d2fe; color: #4338ca; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;">
-                  {html.escape(badge_label)}
-                </span>
-              </div>
-
-              <!-- Headline & Subtitle -->
-              <h1 style="margin: 0 0 8px 0; font-size: 24px; font-weight: 800; letter-spacing: -0.02em; color: #0f172a; line-height: 1.25;">
-                {html.escape(headline)}
-              </h1>
-              <p style="margin: 0 0 22px 0; font-size: 14px; color: #64748b; line-height: 1.5;">
-                {html.escape(subtitle)}
+            <td align="left" class="email-footer" style="padding: 20px 4px 0 4px;">
+              <p class="email-footer-text" style="margin: 0; font-family: {_FONT_SANS}; font-size: 12px; line-height: 1.6; color: {_COLOR_FOOTER};">
+                {_esc(footer_tagline)}<br />
+                {footer_links_html}
               </p>
-
-              <!-- Greeting & Body -->
-              <div style="font-size: 15px; line-height: 1.65; color: #334155;">
-                <p style="margin: 0 0 14px 0;">{greeting_html}</p>
-                {body_html}
-              </div>
-
-              <!-- Metadata Table -->
-              {meta_table_html}
-
-              <!-- CTA Button & Fallback URL -->
-              {cta_section_html}
-
-              <!-- Security Notice -->
-              {security_html}
-            </td>
-          </tr>
-
-          <!-- Footer -->
-          <tr>
-            <td style="padding: 20px 32px; background-color: #f8fafc; border-top: 1px solid #e2e8f0;">
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-                <tr>
-                  <td style="font-size: 12px; color: #64748b; line-height: 1.5;">
-                    <strong style="color: #0f172a;">CITRA Workspace</strong> &middot; Neuro-Symbolic Citation Verification (GROBID TEI + Rules R01&ndash;R12)<br />
-                    <span>{html.escape(footer_disclaimer)}</span>
-                  </td>
-                </tr>
-              </table>
             </td>
           </tr>
         </table>
+        <!--[if mso]>
+        </td>
+        </tr>
+        </table>
+        <![endif]-->
       </td>
     </tr>
   </table>
@@ -352,15 +643,13 @@ class EmailService:
             )
             return record
 
-        safe_to = _reject_header_injection("To", to_email.strip())
-        safe_subject = _reject_header_injection("Subject", subject)
         safe_from_email = _reject_header_injection("From", settings.email.from_email.strip())
         safe_from_name = _reject_header_injection("From-Name", settings.email.from_name)
         from_addr_formatted = formataddr((safe_from_name, safe_from_email))
         from_domain = (
             safe_from_email.split("@", 1)[1].strip()
             if "@" in safe_from_email
-            else "citra.io.vn"
+            else _BRAND_DOMAIN
         )
 
         msg = MIMEMultipart("alternative", policy=SMTP_EMAIL_POLICY)
@@ -395,7 +684,12 @@ class EmailService:
             record.delivered_via_smtp = True
             logger.info("Sent %s HTML email via SMTP to %s", template_type, masked_to)
         except Exception as exc:
-            logger.error("Failed to send %s email to %s via SMTP: %s", template_type, masked_to, type(exc).__name__)
+            logger.error(
+                "Failed to send %s email to %s via SMTP: %s",
+                template_type,
+                masked_to,
+                type(exc).__name__,
+            )
             raise
 
         return record
@@ -418,89 +712,88 @@ class EmailService:
         action_url = f"{frontend_url}/activate-account?token={raw_token}"
 
         display_name = full_name.strip() if full_name and full_name.strip() else username
+        clean_institution = institution.strip() if institution and institution.strip() else None
         is_vi = lang.lower().startswith("vi")
 
         if is_vi:
-            subject = "[CITRA] Kích hoạt tài khoản Không gian Xác minh Học thuật của bạn"
-            badge_label = "XÁC MINH TÀI KHOẢN · ACCOUNT ACTIVATION"
-            headline = "Kích hoạt tài khoản CITRA của bạn"
-            subtitle = "Hoàn tất bước xác thực email để truy cập Không gian Xác minh Trích dẫn Học thuật 2 Lớp."
-            greeting_html = f"Xin chào <strong>{html.escape(display_name)}</strong>,"
-            body_html = (
-                "<p style=\"margin: 0 0 12px 0;\">"
-                "Cảm ơn bạn đã đăng ký tài khoản trên <strong>CITRA</strong> — Hệ thống Kiểm chứng Trích dẫn "
-                "và Toàn vẹn Nguồn Học thuật Neuro-Symbolic. Để bảo vệ tính xác thực của không gian làm việc, "
-                "vui lòng xác nhận địa chỉ email của bạn bằng cách nhấn vào nút bên dưới."
-                "</p>"
+            subject = "Kích hoạt tài khoản CITRA"
+            preheader = (
+                f"Xác nhận địa chỉ email để hoàn tất kích hoạt tài khoản CITRA "
+                f"(hiệu lực {expire_hours} giờ)."
             )
-            cta_label = "Kích hoạt Tài khoản Ngay"
-            expire_badge = f"HIỆU LỰC {expire_hours} GIỜ"
+            headline = "Kích hoạt tài khoản của bạn"
+            greeting = f"Xin chào {display_name},"
+            body = "Vui lòng xác nhận địa chỉ email để hoàn tất kích hoạt tài khoản CITRA."
+            cta_label = "Kích hoạt tài khoản"
+            expiry_note = f"Liên kết có hiệu lực trong {expire_hours} giờ, chỉ dùng một lần."
             meta_rows = [
-                ("Tên đăng nhập", username),
-                ("Địa chỉ Email", to_email),
-                ("Vai trò mặc định", "Student / Researcher"),
+                _MetaRow("Tài khoản", username),
+                _MetaRow("Email", to_email),
             ]
-            if institution:
-                meta_rows.append(("Đơn vị / Trường", institution))
-            security_notice = (
-                f"Liên kết kích hoạt này có hiệu lực trong vòng {expire_hours} giờ và chỉ sử dụng một lần. "
-                "Nếu bạn không thực hiện đăng ký tài khoản CITRA, vui lòng bỏ qua email này."
+            if clean_institution:
+                meta_rows.append(_MetaRow("Đơn vị", clean_institution))
+            security_note = (
+                "Nếu bạn không yêu cầu tạo hoặc cập nhật tài khoản CITRA, "
+                "bạn có thể bỏ qua email này."
             )
+            inst_line = f"Đơn vị: {clean_institution}\n" if clean_institution else ""
             text_body = (
-                f"Xin chào {display_name},\n\n"
-                f"Cảm ơn bạn đã đăng ký tài khoản CITRA (Tên đăng nhập: {username}).\n"
-                f"Vui lòng mở liên kết sau để kích hoạt tài khoản của bạn (hiệu lực {expire_hours} giờ):\n"
+                f"{greeting}\n\n"
+                f"{body}\n"
                 f"{action_url}\n\n"
-                "Nếu bạn không yêu cầu tạo tài khoản này, vui lòng bỏ qua email này.\n"
-                "— CITRA Academic Source Verification Workspace"
+                f"{expiry_note}\n"
+                f"Tài khoản: {username}\n"
+                f"Email: {to_email}\n"
+                f"{inst_line}\n"
+                f"{security_note}\n\n"
+                f"— {_BRAND_NAME} ({_BRAND_DOMAIN})"
             )
         else:
-            subject = "[CITRA] Activate Your Academic Source Verification Account"
-            badge_label = "EMAIL VERIFICATION · ACCOUNT ACTIVATION"
-            headline = "Activate your CITRA account"
-            subtitle = "Complete your email verification to access the Two-Layer Academic Citation Workspace."
-            greeting_html = f"Hello <strong>{html.escape(display_name)}</strong>,"
-            body_html = (
-                "<p style=\"margin: 0 0 12px 0;\">"
-                "Thank you for registering an account on <strong>CITRA</strong> — the Neuro-Symbolic Academic "
-                "Source Verification &amp; Citation Integrity Workspace. Please verify your email address by "
-                "clicking the button below to activate your account."
-                "</p>"
+            subject = "Activate your CITRA account"
+            preheader = (
+                f"Confirm your email address to activate your CITRA account "
+                f"(valid for {expire_hours} hours)."
             )
-            cta_label = "Activate Account Now"
-            expire_badge = f"VALID FOR {expire_hours}H"
+            headline = "Activate your account"
+            greeting = f"Hello {display_name},"
+            body = "Please confirm your email address to complete your CITRA account activation."
+            cta_label = "Activate account"
+            expiry_note = f"Valid for {expire_hours} hours, single-use only."
             meta_rows = [
-                ("Username", username),
-                ("Email Address", to_email),
-                ("Default Role", "Student / Researcher"),
+                _MetaRow("Username", username),
+                _MetaRow("Email", to_email),
             ]
-            if institution:
-                meta_rows.append(("Institution", institution))
-            security_notice = (
-                f"This activation link is valid for {expire_hours} hours and can only be used once. "
-                "If you did not create a CITRA account, you can safely ignore this email."
+            if clean_institution:
+                meta_rows.append(_MetaRow("Institution", clean_institution))
+            security_note = (
+                "If you did not request a CITRA account or email update, "
+                "you can safely ignore this email."
             )
+            inst_line = f"Institution: {clean_institution}\n" if clean_institution else ""
             text_body = (
-                f"Hello {display_name},\n\n"
-                f"Thank you for registering on CITRA (Username: {username}).\n"
-                f"Please open the link below to activate your account (valid for {expire_hours} hours):\n"
+                f"{greeting}\n\n"
+                f"{body}\n"
                 f"{action_url}\n\n"
-                "If you did not create this account, please ignore this email.\n"
-                "— CITRA Academic Source Verification Workspace"
+                f"{expiry_note}\n"
+                f"Username: {username}\n"
+                f"Email: {to_email}\n"
+                f"{inst_line}\n"
+                f"{security_note}\n\n"
+                f"— {_BRAND_NAME} ({_BRAND_DOMAIN})"
             )
 
-        html_body = _render_scholarly_email_shell(
+        html_body = _render_email_shell(
             lang=lang,
-            badge_label=badge_label,
+            preheader=preheader,
             headline=headline,
-            subtitle=subtitle,
-            greeting_html=greeting_html,
-            body_html=body_html,
+            greeting=greeting,
+            body=body,
             cta_label=cta_label,
             cta_url=action_url,
+            expiry_note=expiry_note,
             meta_rows=meta_rows,
-            security_notice=security_notice,
-            expire_badge=expire_badge,
+            security_note=security_note,
+            show_fallback_url=True,
         )
 
         return self.send_raw_email(
@@ -535,82 +828,92 @@ class EmailService:
         timestamp_str = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
 
         if is_vi:
-            subject = "[CITRA] Yêu cầu Đặt lại Mật khẩu Tài khoản của bạn"
-            badge_label = "KHÔI PHỤC BẢO MẬT · PASSWORD RESET"
-            headline = "Đặt lại mật khẩu tài khoản CITRA"
-            subtitle = "Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản gắn với địa chỉ email này."
-            greeting_html = f"Xin chào <strong>{html.escape(display_name)}</strong>,"
-            body_html = (
-                "<p style=\"margin: 0 0 12px 0;\">"
-                "Bạn vừa gửi yêu cầu khôi phục mật khẩu trên hệ thống <strong>CITRA</strong>. "
-                "Nhấn vào nút bên dưới để thiết lập mật khẩu mới. Sau khi đổi mật khẩu thành công, "
-                "tất cả các phiên đăng nhập cũ sẽ tự động được thu hồi để đảm bảo an toàn."
-                "</p>"
+            subject = "Đặt lại mật khẩu CITRA"
+            preheader = (
+                f"Sử dụng liên kết bên trong để đặt lại mật khẩu CITRA "
+                f"(hiệu lực {expire_minutes} phút)."
             )
-            cta_label = "Đặt lại Mật khẩu"
-            expire_badge = f"HẾT HẠN SAU {expire_minutes} PHÚT"
+            headline = "Đặt lại mật khẩu"
+            greeting = f"Xin chào {display_name},"
+            body = (
+                "Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản của bạn. "
+                "Nhấn nút bên dưới để tạo mật khẩu mới."
+            )
+            cta_label = "Đặt lại mật khẩu"
+            expiry_note = (
+                f"Liên kết hết hạn sau {expire_minutes} phút và chỉ dùng một lần. "
+                "Các phiên đăng nhập cũ sẽ tự động đăng xuất sau khi đổi mật khẩu."
+            )
             meta_rows = [
-                ("Tên đăng nhập", username),
-                ("Địa chỉ Email", to_email),
-                ("Thời điểm yêu cầu", timestamp_str),
+                _MetaRow("Tài khoản", username),
+                _MetaRow("Email", to_email),
+                _MetaRow("Thời điểm", timestamp_str, tabular_nums=True),
             ]
-            security_notice = (
-                f"Liên kết khôi phục mật khẩu chỉ có hiệu lực trong {expire_minutes} phút và chỉ dùng 1 lần. "
-                "Nếu bạn KHÔNG yêu cầu đặt lại mật khẩu, hãy bỏ qua email này — mật khẩu hiện tại của bạn vẫn an toàn."
+            security_note = (
+                "Nếu bạn không yêu cầu đặt lại mật khẩu, hãy bỏ qua email này — "
+                "mật khẩu hiện tại của bạn vẫn an toàn."
             )
             text_body = (
-                f"Xin chào {display_name},\n\n"
-                f"Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản CITRA ({username}).\n"
-                f"Mở liên kết dưới đây để thiết lập mật khẩu mới (hiệu lực {expire_minutes} phút):\n"
+                f"{greeting}\n\n"
+                f"{body}\n"
                 f"{action_url}\n\n"
-                "Nếu bạn không yêu cầu đặt lại mật khẩu, vui lòng bỏ qua email này.\n"
-                "— CITRA Academic Source Verification Workspace"
+                f"{expiry_note}\n"
+                f"Tài khoản: {username}\n"
+                f"Email: {to_email}\n"
+                f"Thời điểm: {timestamp_str}\n\n"
+                f"{security_note}\n\n"
+                f"— {_BRAND_NAME} ({_BRAND_DOMAIN})"
             )
         else:
-            subject = "[CITRA] Password Reset Request for Your Workspace Account"
-            badge_label = "SECURITY RECOVERY · PASSWORD RESET"
-            headline = "Reset your CITRA password"
-            subtitle = "We received a request to reset the password associated with this email address."
-            greeting_html = f"Hello <strong>{html.escape(display_name)}</strong>,"
-            body_html = (
-                "<p style=\"margin: 0 0 12px 0;\">"
-                "A password reset was requested for your <strong>CITRA</strong> account. "
-                "Click the button below to choose a new password. Once updated, all previous active "
-                "sessions will be automatically revoked for your security."
-                "</p>"
+            subject = "Reset your CITRA password"
+            preheader = (
+                f"Use the link inside to reset your CITRA password "
+                f"(expires in {expire_minutes} minutes)."
             )
-            cta_label = "Reset Password Now"
-            expire_badge = f"EXPIRES IN {expire_minutes}M"
+            headline = "Reset your password"
+            greeting = f"Hello {display_name},"
+            body = (
+                "We received a request to reset the password for your account. "
+                "Click the button below to choose a new password."
+            )
+            cta_label = "Reset password"
+            expiry_note = (
+                f"This link expires in {expire_minutes} minutes and can only be used once. "
+                "All existing sessions will be signed out after the change."
+            )
             meta_rows = [
-                ("Username", username),
-                ("Email Address", to_email),
-                ("Requested At", timestamp_str),
+                _MetaRow("Username", username),
+                _MetaRow("Email", to_email),
+                _MetaRow("Requested", timestamp_str, tabular_nums=True),
             ]
-            security_notice = (
-                f"This password reset link expires in {expire_minutes} minutes and can only be used once. "
-                "If you did NOT request a password reset, please ignore this email — your password will remain unchanged."
+            security_note = (
+                "If you did not request a password reset, you can safely ignore this email — "
+                "your current password remains unchanged."
             )
             text_body = (
-                f"Hello {display_name},\n\n"
-                f"We received a password reset request for your CITRA account ({username}).\n"
-                f"Use the link below to set a new password (valid for {expire_minutes} minutes):\n"
+                f"{greeting}\n\n"
+                f"{body}\n"
                 f"{action_url}\n\n"
-                "If you did not request this, you can safely ignore this email.\n"
-                "— CITRA Academic Source Verification Workspace"
+                f"{expiry_note}\n"
+                f"Username: {username}\n"
+                f"Email: {to_email}\n"
+                f"Requested: {timestamp_str}\n\n"
+                f"{security_note}\n\n"
+                f"— {_BRAND_NAME} ({_BRAND_DOMAIN})"
             )
 
-        html_body = _render_scholarly_email_shell(
+        html_body = _render_email_shell(
             lang=lang,
-            badge_label=badge_label,
+            preheader=preheader,
             headline=headline,
-            subtitle=subtitle,
-            greeting_html=greeting_html,
-            body_html=body_html,
+            greeting=greeting,
+            body=body,
             cta_label=cta_label,
             cta_url=action_url,
+            expiry_note=expiry_note,
             meta_rows=meta_rows,
-            security_notice=security_notice,
-            expire_badge=expire_badge,
+            security_note=security_note,
+            show_fallback_url=True,
         )
 
         return self.send_raw_email(
@@ -637,77 +940,96 @@ class EmailService:
         settings = get_settings()
         frontend_url = settings.email.frontend_url.rstrip("/")
         action_url = f"{frontend_url}/login"
+        forgot_url = f"{frontend_url}/forgot-password"
+        escaped_forgot_url = _esc(forgot_url)
         display_name = full_name.strip() if full_name and full_name.strip() else username
         is_vi = lang.lower().startswith("vi")
         timestamp_str = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
 
         if is_vi:
-            subject = "[CITRA] Mật khẩu tài khoản của bạn đã được cập nhật thành công"
-            badge_label = "THÔNG BÁO BẢO MẬT · SECURITY CONFIRMATION"
+            subject = "Mật khẩu CITRA của bạn đã được cập nhật"
+            preheader = "Mật khẩu tài khoản CITRA của bạn vừa thay đổi thành công."
             headline = "Mật khẩu đã được cập nhật"
-            subtitle = "Mật khẩu đăng nhập CITRA của bạn vừa được thay đổi thành công."
-            greeting_html = f"Xin chào <strong>{html.escape(display_name)}</strong>,"
-            body_html = (
-                "<p style=\"margin: 0 0 12px 0;\">"
-                "Mật khẩu cho tài khoản <strong>CITRA</strong> của bạn đã được đặt lại thành công. "
-                "Tất cả các phiên đăng nhập trước đó đã được đăng xuất tự động. Bạn có thể đăng nhập lại ngay bây giờ."
-                "</p>"
+            greeting = f"Xin chào {display_name},"
+            body = (
+                "Mật khẩu tài khoản CITRA của bạn đã được cập nhật thành công. "
+                "Tất cả phiên đăng nhập trước đó đã được đăng xuất tự động."
             )
             cta_label = "Đăng nhập vào CITRA"
-            expire_badge = "ĐÃ XÁC THỰC"
             meta_rows = [
-                ("Tên đăng nhập", username),
-                ("Địa chỉ Email", to_email),
-                ("Thời gian cập nhật", timestamp_str),
+                _MetaRow("Tài khoản", username),
+                _MetaRow("Email", to_email),
+                _MetaRow("Thời điểm", timestamp_str, tabular_nums=True),
             ]
-            security_notice = (
-                "Nếu bạn không thực hiện thay đổi này, vui lòng sử dụng ngay chức năng Quên mật khẩu hoặc liên hệ Quản trị viên."
+            security_callout_html = (
+                f'<strong class="email-ink" style="color: {_COLOR_INK};">'
+                "Không phải bạn thực hiện?</strong> Vui lòng "
+                f'<a href="{escaped_forgot_url}" target="_blank" rel="noopener noreferrer" '
+                f'class="inline-link" style="color: {_COLOR_BODY}; text-decoration: underline;">'
+                "đặt lại mật khẩu ngay</a> hoặc liên hệ "
+                f'<a href="mailto:{_SUPPORT_EMAIL}" class="inline-link" '
+                f'style="color: {_COLOR_BODY}; text-decoration: underline;">'
+                f"{_SUPPORT_EMAIL}</a>."
             )
             text_body = (
-                f"Xin chào {display_name},\n\n"
-                f"Mật khẩu cho tài khoản CITRA ({username}) đã được cập nhật thành công vào lúc {timestamp_str}.\n"
-                f"Đăng nhập tại: {action_url}\n"
+                f"{greeting}\n\n"
+                f"{body}\n"
+                f"Đăng nhập tại: {action_url}\n\n"
+                f"Tài khoản: {username}\n"
+                f"Email: {to_email}\n"
+                f"Thời điểm: {timestamp_str}\n\n"
+                f"Không phải bạn thực hiện? Đặt lại mật khẩu ngay tại {forgot_url} "
+                f"hoặc liên hệ {_SUPPORT_EMAIL}.\n\n"
+                f"— {_BRAND_NAME} ({_BRAND_DOMAIN})"
             )
         else:
-            subject = "[CITRA] Your Account Password Has Been Updated"
-            badge_label = "SECURITY CONFIRMATION · PASSWORD UPDATED"
+            subject = "Your CITRA password has been updated"
+            preheader = "The password for your CITRA account was just updated."
             headline = "Your password has been updated"
-            subtitle = "Your CITRA workspace password was recently changed."
-            greeting_html = f"Hello <strong>{html.escape(display_name)}</strong>,"
-            body_html = (
-                "<p style=\"margin: 0 0 12px 0;\">"
-                "The password for your <strong>CITRA</strong> account has been successfully reset. "
-                "All previous active sessions have been signed out. You may now sign in with your new credentials."
-                "</p>"
+            greeting = f"Hello {display_name},"
+            body = (
+                "The password for your CITRA account has been updated. "
+                "All previous active sessions have been signed out automatically."
             )
-            cta_label = "Sign In to CITRA"
-            expire_badge = "CONFIRMED"
+            cta_label = "Sign in to CITRA"
             meta_rows = [
-                ("Username", username),
-                ("Email Address", to_email),
-                ("Updated At", timestamp_str),
+                _MetaRow("Username", username),
+                _MetaRow("Email", to_email),
+                _MetaRow("Updated", timestamp_str, tabular_nums=True),
             ]
-            security_notice = (
-                "If you did not authorize this change, please reset your password immediately or contact your workspace administrator."
+            security_callout_html = (
+                f'<strong class="email-ink" style="color: {_COLOR_INK};">'
+                "Didn&#x27;t make this change?</strong> Please "
+                f'<a href="{escaped_forgot_url}" target="_blank" rel="noopener noreferrer" '
+                f'class="inline-link" style="color: {_COLOR_BODY}; text-decoration: underline;">'
+                "reset your password immediately</a> or contact "
+                f'<a href="mailto:{_SUPPORT_EMAIL}" class="inline-link" '
+                f'style="color: {_COLOR_BODY}; text-decoration: underline;">'
+                f"{_SUPPORT_EMAIL}</a>."
             )
             text_body = (
-                f"Hello {display_name},\n\n"
-                f"The password for your CITRA account ({username}) was successfully updated at {timestamp_str}.\n"
-                f"Sign in at: {action_url}\n"
+                f"{greeting}\n\n"
+                f"{body}\n"
+                f"Sign in at: {action_url}\n\n"
+                f"Username: {username}\n"
+                f"Email: {to_email}\n"
+                f"Updated: {timestamp_str}\n\n"
+                f"Didn't make this change? Reset your password immediately at {forgot_url} "
+                f"or contact {_SUPPORT_EMAIL}.\n\n"
+                f"— {_BRAND_NAME} ({_BRAND_DOMAIN})"
             )
 
-        html_body = _render_scholarly_email_shell(
+        html_body = _render_email_shell(
             lang=lang,
-            badge_label=badge_label,
+            preheader=preheader,
             headline=headline,
-            subtitle=subtitle,
-            greeting_html=greeting_html,
-            body_html=body_html,
+            greeting=greeting,
+            body=body,
             cta_label=cta_label,
             cta_url=action_url,
             meta_rows=meta_rows,
-            security_notice=security_notice,
-            expire_badge=expire_badge,
+            security_callout_html=security_callout_html,
+            show_fallback_url=False,
         )
 
         return self.send_raw_email(
@@ -736,93 +1058,89 @@ class EmailService:
         action_url = f"{frontend_url}/reset-password?token={raw_token}"
         display_name = full_name.strip() if full_name and full_name.strip() else username
         is_vi = lang.lower().startswith("vi")
-        timestamp_str = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
 
         if is_vi:
-            subject = "[CITRA] Chào mừng bạn đến với CITRA — Thiết lập mật khẩu & tên đăng nhập"
-            badge_label = "TÀI KHOẢN GOOGLE · INITIAL PASSWORD SETUP"
-            headline = "Chào mừng bạn đến với Không gian CITRA"
-            subtitle = "Tài khoản của bạn đã được khởi tạo thành công qua Google OAuth 2.0."
-            greeting_html = f"Xin chào <strong>{html.escape(display_name)}</strong>,"
-            body_html = (
-                "<p style=\"margin: 0 0 12px 0;\">"
-                "Cảm ơn bạn đã đăng nhập vào <strong>CITRA</strong> bằng tài khoản Google. "
-                "Bạn có thể tuỳ chỉnh <strong>tên đăng nhập (@username)</strong> cho lần đầu tiên ngay trong trang "
-                "<strong>Hồ sơ cá nhân</strong> trên hệ thống."
-                "</p>"
-                "<p style=\"margin: 0 0 12px 0;\">"
-                "Nếu bạn muốn đăng nhập song song bằng cả <strong>Tên đăng nhập / Email và Mật khẩu</strong> "
-                "(bên cạnh nút Tiếp tục với Google), hãy nhấn vào nút bên dưới để thiết lập mật khẩu lần đầu cho tài khoản của bạn:"
-                "</p>"
+            subject = "Chào mừng đến với CITRA"
+            preheader = (
+                "Tài khoản CITRA của bạn đã sẵn sàng. "
+                "Bạn có thể đặt mật khẩu đăng nhập bất kỳ lúc nào."
             )
-            cta_label = "Thiết lập Mật khẩu Lần đầu"
-            expire_badge = "HIỆU LỰC 24 GIỜ"
+            headline = "Chào mừng đến với CITRA"
+            greeting = f"Xin chào {display_name},"
+            body = (
+                "Tài khoản CITRA của bạn đã được tạo qua Google. "
+                "Nếu muốn đăng nhập thêm bằng email và mật khẩu, "
+                "hãy thiết lập mật khẩu bên dưới."
+            )
+            cta_label = "Thiết lập mật khẩu"
+            expiry_note = (
+                "Liên kết có hiệu lực trong 24 giờ và chỉ dùng một lần. "
+                "Bạn cũng có thể đổi tên đăng nhập lần đầu hoặc đặt mật khẩu "
+                "trong Hồ sơ cá nhân."
+            )
             meta_rows = [
-                ("Tên đăng nhập hiện tại", f"@{username}"),
-                ("Email Google liên kết", to_email),
-                ("Phương thức xác thực", "Google OAuth 2.0"),
-                ("Thời điểm khởi tạo", timestamp_str),
+                _MetaRow("Tài khoản", username),
+                _MetaRow("Email", to_email),
             ]
-            security_notice = (
-                "Liên kết thiết lập mật khẩu này có hiệu lực trong 24 giờ và chỉ sử dụng 1 lần. "
-                "Bạn cũng có thể đặt mật khẩu trực tiếp trong trang Hồ sơ cá nhân bất cứ lúc nào mà không cần mật khẩu cũ."
-            )
+            security_note = "Bạn không bắt buộc phải đặt mật khẩu nếu chỉ đăng nhập bằng Google."
             text_body = (
-                f"Xin chào {display_name},\n\n"
-                f"Chào mừng bạn đến với CITRA (Tên đăng nhập: @{username}).\n"
-                "Bạn có thể đặt lại tên đăng nhập lần đầu trong trang Hồ sơ cá nhân hoặc thiết lập mật khẩu đăng nhập qua liên kết dưới đây (hiệu lực 24 giờ):\n"
+                f"{greeting}\n\n"
+                f"{body}\n"
                 f"{action_url}\n\n"
-                "— CITRA Academic Source Verification Workspace"
+                f"{expiry_note}\n"
+                f"Tài khoản: {username}\n"
+                f"Email: {to_email}\n\n"
+                f"{security_note}\n\n"
+                f"— {_BRAND_NAME} ({_BRAND_DOMAIN})"
             )
         else:
-            subject = "[CITRA] Welcome to CITRA — Set Up Your Password & Username"
-            badge_label = "GOOGLE OAUTH 2.0 · INITIAL PASSWORD SETUP"
-            headline = "Welcome to your CITRA Workspace"
-            subtitle = "Your account has been created via Google Sign-In."
-            greeting_html = f"Hello <strong>{html.escape(display_name)}</strong>,"
-            body_html = (
-                "<p style=\"margin: 0 0 12px 0;\">"
-                "Thank you for signing in to <strong>CITRA</strong> with Google. "
-                "You can customize your <strong>@username</strong> for the first time directly on your "
-                "<strong>Profile</strong> page."
-                "</p>"
-                "<p style=\"margin: 0 0 12px 0;\">"
-                "If you would also like to sign in using your <strong>Username / Email and a Password</strong> "
-                "(in addition to Google Sign-In), click the button below to set your initial password:"
-                "</p>"
+            subject = "Welcome to CITRA"
+            preheader = (
+                "Your CITRA account is ready. "
+                "You can set a password anytime to sign in with email."
             )
-            cta_label = "Set Initial Password"
-            expire_badge = "VALID FOR 24H"
+            headline = "Welcome to CITRA"
+            greeting = f"Hello {display_name},"
+            body = (
+                "Your CITRA account has been created with Google. "
+                "If you would also like to sign in with your email and a password, "
+                "set one up below."
+            )
+            cta_label = "Set up password"
+            expiry_note = (
+                "This link is valid for 24 hours and can only be used once. "
+                "You can also customize your username once or set a password anytime in your Profile."
+            )
             meta_rows = [
-                ("Current Username", f"@{username}"),
-                ("Linked Google Email", to_email),
-                ("Auth Method", "Google OAuth 2.0"),
-                ("Created At", timestamp_str),
+                _MetaRow("Username", username),
+                _MetaRow("Email", to_email),
             ]
-            security_notice = (
-                "This initial password setup link is valid for 24 hours and can only be used once. "
-                "You can also set your password anytime directly on your Profile page without needing a current password."
+            security_note = (
+                "Setting a password is optional if you prefer to sign in exclusively with Google."
             )
             text_body = (
-                f"Hello {display_name},\n\n"
-                f"Welcome to CITRA (Username: @{username}).\n"
-                "You can customize your username on your Profile page, or set an initial password using the link below (valid for 24 hours):\n"
+                f"{greeting}\n\n"
+                f"{body}\n"
                 f"{action_url}\n\n"
-                "— CITRA Academic Source Verification Workspace"
+                f"{expiry_note}\n"
+                f"Username: {username}\n"
+                f"Email: {to_email}\n\n"
+                f"{security_note}\n\n"
+                f"— {_BRAND_NAME} ({_BRAND_DOMAIN})"
             )
 
-        html_body = _render_scholarly_email_shell(
+        html_body = _render_email_shell(
             lang=lang,
-            badge_label=badge_label,
+            preheader=preheader,
             headline=headline,
-            subtitle=subtitle,
-            greeting_html=greeting_html,
-            body_html=body_html,
+            greeting=greeting,
+            body=body,
             cta_label=cta_label,
             cta_url=action_url,
+            expiry_note=expiry_note,
             meta_rows=meta_rows,
-            security_notice=security_notice,
-            expire_badge=expire_badge,
+            security_note=security_note,
+            show_fallback_url=True,
         )
 
         return self.send_raw_email(
