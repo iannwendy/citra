@@ -66,7 +66,7 @@ class TestRegisterAndActivateFlow:
         assert sent.template_type == "activation"
         assert sent.to_email == "minh.student@example.com"
         assert sent.token is not None
-        assert "Kích hoạt Tài khoản Ngay" in sent.html_body
+        assert "Kích hoạt tài khoản" in sent.html_body
 
         # Cannot log in before activating
         login_before = client.post(

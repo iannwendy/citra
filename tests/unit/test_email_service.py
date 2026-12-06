@@ -2,15 +2,23 @@
 
 from __future__ import annotations
 
+import ssl
 from unittest.mock import MagicMock, patch
 
-from integrity_checker.api.services.email_service import EmailService, get_email_service
+import pytest
+
+from integrity_checker.api.services.email_service import (
+    EmailService,
+    _mask_email_for_log,
+    get_email_service,
+)
 from integrity_checker.config import EmailConfig
 
 
 def test_email_config_normalizes_google_app_password():
     cfg = EmailConfig(smtp_password="  zyem odit zzdm lshd  ")
     assert cfg.normalized_password == "zyemoditzzdmlshd"
+    assert cfg.from_name == "CITRA"
 
 
 def test_activation_email_vi_and_en_templates():
@@ -29,10 +37,13 @@ def test_activation_email_vi_and_en_templates():
     assert msg_vi.token == "tok_act_12345"
     assert msg_vi.action_url == "http://localhost:5173/activate-account?token=tok_act_12345"
     assert "CITRA" in msg_vi.subject
-    assert "Kích hoạt Tài khoản Ngay" in msg_vi.html_body
+    assert msg_vi.subject == "Kích hoạt tài khoản CITRA"
+    assert "Kích hoạt tài khoản" in msg_vi.html_body
     assert "Nguyễn Bảo Minh" in msg_vi.html_body
     assert "Ton Duc Thang University" in msg_vi.html_body
+    assert "hiệu lực 24 giờ" in msg_vi.html_body
     assert "http://localhost:5173/activate-account?token=tok_act_12345" in msg_vi.text_body
+    assert "Ton Duc Thang University" in msg_vi.text_body
     assert msg_vi.delivered_via_smtp is False  # Test runtime captures in outbox
 
     msg_en = svc.send_activation_email(
@@ -42,49 +53,262 @@ def test_activation_email_vi_and_en_templates():
         raw_token="tok_act_67890",
         lang="en",
     )
-    assert "Activate Account Now" in msg_en.html_body
-    assert "VALID FOR 24H" in msg_en.html_body
+    assert msg_en.subject == "Activate your CITRA account"
+    assert "Activate account" in msg_en.html_body
+    assert "Valid for 24 hours, single-use only." in msg_en.html_body
+    assert "Institution" not in msg_en.html_body
+    assert "http://localhost:5173/activate-account?token=tok_act_67890" in msg_en.text_body
     assert len(svc.outbox) == 2
 
 
 def test_password_reset_and_changed_emails():
     svc = EmailService()
-    reset_msg = svc.send_password_reset_email(
+    reset_vi = svc.send_password_reset_email(
         to_email="user@example.com",
         username="scholar_01",
         full_name="Dr. Tran",
         raw_token="reset_tok_abc",
         lang="vi",
     )
-    assert reset_msg.template_type == "password_reset"
-    assert reset_msg.action_url == "http://localhost:5173/reset-password?token=reset_tok_abc"
-    assert "Đặt lại Mật khẩu" in reset_msg.html_body
-    assert "HẾT HẠN SAU 30 PHÚT" in reset_msg.html_body
+    assert reset_vi.template_type == "password_reset"
+    assert reset_vi.subject == "Đặt lại mật khẩu CITRA"
+    assert reset_vi.action_url == "http://localhost:5173/reset-password?token=reset_tok_abc"
+    assert "Đặt lại mật khẩu" in reset_vi.html_body
+    assert "hết hạn sau 30 phút" in reset_vi.html_body
+    assert reset_vi.action_url in reset_vi.text_body
 
-    changed_msg = svc.send_password_changed_email(
+    reset_en = svc.send_password_reset_email(
+        to_email="user@example.com",
+        username="scholar_01",
+        full_name="Dr. Tran",
+        raw_token="reset_tok_en",
+        lang="en",
+    )
+    assert reset_en.subject == "Reset your CITRA password"
+    assert "Reset password" in reset_en.html_body
+    assert "expires in 30 minutes" in reset_en.html_body
+
+    changed_vi = svc.send_password_changed_email(
+        to_email="user@example.com",
+        username="scholar_01",
+        full_name="Dr. Tran",
+        lang="vi",
+    )
+    assert changed_vi.template_type == "password_changed"
+    assert changed_vi.action_url == "http://localhost:5173/login"
+    assert "Mật khẩu đã được cập nhật" in changed_vi.html_body
+    assert "http://localhost:5173/forgot-password" in changed_vi.html_body
+    assert "mailto:privacy@citra.io.vn" in changed_vi.html_body
+    assert "sao chép liên kết sau" not in changed_vi.html_body
+    assert "http://localhost:5173/forgot-password" in changed_vi.text_body
+
+    changed_en = svc.send_password_changed_email(
         to_email="user@example.com",
         username="scholar_01",
         full_name="Dr. Tran",
         lang="en",
     )
-    assert changed_msg.template_type == "password_changed"
-    assert "Your password has been updated" in changed_msg.html_body
-    assert changed_msg.action_url == "http://localhost:5173/login"
+    assert changed_en.template_type == "password_changed"
+    assert "Your password has been updated" in changed_en.html_body
+    assert "http://localhost:5173/forgot-password" in changed_en.html_body
+    assert "copy and paste this link" not in changed_en.html_body
+    assert changed_en.action_url == "http://localhost:5173/login"
+
+
+def test_google_welcome_email_vi_and_en_templates():
+    svc = EmailService()
+    msg_vi = svc.send_google_welcome_email(
+        to_email="khoi@example.com",
+        username="nguyenminhkhoi",
+        full_name="Nguyễn Minh Khôi",
+        raw_token="gw_tok_123",
+        lang="vi",
+    )
+    assert msg_vi.template_type == "google_welcome"
+    assert msg_vi.subject == "Chào mừng đến với CITRA"
+    assert msg_vi.action_url == "http://localhost:5173/reset-password?token=gw_tok_123"
+    assert "Thiết lập mật khẩu" in msg_vi.html_body
+    assert "đổi tên đăng nhập lần đầu" in msg_vi.html_body
+    assert "@nguyenminhkhoi" not in msg_vi.html_body
+    assert "nguyenminhkhoi" in msg_vi.html_body
+    assert msg_vi.action_url in msg_vi.text_body
+
+    msg_en = svc.send_google_welcome_email(
+        to_email="khoi@example.com",
+        username="nguyenminhkhoi",
+        full_name="Minh Khoi",
+        raw_token="gw_tok_456",
+        lang="en",
+    )
+    assert msg_en.subject == "Welcome to CITRA"
+    assert "Set up password" in msg_en.html_body
+    assert "customize your username once" in msg_en.html_body
+    assert "@nguyenminhkhoi" not in msg_en.html_body
+    assert msg_en.action_url in msg_en.text_body
+
+
+def test_all_templates_enforce_bigtech_layout_and_zero_clutter_invariants():
+    svc = EmailService()
+    messages = [
+        (
+            svc.send_activation_email(
+                to_email="u@example.com",
+                username="user_1",
+                full_name="Nguyễn Minh Khôi",
+                raw_token="tok_1",
+                institution="TDTU",
+                lang=lang,
+            ),
+            "Kích hoạt tài khoản" if lang == "vi" else "Activate account",
+            True,
+        )
+        for lang in ("vi", "en")
+    ] + [
+        (
+            svc.send_password_reset_email(
+                to_email="u@example.com",
+                username="user_1",
+                full_name="Nguyễn Minh Khôi",
+                raw_token="tok_2",
+                lang=lang,
+            ),
+            "Đặt lại mật khẩu" if lang == "vi" else "Reset password",
+            True,
+        )
+        for lang in ("vi", "en")
+    ] + [
+        (
+            svc.send_password_changed_email(
+                to_email="u@example.com",
+                username="user_1",
+                full_name="Nguyễn Minh Khôi",
+                lang=lang,
+            ),
+            "Đăng nhập vào CITRA" if lang == "vi" else "Sign in to CITRA",
+            False,
+        )
+        for lang in ("vi", "en")
+    ] + [
+        (
+            svc.send_google_welcome_email(
+                to_email="u@example.com",
+                username="user_1",
+                full_name="Nguyễn Minh Khôi",
+                raw_token="tok_3",
+                lang=lang,
+            ),
+            "Thiết lập mật khẩu" if lang == "vi" else "Set up password",
+            True,
+        )
+        for lang in ("vi", "en")
+    ]
+
+    forbidden_clutter = (
+        "linear-gradient",
+        "Neuro-Symbolic",
+        "GROBID TEI",
+        "Rules R01",
+        "KIẾN TRÚC KIỂM CHỨNG",
+        "&#128274;",
+        "border: 1px dashed",
+        "[CITRA]",
+    )
+
+    for msg, cta_label, expects_fallback in messages:
+        # Concise inbox subject
+        assert len(msg.subject) <= 45, f"Subject too long ({len(msg.subject)}): {msg.subject}"
+        assert "CITRA" in msg.subject
+
+        html_doc = msg.html_body
+        # Design system & client engineering invariants
+        assert "#F4F2EC" in html_doc
+        assert "#1C1A15" in html_doc
+        assert 'name="color-scheme" content="light dark"' in html_doc
+        assert "@media only screen and (max-width: 600px)" in html_doc
+        assert "@media (prefers-color-scheme: dark)" in html_doc
+        assert "<!--[if mso]>" in html_doc
+        assert "mso-hide: all;" in html_doc
+        assert "&#847;&zwnj;&nbsp;" in html_doc
+        assert "table-layout: fixed;" in html_doc
+        assert "overflow-wrap: anywhere;" in html_doc
+        assert "box-sizing: border-box;" in html_doc
+        assert 'rel="noopener noreferrer"' in html_doc
+        assert "privacy@citra.io.vn" in html_doc
+        assert "citra.io.vn" in html_doc
+
+        # P0 Gmail specificity guard: NEVER blanket-override all links under u + #body / #MessageViewBody
+        assert "u + #body a {" not in html_doc
+        assert "#MessageViewBody a," not in html_doc
+        assert "u + #body .meta-value a {" in html_doc
+        assert "u + #body a.cta-link," in html_doc
+        assert 'class="cta-td" bgcolor="#1C1A15" style="background-color: #1C1A15; color: #FBFAF6;' in html_doc
+
+        # Footer middot must use single spaces (no double-space &nbsp;&middot;&nbsp; artifact)
+        assert "&nbsp;&middot;&nbsp;" not in html_doc
+        assert "</a> &middot; " in html_doc
+
+        # Primary CTA MUST appear before metadata box so it sits above the fold on mobile
+        assert html_doc.index(cta_label) < html_doc.index('class="meta-box"')
+
+        # Zero BigTech anti-pattern clutter
+        for bad in forbidden_clutter:
+            assert bad not in html_doc, f"Found clutter token '{bad}' in {msg.template_type}"
+
+        # Plain-text parity
+        assert msg.text_body.strip()
+        assert "CITRA" in msg.text_body
+        assert msg.action_url in msg.text_body
+
+        # Fallback URL only on token-bearing templates (and uses muted fallback-link class)
+        if expects_fallback:
+            assert html_doc.count(msg.action_url) >= 2
+            assert 'class="fallback-link"' in html_doc
+        else:
+            assert html_doc.count(msg.action_url) == 1
+            assert 'class="fallback-link"' not in html_doc
+            assert "border: 1px solid #EDEAE1; border-left: 3px solid #B45309;" in html_doc
 
 
 def test_html_escaping_prevents_injection():
     svc = EmailService()
     msg = svc.send_activation_email(
         to_email="user@example.com",
-        username="safe_user",
+        username='safe"user<1>',
         full_name="<script>alert('xss')</script>",
-        raw_token="tok_safe",
+        raw_token='tok_safe" onclick="alert(1)',
         institution="<b>Evil Corp</b>",
         lang="en",
     )
     assert "<script>alert('xss')</script>" not in msg.html_body
     assert "&lt;script&gt;alert(&#x27;xss&#x27;)&lt;/script&gt;" in msg.html_body
     assert "&lt;b&gt;Evil Corp&lt;/b&gt;" in msg.html_body
+    assert "safe&quot;user&lt;1&gt;" in msg.html_body
+    assert 'onclick="alert(1)"' not in msg.html_body
+    assert "&quot; onclick=&quot;alert(1)" in msg.html_body
+
+
+def test_header_injection_rejected_and_email_masked():
+    svc = EmailService()
+    with pytest.raises(ValueError, match="Invalid control character"):
+        svc.send_raw_email(
+            to_email="victim@example.com\r\nBcc: evil@example.com",
+            subject="Hello",
+            html_body="<p>Hi</p>",
+            text_body="Hi",
+            template_type="activation",
+        )
+
+    with pytest.raises(ValueError, match="Invalid control character"):
+        svc.send_raw_email(
+            to_email="victim@example.com",
+            subject="Hello\nX-Injected: yes",
+            html_body="<p>Hi</p>",
+            text_body="Hi",
+            template_type="activation",
+        )
+
+    assert _mask_email_for_log("alice@example.com") == "a***@example.com"
+    assert _mask_email_for_log("invalid-email") == "<redacted>"
 
 
 def test_smtp_ssl_delivery_when_forced():
@@ -101,7 +325,7 @@ def test_smtp_ssl_delivery_when_forced():
             settings_obj.email.smtp_user = "wendyxsausage@gmail.com"
             settings_obj.email.normalized_password = "zyemoditzzdmlshd"
             settings_obj.email.from_email = "wendyxsausage@gmail.com"
-            settings_obj.email.from_name = "CITRA — Academic Source Verification"
+            settings_obj.email.from_name = "CITRA"
             settings_obj.email.frontend_url = "http://localhost:5173"
             settings_obj.auth.activation_expire_hours = 24
             mock_settings.return_value = settings_obj
@@ -115,8 +339,6 @@ def test_smtp_ssl_delivery_when_forced():
                 force_smtp=True,
             )
 
-            import ssl
-
             assert msg.delivered_via_smtp is True
             mock_ssl.assert_called_once()
             args, kwargs = mock_ssl.call_args
@@ -128,32 +350,33 @@ def test_smtp_ssl_delivery_when_forced():
             mock_server.login.assert_called_once_with("wendyxsausage@gmail.com", "zyemoditzzdmlshd")
             assert mock_server.sendmail.call_count == 1
 
-    def test_background_tasks_email_dispatch_and_safe_error_handling(self):
-        from fastapi import BackgroundTasks
 
-        from integrity_checker.api.routes.auth import (
-            _dispatch_email_task,
-            _safe_send_email,
-        )
+def test_background_tasks_email_dispatch_and_safe_error_handling():
+    from fastapi import BackgroundTasks
 
-        bg = BackgroundTasks()
-        called_with = []
+    from integrity_checker.api.routes.auth import (
+        _dispatch_email_task,
+        _safe_send_email,
+    )
 
-        def fake_sender(*, to_email: str, raw_token: str):
-            called_with.append((to_email, raw_token))
+    bg = BackgroundTasks()
+    called_with = []
 
-        ok = _dispatch_email_task(bg, fake_sender, to_email="bg@example.com", raw_token="tok_bg_1")
-        assert ok is True
-        assert len(bg.tasks) == 1
-        assert bg.tasks[0].func is _safe_send_email
+    def fake_sender(*, to_email: str, raw_token: str):
+        called_with.append((to_email, raw_token))
 
-        # Execute the scheduled background task and verify it invokes fake_sender
-        bg.tasks[0].func(*bg.tasks[0].args, **bg.tasks[0].kwargs)
-        assert called_with == [("bg@example.com", "tok_bg_1")]
+    ok = _dispatch_email_task(bg, fake_sender, to_email="bg@example.com", raw_token="tok_bg_1")
+    assert ok is True
+    assert len(bg.tasks) == 1
+    assert bg.tasks[0].func is _safe_send_email
 
-        # Safe wrapper catches and logs exceptions without crashing the background worker
-        def failing_sender():
-            raise RuntimeError("SMTP connection refused")
+    # Execute the scheduled background task and verify it invokes fake_sender
+    bg.tasks[0].func(*bg.tasks[0].args, **bg.tasks[0].kwargs)
+    assert called_with == [("bg@example.com", "tok_bg_1")]
 
-        _safe_send_email(failing_sender)
-        assert _dispatch_email_task(None, failing_sender) is False
+    # Safe wrapper catches and logs exceptions without crashing the background worker
+    def failing_sender():
+        raise RuntimeError("SMTP connection refused")
+
+    _safe_send_email(failing_sender)
+    assert _dispatch_email_task(None, failing_sender) is False
