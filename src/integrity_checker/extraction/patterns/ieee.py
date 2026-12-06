@@ -871,11 +871,25 @@ class IEEEFormat:
             # No volume - try to extract just the journal/conference name
             # Remove year and DOI from venue
             clean_venue = re.sub(r'\d{4}[a-z]?\s*$', '', venue_text).strip()
-            doi_match = re.search(r'10\.\d{4,9}/[^\s\]\)\,;]+', clean_venue)
+            doi_match = re.search(
+                r'(?:[,.;]?\s*(?:(?:doi\s*:?\s*)?(?:https?://)?(?:www\.)?(?:dx\.)?doi\.org/|doi\s*:?\s*))?10\.\d{4,9}/[^\s\]\)\,;]+',
+                clean_venue,
+                re.IGNORECASE,
+            )
             if doi_match:
                 clean_venue = clean_venue[:doi_match.start()].strip()
+            clean_venue = re.sub(
+                r'(?:,\s*|\s+)doi\s*:?\s*$',
+                '',
+                clean_venue,
+                flags=re.IGNORECASE,
+            ).strip()
+            clean_venue = re.sub(r'^doi\s*:?\s*$', '', clean_venue, flags=re.IGNORECASE).strip()
+            clean_venue = clean_venue.rstrip('.,;:')
             if clean_venue:
-                citation.venue = clean_venue.rstrip('.,')
+                citation.venue = clean_venue
+            elif doi_match:
+                citation.venue = None
 
     def _normalize_title(self, title: str) -> str:
         """Normalize title for comparison: lowercase, remove punctuation."""

@@ -45,8 +45,11 @@ from integrity_checker.extraction.patterns.apa import (
 from integrity_checker.extraction.patterns.base import CitationFormat
 from integrity_checker.extraction.patterns.utils import (
     _ALPHA_LATIN_VN,
+    _DOI_WRAP_STOPWORDS,
     _LOWER_LATIN_VN,
     _UPPER_LATIN_VN,
+    attach_wrap_candidates_from_raw,
+    extract_doi,
     extract_publication_year,
 )
 from integrity_checker.matching.author_parser import Author, parse_authors
@@ -312,6 +315,47 @@ _STANDALONE_URL_LINE_RE = re.compile(
     r"^(?:https?://|www\.)\S+$",
     re.IGNORECASE,
 )
+_NEXT_DOI_RE = re.compile(r"^10\.\d{4,9}/")
+_STANDALONE_YEAR_RE = re.compile(r"^(?:18|19|20)\d{2}[a-z]?\.?$")
+_BARE_WEB_DOMAIN_RE = re.compile(
+    r"^[a-z0-9][a-z0-9_-]*\.(?:org|com|edu|net|gov|io|uk|de|fr|jp|cn|vn|asia|ai)(?:[/.,;:]|$)",
+    re.IGNORECASE,
+)
+_PROSE_DOT_LABEL_RE = re.compile(
+    r"^(?:et\.al|vol|no|pp?|iss|art|ch|chap|sec|section|fig|figure|tab|table|eq|eqn|equation|ed|eds|part|ver|version|appendix|app|lemma|theorem|prop|cor|def|alg|step|ref|item)\.(?:\d|al\b|$)",
+    re.IGNORECASE,
+)
+_NAME_PARTICLE_START_RE = re.compile(
+    r"^(?:de|del|den|der|di|da|du|la|le|van|von|al|el)\s+[A-ZÀ-Ý]"
+)
+_WRAP_SENTENCE_STARTERS: frozenset[str] = _DOI_WRAP_STOPWORDS | frozenset({
+    "next",
+    "this",
+    "that",
+    "these",
+    "those",
+    "however",
+    "therefore",
+    "thus",
+    "moreover",
+    "furthermore",
+    "finally",
+    "here",
+    "there",
+    "where",
+    "when",
+    "while",
+    "although",
+    "because",
+    "since",
+    "after",
+    "before",
+    "note",
+    "table",
+    "figure",
+    "section",
+    "ibid",
+})
 
 
 def _is_standalone_url_or_scholarly_id(chunk: str) -> bool:
@@ -586,7 +630,10 @@ class ReferenceListParser:
         """Parse a single reference-list entry string into a ``Citation``."""
         if not entry or not entry.strip():
             return None
-        return self._parse_entry(entry, order_index=order_index, page_num=page_num)
+        citation = self._parse_entry(entry, order_index=order_index, page_num=page_num)
+        if citation is not None:
+            attach_wrap_candidates_from_raw(entry, [citation])
+        return citation
 
     def parse_reference_section(
         self,
@@ -671,7 +718,9 @@ class ReferenceListParser:
                         if not _is_fake_entry(piece.raw_text):
                             citations.append(piece)
 
-        return expand_composite_references(citations, ref_parser=self)
+        expanded = expand_composite_references(citations, ref_parser=self)
+        attach_wrap_candidates_from_raw(section_text, expanded)
+        return expanded
 
     def _parse_entry_with_dash_inheritance(
         self,
@@ -1226,7 +1275,112 @@ class ReferenceListParser:
         return entries if len(entries) >= 2 else []
 
     @staticmethod
-    def _join_wrapped_line(prev: str, nxt: str) -> str:
+    def _is_wrapped_url_or_doi_continuation(prev_s: str, nxt_s: str) -> bool:
+        """Return True if ``nxt_s`` continues a URL or DOI wrapped at the end of ``prev_s``."""
+        if not prev_s or not nxt_s:
+            return False
+        nxt_first = nxt_s.split()[0]
+        if not re.match(r"^[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%<>\u037e-]+$", nxt_first):
+            return False
+        nxt_core = nxt_first.rstrip(".,;:")
+        allow_doi_next = bool(re.search(r"doi\.org/$", prev_s, re.IGNORECASE))
+        if _NEXT_DOI_RE.match(nxt_first) and not allow_doi_next:
+            return False
+        is_plain_titlecase_prose = bool(re.fullmatch(r"[A-Z][a-z]+", nxt_core)) and (
+            nxt_s != nxt_first or nxt_first.endswith(",")
+        )
+        # Wrap right after URL/DOI delimiter, DOI prefix slash ("10.7551/"), or scheme ("https:")
+        if re.search(
+            r"(?:(?:https?://\S+|\b10\.\d{4,9}/\S*)[/\-_?&=:#~\u00ad\u2010-\u2013\u2212]|\b10\.\d{4,9}/|https?:)$",
+            prev_s,
+            re.IGNORECASE,
+        ):
+            is_doi_end = bool(
+                re.search(
+                    r"\b10\.\d{4,9}/\S*(?:[/\-_?&=:#~\u00ad\u2010-\u2013\u2212]|)$",
+                    prev_s,
+                )
+            ) and not re.search(r"archive\.org/\S+/$", prev_s, re.IGNORECASE)
+            if is_doi_end:
+                if (
+                    re.match(r"^(?:https?://|www\.)", nxt_first, re.IGNORECASE)
+                    or nxt_core.lower() in _WRAP_SENTENCE_STARTERS
+                    or is_plain_titlecase_prose
+                ):
+                    return False
+                return True
+            if nxt_core.lower() in _WRAP_SENTENCE_STARTERS or is_plain_titlecase_prose:
+                return False
+            return True
+        # DOI prefix split right after "10." (e.g. "doi: 10.\n7551/mitpress/1113.003.0008")
+        if re.search(r"(?<!\.)\b10\.$", prev_s) and re.match(r"^\d{4,9}/\S+", nxt_first):
+            return True
+        # URL host/scheme split (e.g. "https://doi.or\ng/10.48550/...", "https:\n//...")
+        if re.search(r"https?://[^\s/]*$", prev_s, re.IGNORECASE) and re.match(
+            r"^(?://|/|[a-z0-9_~%#-]+(?:/|\.[a-z]{2,4}\b))", nxt_first
+        ):
+            return True
+        # Mid-token URL/DOI wrap where prev_s does not end in sentence punctuation
+        if (
+            re.search(r"(?:https?://|\b10\.\d{4,9}/)\S+$", prev_s, re.IGNORECASE)
+            and not prev_s.endswith((".", ",", ";", ")"))
+            and not _NAME_PARTICLE_START_RE.match(nxt_s)
+            and (
+                re.match(r"^[a-z0-9/_~%#?&=.-]", nxt_first)
+                or (
+                    nxt_first.startswith(">")
+                    and bool(re.search(r"\b10\.\d{4,9}/\S*<[^>\s]*$", prev_s))
+                )
+            )
+        ):
+            return True
+        # URL or DOI ending with '.' followed by TLD (hostname only), extension/numeric, or guarded dot+alpha DOI segment
+        if re.search(r"(?:https?://|\b10\.\d{4,9}/)\S+\.$", prev_s, re.IGNORECASE):
+            # Guards: never glue name particles ("de Vries", "van Dijk"), standalone years ("2021."),
+            # numbered list items ("12. B. Jones"), bare web domains, or prose dot labels ("et.al.", "Section.2")
+            if (
+                _NAME_PARTICLE_START_RE.match(nxt_s)
+                or _STANDALONE_YEAR_RE.match(nxt_first)
+                or (re.fullmatch(r"\d{1,3}\.", nxt_first) and nxt_s != nxt_first)
+                or _BARE_WEB_DOMAIN_RE.match(nxt_first)
+                or _PROSE_DOT_LABEL_RE.match(nxt_first)
+            ):
+                return False
+            # Restrict bare TLD continuations strictly to URL hostnames (never after a DOI or path '/')
+            if re.search(r"https?://[^\s/]+\.$", prev_s, re.IGNORECASE) and re.match(
+                r"^(?:org|com|edu|net|gov|io|ai|uk|de|fr|jp|cn)(?:[/._-]|$)",
+                nxt_first,
+            ):
+                return True
+            if re.match(
+                r"^(?:html?|pdf|[a-z]{2,8}-\d+|\d{2,})(?:[/._-]|$)",
+                nxt_first,
+            ):
+                return True
+            if (
+                re.search(r"\b10\.\d{4,9}/\S+\.$", prev_s, re.IGNORECASE)
+                and not re.match(
+                    r"^(?:https?://|www\.|(?:dx\.)?doi\.org/|(?:doi|url|arxiv|isbn|issn|pmid|pmcid)\s*:)",
+                    nxt_first,
+                    re.IGNORECASE,
+                )
+                and (
+                    re.match(r"^[a-z0-9][a-z0-9_-]*\.[a-z0-9]{2,}", nxt_first)
+                    or re.match(r"^[A-Za-z][A-Za-z0-9_-]*\.\d", nxt_first)
+                    or re.match(r"^\d+\.(?:\d|[A-Z]{2,}[;\u037e])", nxt_first)
+                    or re.match(r"^[a-z][a-z0-9_-]*(?:[/_][a-z0-9]|-[a-z0-9_-]*\d)", nxt_first)
+                    or (
+                        nxt_s == nxt_first
+                        and bool(re.fullmatch(r"[a-z]{2,15}[.-]", nxt_first))
+                        and nxt_first.rstrip(".-") not in _WRAP_SENTENCE_STARTERS
+                    )
+                )
+            ):
+                return True
+        return False
+
+    @classmethod
+    def _join_wrapped_line(cls, prev: str, nxt: str) -> str:
         """Join a wrapped bibliography line, repairing hyphenated word breaks and split URLs."""
         prev_s = prev.rstrip()
         nxt_s = nxt.lstrip()
@@ -1236,26 +1390,10 @@ class ReferenceListParser:
             return prev_s
 
         # 1. URL or DOI wrapped across lines (e.g. "https://github.com/kermitt2/\ngrobid",
-        # "URL https://doi.or\ng/10.48550/...", "URL https://arxiv.\norg/abs/...", "https:\n//...")
-        nxt_first = nxt_s.split()[0]
-        if re.match(r"^[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]+$", nxt_first):
-            if re.search(r"(?:(?:https?://\S+|\b10\.\d{4,9}/\S+)[/\-_?&=:#~]|https?:)$", prev_s, re.IGNORECASE):
-                return prev_s + nxt_s
-            if re.search(r"https?://[^\s/]*$", prev_s, re.IGNORECASE) and re.match(
-                r"^(?://|/|[a-z0-9_~%#-]+(?:/|\.[a-z]{2,4}\b))", nxt_first
-            ):
-                return prev_s + nxt_s
-            if (
-                re.search(r"(?:https?://|\b10\.\d{4,9}/)\S+$", prev_s, re.IGNORECASE)
-                and not prev_s.endswith((".", ",", ";", ")"))
-                and re.match(r"^[a-z0-9/_~%#?&=.-]", nxt_first)
-            ):
-                return prev_s + nxt_s
-            if re.search(r"(?:https?://|\b10\.\d{4,9}/)\S+\.$", prev_s, re.IGNORECASE) and re.match(
-                r"^(?:org|com|edu|net|gov|io|ai|uk|de|fr|jp|cn|html?|pdf|[a-z]{2,8}-\d+|\d{2,})(?:[/._-]|$)",
-                nxt_first,
-            ):
-                return prev_s + nxt_s
+        # "URL https://doi.or\ng/10.48550/...", "URL https://arxiv.\norg/abs/...", "https:\n//...",
+        # SICI "10.1175/1520-\n0493(1950)078<0001:VOFEIT>2.0.CO;2.", "10.1016/j.\nartint.2020.103299")
+        if cls._is_wrapped_url_or_doi_continuation(prev_s, nxt_s):
+            return prev_s + nxt_s
 
         # 2. Word hyphenated at line end (e.g. "recog-\nnition", "Ide-\nSmith", "Pre-\ntraining")
         m_hyph = re.search(r"([A-Za-zÀ-ỹ]+)-$", prev_s)
@@ -1479,32 +1617,19 @@ class ReferenceListParser:
             # Do not split if curr ends with an incomplete URL/DOI that wraps onto nxt
             if re.search(r"https?://[^\s/]*$|https?:$", curr, re.I):
                 continue
-            nxt_first_tok = nxt.split()[0] if nxt.split() else ""
-            if (
-                re.search(r"(?:https?://\S+|https?:|\b10\.\d{4,9}/\S+)[/\-_?&=:#~]$", curr, re.I)
-                and nxt_first_tok
-                and re.match(r"^[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]+$", nxt_first_tok)
-            ):
-                continue
-            if (
-                re.search(r"(?:https?://|\b10\.\d{4,9}/)\S+$", curr, re.I)
-                and not curr.endswith((".", ",", ";", ")"))
-                and re.match(r"^[a-z0-9/_~%#?&=.-]", nxt)
-            ):
-                continue
-            if re.search(r"(?:https?://|\b10\.\d{4,9}/)\S+\.$", curr, re.I) and re.match(
-                r"^(?:org|com|edu|net|gov|io|ai|uk|de|fr|jp|cn|html?|pdf|[a-z]{2,8}-\d+|\d{2,})(?:[/._-]|$)",
-                nxt,
-            ):
+            if self._is_wrapped_url_or_doi_continuation(curr, nxt):
                 continue
 
             has_year = bool(
                 re.search(r"\b(?:18|19|20)\d{2}[a-z]?\b", curr)
                 or re.search(r"\.\s+(?:URL\s+)?https?://\S+\.$", curr, re.I)
             )
-            if has_year and end_re.search(curr) and re.match(
-                r"^(?:[A-ZÀ-ÝĂÂĐÊÔƠƯ]|[\u2014\u2013\u2012―—–_-]{2,}\.?|-\s*,\s*[A-ZÀ-Ý]\.|\.\s+[\"\u201c\u2018'A-ZÀ-Ý])",
-                nxt,
+            if has_year and end_re.search(curr) and (
+                re.match(
+                    r"^(?:[A-ZÀ-ÝĂÂĐÊÔƠƯ]|[\u2014\u2013\u2012―—–_-]{2,}\.?|-\s*,\s*[A-ZÀ-Ý]\.|\.\s+[\"\u201c\u2018'A-ZÀ-Ý])",
+                    nxt,
+                )
+                or _NAME_PARTICLE_START_RE.match(nxt)
             ):
                 if len(curr.strip()) > 20:
                     entries.append(curr.strip())
@@ -1690,10 +1815,29 @@ class ReferenceListParser:
                     re.search(r"https?://\S+$", prev_ln, re.IGNORECASE)
                     and not s_first.startswith(("---", "--", "—", "–"))
                     and not _INLINE_ENTRY_START_RE.match(s_ln)
+                    and not (
+                        re.search(r"\b10\.\d{4,9}/\S+\.$", prev_ln)
+                        and (
+                            _NEXT_DOI_RE.match(s_first)
+                            or _STANDALONE_YEAR_RE.match(s_first)
+                            or _BARE_WEB_DOMAIN_RE.match(s_first)
+                            or _PROSE_DOT_LABEL_RE.match(s_first)
+                            or _NAME_PARTICLE_START_RE.match(s_ln)
+                        )
+                    )
                     and (
                         re.match(r"^(?:\.[a-z]{2,10}/|[a-zA-Z0-9_~%#+/-]*[=&%_+][a-zA-Z0-9_~%#=&.+/-]+)", s_first)
                         or (len(s_ln.split()) == 1 and re.match(r"^[a-zA-Z0-9_~%#/.&+=-]+\.?$", s_first))
                     )
+                ):
+                    joined_lines[-1] = prev_ln + s_ln
+                    curr_entry_buf += s_ln
+                    continue
+                if (
+                    re.search(r"(?:\b10\.\d{4,9}/|(?<!\.)\b10\.$)", prev_ln)
+                    and not s_first.startswith(("---", "--", "—", "–"))
+                    and not _INLINE_ENTRY_START_RE.match(s_ln)
+                    and self._is_wrapped_url_or_doi_continuation(prev_ln, s_ln)
                 ):
                     joined_lines[-1] = prev_ln + s_ln
                     curr_entry_buf += s_ln
@@ -1734,24 +1878,38 @@ class ReferenceListParser:
         for _ in range(2):
             flat = re.sub(
                 r"(https?://[^\s]+?[/\-?&=])\s+((?:[a-z0-9_~%#][^\s]*|[A-Za-z0-9_~%#-]+/[^\s]*))",
+                lambda m: (
+                    m.group(0)
+                    if (
+                        _NEXT_DOI_RE.match(m.group(2))
+                        and not re.search(r"doi\.org/$", m.group(1), re.IGNORECASE)
+                    )
+                    else f"{m.group(1)}{m.group(2)}"
+                ),
+                flat,
+            )
+            flat = re.sub(
+                r"(https?://(?!(?i:(?:www\.)?(?:dx\.)?doi\.org/10\.\d{4,9}/))[^\s]+?\.)\s+"
+                r"(?!(?:de|del|den|der|di|da|du|la|le|van|von|al|el)\s+[A-ZÀ-Ý]|(?i:et\.al\b|www\.|https?://)|10\.\d{4,9}/)"
+                r"([a-z_~%#][^\s]*)",
+                r"\1\2",
+                flat,
+            )
+        for _ in range(2):
+            flat = re.sub(
+                r"\b(10\.\d{4,9}/(?:[A-Za-z0-9._:;()<>/@\u037e-]*[-/])?)\s+"
+                r"(?!10\.\d{4,9}/|(?i:https?://|www\.|(?:dx\.)?doi\.org/|(?:doi|url|arxiv|isbn|issn|pmid|pmcid)\s*:|[a-z0-9][a-z0-9_-]*\.(?:org|com|edu|net|gov|io|uk|de|fr|jp|cn|vn|asia|ai)(?:[/.,;:\s]|$)|(?:et\.al|vol|no|pp?|iss|art|ch|chap|sec|section|fig|figure|tab|table|eq|eqn|equation|ed|eds|part|ver|version|appendix|app|lemma|theorem)\.(?:\d|al\b|$)))"
+                r"(\d+[A-Za-z0-9._:;()<>/@\u037e-]*|[a-z0-9][a-z0-9_-]*[./][A-Za-z0-9._:;()<>/@\u037e-]+)",
                 r"\1\2",
                 flat,
             )
             flat = re.sub(
-                r"(https?://[^\s]+?\.)\s+([a-z_~%#][^\s]*)",
+                r"\b(10\.\d{4,9}/[A-Za-z0-9._:;()<>/@\u037e-]+\.)\s+"
+                r"(?!10\.\d{4,9}/|(?:18|19|20)\d{2}[a-z]?(?:\.(?!\d)|\s|$)|(?:de|del|den|der|di|da|du|la|le|van|von|al|el)\s+[A-ZÀ-Ý]|\d{1,3}\.\s+[A-ZÀ-Ý]|(?i:https?://|www\.|(?:dx\.)?doi\.org/|(?:doi|url|arxiv|isbn|issn|pmid|pmcid)\s*:|[a-z0-9][a-z0-9_-]*\.(?:org|com|edu|net|gov|io|uk|de|fr|jp|cn|vn|asia|ai)(?:[/.,;:\s]|$)|(?:et\.al|vol|no|pp?|iss|art|ch|chap|sec|section|fig|figure|tab|table|eq|eqn|equation|ed|eds|part|ver|version|appendix|app|lemma|theorem)\.(?:\d|al\b|$)))"
+                r"(\d+[A-Za-z0-9._:;()<>/@\u037e-]*|[a-z0-9][a-z0-9_-]*\.[a-z0-9]{2,}[A-Za-z0-9._:;()<>/@\u037e-]*|[A-Za-z][A-Za-z0-9_-]*\.\d[A-Za-z0-9._:;()<>/@\u037e-]*)",
                 r"\1\2",
                 flat,
             )
-        flat = re.sub(
-            r"\b(10\.\d{4,9}/[A-Za-z0-9._:;()<>/-]+[-/])\s+(\d+[A-Za-z0-9._:;()<>/-]*)",
-            r"\1\2",
-            flat,
-        )
-        flat = re.sub(
-            r"\b(10\.\d{4,9}/[A-Za-z0-9._:;()<>/-]+\.)\s+(\d+[A-Za-z0-9._:;()<>/-]*)",
-            r"\1\2",
-            flat,
-        )
 
         # Step 3: Split at every URL/DOI terminator.
         _sub_tail_re = re.compile(r"^[;,.]?\s*(?:and\s+)?(?:\(\s*[b-z]\s*\)|[b-z]\))\s+\S")
@@ -2158,8 +2316,11 @@ class ReferenceListParser:
                     entries.append(current.strip())
                 current = stripped
             else:
-                # Continuation line (wrapped text) - append to current
-                current = (current + " " + stripped).strip()
+                # Continuation line (wrapped text) - join wrapped URL/DOI directly, else append with space
+                if current and self._is_wrapped_url_or_doi_continuation(current, stripped):
+                    current = (current + stripped).strip()
+                else:
+                    current = (current + " " + stripped).strip()
 
         # Don't forget the last entry
         if current.strip():
@@ -2242,8 +2403,10 @@ class ReferenceListParser:
             if bare_arxiv_m:
                 bare_doi = f"10.48550/arXiv.{bare_arxiv_m.group(1)}"
             else:
-                bare_doi_m = re.search(r"(10\.\d{4,9}/\S+)", bare_clean)
-                bare_doi = bare_doi_m.group(1).rstrip(".,;)]>\"'") if bare_doi_m else None
+                bare_doi = extract_doi(bare_clean)
+                if not bare_doi:
+                    bare_doi_m = re.search(r"(10\.\d{4,9}/\S+)", bare_clean)
+                    bare_doi = bare_doi_m.group(1).rstrip(".,;)]>\"'") if bare_doi_m else None
             return Citation(
                 raw_text=original_entry_raw,
                 citation_type=CitationType.REFERENCE_LIST,
@@ -2482,8 +2645,6 @@ class ReferenceListParser:
                     # Set numeric_index if found and not already set
                     if numeric_index and citation.numeric_index is None:
                         citation.numeric_index = numeric_index
-                    from integrity_checker.extraction.patterns.utils import extract_doi
-
                     extracted_d = extract_doi(entry)
                     if extracted_d and (
                         not citation.doi
@@ -2510,8 +2671,6 @@ class ReferenceListParser:
             if citation:
                 if numeric_index and citation.numeric_index is None:
                     citation.numeric_index = numeric_index
-                from integrity_checker.extraction.patterns.utils import extract_doi
-
                 extracted_d = extract_doi(entry)
                 if extracted_d and (
                     not citation.doi
@@ -2537,8 +2696,6 @@ class ReferenceListParser:
                 citation.raw_text = original_entry_raw
             if numeric_index and citation.numeric_index is None:
                 citation.numeric_index = numeric_index
-            from integrity_checker.extraction.patterns.utils import extract_doi
-
             extracted_d = extract_doi(entry)
             if extracted_d and (
                 not citation.doi

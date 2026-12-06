@@ -509,6 +509,170 @@ class CitationExtractor:
 
     # -- internals --
 
+    @staticmethod
+    def _extend_wrapped_identifier_end(
+        search_text: str,
+        start: int,
+        end: int,
+        citation_type: CitationType,
+    ) -> int:
+        """Extend a standalone DOI/URL match span across PDF line-break continuations."""
+        if citation_type not in (CitationType.DOI, CitationType.URL):
+            return end
+
+        from integrity_checker.extraction.patterns.utils import (
+            _DOI_WRAP_STOPWORDS,
+            extract_doi,
+        )
+
+        _stop_words = _DOI_WRAP_STOPWORDS | {
+            "next",
+            "this",
+            "that",
+            "these",
+            "those",
+            "however",
+            "therefore",
+            "thus",
+            "moreover",
+            "furthermore",
+            "finally",
+            "here",
+            "there",
+            "where",
+            "when",
+            "while",
+            "although",
+            "because",
+            "since",
+            "after",
+            "before",
+            "note",
+            "table",
+            "figure",
+            "section",
+            "ibid",
+        }
+        cur_end = end
+        extended = False
+        for _ in range(3):
+            cur_seg = search_text[start:cur_end]
+            if not cur_seg:
+                break
+            m_wrap = re.match(r"(\u00ad?[ \t]*\r?\n[ \t]*)(\S+)", search_text[cur_end:])
+            if not m_wrap:
+                break
+            sep, nxt_tok = m_wrap.group(1), m_wrap.group(2)
+            tok_core = nxt_tok.rstrip(".,;:")
+            rest_after_tok = search_text[cur_end + m_wrap.end() :]
+            has_same_line_more = bool(re.match(r"[ \t]+\S", rest_after_tok))
+            is_plain_titlecase_prose = bool(re.fullmatch(r"[A-Z][a-z]+", tok_core)) and (
+                has_same_line_more or nxt_tok.endswith(",")
+            )
+            # Never glue a new DOI onto a previous DOI or non-doi.org URL
+            if re.match(r"^10\.\d{4,9}/", nxt_tok) and not re.search(r"doi\.org/$", cur_seg, re.IGNORECASE):
+                break
+            is_doi_ctx = citation_type == CitationType.DOI or "doi.org/" in cur_seg.lower()
+            has_eol_dash = cur_seg[-1] in "-\u00ad\u2010\u2011\u2012\u2013\u2212" or sep.startswith("\u00ad")
+
+            if is_doi_ctx:
+                if has_eol_dash:
+                    if tok_core.lower() in _stop_words or is_plain_titlecase_prose:
+                        break
+                    # Normalize any prior dot/slash EOL wraps before testing whether extract_doi grows
+                    base_norm = re.sub(r"([/.])[ \t]*\r?\n[ \t]*", r"\1", cur_seg)
+                    cand_norm = base_norm + sep + nxt_tok
+                    before_doi = extract_doi(base_norm) or ""
+                    after_doi = extract_doi(cand_norm) or ""
+                    if len(after_doi) > len(before_doi):
+                        cur_end += m_wrap.end()
+                        extended = True
+                        continue
+                    break
+                cur_joined = re.sub(r"[ \t]*\r?\n[ \t]*", "", cur_seg)
+                if cur_seg.endswith("/") and re.search(r"\b10\.\d{4,9}/\S*$", cur_joined):
+                    if (
+                        tok_core
+                        and not nxt_tok.endswith(",")
+                        and tok_core.lower() not in _stop_words
+                        and not is_plain_titlecase_prose
+                        and not (
+                            re.fullmatch(r"(?:18|19|20)\d{2}[a-z]?\.?", nxt_tok)
+                            and has_same_line_more
+                        )
+                        and re.match(r"^[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%<>\u037e-]+$", tok_core)
+                        and not re.match(
+                            r"^(?:https?://|www\.|(?:doi|url|arxiv|isbn|issn|pmid|pmcid)\s*:)",
+                            tok_core,
+                            re.IGNORECASE,
+                        )
+                    ):
+                        cur_end += m_wrap.end()
+                        extended = True
+                        continue
+                    break
+                if cur_seg.endswith(".") and re.search(r"\b10\.\d{4,9}/\S+\.$", cur_joined):
+                    line_after_sep = search_text[cur_end + len(sep) :]
+                    if (
+                        not re.fullmatch(r"(?:18|19|20)\d{2}[a-z]?\.?", nxt_tok)
+                        and not re.match(r"^\d{1,3}\.[ \t]+[A-ZÀ-Ý]", line_after_sep)
+                        and not re.match(
+                            r"^(?:de|del|den|der|di|da|du|la|le|van|von|al|el)[ \t]+[A-ZÀ-Ý]",
+                            line_after_sep,
+                        )
+                        and tok_core.lower() not in _stop_words
+                        and re.match(r"^[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%<>\u037e-]+$", nxt_tok)
+                        and not re.match(
+                            r"^(?:https?://|www\.|(?:dx\.)?doi\.org/|(?:doi|url|arxiv|isbn|issn|pmid|pmcid)\s*:|[a-z0-9][a-z0-9_-]*\.(?:org|com|edu|net|gov|io|uk|de|fr|jp|cn|vn|asia|ai)(?:[/.,;:]|$)|(?:et\.al|vol|no|pp?|iss|art|ch|chap|sec|section|fig|figure|tab|table|eq|eqn|equation|ed|eds|part|ver|version|appendix|app|lemma|theorem)\.(?:\d|al\b|$))",
+                            nxt_tok,
+                            re.IGNORECASE,
+                        )
+                        and (
+                            re.match(r"^[a-z0-9][a-z0-9_-]*\.[a-z0-9]{2,}", nxt_tok)
+                            or re.match(r"^[A-Za-z][A-Za-z0-9_-]*\.\d", nxt_tok)
+                            or re.match(r"^\d{2,}(?:[/._-]|$)", nxt_tok)
+                            or (
+                                re.fullmatch(r"[a-z]{2,15}-", nxt_tok)
+                                and bool(re.match(r"[ \t]*\r?\n[ \t]*[A-Za-z0-9]", rest_after_tok))
+                            )
+                        )
+                    ):
+                        cur_end += m_wrap.end()
+                        extended = True
+                        continue
+                    break
+                break
+
+            # Non-DOI URL wrapped at an EOL hyphen
+            if has_eol_dash:
+                if (
+                    tok_core
+                    and re.match(r"^[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]+$", tok_core)
+                    and tok_core.lower() not in _stop_words
+                    and not is_plain_titlecase_prose
+                    and not re.fullmatch(r"(?:18|19|20)\d{2}[a-z]?\.?", nxt_tok)
+                    and not re.match(r"^(?:https?://|www\.)", tok_core, re.IGNORECASE)
+                ):
+                    cur_end += m_wrap.end()
+                    extended = True
+                    continue
+            break
+
+        if not extended:
+            return end
+
+        # Trim trailing sentence punctuation and unbalanced closing delimiters
+        seg = search_text[start:cur_end]
+        trimmed = seg.rstrip(".,;:")
+        while trimmed and (
+            (trimmed.endswith(")") and trimmed.count(")") > trimmed.count("("))
+            or (trimmed.endswith("]") and trimmed.count("]") > trimmed.count("["))
+            or (trimmed.endswith("}") and trimmed.count("}") > trimmed.count("{"))
+            or (trimmed.endswith(">") and trimmed.count(">") > trimmed.count("<"))
+        ):
+            trimmed = trimmed[:-1].rstrip(".,;:")
+        return start + len(trimmed) if len(trimmed) >= (end - start) else end
+
     def _extract_from_text(self, raw_text: str, normalized_text: str, page_num: int) -> list[Citation]:
         """Extract citations from text.
 
@@ -534,9 +698,13 @@ class CitationExtractor:
         for pattern_def, compiled in self._compiled:
             # Find positions in NFC/ligature-normalized text while preserving newlines
             for m in compiled.finditer(search_text):
-                raw = m.group(0).strip()
+                raw_start = m.start()
+                raw_end = self._extend_wrapped_identifier_end(
+                    search_text, raw_start, m.end(), pattern_def.type
+                )
+                raw_multiline = search_text[raw_start:raw_end].strip()
                 # Clean up: remove newlines and excessive whitespace from raw text
-                raw = re.sub(r'\s+', ' ', raw).strip()
+                raw = re.sub(r'\s+', ' ', raw_multiline).strip()
                 # Skip if raw is too long (likely contains page headers)
                 if len(raw) > 150:
                     continue
@@ -545,15 +713,13 @@ class CitationExtractor:
                 if re.match(r'^\d{4}[a-z]?$', raw):
                     continue
 
-                raw_start = m.start()
-
                 # Extract citation_type and style from pattern
                 citation_type = pattern_def.type
                 style = pattern_def.style
 
-                span_key = (m.start(), m.end())
+                span_key = (raw_start, raw_end)
                 if span_key in seen_spans or any(
-                    m.start() < e and m.end() > s for s, e in accepted_spans
+                    raw_start < e and raw_end > s for s, e in accepted_spans
                 ):
                     continue
                 seen_spans.add(span_key)
@@ -994,24 +1160,67 @@ class CitationExtractor:
                     matched_pattern=pattern_def.name,
                 )
                 # Parse các field con
-                self._populate_fields(citation, raw)
+                self._populate_fields(citation, raw, raw_multiline=raw_multiline)
                 positioned_results.append((raw_start, len(positioned_results), citation))
         positioned_results.sort(key=lambda item: (item[0], item[1]))
         results.extend(cit for _, _, cit in positioned_results)
         return results
 
-    def _populate_fields(self, citation: Citation, raw: str) -> None:
+    def _populate_fields(
+        self,
+        citation: Citation,
+        raw: str,
+        *,
+        raw_multiline: str | None = None,
+    ) -> None:
         """Best-effort trích DOI / URL / year từ raw text."""
         from integrity_checker.extraction.patterns.utils import (
+            collect_line_wrap_doi_variants,
+            collect_line_wrap_url_variants,
             extract_doi,
             extract_url,
             extract_year,
         )
 
+        source_text = raw_multiline if raw_multiline is not None else raw
         if not citation.doi:
-            citation.doi = extract_doi(raw)
+            doi_source = (
+                re.sub(r"([/.])[ \t]*\r?\n[ \t]*", r"\1", source_text)
+                if citation.citation_type in (CitationType.DOI, CitationType.URL)
+                else source_text
+            )
+            citation.doi = extract_doi(doi_source)
+        if citation.doi and ("\n" in source_text or "\r" in source_text):
+            doi_variants = collect_line_wrap_doi_variants(source_text, citation.doi)
+            if doi_variants:
+                existing_d = list(citation.doi_wrap_candidates or [])
+                seen_d = {v.lower() for v in existing_d}
+                for v in doi_variants:
+                    if v.lower() not in seen_d:
+                        seen_d.add(v.lower())
+                        existing_d.append(v)
+                citation.doi_wrap_candidates = existing_d
         if not citation.url:
-            citation.url = extract_url(raw)
+            if citation.citation_type == CitationType.URL:
+                url_source = re.sub(r"\u00ad[ \t]*\r?\n[ \t]*", "", source_text)
+                url_source = re.sub(
+                    r"([-\u2010\u2011\u2012\u2013\u2212/.])[ \t]*\r?\n[ \t]*",
+                    r"\1",
+                    url_source,
+                )
+            else:
+                url_source = source_text
+            citation.url = extract_url(url_source)
+        if citation.url and ("\n" in source_text or "\r" in source_text):
+            url_variants = collect_line_wrap_url_variants(source_text, citation.url)
+            if url_variants:
+                existing_u = list(citation.url_wrap_candidates or [])
+                seen_u = set(existing_u)
+                for u in url_variants:
+                    if u not in seen_u:
+                        seen_u.add(u)
+                        existing_u.append(u)
+                citation.url_wrap_candidates = existing_u
         if not citation.year:
             citation.year = extract_year(raw)
 
