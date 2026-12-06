@@ -18,6 +18,7 @@ class Page:
     page_num: int                # 1-indexed
     text: str
     has_text_layer: bool = True  # False nếu cần OCR
+    links: list[str] = field(default_factory=list)
 
 
 @dataclass

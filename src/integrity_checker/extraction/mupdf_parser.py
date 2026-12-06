@@ -112,6 +112,34 @@ class MuPdfParser(BasePDFParser):
         return None
 
     @staticmethod
+    def _extract_page_links(page) -> list[str]:
+        """Safely extract unique HTTP(S) URI annotations from a PDF page, preserving order."""
+        uris: list[str] = []
+        seen: set[str] = set()
+        try:
+            raw_links = page.get_links() or []
+            for link in raw_links:
+                if not isinstance(link, dict):
+                    continue
+                uri = link.get("uri")
+                if not isinstance(uri, str):
+                    continue
+                cleaned = uri.strip()
+                if not cleaned:
+                    continue
+                lower = cleaned.lower()
+                if not (lower.startswith("http://") or lower.startswith("https://")):
+                    continue
+                if not cleaned.split("://", 1)[1]:
+                    continue
+                if cleaned not in seen:
+                    seen.add(cleaned)
+                    uris.append(cleaned)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Failed to extract PDF link annotations: %s", exc)
+        return uris
+
+    @staticmethod
     def _page_raster_coverage(page) -> float:
         """Compute exact clamped 2D union area ratio of raster images on `page`."""
         try:
@@ -428,8 +456,14 @@ class MuPdfParser(BasePDFParser):
                     has_text = char_len >= 40
                     if char_len < 45 and not hit_char_cap:
                         sparse_page_indices.append(len(pages))
+                    page_uris = self._extract_page_links(page)
                     pages.append(
-                        Page(page_num=idx + 1, text=text, has_text_layer=has_text)
+                        Page(
+                            page_num=idx + 1,
+                            text=text,
+                            has_text_layer=has_text,
+                            links=page_uris,
+                        )
                     )
                     if hit_char_cap:
                         break
@@ -482,6 +516,9 @@ class MuPdfParser(BasePDFParser):
             metadata["ocr_pages_recovered"] = [p + 1 for p in ocr_pages_recovered]
             metadata["legacy_encoding_detected"] = dominant_legacy_enc
             metadata["legacy_encoding_pages_count"] = sum(legacy_enc_counts.values())
+            metadata["page_links"] = {
+                p.page_num: list(p.links) for p in pages if p.links
+            }
             metadata["warning_code"] = (
                 "SCANNED_PDF_DETECTED" if is_scanned_pdf else None
             )
