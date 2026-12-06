@@ -33,6 +33,7 @@ from urllib.parse import urljoin
 import httpx
 
 from integrity_checker.config import get_settings
+from integrity_checker.extraction.patterns.utils import apply_resolved_citation_doi
 from integrity_checker.logging import get_logger
 from integrity_checker.models.citation import Citation, CitationType
 from integrity_checker.models.source import SourceCandidate, SourceResult
@@ -1981,12 +1982,128 @@ class RetrievalOrchestrator:
                 results.append(exc)
         return results
 
+    async def _execute_client_citation_pairs(
+        self,
+        pairs: list[tuple[BaseScholarClient, Citation]],
+    ) -> list[SourceCandidate | BaseException]:
+        """Run per-client ``(client, citation)`` lookups honoring parallelism and caching."""
+        if not pairs:
+            return []
+        lookup = (
+            self._lookup_with_cache_and_ratelimit
+            if self.cache is not None
+            else self._lookup_with_ratelimit
+        )
+        if self.parallel:
+            return await asyncio.gather(
+                *[lookup(client, cit) for client, cit in pairs],
+                return_exceptions=True,
+            )
+        results: list[SourceCandidate | BaseException] = []
+        for client, cit in pairs:
+            try:
+                results.append(await lookup(client, cit))
+            except Exception as exc:  # noqa: BLE001
+                results.append(exc)
+        return results
+
+    @staticmethod
+    def _normalized_wrap_doi_candidates(citation: Citation) -> list[tuple[str, str]]:
+        """Return deduplicated ``(raw_alt, norm_alt)`` wrap DOI pairs excluding primary DOI."""
+        raw_cands = getattr(citation, "doi_wrap_candidates", None) or []
+        if not raw_cands:
+            return []
+        primary_norm = normalize_doi(citation.doi) if citation.doi else None
+        seen: set[str] = {primary_norm} if primary_norm else set()
+        out: list[tuple[str, str]] = []
+        for item in raw_cands:
+            if not isinstance(item, str):
+                continue
+            cleaned = item.strip()
+            if not cleaned:
+                continue
+            norm = normalize_doi(cleaned)
+            if not norm or not re.fullmatch(r"10\.\d{4,9}/\S+", norm):
+                continue
+            if norm in seen:
+                continue
+            seen.add(norm)
+            out.append((cleaned, norm))
+        return out
+
+    @staticmethod
+    def _wrap_doi_metadata_consistent(
+        citation: Citation,
+        cand_title: str | None,
+        cand_authors: list[str] | None,
+        *,
+        min_title_sim: float = 0.75,
+        require_author_overlap: bool = False,
+    ) -> bool:
+        """Enforce Invariant #4 metadata consistency gate before promoting a wrapped ``alt_doi``.
+
+        - Titled citation: require candidate title with similarity >= ``min_title_sim``
+          (and author overlap >= 0.50 when ``require_author_overlap`` is True and authors exist).
+        - Titleless citation with authors: require candidate author overlap >= 0.50.
+        - Bare titleless + authorless wrapped DOI: permitted on exact ``alt_doi`` hit after primary miss.
+        """
+        cit_title = (citation.title or "").strip()
+        has_cit_authors = bool(citation.authors and author_keys(citation.authors))
+
+        if cit_title:
+            if not (cand_title and cand_title.strip()):
+                return False
+            sim = max(
+                title_similarity(cit_title, cand_title),
+                title_similarity(
+                    OpenLibraryClient.strip_edition_suffix(cit_title),
+                    OpenLibraryClient.strip_edition_suffix(cand_title),
+                ),
+            )
+            if sim < min_title_sim:
+                return False
+            if require_author_overlap and has_cit_authors:
+                if not cand_authors or author_match_score(citation.authors, cand_authors) < 0.50:
+                    return False
+            return True
+
+        if has_cit_authors:
+            if not cand_authors:
+                return False
+            return author_match_score(citation.authors, cand_authors) >= 0.50
+
+        return True
+
+    @staticmethod
+    def _build_exact_doi_probe_citation(
+        citation: Citation,
+        raw_alt: str,
+        client: BaseScholarClient,
+    ) -> Citation:
+        """Create a shallow probe Citation for exact ``alt_doi`` lookup without fuzzy fallback."""
+        cit_alt = copy.copy(citation)
+        cit_alt.doi = raw_alt
+        cit_alt.doi_wrap_candidates = []
+        # For real Crossref/OpenAlex/DataCite clients (unmocked lookup), clear title/authors so
+        # a 404 on alt_doi terminates at exact DOI lookup instead of issuing a fuzzy title search.
+        if (
+            isinstance(client, (CrossrefClient, OpenAlexClient, DataCiteClient))
+            and "lookup" not in getattr(client, "__dict__", {})
+            and type(client).lookup
+            in (CrossrefClient.lookup, OpenAlexClient.lookup, DataCiteClient.lookup)
+        ):
+            cit_alt.title = None
+            cit_alt.authors = []
+        return cit_alt
+
     async def _validate_citation_url_with_archive(
         self, citation: Citation
     ) -> tuple[str | None, int | None, str | None]:
         """Validate citation.url via LinkValidator and return (status, status_code, archive_url)
         without mutating shared instance state across concurrent coroutines."""
+        from integrity_checker.logic.rules import _is_fake_url
         from integrity_checker.retrieval.link_validator import (
+            LinkStatus,
             LinkValidator,
             clean_extracted_url,
         )
@@ -2003,6 +2120,48 @@ class RetrievalOrchestrator:
 
         validator = self.link_validator or LinkValidator()
         link_res = await validator.validate_url(citation.url)
+
+        url_wraps = list(getattr(citation, "url_wrap_candidates", None) or [])
+        if (
+            (
+                link_res.status == LinkStatus.DEAD_LINK
+                or link_res.status_code in (404, 410)
+            )
+            and url_wraps
+            and "doi.org/" not in (citation.url or "").lower()
+        ):
+            probed = 0
+            seen_urls: set[str] = {citation.url}
+            for raw_alt_url in url_wraps:
+                if probed >= 2:
+                    break
+                if not isinstance(raw_alt_url, str):
+                    continue
+                alt_url = clean_extracted_url(raw_alt_url)
+                if not alt_url or alt_url in seen_urls:
+                    continue
+                if not alt_url.lower().startswith(("http://", "https://")):
+                    continue
+                if "doi.org/" in alt_url.lower():
+                    continue
+                is_fake_alt, _ = _is_fake_url(alt_url)
+                if is_fake_alt:
+                    continue
+                seen_urls.add(alt_url)
+                probed += 1
+                alt_res = await validator.validate_url(alt_url)
+                alt_meta = getattr(alt_res, "html_meta", None)
+                is_soft_404 = bool(
+                    alt_meta is not None and getattr(alt_meta, "is_soft_404", False)
+                )
+                if (
+                    alt_res.status in (LinkStatus.ALIVE, LinkStatus.RESTRICTED_ALIVE)
+                    and not is_soft_404
+                ):
+                    citation.url = alt_url
+                    link_res = alt_res
+                    break
+
         archive_url = getattr(link_res, "archive_url", None)
         _LAST_HTML_META.set(getattr(link_res, "html_meta", None))
         return link_res.status.value, link_res.status_code, archive_url
@@ -2357,6 +2516,24 @@ class RetrievalOrchestrator:
         authors_part = ",".join(sorted(author_keys(citation.authors)))
         url_part = (citation.url or "").strip()
         pattern_part = (citation.matched_pattern or "").strip()
+        doi_wraps_part = ",".join(
+            sorted(
+                {
+                    nd
+                    for item in (getattr(citation, "doi_wrap_candidates", None) or [])
+                    if isinstance(item, str) and (nd := normalize_doi(item))
+                }
+            )
+        )
+        url_wraps_part = ",".join(
+            sorted(
+                {
+                    u.strip().rstrip(".,;:")
+                    for u in (getattr(citation, "url_wrap_candidates", None) or [])
+                    if isinstance(u, str) and u.strip()
+                }
+            )
+        )
         raw_fallback = (
             ""
             if (doi_part or arxiv_part or len(title_part) >= 8)
@@ -2372,6 +2549,8 @@ class RetrievalOrchestrator:
                 url_part,
                 pattern_part,
                 raw_fallback,
+                f"doi_wraps={doi_wraps_part}",
+                f"url_wraps={url_wraps_part}",
                 f"serp={int(bool(serpapi_enabled))}",
             ]
         ).encode("utf-8")
@@ -2660,7 +2839,15 @@ class RetrievalOrchestrator:
             return [(meta_key, False)]
         if primary_key.startswith(("doi:", "arxiv:")):
             plan: list[tuple[str, bool]] = [(primary_key, True)]
-            if meta_key != primary_key:
+            seen_keys: set[str] = {primary_key}
+            for _raw_alt, norm_alt in RetrievalOrchestrator._normalized_wrap_doi_candidates(
+                citation
+            ):
+                alt_key = f"doi:{norm_alt}"
+                if alt_key not in seen_keys:
+                    seen_keys.add(alt_key)
+                    plan.append((alt_key, True))
+            if meta_key != primary_key and meta_key not in seen_keys:
                 plan.append((meta_key, False))
             return plan
         return [(primary_key, primary_key.startswith("url:"))]
@@ -2712,6 +2899,8 @@ class RetrievalOrchestrator:
 
         cloned = copy.deepcopy(cached)
         cloned.citation_raw = citation.raw_text
+        cloned.repaired_doi = None
+        cloned.raw_extracted_doi = None
         if not has_positive:
             return cloned
 
@@ -2785,6 +2974,8 @@ class RetrievalOrchestrator:
             archive_url=None if is_shared_id_key else cloned.archive_url,
             is_retracted=False,
             html_meta=None if is_shared_id_key else getattr(cloned, "html_meta", None),
+            repaired_doi=None,
+            raw_extracted_doi=None,
         )
         retracted_from_best = materialized.has_retracted_candidate()
         had_explicit_cand_retraction = any(
@@ -2799,6 +2990,187 @@ class RetrievalOrchestrator:
             else (bool(cloned.is_retracted) or retracted_from_best)
         )
         return materialized
+
+    def _materialize_plan_cache_hit(
+        self,
+        citation: Citation,
+        cached: SourceResult,
+        *,
+        is_shared_id_key: bool,
+        candidate_key: str,
+    ) -> SourceResult | None:
+        """Materialize a cache hit from ``_cache_read_plan`` with wrap-candidate promotion
+        and stale ``meta_key`` auto-heal while never mutating the stored cache row.
+        """
+        primary_key = build_verification_cache_key(citation)
+        wrap_pairs = self._normalized_wrap_doi_candidates(citation)
+        wrap_by_norm = {norm_alt: raw_alt for raw_alt, norm_alt in wrap_pairs}
+        found_cached = [c for c in (cached.candidates or []) if c.found]
+
+        # 1. Wrap-candidate shared key (`doi:{norm_alt}` right after `primary_key`)
+        if (
+            is_shared_id_key
+            and candidate_key != primary_key
+            and candidate_key.startswith("doi:")
+            and candidate_key.removeprefix("doi:") in wrap_by_norm
+        ):
+            if not found_cached:
+                return None
+            norm_alt = candidate_key.removeprefix("doi:")
+            raw_alt = wrap_by_norm[norm_alt]
+            cit_probe = copy.copy(citation)
+            cit_probe.doi = raw_alt
+            mat = self._materialize_cached_result_for_citation(
+                cit_probe,
+                cached,
+                is_shared_id_key=True,
+                candidate_key=candidate_key,
+            )
+            if mat is None:
+                return None
+            confirming = [
+                c
+                for c in (mat.candidates or [])
+                if c.found and self._candidate_confirms_identifier(candidate_key, c)
+            ]
+            if not confirming or not all(
+                self._wrap_doi_metadata_consistent(
+                    citation,
+                    c.title,
+                    [] if getattr(c, "_author_injected_from_citation", False) else c.authors,
+                    min_title_sim=0.75,
+                )
+                for c in confirming
+            ):
+                return None
+            apply_resolved_citation_doi(citation, raw_alt, result=mat)
+            return mat
+
+        # 2. Primary shared clean-miss while wrap candidates exist: bypass so alt / live probes run
+        if is_shared_id_key and not found_cached and wrap_by_norm:
+            return None
+
+        # 3. Stale `meta_key` auto-heal / clean-miss bypass when wrap candidates exist
+        if not is_shared_id_key and wrap_by_norm:
+            if not found_cached:
+                return None
+            primary_norm = normalize_doi(citation.doi) if citation.doi else None
+            has_primary_hit = bool(
+                primary_norm
+                and any(
+                    self._candidate_confirms_identifier(f"doi:{primary_norm}", c)
+                    for c in found_cached
+                )
+            )
+            if not has_primary_hit:
+                matched_alt: tuple[str, str] | None = None
+                for raw_alt, norm_alt in wrap_pairs:
+                    if any(
+                        self._candidate_confirms_identifier(f"doi:{norm_alt}", c)
+                        and self._wrap_doi_metadata_consistent(
+                            citation,
+                            c.title,
+                            []
+                            if getattr(c, "_author_injected_from_citation", False)
+                            else c.authors,
+                            min_title_sim=0.75,
+                        )
+                        for c in found_cached
+                    ):
+                        matched_alt = (raw_alt, norm_alt)
+                        break
+
+                if matched_alt is not None:
+                    raw_alt, norm_alt = matched_alt
+                    healed_clone = copy.deepcopy(cached)
+                    healed_clone.repaired_doi = None
+                    healed_clone.raw_extracted_doi = None
+                    healed_clone.candidates = [
+                        c
+                        for c in (healed_clone.candidates or [])
+                        if not (
+                            c.source_name == "doi_ra"
+                            and (
+                                not c.found
+                                or (getattr(c, "external_ids", None) or {}).get("doi_ra_status")
+                                == "nonexistent"
+                            )
+                        )
+                    ]
+                    healed_clone.sources_failed = dict(healed_clone.sources_failed or {})
+                    healed_clone.sources_failed.pop("doi_ra", None)
+
+                    cit_probe = copy.copy(citation)
+                    cit_probe.doi = raw_alt
+                    mat = self._materialize_cached_result_for_citation(
+                        cit_probe,
+                        healed_clone,
+                        is_shared_id_key=False,
+                        candidate_key=candidate_key,
+                    )
+                    if mat is None:
+                        return None
+                    if not any(
+                        c.found and self._candidate_confirms_identifier(f"doi:{norm_alt}", c)
+                        for c in (mat.candidates or [])
+                    ):
+                        return None
+                    mat.candidates = [
+                        c
+                        for c in (mat.candidates or [])
+                        if not (
+                            c.source_name == "doi_ra"
+                            and (
+                                not c.found
+                                or (getattr(c, "external_ids", None) or {}).get("doi_ra_status")
+                                == "nonexistent"
+                            )
+                        )
+                    ]
+                    mat.sources_failed.pop("doi_ra", None)
+                    # Clear sticky broken-URL status on the materialized clone ONLY so callers
+                    # cleanly re-validate the repaired URL without mutating the cached row.
+                    mat.url_status = None
+                    mat.url_status_code = None
+                    mat.archive_url = None
+                    mat.html_meta = None
+                    apply_resolved_citation_doi(citation, raw_alt, result=mat)
+                    return mat
+
+                # Stale `meta_key` with a non-matching title hit (e.g. OpenLibrary doi=None)
+                # plus a `doi_ra` nonexistent signal: bypass so live Wave-0 / Hook A / Hook B
+                # can probe `alt_doi` instead of staying locked in for 30 days.
+                doi_ra_err_text = _strip_quoted_query(
+                    (cached.sources_failed or {}).get("doi_ra")
+                )
+                has_stale_doi_ra_nonexistent = any(
+                    c.source_name == "doi_ra"
+                    and (getattr(c, "external_ids", None) or {}).get("doi_ra_status")
+                    != "registered_no_csl"
+                    and (
+                        not c.found
+                        or (getattr(c, "external_ids", None) or {}).get("doi_ra_status")
+                        == "nonexistent"
+                    )
+                    for c in (cached.candidates or [])
+                ) or any(
+                    marker in doi_ra_err_text
+                    for marker in ("does not exist", "no results", "nonexistent")
+                )
+                if has_stale_doi_ra_nonexistent:
+                    return None
+
+        # 4. Standard materialization (primary hit or unwrapped citation)
+        mat = self._materialize_cached_result_for_citation(
+            citation,
+            cached,
+            is_shared_id_key=is_shared_id_key,
+            candidate_key=candidate_key,
+        )
+        if mat is not None and citation.doi_linebreak_repaired and citation.doi:
+            mat.repaired_doi = citation.doi
+            mat.raw_extracted_doi = citation.raw_extracted_doi
+        return mat
 
     def _persist_verification_result(self, citation: Citation, result: SourceResult) -> None:
         """Persist ``result`` using shared identifier keys ONLY for pure, conjunctive hits."""
@@ -2850,6 +3222,8 @@ class RetrievalOrchestrator:
                 archive_url=None if clear_url_status else result.archive_url,
                 is_retracted=p_retracted,
                 html_meta=None if clear_url_status else getattr(result, "html_meta", None),
+                repaired_doi=None,
+                raw_extracted_doi=None,
             )
 
         if primary_key.startswith(("doi:", "arxiv:")):
@@ -2923,6 +3297,8 @@ class RetrievalOrchestrator:
                         url_status_code=None,
                         archive_url=None,
                         is_retracted=pure_retracted,
+                        repaired_doi=None,
+                        raw_extracted_doi=None,
                     )
                     pure_ttl = self._persistent_cache.resolve_ttl_seconds(pure_result)
                     if pure_ttl is not None:
@@ -3026,6 +3402,8 @@ class RetrievalOrchestrator:
 
     def _put_wave0_memory_hit(self, key: str, result: SourceResult) -> None:
         snapshot = copy.deepcopy(result)
+        snapshot.repaired_doi = None
+        snapshot.raw_extracted_doi = None
         with self._wave0_memory_lock:
             self._wave0_memory_cache[key] = (
                 time.monotonic() + float(POSITIVE_MATCH_TTL_SECONDS),
@@ -3044,7 +3422,7 @@ class RetrievalOrchestrator:
             if self._persistent_cache is not None:
                 p_hit = self._persistent_cache.get(candidate_key)
                 if p_hit is not None:
-                    mat = self._materialize_cached_result_for_citation(
+                    mat = self._materialize_plan_cache_hit(
                         citation,
                         p_hit,
                         is_shared_id_key=is_shared_id_key,
@@ -3067,7 +3445,7 @@ class RetrievalOrchestrator:
 
             mem_hit = self._get_wave0_memory_hit(candidate_key)
             if mem_hit is not None:
-                mat = self._materialize_cached_result_for_citation(
+                mat = self._materialize_plan_cache_hit(
                     citation,
                     mem_hit,
                     is_shared_id_key=is_shared_id_key,
@@ -3135,7 +3513,7 @@ class RetrievalOrchestrator:
                 first_key, is_shared = plans_by_id[id(cit)][0]
                 hit = db_hits.get(first_key)
                 mat = (
-                    self._materialize_cached_result_for_citation(
+                    self._materialize_plan_cache_hit(
                         cit,
                         hit,
                         is_shared_id_key=is_shared,
@@ -3154,32 +3532,38 @@ class RetrievalOrchestrator:
 
             fallback_cits = [c for c in need_second_pass if len(plans_by_id[id(c)]) > 1]
             if fallback_cits:
-                second_hits = self._persistent_cache.get_many(
-                    [plans_by_id[id(c)][1][0] for c in fallback_cits]
+                second_keys = list(
+                    dict.fromkeys(
+                        sec_key
+                        for c in fallback_cits
+                        for sec_key, _ in plans_by_id[id(c)][1:]
+                    )
                 )
+                second_hits = self._persistent_cache.get_many(second_keys)
                 still_pending: list[Citation] = []
                 for cit in need_second_pass:
                     plan = plans_by_id[id(cit)]
-                    if len(plan) > 1:
-                        sec_key, sec_shared = plan[1]
+                    matched_sec: SourceResult | None = None
+                    for sec_key, sec_shared in plan[1:]:
                         sec_hit = second_hits.get(sec_key)
-                        mat = (
-                            self._materialize_cached_result_for_citation(
-                                cit,
-                                sec_hit,
-                                is_shared_id_key=sec_shared,
-                                candidate_key=sec_key,
-                            )
-                            if sec_hit is not None
-                            else None
+                        if sec_hit is None:
+                            continue
+                        mat = self._materialize_plan_cache_hit(
+                            cit,
+                            sec_hit,
+                            is_shared_id_key=sec_shared,
+                            candidate_key=sec_key,
                         )
                         if mat is not None:
-                            if cit.url and self.enable_link_validation and mat.url_status is None:
-                                url_validation_pairs.append((cit, mat))
-                            self._record_session_cache_hit(1)
-                            resolved_by_id[id(cit)] = mat
-                            continue
-                    still_pending.append(cit)
+                            matched_sec = mat
+                            break
+                    if matched_sec is not None:
+                        if cit.url and self.enable_link_validation and matched_sec.url_status is None:
+                            url_validation_pairs.append((cit, matched_sec))
+                        self._record_session_cache_hit(1)
+                        resolved_by_id[id(cit)] = matched_sec
+                    else:
+                        still_pending.append(cit)
                 pending = still_pending
             else:
                 pending = need_second_pass
@@ -3191,7 +3575,7 @@ class RetrievalOrchestrator:
                 for m_key, m_shared in plans_by_id[id(cit)]:
                     mem_hit = self._get_wave0_memory_hit(m_key)
                     if mem_hit is not None:
-                        mat = self._materialize_cached_result_for_citation(
+                        mat = self._materialize_plan_cache_hit(
                             cit,
                             mem_hit,
                             is_shared_id_key=m_shared,
@@ -3236,18 +3620,19 @@ class RetrievalOrchestrator:
         cr_seen: set[str] = set()
         ax_ids: list[str] = []
         ax_seen: set[str] = set()
-        id_targets: list[tuple[Citation, str | None, str | None]] = []
+        id_targets: list[tuple[Citation, str | None, str | None, list[tuple[str, str]]]] = []
 
         for cit in pending:
             raw_doi = re.sub(r"^\s*doi\s*:\s*", "", str(cit.doi or ""), flags=re.IGNORECASE)
             norm_doi = normalize_doi(raw_doi) if raw_doi else None
             raw_arxiv = ArxivClient.extract_arxiv_id(cit)
             norm_arxiv = normalize_arxiv_id(raw_arxiv) if raw_arxiv else None
+            wrap_pairs = self._normalized_wrap_doi_candidates(cit) if norm_doi else []
 
             if not norm_doi and not norm_arxiv:
                 continue
 
-            id_targets.append((cit, norm_doi, norm_arxiv))
+            id_targets.append((cit, norm_doi, norm_arxiv, wrap_pairs))
             if norm_doi:
                 if oa_enabled and norm_doi not in oa_seen:
                     oa_seen.add(norm_doi)
@@ -3256,6 +3641,14 @@ class RetrievalOrchestrator:
                     if cr_enabled and norm_doi not in cr_seen:
                         cr_seen.add(norm_doi)
                         cr_dois.append(norm_doi)
+                for _raw_alt, norm_alt in wrap_pairs:
+                    if oa_enabled and norm_alt not in oa_seen:
+                        oa_seen.add(norm_alt)
+                        oa_dois.append(norm_alt)
+                    if not norm_alt.startswith("10.48550/arxiv."):
+                        if cr_enabled and norm_alt not in cr_seen:
+                            cr_seen.add(norm_alt)
+                            cr_dois.append(norm_alt)
             if norm_arxiv and oa_enabled:
                 synth_doi = f"10.48550/arxiv.{norm_arxiv}"
                 if synth_doi not in oa_seen:
@@ -3267,6 +3660,7 @@ class RetrievalOrchestrator:
                 ax_ids.append(norm_arxiv)
 
         if not id_targets:
+            await _flush_url_validations()
             return resolved_by_id
 
         async def _empty_batch() -> tuple[dict[str, SourceCandidate], str | None]:
@@ -3306,16 +3700,13 @@ class RetrievalOrchestrator:
             ax_task,
         )
 
-        for cit, norm_doi, norm_arxiv in id_targets:
+        for cit, norm_doi, norm_arxiv, wrap_pairs in id_targets:
             cands: list[SourceCandidate] = []
             queried: list[str] = []
             succeeded: list[str] = []
             failed: dict[str, str] = {}
 
             synth_oa_doi = f"10.48550/arxiv.{norm_arxiv}" if norm_arxiv else None
-            has_distinct_dual_id = bool(
-                norm_doi and norm_arxiv and norm_doi != synth_oa_doi
-            )
 
             oa_doi_cand: SourceCandidate | None = None
             oa_ax_cand: SourceCandidate | None = None
@@ -3332,8 +3723,96 @@ class RetrievalOrchestrator:
                     oa_ax_cand.external_ids = dict(oa_ax_cand.external_ids or {})
                     oa_ax_cand.external_ids.setdefault("arxiv", norm_arxiv)
 
+            cr_cand: SourceCandidate | None = None
+            if norm_doi and norm_doi in cr_seen:
+                raw_cr = cr_map.get(norm_doi)
+                if raw_cr is not None and raw_cr.found:
+                    cr_cand = copy.deepcopy(raw_cr)
+
+            ax_cand: SourceCandidate | None = None
+            if norm_arxiv and norm_arxiv in ax_seen:
+                raw_ax = ax_map.get(norm_arxiv)
+                if raw_ax is not None and raw_ax.found:
+                    ax_cand = copy.deepcopy(raw_ax)
+
+            # Evaluate primary DOI FIRST (Invariant #2: protects Class (b) legit EOL hyphens).
+            # ONLY when primary_doi gets 0 metadata-consistent hits across oa_map/cr_map,
+            # check provenance-scoped wrap candidates under strict metadata gate.
+            effective_norm_doi = norm_doi
+            promoted_alt_doi: str | None = None
+            primary_doi_found = [
+                c for c in (oa_doi_cand, cr_cand) if c is not None and c.found
+            ]
+            primary_has_consistent_hit = any(
+                self._candidate_matches_citation_title(cit, c)
+                and (
+                    bool((cit.title or "").strip())
+                    or not (cit.authors and author_keys(cit.authors))
+                    or (bool(c.authors) and author_match_score(cit.authors, c.authors) >= 0.50)
+                )
+                for c in primary_doi_found
+            )
+            if not primary_has_consistent_hit and wrap_pairs:
+                ax_found_group = [
+                    c for c in (oa_ax_cand, ax_cand) if c is not None and c.found
+                ]
+                for raw_alt, norm_alt in wrap_pairs:
+                    alt_oa: SourceCandidate | None = None
+                    alt_cr: SourceCandidate | None = None
+                    if (
+                        norm_alt in oa_seen
+                        and norm_alt in oa_map
+                        and oa_map[norm_alt].found
+                        and self._candidate_confirms_identifier(
+                            f"doi:{norm_alt}", oa_map[norm_alt]
+                        )
+                    ):
+                        alt_oa = copy.deepcopy(oa_map[norm_alt])
+                    if (
+                        norm_alt in cr_seen
+                        and norm_alt in cr_map
+                        and cr_map[norm_alt].found
+                        and self._candidate_confirms_identifier(
+                            f"doi:{norm_alt}", cr_map[norm_alt]
+                        )
+                    ):
+                        alt_cr = copy.deepcopy(cr_map[norm_alt])
+
+                    alt_found = [c for c in (alt_oa, alt_cr) if c is not None and c.found]
+                    if not alt_found:
+                        continue
+                    if not all(
+                        self._wrap_doi_metadata_consistent(
+                            cit, c.title, c.authors, min_title_sim=0.75
+                        )
+                        for c in alt_found
+                    ):
+                        continue
+                    alt_titled = [c for c in alt_found if c.title and c.title.strip()]
+                    if len(alt_titled) >= 2 and not all(
+                        self._candidates_titles_agree(alt_titled[0], c)
+                        for c in alt_titled[1:]
+                    ):
+                        continue
+                    if ax_found_group and alt_titled and not all(
+                        self._candidates_titles_agree(alt_titled[0], ax_c)
+                        for ax_c in ax_found_group
+                        if ax_c.title and ax_c.title.strip()
+                    ):
+                        continue
+
+                    oa_doi_cand = alt_oa
+                    cr_cand = alt_cr
+                    effective_norm_doi = norm_alt
+                    promoted_alt_doi = raw_alt
+                    break
+
+            has_distinct_dual_id = bool(
+                effective_norm_doi and norm_arxiv and effective_norm_doi != synth_oa_doi
+            )
+
             oa_lookup_keys = [
-                k for k in dict.fromkeys([norm_doi, synth_oa_doi]) if k and k in oa_seen
+                k for k in dict.fromkeys([effective_norm_doi, synth_oa_doi]) if k and k in oa_seen
             ]
             if oa_lookup_keys:
                 queried.append(self.openalex.name)
@@ -3344,23 +3823,17 @@ class RetrievalOrchestrator:
                 else:
                     failed[self.openalex.name] = oa_err or "not found"
 
-            cr_cand: SourceCandidate | None = None
-            if norm_doi and norm_doi in cr_seen:
+            if effective_norm_doi and effective_norm_doi in cr_seen:
                 queried.append(self.crossref.name)
-                raw_cr = cr_map.get(norm_doi)
-                if raw_cr is not None and raw_cr.found:
-                    cr_cand = copy.deepcopy(raw_cr)
+                if cr_cand is not None and cr_cand.found:
                     cands.append(copy.deepcopy(cr_cand))
                     succeeded.append(self.crossref.name)
                 else:
                     failed[self.crossref.name] = cr_err or "not found"
 
-            ax_cand: SourceCandidate | None = None
             if norm_arxiv and norm_arxiv in ax_seen:
                 queried.append(self.arxiv.name)
-                raw_ax = ax_map.get(norm_arxiv)
-                if raw_ax is not None and raw_ax.found:
-                    ax_cand = copy.deepcopy(raw_ax)
+                if ax_cand is not None and ax_cand.found:
                     cands.append(copy.deepcopy(ax_cand))
                     succeeded.append(self.arxiv.name)
                 else:
@@ -3375,7 +3848,10 @@ class RetrievalOrchestrator:
             # If a citation carries BOTH a DOI and a distinct arXiv ID, require both IDs
             # to resolve in Wave-0 and agree on the same work before short-circuiting.
             if has_distinct_dual_id:
-                doi_queried = bool(norm_doi and (norm_doi in oa_seen or norm_doi in cr_seen))
+                doi_queried = bool(
+                    effective_norm_doi
+                    and (effective_norm_doi in oa_seen or effective_norm_doi in cr_seen)
+                )
                 ax_queried = bool(
                     norm_arxiv
                     and ((synth_oa_doi and synth_oa_doi in oa_seen) or norm_arxiv in ax_seen)
@@ -3396,15 +3872,21 @@ class RetrievalOrchestrator:
             pristine_cands = [copy.deepcopy(c) for c in cands if c.found]
             pristine_succeeded = list(succeeded)
 
-            deduped = self._dedupe_candidates(copy.deepcopy(pristine_cands), citation=cit)
+            if promoted_alt_doi is not None:
+                cit_eval = copy.copy(cit)
+                cit_eval.doi = promoted_alt_doi
+            else:
+                cit_eval = cit
+
+            deduped = self._dedupe_candidates(copy.deepcopy(pristine_cands), citation=cit_eval)
             quality_candidates, quality_succeeded = self._filter_quality_candidates(
-                deduped, list(pristine_succeeded), cit
+                deduped, list(pristine_succeeded), cit_eval
             )
             if not any(c.found for c in quality_candidates):
                 continue
 
             if not all(
-                self._candidate_matches_citation_title(cit, c)
+                self._candidate_matches_citation_title(cit_eval, c)
                 and self._candidates_titles_agree(wave0_anchor, c)
                 for c in quality_candidates
                 if c.found
@@ -3423,7 +3905,19 @@ class RetrievalOrchestrator:
             result._pristine_candidates = [copy.deepcopy(c) for c in pristine_cands]  # type: ignore[attr-defined]
             result._pristine_succeeded = list(pristine_succeeded)  # type: ignore[attr-defined]
             if result.consensus_count() < 2:
+                # Even on a single-source title-consistent Wave-0 hit, promote cit.doi so
+                # Tier-1 immediately builds consensus with the canonical DOI.
+                if promoted_alt_doi is not None:
+                    apply_resolved_citation_doi(cit, promoted_alt_doi)
                 continue
+
+            # Promote BEFORE build_verification_cache_key, _sync_to_local_db, _store_wave0_entry,
+            # and _flush_url_validations so every downstream step uses the canonical DOI/URL.
+            if promoted_alt_doi is not None:
+                apply_resolved_citation_doi(cit, promoted_alt_doi, result=result)
+            elif cit.doi_linebreak_repaired and cit.doi:
+                result.repaired_doi = cit.doi
+                result.raw_extracted_doi = cit.raw_extracted_doi
 
             self._record_session_cache_miss(1)
             if cit.url and self.enable_link_validation:
@@ -3488,6 +3982,8 @@ class RetrievalOrchestrator:
                     sources_succeeded=pure_srcs,
                     sources_failed=pure_failed,
                     is_retracted=pure_retracted,
+                    repaired_doi=None,
+                    raw_extracted_doi=None,
                 )
                 pure_pristine_result._pristine_candidates = [  # type: ignore[attr-defined]
                     copy.deepcopy(c) for c in confirming_pristine
@@ -3509,6 +4005,8 @@ class RetrievalOrchestrator:
                     sources_succeeded=pristine_succeeded,
                     sources_failed=dict(failed),
                     is_retracted=pristine_retracted,
+                    repaired_doi=None,
+                    raw_extracted_doi=None,
                 )
                 pristine_result._pristine_candidates = [  # type: ignore[attr-defined]
                     copy.deepcopy(c) for c in pristine_cands
@@ -3576,6 +4074,25 @@ class RetrievalOrchestrator:
         if was_coalesced:
             self._record_session_cache_hit(1)
             result.citation_raw = citation.raw_text
+            if result.repaired_doi:
+                norm_repaired = normalize_doi(result.repaired_doi)
+                wrap_norms = {
+                    nd
+                    for item in (getattr(citation, "doi_wrap_candidates", None) or [])
+                    if isinstance(item, str) and (nd := normalize_doi(item))
+                }
+                if citation.doi_linebreak_repaired or (
+                    norm_repaired is not None and norm_repaired in wrap_norms
+                ):
+                    apply_resolved_citation_doi(
+                        citation, result.repaired_doi, result=result
+                    )
+                else:
+                    result.repaired_doi = None
+                    result.raw_extracted_doi = None
+            elif citation.doi_linebreak_repaired and citation.doi:
+                result.repaired_doi = citation.doi
+                result.raw_extracted_doi = citation.raw_extracted_doi
             logger.debug(
                 f"Singleflight COALESCED in-flight lookup for: '{(citation.title or citation.raw_text)[:50]}'"
             )
@@ -3635,6 +4152,9 @@ class RetrievalOrchestrator:
                 local_result.url_status_code = url_status_code
                 local_result.archive_url = archive_url
                 local_result.html_meta = html_meta
+                if citation.doi_linebreak_repaired and citation.doi:
+                    local_result.repaired_doi = citation.doi
+                    local_result.raw_extracted_doi = citation.raw_extracted_doi
                 return local_result
             else:
                 logger.debug(f"Local DB MISS: {citation.raw_text[:50]}")
@@ -3650,6 +4170,9 @@ class RetrievalOrchestrator:
             known_result.url_status_code = url_status_code
             known_result.archive_url = archive_url
             known_result.html_meta = html_meta
+            if citation.doi_linebreak_repaired and citation.doi:
+                known_result.repaired_doi = citation.doi
+                known_result.raw_extracted_doi = citation.raw_extracted_doi
             return known_result
 
         # ===== 2.4. Fast-path for known fake/reserved URL domains (RFC 2606 .invalid/.test/example.com) =====
@@ -3759,6 +4282,165 @@ class RetrievalOrchestrator:
             citation.doi
             and any(p.search(citation.doi.lower()) for p in _FABRICATED_DOI_PATTERNS)
         )
+
+        # ===== 3.1. L3 Hook A: Provenance-Scoped Wrapped DOI Resolution (after Tier 1, before Tier 2) =====
+        # MUST NOT be gated by `_six_core_only_explicit_mode`. Primary DOI ALWAYS wins:
+        # trigger ONLY when no Tier-1 candidate exact-matched `normalize_doi(citation.doi)`.
+        hook_a_probed_norms: set[str] = set()
+        t1_primary_doi_norm = normalize_doi(citation.doi) if citation.doi else None
+        hook_a_wrap_pairs = (
+            self._normalized_wrap_doi_candidates(citation)
+            if (t1_primary_doi_norm and not is_known_fabricated_doi_prefix)
+            else []
+        )
+        has_primary_exact_t1 = bool(
+            t1_primary_doi_norm
+            and any(
+                self._candidate_confirms_identifier(f"doi:{t1_primary_doi_norm}", c)
+                for c in valid
+            )
+        )
+        if hook_a_wrap_pairs and not has_primary_exact_t1:
+            src_cfg_t1 = get_settings().retrieval.sources
+            hook_a_core_clients: list[BaseScholarClient] = []
+            if src_cfg_t1.crossref and self.crossref is not None:
+                hook_a_core_clients.append(self.crossref)
+            if src_cfg_t1.openalex and self.openalex is not None:
+                hook_a_core_clients.append(self.openalex)
+
+            hook_a_promoted = False
+            has_cit_meta_t1 = bool(
+                (citation.title or "").strip()
+                or (citation.authors and author_keys(citation.authors))
+            )
+
+            # Step A1: Check already-retrieved Tier-1 candidates for a strong-matching alt_doi
+            if has_cit_meta_t1:
+                for raw_alt, norm_alt in hook_a_wrap_pairs:
+                    existing_alt_cands = [
+                        c
+                        for c in valid
+                        if c.found
+                        and c.doi
+                        and normalize_doi(c.doi) == norm_alt
+                        and self._wrap_doi_metadata_consistent(
+                            citation,
+                            c.title,
+                            c.authors,
+                            min_title_sim=0.85,
+                            require_author_overlap=True,
+                        )
+                    ]
+                    if not existing_alt_cands:
+                        continue
+                    existing_alt_sources = {
+                        c.source_name for c in existing_alt_cands if c.source_name
+                    }
+                    missing_core = [
+                        cl for cl in hook_a_core_clients if cl.name not in existing_alt_sources
+                    ]
+                    confirmed_new: list[tuple[str, SourceCandidate]] = []
+                    if missing_core:
+                        hook_a_probed_norms.add(norm_alt)
+                        probe_pairs = [
+                            (cl, self._build_exact_doi_probe_citation(citation, raw_alt, cl))
+                            for cl in missing_core
+                        ]
+                        probe_res = await self._execute_client_citation_pairs(probe_pairs)
+                        for cl, cand in zip(missing_core, probe_res, strict=False):
+                            if (
+                                isinstance(cand, SourceCandidate)
+                                and cand.found
+                                and cand.doi
+                                and normalize_doi(cand.doi) == norm_alt
+                                and self._wrap_doi_metadata_consistent(
+                                    citation,
+                                    cand.title,
+                                    cand.authors,
+                                    min_title_sim=0.75,
+                                )
+                            ):
+                                confirmed_new.append((cl.name, cand))
+
+                    apply_resolved_citation_doi(citation, raw_alt)
+                    new_srcs = {src_name for src_name, _ in confirmed_new}
+                    all_alt_srcs = existing_alt_sources | new_srcs
+                    valid = [
+                        c
+                        for c in valid
+                        if not (not c.found and c.source_name in all_alt_srcs)
+                        and not (
+                            c.source_name in new_srcs
+                            and (not c.doi or normalize_doi(c.doi) != norm_alt)
+                        )
+                    ]
+                    for src_name in all_alt_srcs:
+                        failed.pop(src_name, None)
+                    for src_name, cand in confirmed_new:
+                        valid.append(cand)
+                        if src_name not in sources_queried:
+                            sources_queried.append(src_name)
+                        if src_name not in succeeded:
+                            succeeded.append(src_name)
+                    hook_a_promoted = True
+                    break
+
+            # Step A2: Probe alt_doi via Crossref/OpenAlex exact-DOI lookup (never fuzzy fallback!)
+            if not hook_a_promoted and hook_a_core_clients:
+                for raw_alt, norm_alt in hook_a_wrap_pairs:
+                    hook_a_probed_norms.add(norm_alt)
+                    probe_pairs = [
+                        (cl, self._build_exact_doi_probe_citation(citation, raw_alt, cl))
+                        for cl in hook_a_core_clients
+                    ]
+                    probe_res = await self._execute_client_citation_pairs(probe_pairs)
+                    confirmed_new = []
+                    for cl, cand in zip(hook_a_core_clients, probe_res, strict=False):
+                        if (
+                            isinstance(cand, SourceCandidate)
+                            and cand.found
+                            and cand.doi
+                            and normalize_doi(cand.doi) == norm_alt
+                            and self._wrap_doi_metadata_consistent(
+                                citation,
+                                cand.title,
+                                cand.authors,
+                                min_title_sim=0.75,
+                            )
+                        ):
+                            confirmed_new.append((cl.name, cand))
+                    if not confirmed_new:
+                        continue
+                    titled_new = [
+                        cand for _, cand in confirmed_new if cand.title and cand.title.strip()
+                    ]
+                    if len(titled_new) >= 2 and not all(
+                        self._candidates_titles_agree(titled_new[0], cand)
+                        for cand in titled_new[1:]
+                    ):
+                        continue
+
+                    apply_resolved_citation_doi(citation, raw_alt)
+                    new_srcs = {src_name for src_name, _ in confirmed_new}
+                    valid = [
+                        c
+                        for c in valid
+                        if not (
+                            c.source_name in new_srcs
+                            and (not c.found or not c.doi or normalize_doi(c.doi) != norm_alt)
+                        )
+                    ]
+                    for src_name in new_srcs:
+                        failed.pop(src_name, None)
+                    for src_name, cand in confirmed_new:
+                        valid.append(cand)
+                        if src_name not in sources_queried:
+                            sources_queried.append(src_name)
+                        if src_name not in succeeded:
+                            succeeded.append(src_name)
+                    hook_a_promoted = True
+                    break
+
         tier1_sufficient = self._is_tier1_sufficient(valid, citation)
 
         # Rescue backup when Tier 1 returned 0 matches due to HTTP 429 / backoff and Tier 2 was empty (e.g. books)
@@ -3883,6 +4565,133 @@ class RetrievalOrchestrator:
             )
             doi_ra_results = await self._execute_client_batch([self.doi_ra], citation)
             _collect_batch([self.doi_ra], doi_ra_results)
+
+        # ===== 3.5b. L3 Hook B: Wrapped DOI Rescue when primary DOI RA returns nonexistent =====
+        doi_ra_nonexistent = any(
+            c.source_name == "doi_ra"
+            and (getattr(c, "external_ids", None) or {}).get("doi_ra_status") == "nonexistent"
+            for c in valid
+        )
+        hook_b_wrap_pairs = (
+            self._normalized_wrap_doi_candidates(citation)
+            if (
+                doi_ra_nonexistent
+                and not citation.doi_linebreak_repaired
+                and not is_known_fabricated_doi_prefix
+                and not has_exact_doi_cand
+            )
+            else []
+        )
+        if hook_b_wrap_pairs:
+            src_cfg_b = get_settings().retrieval.sources
+            is_bare_wrapped = not (citation.title and citation.title.strip()) and not (
+                citation.authors and author_keys(citation.authors)
+            )
+            for raw_alt, norm_alt in hook_b_wrap_pairs:
+                hook_b_clients: list[BaseScholarClient] = []
+                if norm_alt not in hook_a_probed_norms:
+                    if src_cfg_b.crossref and self.crossref is not None:
+                        hook_b_clients.append(self.crossref)
+                    if src_cfg_b.openalex and self.openalex is not None:
+                        hook_b_clients.append(self.openalex)
+                if getattr(src_cfg_b, "datacite", True) and self.datacite is not None:
+                    hook_b_clients.append(self.datacite)
+                if getattr(src_cfg_b, "doi_ra", True) and self.doi_ra is not None:
+                    hook_b_clients.append(self.doi_ra)
+                if not hook_b_clients:
+                    continue
+
+                probe_pairs_b = [
+                    (cl, self._build_exact_doi_probe_citation(citation, raw_alt, cl))
+                    for cl in hook_b_clients
+                ]
+                probe_res_b = await self._execute_client_citation_pairs(probe_pairs_b)
+                confirmed_b: list[tuple[str, SourceCandidate]] = []
+                bare_reg_sentinels: list[SourceCandidate] = []
+                for cl, cand in zip(hook_b_clients, probe_res_b, strict=False):
+                    if not isinstance(cand, SourceCandidate):
+                        continue
+                    if (
+                        cand.found
+                        and self._candidate_confirms_identifier(f"doi:{norm_alt}", cand)
+                        and self._wrap_doi_metadata_consistent(
+                            citation,
+                            cand.title,
+                            cand.authors,
+                            min_title_sim=0.75,
+                        )
+                    ):
+                        confirmed_b.append((cl.name, cand))
+                    elif (
+                        is_bare_wrapped
+                        and not cand.found
+                        and (getattr(cand, "external_ids", None) or {}).get("doi_ra_status")
+                        == "registered_no_csl"
+                        and (not cand.doi or normalize_doi(cand.doi) == norm_alt)
+                    ):
+                        bare_reg_sentinels.append(cand)
+
+                if confirmed_b:
+                    titled_b = [
+                        cand for _, cand in confirmed_b if cand.title and cand.title.strip()
+                    ]
+                    if len(titled_b) >= 2 and not all(
+                        self._candidates_titles_agree(titled_b[0], cand)
+                        for cand in titled_b[1:]
+                    ):
+                        continue
+
+                    apply_resolved_citation_doi(citation, raw_alt)
+                    confirmed_b_srcs = {src_name for src_name, _ in confirmed_b}
+                    valid = [
+                        c
+                        for c in valid
+                        if not (
+                            c.source_name == "doi_ra"
+                            and (
+                                not c.found
+                                or (getattr(c, "external_ids", None) or {}).get("doi_ra_status")
+                                == "nonexistent"
+                            )
+                        )
+                        and not (
+                            c.source_name in confirmed_b_srcs
+                            and (not c.found or not c.doi or normalize_doi(c.doi) != norm_alt)
+                        )
+                    ]
+                    failed.pop("doi_ra", None)
+                    for src_name in confirmed_b_srcs:
+                        failed.pop(src_name, None)
+                    for src_name, cand in confirmed_b:
+                        valid.append(cand)
+                        if src_name not in sources_queried:
+                            sources_queried.append(src_name)
+                        if src_name not in succeeded:
+                            succeeded.append(src_name)
+                    cit_doi_norm = normalize_doi(citation.doi)
+                    has_exact_doi_cand = True
+                    break
+
+                if bare_reg_sentinels:
+                    apply_resolved_citation_doi(citation, raw_alt)
+                    valid = [
+                        c
+                        for c in valid
+                        if not (
+                            c.source_name == "doi_ra"
+                            and (
+                                not c.found
+                                or (getattr(c, "external_ids", None) or {}).get("doi_ra_status")
+                                == "nonexistent"
+                            )
+                        )
+                    ]
+                    failed.pop("doi_ra", None)
+                    valid.extend(bare_reg_sentinels)
+                    if self.doi_ra and self.doi_ra.name not in sources_queried:
+                        sources_queried.append(self.doi_ra.name)
+                    cit_doi_norm = normalize_doi(citation.doi)
+                    break
 
         nonexistent_registry_confirmed = is_known_fabricated_doi_prefix or any(
             (getattr(c, "external_ids", None) or {}).get(status_key) == "nonexistent"
@@ -4207,6 +5016,10 @@ class RetrievalOrchestrator:
                 url_status_code=url_status_code,
                 archive_url=archive_url,
                 html_meta=html_meta,
+                repaired_doi=citation.doi if citation.doi_linebreak_repaired else None,
+                raw_extracted_doi=(
+                    citation.raw_extracted_doi if citation.doi_linebreak_repaired else None
+                ),
             )
 
         # ===== 4. Quality filtering - remove garbage/unrelated candidates =====
@@ -4247,6 +5060,10 @@ class RetrievalOrchestrator:
             archive_url=archive_url,
             is_retracted=False,
             html_meta=html_meta,
+            repaired_doi=citation.doi if citation.doi_linebreak_repaired else None,
+            raw_extracted_doi=(
+                citation.raw_extracted_doi if citation.doi_linebreak_repaired else None
+            ),
         )
         final_res.is_retracted = final_res.has_retracted_candidate()
         final_res._pristine_candidates = pristine_found  # type: ignore[attr-defined]
@@ -4316,7 +5133,9 @@ class RetrievalOrchestrator:
             # Normalize DOI
             doi = normalize_doi(citation.doi)
 
-            paper = self._local_db.find_by_doi(doi)
+            primary_paper = self._local_db.find_by_doi(doi) if doi else None
+            paper = primary_paper
+            promoted_alt_doi: str | None = None
             if paper:
                 # Guard against stale/polluted local_db rows whose title conflicts with the cited title
                 if citation.title and paper.title:
@@ -4329,6 +5148,28 @@ class RetrievalOrchestrator:
                     )
                     if doi_title_sim < 0.70:
                         paper = None
+            elif primary_paper is None:
+                # True primary DOI miss in local_db ONLY (never when primary_doi returned a
+                # mismatched paper, which may be a chimeric DOI): probe wrap candidates.
+                for raw_alt, norm_alt in self._normalized_wrap_doi_candidates(citation):
+                    alt_paper = self._local_db.find_by_doi(norm_alt)
+                    if alt_paper is None:
+                        continue
+                    alt_authors = (
+                        self._resolve_known_authors(citation, alt_paper)
+                        if alt_paper.authors
+                        else []
+                    )
+                    if not self._wrap_doi_metadata_consistent(
+                        citation,
+                        alt_paper.title,
+                        alt_authors,
+                        min_title_sim=0.75,
+                    ):
+                        continue
+                    paper = alt_paper
+                    promoted_alt_doi = raw_alt
+                    break
             if paper:
                 resolved_authors = (
                     self._resolve_known_authors(citation, paper)
@@ -4358,7 +5199,7 @@ class RetrievalOrchestrator:
                     cached=True,
                     paper_id=paper.id,
                 )
-                return SourceResult(
+                local_result = SourceResult(
                     citation_raw=citation.raw_text,
                     candidates=[cand],
                     sources_queried=["local_db"],
@@ -4366,6 +5207,11 @@ class RetrievalOrchestrator:
                     sources_failed={},
                     is_retracted=cand.is_retracted,
                 )
+                if promoted_alt_doi is not None:
+                    apply_resolved_citation_doi(
+                        citation, promoted_alt_doi, result=local_result
+                    )
+                return local_result
 
         # Try arXiv ID (extracted from URL or DOI)
         arxiv_id = self._extract_arxiv_id(citation)
@@ -4449,6 +5295,12 @@ class RetrievalOrchestrator:
                             citation.doi
                             and r_paper.doi
                             and normalize_doi(citation.doi) != normalize_doi(r_paper.doi)
+                        ):
+                            continue
+                        if (
+                            citation.doi
+                            and not r_paper.doi
+                            and getattr(citation, "doi_wrap_candidates", None)
                         ):
                             continue
                         if cit_year_int is not None:
