@@ -36,6 +36,7 @@ from integrity_checker.extraction.grobid_parser import (
     GrobidCitation,
     GrobidOutput,
 )
+from integrity_checker.retrieval.normalization import normalize_doi
 
 if TYPE_CHECKING:
     from integrity_checker.models.citation import Citation
@@ -136,6 +137,7 @@ def grobid_to_references(output: GrobidOutput) -> list:
             if neighbor_has_doi or citation.url:
                 old_doi = citation.doi
                 citation.doi = None
+                citation.doi_wrap_candidates = []
                 if citation.raw_text:
                     citation.raw_text = re.sub(
                         rf"\s*DOI:\s*{re.escape(old_doi)}",
@@ -302,6 +304,27 @@ def _grobid_bib_to_citation(bib: GrobidBibEntry, order_index: int) -> Citation:
     # Estimate confidence based on field completeness
     confidence = _estimate_bib_confidence(bib, authors_raw, title, year, doi_val)
 
+    # Forward line-wrap provenance candidates from GrobidBibEntry (deduplicated & excluding primary)
+    doi_wrap_candidates: list[str] = []
+    if doi_val:
+        primary_doi_norm = normalize_doi(doi_val)
+        seen_doi_wraps: set[str] = {primary_doi_norm} if primary_doi_norm else set()
+        for cand in getattr(bib, "doi_wrap_candidates", None) or ():
+            cand_s = (cand or "").strip()
+            cand_norm = normalize_doi(cand_s)
+            if cand_s and cand_norm and cand_norm not in seen_doi_wraps:
+                seen_doi_wraps.add(cand_norm)
+                doi_wrap_candidates.append(cand_s)
+
+    url_wrap_candidates: list[str] = []
+    if url and "doi.org/" not in url.lower():
+        seen_url_wraps: set[str] = {url.strip()}
+        for cand in getattr(bib, "url_wrap_candidates", None) or ():
+            cand_s = (cand or "").strip()
+            if cand_s and "doi.org/" not in cand_s.lower() and cand_s not in seen_url_wraps:
+                seen_url_wraps.add(cand_s)
+                url_wrap_candidates.append(cand_s)
+
     # Create Citation with provenance stored in matched_pattern (backward compat)
     # NOTE: In Phase 2, we add provenance fields directly to Citation model
     c = Citation(
@@ -315,6 +338,8 @@ def _grobid_bib_to_citation(bib: GrobidBibEntry, order_index: int) -> Citation:
         venue=venue,
         doi=doi_val,
         url=url,
+        doi_wrap_candidates=doi_wrap_candidates,
+        url_wrap_candidates=url_wrap_candidates,
         order_index=order_index,
         numeric_index=order_index,  # GROBID bib order = numeric reference index
         year_suffix=year_suffix,
@@ -691,9 +716,10 @@ def _is_duplicate_reference(cit: Citation, existing: list[Citation]) -> bool:
         3. Title + Author + Year match (fuzzy)
     """
     # DOI exact match
-    if cit.doi:
+    cit_doi_norm = normalize_doi(cit.doi)
+    if cit_doi_norm:
         for existing_cit in existing:
-            if existing_cit.doi and existing_cit.doi.lower() == cit.doi.lower():
+            if existing_cit.doi and normalize_doi(existing_cit.doi) == cit_doi_norm:
                 return True
 
     # URL exact match (only allow prefix match when titles do not diverge)
@@ -960,8 +986,7 @@ def _attach_reference_grobid_ids(references: list, grobid_output: GrobidOutput) 
     }
 
     def _norm_doi(d: str | None) -> str:
-        d = re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", "", (d or "").strip(), flags=re.I)
-        return d.rstrip(".,;)").lower()
+        return normalize_doi(d) or ""
 
     def _norm_title(t: str | None) -> str:
         return " ".join(_MARKER_TOKEN_RE.findall(_fold(t or "")))

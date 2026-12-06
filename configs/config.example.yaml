@@ -1,6 +1,6 @@
 # =====================================================================
 # config.example.yaml — runtime configuration
-# Copy to `configs/config.yaml` to override defaults (v3.95.2).
+# Copy to `configs/config.yaml` to override defaults (v3.96.0).
 # =====================================================================
 
 app:

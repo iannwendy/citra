@@ -37,6 +37,7 @@ import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import unquote
 
 from defusedxml.ElementTree import ParseError, fromstring, tostring
 
@@ -45,8 +46,13 @@ from integrity_checker.extraction.patterns.utils import (
     _ALPHA_LATIN_VN,
     _LOWER_LATIN_VN,
     _UPPER_LATIN_VN,
+    _is_valid_wrapped_doi_tail,
+    attach_wrap_candidates_from_raw,
+    collect_line_wrap_doi_variants,
+    collect_line_wrap_url_variants,
     extract_doi,
 )
+from integrity_checker.retrieval.normalization import normalize_doi
 
 if TYPE_CHECKING:
     import xml.etree.ElementTree as ET  # noqa: N817 - type-only alias
@@ -123,6 +129,8 @@ class GrobidBibEntry:
     url: str | None = None
     raw_reference: str = ""
     raw_xml: str = ""
+    doi_wrap_candidates: list[str] = field(default_factory=list)
+    url_wrap_candidates: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -637,6 +645,81 @@ _BOOK_PUBLISHER_SUFFIX_RE = re.compile(
 )
 
 
+_WRAPPED_RAW_DOI_SOFT_HYPHEN_RE = re.compile(
+    r"(?<!\d)(10\.\d{4,9}/(?:[^\s\"<>]|<(?!/)(?:[^\s\"<>]{1,64})>?)*)\u00ad"
+    r"([ \t]+)"
+    r"([^\s\"<>]+)"
+)
+_WRAPPED_RAW_DOI_SEP_RE = re.compile(
+    r"(?<!\d)(10\.\d{4,9}/(?:(?:[^\s\"<>]|<(?!/)(?:[^\s\"<>]{1,64})>?)*[-\u2010\u2011\u2012\u2013\u2212/])?)"
+    r"([ \t]+)"
+    r"([^\s\"<>]+)"
+)
+_DASH_TO_ASCII_TRANS = str.maketrans({
+    "\u2010": "-",
+    "\u2011": "-",
+    "\u2012": "-",
+    "\u2013": "-",
+    "\u2212": "-",
+})
+
+
+def _strip_hyphens_and_ws(val: str) -> str:
+    return re.sub(r"[\s\-]+", "", val)
+
+
+def _rejoin_raw_doi_soft_hyphens(text: str) -> str:
+    """Rejoin DOIs split at U+00AD + horizontal whitespace under patterns/utils.py guards."""
+    if "\u00ad" not in text:
+        return text
+    result = text
+    for _ in range(3):
+        joined = False
+
+        def _replace(m: re.Match[str]) -> str:
+            nonlocal joined
+            left, sep, tail = m.group(1), m.group(2), m.group(3)
+            doi_left = f"{left.translate(_DASH_TO_ASCII_TRANS)}-"
+            if _is_valid_wrapped_doi_tail(doi_left, sep, tail, m.string[m.end() :]):
+                joined = True
+                return f"{left}{tail}"
+            return m.group(0)
+
+        result = _WRAPPED_RAW_DOI_SOFT_HYPHEN_RE.sub(_replace, result)
+        if not joined:
+            break
+    return result
+
+
+def _merge_wrap_candidate_lists(
+    existing: list[str],
+    new_items: list[str],
+    *,
+    exclude: str | None = None,
+    is_url: bool = False,
+) -> list[str]:
+    """Merge wrap candidates preserving order, excluding the current primary value."""
+    merged: list[str] = []
+    seen: set[str] = set()
+    if exclude:
+        excl_key = exclude.strip() if is_url else (normalize_doi(exclude) or "")
+        if excl_key:
+            seen.add(excl_key)
+    for item in (*existing, *new_items):
+        if not item:
+            continue
+        cleaned = item.strip()
+        if not cleaned:
+            continue
+        if is_url and "doi.org/" in cleaned.lower():
+            continue
+        key = cleaned if is_url else (normalize_doi(cleaned) or "")
+        if key and key not in seen:
+            seen.add(key)
+            merged.append(cleaned)
+    return merged
+
+
 def _normalize_raw_ref_text(raw_ref_text: str) -> str:
     """Repair line-wrapped URLs and percent-encoded fragments in raw reference text."""
     if not raw_ref_text:
@@ -706,6 +789,14 @@ def _normalize_raw_ref_text(raw_ref_text: str) -> str:
         # Allow Wayback Machine archived target URLs broken after '/web/<timestamp>/'
         if re.search(r"/web/\d+\*?/$", left, re.IGNORECASE) and re.match(r"^https?://", right, re.IGNORECASE):
             return f"{left}{right}"
+        # Guard doi.org/ URL segments with the same prose/boilerplate DOI rules as patterns/utils.py
+        # (allows uppercase DOI tails like 10.1109/AC- CESS.2021.3079639 while blocking Accessed/Retrieved/Proceedings)
+        m_left_doi = re.search(r"10\.\d{4,9}/.*$", left)
+        if m_left_doi:
+            doi_left = m_left_doi.group(0).translate(_DASH_TO_ASCII_TRANS)
+            if _is_valid_wrapped_doi_tail(doi_left, " ", right, m.string[m.end() :]):
+                return f"{left}{right}"
+            return m.group(0)
         # Never join bare page numbers ('85') onto a bare host-root URL ('https://host/')
         is_root_left = bool(re.fullmatch(r"(?:https?://|www\.)[^/\s]+/", left, re.IGNORECASE))
         if is_root_left and (re.match(r"^\d+$", right) or ":" in right):
@@ -734,33 +825,94 @@ def _normalize_raw_ref_text(raw_ref_text: str) -> str:
             text,
             flags=re.IGNORECASE,
         )
-    # Join DOIs broken after '-' or '/' before digits (including SICI '<0001:VOFEIT>' suffixes)
-    text = re.sub(
-        r"\b(10\.\d{4,9}/[A-Za-z0-9._:;()<>/-]+[-/])\s+(\d+[A-Za-z0-9._:;()<>/-]*)",
-        r"\1\2",
-        text,
-    )
+    # Join DOIs broken after U+00AD, '-', or '/' (digits and guarded non-digit DOI continuations
+    # such as "10.7551/mit- press/1113.003.0008" or "10.1109/AC- CESS.2021.3079639") using patterns/utils.py guards
+    for _ in range(3):
+        prev_text = text
+        text = _rejoin_raw_doi_soft_hyphens(text)
+
+        def _join_wrapped_doi_segment(m: re.Match[str]) -> str:
+            left, sep, tail = m.group(1), m.group(2), m.group(3)
+            doi_left = left.translate(_DASH_TO_ASCII_TRANS)
+            if _is_valid_wrapped_doi_tail(doi_left, sep, tail, m.string[m.end() :]):
+                return f"{left}{tail}"
+            return m.group(0)
+
+        text = _WRAPPED_RAW_DOI_SEP_RE.sub(_join_wrapped_doi_segment, text)
+        if text == prev_text:
+            break
     return text
 
 
 def _extract_url_and_doi_from_raw(
-    raw_ref_text: str, bibl=None
+    raw_ref_text: str,
+    bibl=None,
+    *,
+    pre_norm_raw_ref: str | None = None,
 ) -> tuple[str | None, str | None]:
     """Extract clean URL and DOI from TEI element or raw_reference text."""
     doi: str | None = None
     url: str | None = None
+    raw_for_wrap = pre_norm_raw_ref if pre_norm_raw_ref is not None else raw_ref_text
+    raw_idno_text = ""
 
     if bibl is not None:
         doi_el = bibl.find(f".//{_TEI}idno[@type='DOI']")
         if doi_el is not None and doi_el.text:
-            doi = extract_doi(doi_el.text) or doi_el.text.replace("\u037e", ";").strip().rstrip(".,;")
+            raw_idno_text = doi_el.text.strip()
+            idno_for_extract = _rejoin_raw_doi_soft_hyphens(raw_idno_text)
+            doi = extract_doi(idno_for_extract) or raw_idno_text.replace("\u037e", ";").rstrip(".,;")
         for ptr_el in bibl.findall(f".//{_TEI}ptr"):
             target = (ptr_el.get("target") or "").strip()
             if target and not target.startswith("#"):
                 if "doi.org/" in target.lower():
-                    ptr_doi = extract_doi(target)
-                    if ptr_doi and not doi:
-                        doi = ptr_doi
+                    ptr_doi = extract_doi(unquote(target)) or extract_doi(target)
+                    if ptr_doi:
+                        if not doi:
+                            doi = ptr_doi
+                        else:
+                            norm_doi = normalize_doi(doi)
+                            norm_ptr = normalize_doi(ptr_doi)
+                            if norm_doi and norm_ptr and norm_ptr != norm_doi:
+                                doi_stripped = _strip_hyphens_and_ws(norm_doi)
+                                ptr_stripped = _strip_hyphens_and_ws(norm_ptr)
+                                if (
+                                    doi.endswith("-")
+                                    and len(norm_ptr) > len(norm_doi)
+                                    and ptr_stripped.startswith(doi_stripped)
+                                ):
+                                    doi = ptr_doi
+                                elif raw_for_wrap or raw_idno_text:
+                                    wrap_variants: list[str] = []
+                                    if raw_for_wrap:
+                                        wrap_variants.extend(
+                                            collect_line_wrap_doi_variants(
+                                                raw_for_wrap,
+                                                doi,
+                                                allow_spaced_hyphen=True,
+                                            )
+                                        )
+                                    if raw_idno_text:
+                                        wrap_variants.extend(
+                                            collect_line_wrap_doi_variants(
+                                                raw_idno_text,
+                                                doi,
+                                                allow_spaced_hyphen=True,
+                                            )
+                                        )
+                                    norm_variants = {
+                                        v_norm
+                                        for v in wrap_variants
+                                        if (v_norm := normalize_doi(v))
+                                    }
+                                    # Only prefer <ptr> when it removes an artificial wrap hyphen from <idno>
+                                    # (never downgrade a clean <idno> to a broken hyphenated <ptr>, and never
+                                    # excuse an inline hyphen typo outside proven wrap positions).
+                                    if (
+                                        norm_ptr in norm_variants
+                                        and norm_ptr.count("-") < norm_doi.count("-")
+                                    ):
+                                        doi = ptr_doi
                 else:
                     url = target.rstrip(".,;")
 
@@ -966,8 +1118,19 @@ def _split_merged_raw_reference(raw_ref_text: str) -> list[str]:
 
 def _parse_raw_bib_segment(raw_seg: str, entry_id: str) -> GrobidBibEntry:
     """Parse a single raw bibliography segment that was split from a multi-entry biblStruct."""
-    seg = _normalize_raw_ref_text(raw_seg)
-    url, doi = _extract_url_and_doi_from_raw(seg)
+    pre_norm_seg = raw_seg or ""
+    seg = _normalize_raw_ref_text(pre_norm_seg)
+    url, doi = _extract_url_and_doi_from_raw(seg, pre_norm_raw_ref=pre_norm_seg)
+    doi_wrap_candidates = (
+        collect_line_wrap_doi_variants(pre_norm_seg, doi, allow_spaced_hyphen=True)
+        if pre_norm_seg and doi
+        else []
+    )
+    url_wrap_candidates = (
+        collect_line_wrap_url_variants(pre_norm_seg, url)
+        if pre_norm_seg and url
+        else []
+    )
 
     authors: list[GrobidAuthor] = []
     title: str | None = None
@@ -1065,6 +1228,8 @@ def _parse_raw_bib_segment(raw_seg: str, entry_id: str) -> GrobidBibEntry:
             url=url,
             raw_reference=seg,
             raw_xml="",
+            doi_wrap_candidates=doi_wrap_candidates,
+            url_wrap_candidates=url_wrap_candidates,
         )
 
     # 2. Non-APA (MLA / Chicago / Harvard): extract year
@@ -1154,6 +1319,8 @@ def _parse_raw_bib_segment(raw_seg: str, entry_id: str) -> GrobidBibEntry:
             url=url,
             raw_reference=seg,
             raw_xml="",
+            doi_wrap_candidates=doi_wrap_candidates,
+            url_wrap_candidates=url_wrap_candidates,
         )
 
     # Check if has quoted title: [Author.] "Title." Venue...
@@ -1218,6 +1385,8 @@ def _parse_raw_bib_segment(raw_seg: str, entry_id: str) -> GrobidBibEntry:
         url=url,
         raw_reference=seg,
         raw_xml="",
+        doi_wrap_candidates=doi_wrap_candidates,
+        url_wrap_candidates=url_wrap_candidates,
     )
 
 
@@ -1275,13 +1444,15 @@ def _extract_bibliography(root: ET.Element) -> list[GrobidBibEntry]:
         if not entry_id:
             continue
 
-        # Raw reference note (if provided by GROBID)
+        # Raw reference note (if provided by GROBID) — preserve pre-normalized text BEFORE
+        # _normalize_raw_ref_text() destroys "- " / EOL line-wrap provenance.
         raw_ref_el = bibl.find(f".//{_TEI}note[@type='raw_reference']")
-        raw_ref_text = (
-            _normalize_raw_ref_text("".join(raw_ref_el.itertext()).strip())
+        pre_norm_raw_ref = (
+            "".join(raw_ref_el.itertext()).strip()
             if raw_ref_el is not None
             else ""
         )
+        raw_ref_text = _normalize_raw_ref_text(pre_norm_raw_ref) if pre_norm_raw_ref else ""
 
         if raw_ref_text:
             # 0. Merge broken decimal section-title continuation (e.g. 43.pdf b4 "Slovenia: 3." + b5 "9 Start-Up Funding...")
@@ -1297,16 +1468,48 @@ def _extract_bibliography(root: ET.Element) -> list[GrobidBibEntry]:
                 )
             ):
                 prev = entries[-1]
+                glued_pre_norm = f"{prev.raw_reference} {pre_norm_raw_ref}".strip()
                 if re.search(r":\s*\d+\.$", prev.raw_reference or "") and re.match(r"^\d+\s+[A-Z]", raw_ref_text):
                     glued_raw = _normalize_raw_ref_text(f"{prev.raw_reference}{raw_ref_text}")
                 else:
                     glued_raw = _normalize_raw_ref_text(f"{prev.raw_reference}{raw_ref_text}")
                 prev.raw_reference = glued_raw
-                new_url, new_doi = _extract_url_and_doi_from_raw(glued_raw, bibl)
+                new_url, new_doi = _extract_url_and_doi_from_raw(
+                    glued_raw, bibl, pre_norm_raw_ref=glued_pre_norm
+                )
                 if new_url and (not prev.url or len(new_url) > len(prev.url)):
                     prev.url = new_url
                 if new_doi and not prev.doi:
                     prev.doi = new_doi
+                if prev.doi and (pre_norm_raw_ref or bibl.find(f".//{_TEI}idno[@type='DOI']") is not None):
+                    p0_doi_el = bibl.find(f".//{_TEI}idno[@type='DOI']")
+                    p0_raw_idno = (p0_doi_el.text or "").strip() if p0_doi_el is not None else ""
+                    p0_wraps: list[str] = []
+                    if pre_norm_raw_ref:
+                        p0_wraps.extend(
+                            collect_line_wrap_doi_variants(
+                                glued_pre_norm, prev.doi, allow_spaced_hyphen=True
+                            )
+                        )
+                    if p0_raw_idno:
+                        p0_wraps.extend(
+                            collect_line_wrap_doi_variants(
+                                p0_raw_idno, prev.doi, allow_spaced_hyphen=True
+                            )
+                        )
+                    prev.doi_wrap_candidates = _merge_wrap_candidate_lists(
+                        prev.doi_wrap_candidates,
+                        p0_wraps,
+                        exclude=prev.doi,
+                        is_url=False,
+                    )
+                if prev.url and pre_norm_raw_ref:
+                    prev.url_wrap_candidates = _merge_wrap_candidate_lists(
+                        prev.url_wrap_candidates,
+                        collect_line_wrap_url_variants(glued_pre_norm, prev.url),
+                        exclude=prev.url,
+                        is_url=True,
+                    )
                 if re.match(r"^\d+\s+[A-Z]", raw_ref_text):
                     m_rest_t = re.match(r"^(\d+\s+[^.]+?)\.(?:\s*https?://|\s|$)", raw_ref_text)
                     if m_rest_t and prev.title:
@@ -1387,9 +1590,24 @@ def _extract_bibliography(root: ET.Element) -> list[GrobidBibEntry]:
                     if not prev_looks_like_structured_bib:
                         entries.clear()
                     raw_ref_text = raw_ref_text[bib_hdr_m.end() :].strip()
+                    pre_hdr_m = re.search(
+                        r"(?:^|\.\s+|\d+\.\s+)(?:Bibliography|References|Works\s+Cited)(?:\s+(?:Primary|Secondary)\s+Sources)?\s+(?=[\"\u201cA-Z])",
+                        pre_norm_raw_ref,
+                    )
+                    pre_norm_tail = (
+                        pre_norm_raw_ref[pre_hdr_m.end() :].strip()
+                        if pre_hdr_m
+                        else pre_norm_raw_ref
+                    )
+                    seg_entries: list[GrobidBibEntry] = []
                     for seg_idx, seg_text in enumerate(_split_merged_raw_reference(raw_ref_text)):
                         seg_id = entry_id if seg_idx == 0 else f"{entry_id}_{seg_idx}"
-                        entries.append(_parse_raw_bib_segment(seg_text, seg_id))
+                        seg_entries.append(_parse_raw_bib_segment(seg_text, seg_id))
+                    if pre_norm_tail and seg_entries:
+                        attach_wrap_candidates_from_raw(
+                            pre_norm_tail, seg_entries, allow_spaced_hyphen=True
+                        )
+                    entries.extend(seg_entries)
                     continue
 
             # 3. Strip inline section subheaders (e.g. "The Baltimore Sun. ... Secondary Sources \"Antisemitic Legislation...\"")
@@ -1416,18 +1634,30 @@ def _extract_bibliography(root: ET.Element) -> list[GrobidBibEntry]:
                         combined_segs.extend(_split_merged_raw_reference(f"{prefix_sub}."))
                     if tail_sub:
                         combined_segs.extend(_split_merged_raw_reference(tail_sub))
+                    seg_entries = []
                     for seg_idx, seg_text in enumerate(combined_segs):
                         seg_id = entry_id if seg_idx == 0 else f"{entry_id}_{seg_idx}"
-                        entries.append(_parse_raw_bib_segment(seg_text, seg_id))
+                        seg_entries.append(_parse_raw_bib_segment(seg_text, seg_id))
+                    if pre_norm_raw_ref and seg_entries:
+                        attach_wrap_candidates_from_raw(
+                            pre_norm_raw_ref, seg_entries, allow_spaced_hyphen=True
+                        )
+                    entries.extend(seg_entries)
                     continue
 
         # If GROBID glued multiple bibliography entries into a single <biblStruct>,
         # split and parse each segment separately.
         split_segments = _split_merged_raw_reference(raw_ref_text)
         if len(split_segments) > 1:
+            seg_entries = []
             for seg_idx, seg_text in enumerate(split_segments):
                 seg_id = entry_id if seg_idx == 0 else f"{entry_id}_{seg_idx}"
-                entries.append(_parse_raw_bib_segment(seg_text, seg_id))
+                seg_entries.append(_parse_raw_bib_segment(seg_text, seg_id))
+            if pre_norm_raw_ref and seg_entries:
+                attach_wrap_candidates_from_raw(
+                    pre_norm_raw_ref, seg_entries, allow_spaced_hyphen=True
+                )
+            entries.extend(seg_entries)
             continue
 
         # Authors
@@ -1738,8 +1968,31 @@ def _extract_bibliography(root: ET.Element) -> list[GrobidBibEntry]:
         venue_el = bibl.find(f".//{_TEI}title[@level='j']")
         venue = "".join(venue_el.itertext()).strip() if venue_el is not None else None
 
-        # Extract URL and DOI (including from raw_reference)
-        url, doi = _extract_url_and_doi_from_raw(raw_ref_text, bibl)
+        # Extract URL and DOI (including from raw_reference) and capture wrap provenance
+        doi_el_raw = bibl.find(f".//{_TEI}idno[@type='DOI']")
+        raw_idno_text = (doi_el_raw.text or "").strip() if doi_el_raw is not None else ""
+        url, doi = _extract_url_and_doi_from_raw(
+            raw_ref_text, bibl, pre_norm_raw_ref=pre_norm_raw_ref
+        )
+        doi_wrap_candidates: list[str] = []
+        if doi:
+            raw_doi_variants: list[str] = []
+            if pre_norm_raw_ref:
+                raw_doi_variants.extend(
+                    collect_line_wrap_doi_variants(pre_norm_raw_ref, doi, allow_spaced_hyphen=True)
+                )
+            if raw_idno_text:
+                raw_doi_variants.extend(
+                    collect_line_wrap_doi_variants(raw_idno_text, doi, allow_spaced_hyphen=True)
+                )
+            doi_wrap_candidates = _merge_wrap_candidate_lists(
+                [], raw_doi_variants, exclude=doi, is_url=False
+            )
+        url_wrap_candidates = (
+            collect_line_wrap_url_variants(pre_norm_raw_ref, url)
+            if pre_norm_raw_ref and url
+            else []
+        )
 
         # Merge continuation <biblStruct> fragments into the previous entry
         # (e.g. "EBSCOhost, https://doi.org/..." or "Industria Textila, 76(2), 249-256. https://doi.org/...")
@@ -1752,10 +2005,36 @@ def _extract_bibliography(root: ET.Element) -> list[GrobidBibEntry]:
             prev = entries[-1]
             if doi and not prev.doi:
                 prev.doi = doi
+                prev.doi_wrap_candidates = _merge_wrap_candidate_lists(
+                    prev.doi_wrap_candidates,
+                    doi_wrap_candidates,
+                    exclude=prev.doi,
+                    is_url=False,
+                )
+            elif doi and prev.doi and normalize_doi(doi) == normalize_doi(prev.doi):
+                prev.doi_wrap_candidates = _merge_wrap_candidate_lists(
+                    prev.doi_wrap_candidates,
+                    doi_wrap_candidates,
+                    exclude=prev.doi,
+                    is_url=False,
+                )
             if year and not prev.year:
                 prev.year = year
             if url and not prev.url:
                 prev.url = url
+                prev.url_wrap_candidates = _merge_wrap_candidate_lists(
+                    prev.url_wrap_candidates,
+                    url_wrap_candidates,
+                    exclude=prev.url,
+                    is_url=True,
+                )
+            elif url and prev.url and url.rstrip("/").lower() == prev.url.rstrip("/").lower():
+                prev.url_wrap_candidates = _merge_wrap_candidate_lists(
+                    prev.url_wrap_candidates,
+                    url_wrap_candidates,
+                    exclude=prev.url,
+                    is_url=True,
+                )
             if not prev.venue:
                 j_m = re.match(r"^([A-Za-zÀ-ÿ0-9\s&':-]+?),\s*\d+", raw_ref_text)
                 if j_m:
@@ -2208,6 +2487,8 @@ def _extract_bibliography(root: ET.Element) -> list[GrobidBibEntry]:
             url=url,
             raw_reference=raw_ref_text,
             raw_xml=raw,
+            doi_wrap_candidates=doi_wrap_candidates,
+            url_wrap_candidates=url_wrap_candidates,
         ))
 
     # Post-processing across adjacent bibliography entries:

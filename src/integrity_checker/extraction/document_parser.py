@@ -20,10 +20,12 @@ import logging
 import re
 import time
 import tracemalloc
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 from integrity_checker.config import Settings, get_settings
 from integrity_checker.extraction.base import Document, Page
@@ -37,6 +39,11 @@ from integrity_checker.extraction.grobid_parser import (
 )
 from integrity_checker.extraction.grobid_service import get_grobid_manager
 from integrity_checker.extraction.mupdf_parser import MuPdfParser
+from integrity_checker.extraction.patterns.utils import (
+    apply_resolved_citation_doi,
+    attach_wrap_candidates_from_raw,
+    extract_doi,
+)
 from integrity_checker.extraction.pdfplumber_parser import PdfPlumberParser
 from integrity_checker.extraction.reference_parser import (
     ReferenceListParser,
@@ -48,6 +55,7 @@ from integrity_checker.extraction.section_segmenter import (
     SectionType,
 )
 from integrity_checker.models.citation import Citation, CitationStyle, CitationType
+from integrity_checker.retrieval.normalization import _DASH_TRANSLATION, normalize_doi
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +80,311 @@ _VN_FOOTNOTE_IGNORED_AUTHORS: frozenset[str] = frozenset(
         "nodejs", "fastapi", "docker", "undefined", "tác giả: chưa xác định",
     }
 )
+
+
+def _strip_hyphens_and_ws(val: str) -> str:
+    return re.sub(r"[\s\-]+", "", val)
+
+
+def _norm_url_for_link_compare(url: str) -> str:
+    return (
+        unquote(url.strip().rstrip(".,;)"))
+        .translate(_DASH_TRANSLATION)
+        .strip()
+        .rstrip("/")
+        .lower()
+    )
+
+
+def _merge_doi_wrap_provenance(
+    target: Citation,
+    donor: Citation,
+    *,
+    force_take_wrap: bool = False,
+) -> None:
+    """Merge DOI wrap candidates and repair provenance from ``donor`` onto ``target``."""
+    target_doi = getattr(target, "doi", None)
+    if not target_doi:
+        return
+    norm_target = normalize_doi(target_doi)
+    if not norm_target:
+        return
+
+    donor_doi = getattr(donor, "doi", None)
+    norm_donor = normalize_doi(donor_doi)
+    donor_cands = list(getattr(donor, "doi_wrap_candidates", None) or [])
+    target_cands = list(getattr(target, "doi_wrap_candidates", None) or [])
+
+    same_doi = bool(norm_donor and norm_donor == norm_target)
+    hyphen_compat = bool(
+        norm_donor
+        and not same_doi
+        and _strip_hyphens_and_ws(norm_donor) == _strip_hyphens_and_ws(norm_target)
+        and (donor_cands or target_cands or getattr(donor, "doi_linebreak_repaired", False))
+    )
+    if not (force_take_wrap or same_doi or hyphen_compat):
+        return
+
+    incoming: list[str] = list(donor_cands)
+    if hyphen_compat and donor_doi:
+        incoming.append(donor_doi)
+
+    merged: list[str] = []
+    seen: set[str] = {norm_target}
+    for cand in (*target_cands, *incoming):
+        cand_s = (cand or "").strip()
+        cand_norm = normalize_doi(cand_s)
+        if cand_s and cand_norm and cand_norm not in seen:
+            seen.add(cand_norm)
+            merged.append(cand_s)
+    target.doi_wrap_candidates = merged
+
+    if getattr(donor, "doi_linebreak_repaired", False) and (force_take_wrap or same_doi):
+        target.doi_linebreak_repaired = True
+        donor_raw_doi = getattr(donor, "raw_extracted_doi", None)
+        if donor_raw_doi and not getattr(target, "raw_extracted_doi", None):
+            target.raw_extracted_doi = donor_raw_doi
+    elif force_take_wrap:
+        donor_raw_doi = getattr(donor, "raw_extracted_doi", None)
+        if donor_raw_doi and not getattr(target, "raw_extracted_doi", None):
+            target.raw_extracted_doi = donor_raw_doi
+
+
+def _merge_url_wrap_provenance(
+    target: Citation,
+    donor: Citation,
+    *,
+    force_take_wrap: bool = False,
+) -> None:
+    """Merge non-DOI URL wrap candidates from ``donor`` onto ``target``."""
+    target_url = getattr(target, "url", None)
+    if not target_url or "doi.org/" in target_url.lower():
+        return
+    norm_target = _norm_url_for_link_compare(target_url)
+    donor_url = getattr(donor, "url", None)
+    norm_donor = (
+        _norm_url_for_link_compare(donor_url)
+        if donor_url and "doi.org/" not in donor_url.lower()
+        else ""
+    )
+    donor_cands = list(getattr(donor, "url_wrap_candidates", None) or [])
+    target_cands = list(getattr(target, "url_wrap_candidates", None) or [])
+
+    same_url = bool(norm_donor and norm_donor == norm_target)
+    hyphen_compat = bool(
+        norm_donor
+        and not same_url
+        and _strip_hyphens_and_ws(norm_donor) == _strip_hyphens_and_ws(norm_target)
+        and (donor_cands or target_cands)
+    )
+    if not (force_take_wrap or same_url or hyphen_compat):
+        return
+
+    incoming: list[str] = list(donor_cands)
+    if hyphen_compat and donor_url:
+        incoming.append(donor_url)
+
+    merged: list[str] = []
+    seen: set[str] = {target_url.strip()}
+    for cand in (*target_cands, *incoming):
+        cand_s = (cand or "").strip()
+        if cand_s and "doi.org/" not in cand_s.lower() and cand_s not in seen:
+            seen.add(cand_s)
+            merged.append(cand_s)
+    target.url_wrap_candidates = merged
+
+
+def _reconcile_refs_with_page_links(
+    refs: list[Citation],
+    sections: list[DocumentSection],
+    source_doc: Document | None,
+) -> None:
+    """L1 Safe PDF LINK_URI reconciliation (runs AFTER L2b wrap provenance attachment).
+
+    - Scopes ``page.links`` strictly to bibliography pages when a bibliography page range
+      is known; falls back to all pages only when no bibliography range exists.
+    - Applies ``urllib.parse.unquote()`` so percent-encoded SICI URIs (``%28``, ``%3C``,
+      ``%3B``) match extracted DOIs.
+    - Indexes ``doi.org/`` URIs and non-DOI URLs by collision-checked hyphen/whitespace-
+      stripped keys (dropping any colliding key).
+    - Reconciles ``ref.doi`` ONLY when ``ref`` has wrap/truncation/whitespace provenance
+      (never overriding a genuine inline hyphen typo), using ``apply_resolved_citation_doi``
+      and never mutating ``ref.raw_text``.
+    """
+    if not refs or source_doc is None or not source_doc.pages:
+        return
+
+    bib_sections = [s for s in sections if s.section_type == SectionType.BIBLIOGRAPHY]
+    has_known_bib_range = any(
+        s.start_page > 0 and s.end_page >= s.start_page for s in bib_sections
+    )
+    if has_known_bib_range:
+        target_pages = [
+            p
+            for p in source_doc.pages
+            if any(
+                s.start_page > 0 and s.start_page <= p.page_num <= s.end_page
+                for s in bib_sections
+            )
+        ]
+    else:
+        target_pages = list(source_doc.pages)
+
+    raw_uris: list[str] = []
+    seen_uris: set[str] = set()
+    for page in target_pages:
+        for uri in getattr(page, "links", None) or ():
+            if isinstance(uri, str):
+                u = uri.strip()
+                if u and u not in seen_uris:
+                    seen_uris.add(u)
+                    raw_uris.append(u)
+    if not raw_uris:
+        return
+
+    doi_uri_map: dict[str, str | None] = {}
+    doi_uri_norm_map: dict[str, str] = {}
+    url_uri_map: dict[str, str | None] = {}
+    url_uri_norm_map: dict[str, str] = {}
+
+    for uri in raw_uris:
+        unquoted = unquote(uri).strip()
+        if re.match(r"^https?://(?:www\.)?(?:dx\.)?doi\.org/", unquoted, re.IGNORECASE):
+            canon_doi = extract_doi(unquoted) or extract_doi(uri)
+            norm_canon = normalize_doi(canon_doi)
+            if canon_doi and norm_canon:
+                s_key = _strip_hyphens_and_ws(norm_canon)
+                if s_key not in doi_uri_map:
+                    doi_uri_map[s_key] = canon_doi
+                    doi_uri_norm_map[s_key] = norm_canon
+                elif doi_uri_map[s_key] is not None and doi_uri_norm_map[s_key] != norm_canon:
+                    doi_uri_map[s_key] = None
+        elif re.match(r"^https?://", uri, re.IGNORECASE):
+            canon_url = uri.rstrip(".,;)")
+            if "doi.org/" in canon_url.lower():
+                continue
+            norm_u = _norm_url_for_link_compare(canon_url)
+            u_key = _strip_hyphens_and_ws(norm_u)
+            if u_key:
+                if u_key not in url_uri_map:
+                    url_uri_map[u_key] = canon_url
+                    url_uri_norm_map[u_key] = norm_u
+                elif url_uri_map[u_key] is not None and url_uri_norm_map[u_key] != norm_u:
+                    url_uri_map[u_key] = None
+
+    unique_doi_entries = [
+        (s_key, canon, doi_uri_norm_map[s_key])
+        for s_key, canon in doi_uri_map.items()
+        if canon is not None
+    ]
+    unique_url_entries = [
+        (u_key, canon, url_uri_norm_map[u_key])
+        for u_key, canon in url_uri_map.items()
+        if canon is not None
+    ]
+
+    for ref in refs:
+        # --- 1. Safe DOI LINK_URI reconciliation ---
+        if ref.doi and unique_doi_entries:
+            raw_ref_doi = ref.doi
+            norm_ref_doi = normalize_doi(raw_ref_doi)
+            if norm_ref_doi:
+                ref_s_key = _strip_hyphens_and_ws(norm_ref_doi)
+                wrap_cands = list(getattr(ref, "doi_wrap_candidates", None) or [])
+                norm_wrap_cands = {
+                    nw for c in wrap_cands if (nw := normalize_doi(c))
+                }
+                had_ws = bool(re.search(r"\s", raw_ref_doi))
+                is_truncated = raw_ref_doi.rstrip().endswith("-")
+                matched_canon_doi: str | None = None
+
+                if is_truncated:
+                    cand_matches: dict[str, str] = {}
+                    for c in wrap_cands:
+                        cn = normalize_doi(c)
+                        if not cn:
+                            continue
+                        ck = _strip_hyphens_and_ws(cn)
+                        u_canon = doi_uri_map.get(ck)
+                        if u_canon and doi_uri_norm_map.get(ck) == cn:
+                            cand_matches[cn] = u_canon
+                    if len(cand_matches) == 1:
+                        matched_canon_doi = next(iter(cand_matches.values()))
+                    elif not cand_matches and not ref_s_key.endswith("/"):
+                        has_prefix_collision = any(
+                            k.startswith(ref_s_key) and v is None
+                            for k, v in doi_uri_map.items()
+                        )
+                        if not has_prefix_collision:
+                            pref_matches = [
+                                canon
+                                for s_key, canon, norm_c in unique_doi_entries
+                                if len(norm_c) > len(norm_ref_doi) and s_key.startswith(ref_s_key)
+                            ]
+                            if len(pref_matches) == 1:
+                                matched_canon_doi = pref_matches[0]
+                else:
+                    canon_doi = doi_uri_map.get(ref_s_key)
+                    if canon_doi is not None:
+                        norm_canon = doi_uri_norm_map[ref_s_key]
+                        if norm_canon != norm_ref_doi and (
+                            norm_canon in norm_wrap_cands or had_ws
+                        ):
+                            matched_canon_doi = canon_doi
+
+                if matched_canon_doi and apply_resolved_citation_doi(ref, matched_canon_doi):
+                    resolved_norm = normalize_doi(ref.doi)
+                    ref.doi_wrap_candidates = [
+                        c
+                        for c in (ref.doi_wrap_candidates or [])
+                        if normalize_doi(c) != resolved_norm
+                    ]
+
+        # --- 2. Safe non-DOI URL LINK_URI reconciliation ---
+        if ref.url and unique_url_entries and "doi.org/" not in ref.url.lower():
+            raw_ref_url = ref.url.strip()
+            norm_ref_url = _norm_url_for_link_compare(raw_ref_url)
+            ref_u_key = _strip_hyphens_and_ws(norm_ref_url)
+            url_wraps = list(getattr(ref, "url_wrap_candidates", None) or [])
+            norm_url_wraps = {
+                _norm_url_for_link_compare(w)
+                for w in url_wraps
+                if w and "doi.org/" not in w.lower()
+            }
+            had_url_ws = bool(re.search(r"\s", raw_ref_url))
+            is_url_truncated = raw_ref_url.endswith("-")
+            matched_canon_url: str | None = None
+
+            if is_url_truncated:
+                has_url_prefix_collision = any(
+                    k.startswith(ref_u_key) and v is None
+                    for k, v in url_uri_map.items()
+                )
+                if not has_url_prefix_collision:
+                    pref_u_matches = [
+                        canon
+                        for u_key, canon, norm_u in unique_url_entries
+                        if len(norm_u) > len(norm_ref_url) and u_key.startswith(ref_u_key)
+                    ]
+                    if len(pref_u_matches) == 1:
+                        matched_canon_url = pref_u_matches[0]
+            else:
+                canon_url = url_uri_map.get(ref_u_key)
+                if canon_url is not None:
+                    norm_canon_u = url_uri_norm_map[ref_u_key]
+                    if norm_canon_u != norm_ref_url and (
+                        norm_canon_u in norm_url_wraps or had_url_ws
+                    ):
+                        matched_canon_url = canon_url
+
+            if matched_canon_url:
+                ref.url = matched_canon_url
+                matched_norm_u = _norm_url_for_link_compare(matched_canon_url)
+                ref.url_wrap_candidates = [
+                    w
+                    for w in url_wraps
+                    if _norm_url_for_link_compare(w) != matched_norm_u
+                ]
 
 
 def _contains_whole_word(text: str, term: str) -> bool:
@@ -2253,10 +2566,16 @@ class DocumentParser:
                 ):
                     if grobid_refs:
                         prev_g = grobid_refs[-1]
+                        adopted_doi = False
                         if ref.doi and not prev_g.doi:
                             prev_g.doi = ref.doi
+                            adopted_doi = True
+                        if ref.doi:
+                            _merge_doi_wrap_provenance(prev_g, ref, force_take_wrap=adopted_doi)
+                        adopted_url = False
                         if ref.url and not prev_g.url:
                             prev_g.url = ref.url
+                            adopted_url = True
                         elif not prev_g.url:
                             from integrity_checker.retrieval.link_validator import (
                                 clean_extracted_url,
@@ -2265,6 +2584,9 @@ class DocumentParser:
                             extracted_u = clean_extracted_url(ref.raw_text or "")
                             if extracted_u.lower().startswith(("http://", "https://")):
                                 prev_g.url = extracted_u
+                                adopted_url = True
+                        if ref.url or adopted_url:
+                            _merge_url_wrap_provenance(prev_g, ref, force_take_wrap=adopted_url)
                     continue
 
                 # Skip bogus URL-slug pseudo-author fragments with no title/venue/doi/url (e.g. "Pre_And_Post_Crisis_Study_On_Bahrain (2020)")
@@ -2301,8 +2623,14 @@ class DocumentParser:
                     prev_ref.title = ref.title
                     prev_ref.title_normalized = ref.title_normalized
                     prev_ref.venue = ref.venue
+                    adopted_doi = bool(not prev_ref.doi and ref.doi)
                     prev_ref.doi = prev_ref.doi or ref.doi
+                    if ref.doi:
+                        _merge_doi_wrap_provenance(prev_ref, ref, force_take_wrap=adopted_doi)
+                    adopted_url = bool(not prev_ref.url and ref.url)
                     prev_ref.url = prev_ref.url or ref.url
+                    if ref.url:
+                        _merge_url_wrap_provenance(prev_ref, ref, force_take_wrap=adopted_url)
                     prev_ref.year = prev_ref.year or ref.year
                     parts = [
                         ", ".join(str(a) for a in prev_ref.authors),
@@ -2368,7 +2696,7 @@ class DocumentParser:
                         and g_title_fold in r_raw_fold
                     ):
                         same_id = bool(
-                            (r.doi and g.doi and r.doi.lower() == g.doi.lower())
+                            (r.doi and g.doi and normalize_doi(r.doi) == normalize_doi(g.doi))
                             or (r.url and g.url and r.url.rstrip("/").lower() == g.url.rstrip("/").lower())
                         )
                         if (r.url and g.url and not same_id):
@@ -2386,10 +2714,18 @@ class DocumentParser:
                             r.venue = g.venue
                         if not r.year and g.year:
                             r.year = g.year
+                        adopted_doi = False
                         if not r.doi and g.doi:
                             r.doi = g.doi
+                            adopted_doi = True
+                        if g.doi:
+                            _merge_doi_wrap_provenance(r, g, force_take_wrap=adopted_doi)
+                        adopted_url = False
                         if not r.url and g.url:
                             r.url = g.url
+                            adopted_url = True
+                        if g.url:
+                            _merge_url_wrap_provenance(r, g, force_take_wrap=adopted_url)
                         break
             merged_refs = regex_refs
         else:
@@ -2406,6 +2742,40 @@ class DocumentParser:
 
         if len(filtered_refs) < len(merged_refs):
             logger.info(f"Filtered {len(merged_refs) - len(filtered_refs)} fake entries from merged references")
+
+        # Step A (L2b FIRST): Bidirectional line-wrap provenance scan across raw PyMuPDF
+        # bibliography text (never relying on ref.page_num or GROBID synthesized raw_text).
+        bib_sections_all = [s for s in sections if s.section_type == SectionType.BIBLIOGRAPHY]
+        raw_bib_text = "\n\n".join(s.text for s in bib_sections_all if s.text)
+        if ("\n" not in raw_bib_text and "\r" not in raw_bib_text) and source_doc and source_doc.pages:
+            has_known_bib_range = any(
+                s.start_page > 0 and s.end_page >= s.start_page for s in bib_sections_all
+            )
+            if has_known_bib_range:
+                bib_pages_text = [
+                    p.text
+                    for p in source_doc.pages
+                    if p.text
+                    and any(
+                        s.start_page > 0 and s.start_page <= p.page_num <= s.end_page
+                        for s in bib_sections_all
+                    )
+                ]
+                if bib_pages_text:
+                    raw_bib_text = "\n\n".join(bib_pages_text)
+            else:
+                all_pages_text = [p.text for p in source_doc.pages if p.text]
+                if all_pages_text:
+                    raw_bib_text = "\n\n".join(all_pages_text)
+
+        if raw_bib_text and filtered_refs:
+            pp = self._citation_extractor.preprocessor
+            raw_bib_clean = pp._normalize_unicode(pp._fix_ligatures(raw_bib_text))
+            attach_wrap_candidates_from_raw(raw_bib_clean, filtered_refs)
+
+        # Step B (L1 SECOND): Safe PDF LINK_URI reconciliation scoped to bibliography pages
+        # and gated strictly on wrap/truncation/whitespace provenance.
+        _reconcile_refs_with_page_links(filtered_refs, sections, source_doc)
 
         return filtered_refs
 
@@ -2424,11 +2794,14 @@ class DocumentParser:
         )
 
         all_citations: list[Citation] = []
+        raw_bib_chunks: list[str] = []
         for section in sections:
             if section.section_type == SectionType.BIBLIOGRAPHY and section.text:
                 try:
                     pp = self._citation_extractor.preprocessor
                     section_text = pp._normalize_unicode(pp._fix_ligatures(section.text))
+                    raw_bib_chunks.append(section_text)
+                    section_start_idx = len(all_citations)
 
                     entries = self._reference_parser._split_entries(section_text)
                     for idx, entry in enumerate(entries, start=len(all_citations) + 1):
@@ -2475,6 +2848,9 @@ class DocumentParser:
                                     piece.source = "regex"
                                     piece.source_confidence = piece.confidence
                                     all_citations.append(piece)
+                    section_citations = all_citations[section_start_idx:]
+                    if section_citations:
+                        attach_wrap_candidates_from_raw(section_text, section_citations)
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("Reference parser failed: %s", exc)
         if all_citations:
@@ -2496,9 +2872,12 @@ class DocumentParser:
                 expand_composite_references,
             )
 
+            pre_expand_len = len(all_citations)
             all_citations = expand_composite_references(
                 all_citations, ref_parser=self._reference_parser
             )
+            if len(all_citations) != pre_expand_len and raw_bib_chunks:
+                attach_wrap_candidates_from_raw("\n\n".join(raw_bib_chunks), all_citations)
             logger.info(f"Extracted {len(all_citations)} references from regex")
         return all_citations
 
@@ -2827,13 +3206,14 @@ class DocumentParser:
                 )
 
             def _clean_doi_value(raw_doi: str) -> str:
-                from integrity_checker.extraction.patterns.utils import (
-                    extract_doi as _util_extract_doi,
-                )
-
-                d_val = re.sub(r"[\u200b\u200c\u200d\ufeff]", "", raw_doi).replace("\u037e", ";").strip()
-                if re.match(r"^(?:https?://|(?:dx\.)?doi\.org/)", d_val, re.IGNORECASE):
-                    extracted_d = _util_extract_doi(d_val)
+                d_val = re.sub(r"[\u00ad\u200b\u200c\u200d\ufeff]", "", raw_doi).replace("\u037e", ";")
+                d_val = unicodedata.normalize("NFKC", d_val).translate(_DASH_TRANSLATION).strip()
+                if re.match(
+                    r"^(?:doi\s*:|https?://|(?:www\.)?(?:dx\.)?doi\.org/)",
+                    d_val,
+                    re.IGNORECASE,
+                ):
+                    extracted_d = extract_doi(d_val)
                     if not extracted_d:
                         return ""
                     d_val = extracted_d
@@ -2851,34 +3231,45 @@ class DocumentParser:
                 while d_val and (
                     (d_val.endswith(">") and d_val.count(">") > d_val.count("<"))
                     or (d_val.endswith(")") and d_val.count(")") > d_val.count("("))
+                    or (d_val.endswith("]") and d_val.count("]") > d_val.count("["))
+                    or (d_val.endswith("}") and d_val.count("}") > d_val.count("{"))
                 ):
                     d_val = d_val[:-1].rstrip(".,;:")
-                return d_val
+                return d_val if normalize_doi(d_val) else ""
 
             if donor.doi and not donor_is_multi_chunk:
                 clean_donor_doi = _clean_doi_value(donor.doi)
                 clean_target_doi = _clean_doi_value(target.doi) if target.doi else ""
                 if clean_target_doi and target.doi != clean_target_doi:
                     target.doi = clean_target_doi
+                norm_clean_donor = normalize_doi(clean_donor_doi)
+                norm_clean_target = normalize_doi(target.doi)
+                adopted_donor_doi = False
                 if clean_donor_doi and (
                     not target.doi
                     or target.doi.endswith("-")
                     or (
-                        clean_donor_doi.lower().startswith(target.doi.lower())
+                        norm_clean_donor
+                        and norm_clean_target
+                        and norm_clean_donor.startswith(norm_clean_target)
                         and len(clean_donor_doi) > len(target.doi)
                         and not re.fullmatch(r"\.\d{1,3}", clean_donor_doi[len(target.doi):])
                     )
                 ):
                     target.doi = clean_donor_doi
+                    adopted_donor_doi = True
+                _merge_doi_wrap_provenance(target, donor, force_take_wrap=adopted_donor_doi)
             if donor.url and (
                 not donor_is_multi_chunk
                 or (donor.numeric_index is not None and donor.numeric_index == target.numeric_index)
             ):
+                adopted_donor_url = False
                 if not target.url or (
                     donor.url.lower().startswith(target.url.lower())
                     and len(donor.url) > len(target.url)
                 ):
                     target.url = donor.url
+                    adopted_donor_url = True
                 elif (
                     target.url
                     and re.fullmatch(r"https?://[^/\s]+/", donor.url, re.IGNORECASE)
@@ -2896,8 +3287,10 @@ class DocumentParser:
                 ):
                     old_u = target.url
                     target.url = donor.url
+                    adopted_donor_url = True
                     if old_u in (target.raw_text or ""):
                         target.raw_text = (target.raw_text or "").replace(old_u, donor.url)
+                _merge_url_wrap_provenance(target, donor, force_take_wrap=adopted_donor_url)
             if not target.venue and donor.venue:
                 target.venue = donor.venue
             if not target.year and donor.year:
@@ -2959,7 +3352,7 @@ class DocumentParser:
             shared_same_doi = bool(
                 target.doi
                 and donor.doi
-                and target.doi.strip().lower() == donor.doi.strip().lower()
+                and normalize_doi(target.doi) == normalize_doi(donor.doi)
             )
             target_already_confirmed = bool(
                 target.numeric_index is not None
@@ -3072,7 +3465,12 @@ class DocumentParser:
                         and (nxt.doi or nxt.url)
                     ):
                         cur.doi = nxt.doi
+                        if nxt.doi:
+                            _merge_doi_wrap_provenance(cur, nxt, force_take_wrap=True)
+                        adopted_nxt_url = bool(not cur.url and nxt.url)
                         cur.url = cur.url or nxt.url
+                        if nxt.url:
+                            _merge_url_wrap_provenance(cur, nxt, force_take_wrap=adopted_nxt_url)
                         cur.raw_text = f"{(cur.raw_text or '').rstrip('. ')}. {(nxt.raw_text or '').strip()}"
                         coalesced_grobid.append(cur)
                         gi += 2
@@ -3098,6 +3496,11 @@ class DocumentParser:
                             cur.doi = f"10.{doi_tail}"
                         else:
                             cur.doi = nxt.doi
+                        if cur.doi:
+                            _merge_doi_wrap_provenance(cur, nxt, force_take_wrap=True)
+                        if nxt.url and not cur.url:
+                            cur.url = nxt.url
+                            _merge_url_wrap_provenance(cur, nxt, force_take_wrap=True)
                         cur.year = cur.year or nxt.year
                         cur.raw_text = f"{(cur.raw_text or '').rstrip('. ')} {nxt_raw_s}".strip()
                         coalesced_grobid.append(cur)
@@ -3116,7 +3519,10 @@ class DocumentParser:
                     ):
                         if cur.url and cur.url.endswith("/") and nxt.title and " " not in nxt.title.strip() and not nxt.title.startswith("["):
                             cur.url = f"{cur.url}{nxt.title.strip()}"
+                        adopted_d2_url = bool(not cur.url and nxt.url)
                         cur.url = cur.url or nxt.url
+                        if nxt.url:
+                            _merge_url_wrap_provenance(cur, nxt, force_take_wrap=adopted_d2_url)
                         cur.year = cur.year or nxt.year
                         cur.raw_text = f"{(cur.raw_text or '').rstrip('. ')} {nxt_raw_s}".strip()
                         coalesced_grobid.append(cur)
@@ -3189,8 +3595,7 @@ class DocumentParser:
                                 (
                                     g.doi
                                     and sc.doi
-                                    and g.doi.strip().rstrip(".").lower()
-                                    == sc.doi.strip().rstrip(".").lower()
+                                    and normalize_doi(g.doi) == normalize_doi(sc.doi)
                                 )
                                 or _is_duplicate_reference(sc, [g])
                                 for sc in c_subs
@@ -3201,6 +3606,8 @@ class DocumentParser:
                         for sc in regex_comp_by_num[matched_comp_num]:
                             if g.grobid_ref_id and not sc.grobid_ref_id:
                                 sc.grobid_ref_id = g.grobid_ref_id
+                            if g.doi and sc.doi and normalize_doi(g.doi) == normalize_doi(sc.doi):
+                                _merge_doi_wrap_provenance(sc, g)
                             if (
                                 g.title
                                 and not sc.title
@@ -3208,8 +3615,7 @@ class DocumentParser:
                                     (
                                         g.doi
                                         and sc.doi
-                                        and g.doi.strip().rstrip(".").lower()
-                                        == sc.doi.strip().rstrip(".").lower()
+                                        and normalize_doi(g.doi) == normalize_doi(sc.doi)
                                     )
                                     or _is_duplicate_reference(sc, [g])
                                 )
@@ -3229,8 +3635,9 @@ class DocumentParser:
         grobid_by_num: dict[int, Citation] = {}
 
         for c in grobid_refs:
-            if c.doi:
-                grobid_by_doi.setdefault(c.doi.lower(), []).append(c)
+            c_doi_norm = normalize_doi(c.doi)
+            if c_doi_norm:
+                grobid_by_doi.setdefault(c_doi_norm, []).append(c)
             key = self._citation_key(c)
             grobid_by_key[key] = c
             if c.numeric_index is not None and c.numeric_index not in grobid_by_num:
@@ -3293,10 +3700,11 @@ class DocumentParser:
             key = self._citation_key(c)
 
             # Check DOI match (only if publication years and numbered slots/authors do not conflict)
-            if c.doi and c.doi.lower() in grobid_by_doi:
+            c_doi_norm = normalize_doi(c.doi)
+            if c_doi_norm and c_doi_norm in grobid_by_doi:
                 doi_candidates = [
                     g
-                    for g in grobid_by_doi[c.doi.lower()]
+                    for g in grobid_by_doi[c_doi_norm]
                     if (
                         not c.year
                         or not g.year
@@ -3419,7 +3827,7 @@ class DocumentParser:
                 c_author = self._citation_key(c)[2]
                 if (
                     g_num.year == c.year
-                    or (g_num.doi and c.doi and g_num.doi.lower() == c.doi.lower())
+                    or (g_num.doi and c.doi and normalize_doi(g_num.doi) == normalize_doi(c.doi))
                     or (c_url_norm and g_num_url_norm and c_url_norm == g_num_url_norm)
                     or (g_num_author and c_author and g_num_author == c_author)
                 ):
@@ -3443,7 +3851,9 @@ class DocumentParser:
                 if c_url_norm and g_url_norm and (c_url_norm == g_url_norm or c_url_norm in g_url_norm or g_url_norm in c_url_norm):
                     overlap_g = g
                     break
-                if c.doi and g.doi and (c.doi.lower().startswith(g.doi.lower()) or g.doi.lower().startswith(c.doi.lower())):
+                c_norm_d = normalize_doi(c.doi)
+                g_norm_d = normalize_doi(g.doi)
+                if c_norm_d and g_norm_d and (c_norm_d.startswith(g_norm_d) or g_norm_d.startswith(c_norm_d)):
                     overlap_g = g
                     break
                 g_title_norm = re.sub(r"[^\w\s]", " ", (g.title or "").lower())
