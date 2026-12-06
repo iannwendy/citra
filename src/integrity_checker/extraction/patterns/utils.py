@@ -1045,6 +1045,7 @@ def _rejoin_non_hyphen_eol_in_doi_window(window: str) -> str:
         def _replace(m: re.Match[str]) -> str:
             nonlocal changed
             left, tail = m.group(1), m.group(3)
+            following = m.string[m.end() :]
             tail_core = _strip_tail_punctuation(tail)
             if not tail_core or not tail_core[0].isascii() or not tail_core[0].isalnum():
                 return m.group(0)
@@ -1053,6 +1054,9 @@ def _rejoin_non_hyphen_eol_in_doi_window(window: str) -> str:
             if tail_core.lower() in _DOI_WRAP_STOPWORDS:
                 return m.group(0)
             if not _DOI_TAIL_ASCII_SAFE_RE.fullmatch(tail_core):
+                return m.group(0)
+            # Never swallow a new numbered list entry on the next line (e.g. "2. B. Jones", "12) Smith")
+            if re.fullmatch(r"\d{1,3}[.)]", tail) and re.match(r"[^\S\r\n]+(?:\S|\Z)", following):
                 return m.group(0)
             if left.endswith("/"):
                 if not tail.endswith(","):
@@ -1066,7 +1070,7 @@ def _rejoin_non_hyphen_eol_in_doi_window(window: str) -> str:
                 or (
                     tail_core.endswith("-")
                     and len(tail_core) >= 2
-                    and bool(re.match(r"[ \t]*\r?\n[ \t]*[A-Za-z0-9]", m.string[m.end() :]))
+                    and bool(re.match(r"[ \t]*\r?\n[ \t]*[A-Za-z0-9]", following))
                 )
             ):
                 changed = True
@@ -1356,7 +1360,8 @@ def _scan_raw_wrapped_url_stripped_keys(scan_text: str) -> set[str]:
     keys: set[str] = set()
     for idx, start in enumerate(starts):
         next_start = starts[idx + 1] if idx + 1 < len(starts) else len(scan_text)
-        raw_window = scan_text[start : min(next_start, start + 400)]
+        win_end = min(next_start, start + 400)
+        raw_window = scan_text[start:win_end]
         if not _ANY_EOL_DASH_RE.search(raw_window):
             continue
         if not re.match(r"^\S+[ \t]*\r?\n", raw_window):
@@ -1374,7 +1379,7 @@ def _scan_raw_wrapped_url_stripped_keys(scan_text: str) -> set[str]:
 
         accum = first_tok
         saw_eol_hyphen = accum.endswith("-")
-        for nxt_line in lines[1:5]:
+        for rel_idx, nxt_line in enumerate(lines[1:5], start=1):
             nxt_s = nxt_line.lstrip()
             if not nxt_s:
                 break
@@ -1382,6 +1387,11 @@ def _scan_raw_wrapped_url_stripped_keys(scan_text: str) -> set[str]:
             if not re.match(r"^[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]+$", nxt_tok):
                 break
             if nxt_tok.startswith(("[", "(")) and re.match(r"^[\[(]\d+[\])]$", nxt_tok):
+                break
+            if re.fullmatch(r"\d{1,3}[.)]", nxt_tok) and (
+                nxt_tok != nxt_s.rstrip()
+                or (nxt_s != nxt_tok and rel_idx == len(lines) - 1 and win_end < len(scan_text))
+            ):
                 break
             if accum.endswith("-"):
                 saw_eol_hyphen = True

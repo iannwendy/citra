@@ -518,8 +518,8 @@ def test_neuro_symbolic_checker_html_meta_and_has_scholarly_candidate_flags() ->
     assert len(v_legal.matched_source.candidates) == 1
     assert v_legal.matched_source.candidates[0].source_name == "vn_legal_registry"
 
-    # External IDs preserved on serialized candidates + report cache version bumped to report-v21
-    assert _REPORT_CACHE_VERSION == "report-v21"
+    # External IDs preserved on serialized candidates + report cache version bumped to report-v22
+    assert _REPORT_CACHE_VERSION == "report-v22"
     std_src = SourceResult(
         citation_raw="TCVN 7562:2006",
         candidates=[
