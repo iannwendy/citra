@@ -451,7 +451,17 @@ export function StripeDemoCheckoutPage() {
       .getCheckoutSessionDetails(sessionId)
       .then((res) => {
         if (!active) return;
+        const nextSandbox =
+          isDemoEvaluatorMode() || res.payment_mode === 'stripe_demo';
+        const nextVnpayState = resolveVNPayCheckoutState(res, nextSandbox);
+        if (nextVnpayState.mode === 'live') {
+          setVnpayChannel('gateway');
+        } else if (nextVnpayState.isSandbox) {
+          setVnpayChannel('atm');
+          setVnpayBankCode('NCB');
+        }
         setDetails(res);
+        setLoading(false);
       })
       .catch((err) => {
         if (!active) return;
@@ -464,9 +474,7 @@ export function StripeDemoCheckoutPage() {
               : 'Checkout session not found. Please start again from Pricing.',
           ),
         );
-      })
-      .finally(() => {
-        if (active) setLoading(false);
+        setLoading(false);
       });
 
     return () => {
