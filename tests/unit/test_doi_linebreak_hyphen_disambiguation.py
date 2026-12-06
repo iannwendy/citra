@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import io
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -71,6 +72,8 @@ from integrity_checker.db.models import (
     VerdictRecord,
 )
 from integrity_checker.db.repository import Repository
+from integrity_checker.export.bibliography_formatter import remediate_verdicts
+from integrity_checker.export.docx_exporter import export_auto_healed_docx
 from integrity_checker.extraction.base import Document, Page
 from integrity_checker.extraction.citation_extractor import CitationExtractor
 from integrity_checker.extraction.document_parser import (
@@ -2110,6 +2113,124 @@ class TestL3LocalDbCacheWave0HooksSingleflightAndUrlFallback:
         assert r2.repaired_doi == PLATT_CANON_DOI
 
     @pytest.mark.asyncio
+    async def test_ttl_negative_cache_l1_repaired_isolation_and_per_citation_raw_doi(
+        self,
+    ) -> None:
+        """L1-repaired clean miss in _TTLNegativeCache must NEVER leak repaired_doi /
+        raw_extracted_doi onto a subsequent unwrapped citation sharing the same sf_key,
+        while a second L1-repaired citation retains its own raw_extracted_doi.
+        """
+        fake_canon_doi = "10.5555/unregisteredfoo.2024"
+        fake_raw_1 = "10.5555/unregistered-foo.2024"
+        fake_raw_3 = "10.5555/unregisteredfoo.-2024"
+
+        cr = _StubScholarClient("crossref")
+        oa = _StubScholarClient("openalex")
+        dblp = _StubScholarClient("dblp")
+        arxiv = _StubScholarClient("arxiv")
+        openlib = _StubScholarClient("openlibrary")
+        epmc = _StubScholarClient("europepmc")
+        orch = _offline_orchestrator(
+            crossref=cr,
+            openalex=oa,
+            dblp=dblp,
+            arxiv=arxiv,
+            openlibrary=openlib,
+            europepmc=epmc,
+            six_core_only=True,
+        )
+
+        ref1 = Citation(
+            raw_text="[1] A. Nonexistent, Synthetic Study, 2024, doi: 10.5555/unregistered-\nfoo.2024.",
+            citation_type=CitationType.REFERENCE_LIST,
+            title="Synthetic Study on Isolated Negative Cache",
+            authors=["A. Nonexistent"],
+            year="2024",
+            doi=fake_canon_doi,
+            doi_linebreak_repaired=True,
+            raw_extracted_doi=fake_raw_1,
+            doi_wrap_candidates=[],
+            url=None,
+        )
+        ref2 = Citation(
+            raw_text="[2] A. Nonexistent, Synthetic Study, 2024, doi: 10.5555/unregisteredfoo.2024.",
+            citation_type=CitationType.REFERENCE_LIST,
+            title="Synthetic Study on Isolated Negative Cache",
+            authors=["A. Nonexistent"],
+            year="2024",
+            doi=fake_canon_doi,
+            doi_linebreak_repaired=False,
+            raw_extracted_doi=None,
+            doi_wrap_candidates=[],
+            url=None,
+        )
+        ref3 = Citation(
+            raw_text="[3] A. Nonexistent, Synthetic Study, 2024, doi: 10.5555/unregisteredfoo.-\n2024.",
+            citation_type=CitationType.REFERENCE_LIST,
+            title="Synthetic Study on Isolated Negative Cache",
+            authors=["A. Nonexistent"],
+            year="2024",
+            doi=fake_canon_doi,
+            doi_linebreak_repaired=True,
+            raw_extracted_doi=fake_raw_3,
+            doi_wrap_candidates=[],
+            url=None,
+        )
+
+        sf_key_1 = orch._singleflight_citation_key(ref1, serpapi_enabled=False)
+        sf_key_2 = orch._singleflight_citation_key(ref2, serpapi_enabled=False)
+        sf_key_3 = orch._singleflight_citation_key(ref3, serpapi_enabled=False)
+        assert sf_key_1 == sf_key_2 == sf_key_3
+
+        # 1. ref1 (L1-repaired nonexistent DOI) populates _TTLNegativeCache via clean miss
+        res1 = await orch.retrieve(ref1, allow_serpapi=False)
+        assert len(res1.candidates) == 0
+        assert len(res1.sources_queried) >= 3
+        assert res1.repaired_doi == fake_canon_doi
+        assert res1.raw_extracted_doi == fake_raw_1
+        assert len(orch._negative_cache) == 1
+
+        # Stored snapshot inside _TTLNegativeCache must be strictly pristine
+        stored_snapshot = orch._negative_cache.get(sf_key_1)
+        assert stored_snapshot is not None
+        assert stored_snapshot.repaired_doi is None
+        assert stored_snapshot.raw_extracted_doi is None
+        # Reset hit counter after inspection so we prove ref2 & ref3 hit cache
+        hits_before_ref2 = orch._negative_cache.hits
+        calls_before_ref2 = (
+            len(cr.calls) + len(oa.calls) + len(dblp.calls) + len(arxiv.calls)
+        )
+
+        # 2. Subsequent unwrapped ref2 hits the exact same negative-cache key without taint
+        res2 = await orch.retrieve(ref2, allow_serpapi=False)
+        assert orch._negative_cache.hits == hits_before_ref2 + 1
+        assert (
+            len(cr.calls) + len(oa.calls) + len(dblp.calls) + len(arxiv.calls)
+            == calls_before_ref2
+        )
+        assert res2.repaired_doi is None
+        assert res2.raw_extracted_doi is None
+        assert res2.citation_raw == ref2.raw_text
+        assert ref2.doi_linebreak_repaired is False
+        assert ref2.raw_extracted_doi is None
+
+        # 3. Second L1-repaired ref3 hits the same negative-cache key and keeps ITS OWN raw DOI
+        res3 = await orch.retrieve(ref3, allow_serpapi=False)
+        assert orch._negative_cache.hits == hits_before_ref2 + 2
+        assert (
+            len(cr.calls) + len(oa.calls) + len(dblp.calls) + len(arxiv.calls)
+            == calls_before_ref2
+        )
+        assert res3.repaired_doi == fake_canon_doi
+        assert res3.raw_extracted_doi == fake_raw_3
+        assert res3.citation_raw == ref3.raw_text
+        assert ref3.raw_extracted_doi == fake_raw_3
+
+        # 4. Caller's original res1 was never mutated by cache storage
+        assert res1.repaired_doi == fake_canon_doi
+        assert res1.raw_extracted_doi == fake_raw_1
+
+    @pytest.mark.asyncio
     async def test_wrapped_url_404_410_fallback_guards_cap_and_meta_propagation(self) -> None:
         # 1. Promotes on ALIVE & RESTRICTED_ALIVE, updates archive_url + _LAST_HTML_META
         probed: list[str] = []
@@ -2932,3 +3053,465 @@ class TestL4PipelineCheckerDbReportSandboxAndSerialization:
         assert restored_legacy.extracted_citations[0].doi_linebreak_repaired is False
         assert restored_legacy.verdicts[0].features is not None
         assert restored_legacy.verdicts[0].features.doi_linebreak_repaired is False
+
+    def test_remediate_verdicts_repaired_doi_and_metadata_error_url_sync(self) -> None:
+        """remediate_verdicts() must NEVER emit a dead broken doi.org/ URL alongside a
+        repaired/canonical DOI in BibTeX/RIS/APA, both when matched_sources has a DOI and
+        when matched_sources lacks a DOI (local/title match), as well as on metadata_error
+        DOI repairs — while NEVER modifying non-DOI URLs.
+        """
+        broken_raw = (
+            '[47] J. C. Platt (2000). "Probabilities for SV machines." '
+            "Advances in Large Margin Classifiers. "
+            f"https://doi.org/{PLATT_RAW_DOI}"
+        )
+        canonical_url = f"https://doi.org/{PLATT_CANON_DOI}"
+        canonical_src = {
+            "source_name": "crossref",
+            "found": True,
+            "title": PLATT_TITLE,
+            "authors": ["John C. Platt"],
+            "year": PLATT_YEAR,
+            "venue": PLATT_VENUE,
+            "doi": PLATT_CANON_DOI,
+            "score": 0.99,
+        }
+
+        # (a) Verified + doi_linebreak_repaired=True WITH matched_sources having canonical DOI
+        cit_repaired = Citation(
+            raw_text=broken_raw,
+            citation_type=CitationType.REFERENCE_LIST,
+            title=PLATT_TITLE,
+            authors=list(PLATT_AUTHORS),
+            year=PLATT_YEAR,
+            venue=PLATT_VENUE,
+            doi=PLATT_CANON_DOI,
+            url=canonical_url,
+            doi_linebreak_repaired=True,
+            raw_extracted_doi=PLATT_RAW_DOI,
+        )
+        v_with_doi = {
+            "citation_id": "v1",
+            "citation_raw": broken_raw,
+            "cited_doi": PLATT_CANON_DOI,
+            "label": "verified",
+            "reasoning": "Verified via repaired line-break DOI.",
+            "features": {
+                "doi_linebreak_repaired": True,
+                "raw_extracted_doi": PLATT_RAW_DOI,
+                "title_sim_fuzzy": 0.99,
+            },
+            "matched_sources": [canonical_src],
+        }
+        e_with_doi = remediate_verdicts([v_with_doi], style="apa", citations=[cit_repaired])[0]
+        assert e_with_doi.canonical_metadata["doi"] == PLATT_CANON_DOI
+        assert e_with_doi.canonical_metadata["url"] == canonical_url
+        assert f"doi = {{{PLATT_CANON_DOI}}}" in e_with_doi.bibtex
+        assert f"url = {{{canonical_url}}}" in e_with_doi.bibtex
+        assert "mit-press" not in e_with_doi.bibtex
+        assert f"DO  - {PLATT_CANON_DOI}" in e_with_doi.ris
+        assert f"UR  - {canonical_url}" in e_with_doi.ris
+        assert "mit-press" not in e_with_doi.ris
+        assert canonical_url in e_with_doi.apa
+        assert "mit-press" not in e_with_doi.apa
+
+        # (b) Verified + doi_linebreak_repaired=True WITH matched_sources LACKING DOI
+        # (local/title match) and WITHOUT passing matched_cit (Sandbox/DOCX shape via cited_doi)
+        local_no_doi_src = {
+            "source_name": "local_db",
+            "found": True,
+            "title": PLATT_TITLE,
+            "authors": ["John C. Platt"],
+            "year": PLATT_YEAR,
+            "venue": PLATT_VENUE,
+            "doi": "",
+            "score": 0.96,
+        }
+        v_local_no_doi = {
+            "citation_id": "v2",
+            "citation_raw": broken_raw,
+            "cited_doi": PLATT_CANON_DOI,
+            "cited_url": f"https://doi.org/{PLATT_RAW_DOI}",
+            "label": "verified",
+            "reasoning": "Matched via local corpus title.",
+            "features": {
+                "doi_linebreak_repaired": True,
+                "raw_extracted_doi": PLATT_RAW_DOI,
+                "title_sim_fuzzy": 0.98,
+            },
+            "matched_sources": [local_no_doi_src],
+        }
+        e_local = remediate_verdicts([v_local_no_doi], style="apa")[0]
+        assert e_local.canonical_metadata["doi"] == PLATT_CANON_DOI
+        assert e_local.canonical_metadata["url"] == canonical_url
+        assert f"doi = {{{PLATT_CANON_DOI}}}" in e_local.bibtex
+        assert f"url = {{{canonical_url}}}" in e_local.bibtex
+        assert "mit-press" not in e_local.bibtex
+        assert f"DO  - {PLATT_CANON_DOI}" in e_local.ris
+        assert f"UR  - {canonical_url}" in e_local.ris
+        assert "mit-press" not in e_local.ris
+        assert "mit-press" not in e_local.apa
+
+        # (c) Verified + doi_linebreak_repaired=True with translated/short title where ONLY
+        # doi_matches (via effective_cited_doi) can recognize is_same_work=True
+        short_raw = f"[47] Platt, J. (2000). Xác suất cho máy SVM. https://doi.org/{PLATT_RAW_DOI}"
+        v_short_title = {
+            "citation_id": "v3",
+            "citation_raw": short_raw,
+            "cited_doi": PLATT_CANON_DOI,
+            "label": "verified",
+            "reasoning": "Matched via repaired DOI.",
+            "features": {
+                "doi_linebreak_repaired": True,
+                "raw_extracted_doi": PLATT_RAW_DOI,
+                "title_sim_fuzzy": 0.25,
+            },
+            "matched_sources": [canonical_src],
+        }
+        e_short = remediate_verdicts([v_short_title], style="apa")[0]
+        assert e_short.source_used == "crossref"
+        assert e_short.canonical_metadata["title"] == PLATT_TITLE
+        assert e_short.canonical_metadata["doi"] == PLATT_CANON_DOI
+        assert e_short.canonical_metadata["url"] == canonical_url
+        assert "mit-press" not in e_short.bibtex
+        assert "mit-press" not in e_short.ris
+
+        # (d) metadata_error DOI repair (NOT line-break-repaired): dx.doi.org URL synced to
+        # canonical DOI (even when matched_sources stores OpenAlex full-URL DOI form)
+        typo_raw = (
+            '[47] J. C. Platt (2000). "Probabilities for SV machines." '
+            "Advances in Large Margin Classifiers. "
+            f"http://dx.doi.org/{PLATT_RAW_DOI}"
+        )
+        v_meta_err = {
+            "citation_id": "v4",
+            "citation_raw": typo_raw,
+            "label": "metadata_error",
+            "reasoning": "DOI mismatch detected.",
+            "mismatched_fields": ["doi"],
+            "features": {
+                "doi_linebreak_repaired": False,
+                "title_sim_fuzzy": 0.99,
+            },
+            "matched_sources": [{**canonical_src, "doi": canonical_url}],
+        }
+        e_meta = remediate_verdicts([v_meta_err], style="apa")[0]
+        assert e_meta.was_modified is True
+        assert "doi" in e_meta.diff_fields
+        assert e_meta.canonical_metadata["doi"] == PLATT_CANON_DOI
+        assert e_meta.canonical_metadata["url"] == canonical_url
+        assert f"doi = {{{PLATT_CANON_DOI}}}" in e_meta.bibtex
+        assert f"url = {{{canonical_url}}}" in e_meta.bibtex
+        assert "mit-press" not in e_meta.bibtex
+        assert f"DO  - {PLATT_CANON_DOI}" in e_meta.ris
+        assert f"UR  - {canonical_url}" in e_meta.ris
+        assert "mit-press" not in e_meta.ris
+
+        # (e) Non-DOI URLs MUST remain untouched on both doi_linebreak_repaired and metadata_error
+        non_doi_url = "https://mitpress.mit.edu/books/advances-large-margin-classifiers"
+        non_doi_raw = (
+            '[47] J. C. Platt (2000). "Probabilities for SV machines." '
+            f"Advances in Large Margin Classifiers. doi: {PLATT_RAW_DOI} {non_doi_url}"
+        )
+        v_non_doi_lbr = {
+            "citation_id": "v5",
+            "citation_raw": non_doi_raw,
+            "cited_doi": PLATT_CANON_DOI,
+            "cited_url": non_doi_url,
+            "label": "verified",
+            "reasoning": "Verified via repaired DOI with publisher page URL.",
+            "features": {
+                "doi_linebreak_repaired": True,
+                "raw_extracted_doi": PLATT_RAW_DOI,
+                "title_sim_fuzzy": 0.99,
+            },
+            "matched_sources": [canonical_src],
+        }
+        v_non_doi_err = {
+            "citation_id": "v6",
+            "citation_raw": non_doi_raw,
+            "label": "metadata_error",
+            "reasoning": "DOI mismatch with publisher page URL.",
+            "mismatched_fields": ["doi"],
+            "features": {
+                "doi_linebreak_repaired": False,
+                "title_sim_fuzzy": 0.99,
+            },
+            "matched_sources": [canonical_src],
+        }
+        e_non_lbr, e_non_err = remediate_verdicts([v_non_doi_lbr, v_non_doi_err], style="apa")
+        for entry in (e_non_lbr, e_non_err):
+            assert entry.canonical_metadata["doi"] == PLATT_CANON_DOI
+            assert entry.canonical_metadata["url"] == non_doi_url
+            assert f"url = {{{non_doi_url}}}" in entry.bibtex
+            assert f"UR  - {non_doi_url}" in entry.ris
+
+        # (f) Real DB -> export_auto_healed_docx() shape: citations=None, NO top-level
+        # cited_doi/cited_url, persisted features["checked_url"] + doi_exact_match
+        # (1) local_db without DOI + checked_url
+        v_db_local_no_doi = VerdictRecord(
+            id=101,
+            essay_id=1,
+            citation_raw=broken_raw,
+            label="verified",
+            confidence=0.98,
+            reasoning="Matched via local_db with repaired DOI.",
+            triggered_rules="[]",
+            mismatched_fields="[]",
+            features=json.dumps(
+                {
+                    "doi_linebreak_repaired": True,
+                    "raw_extracted_doi": PLATT_RAW_DOI,
+                    "doi_exact_match": True,
+                    "checked_url": canonical_url,
+                    "title_sim_fuzzy": 0.98,
+                    "matched_sources": [local_no_doi_src],
+                }
+            ),
+        )
+        # (2) short/translated title WITH checked_url
+        v_db_short_checked_url = VerdictRecord(
+            id=102,
+            essay_id=1,
+            citation_raw=short_raw,
+            label="verified",
+            confidence=0.98,
+            reasoning="Matched via repaired DOI.",
+            triggered_rules="[]",
+            mismatched_fields="[]",
+            features=json.dumps(
+                {
+                    "doi_linebreak_repaired": True,
+                    "raw_extracted_doi": PLATT_RAW_DOI,
+                    "doi_exact_match": True,
+                    "checked_url": canonical_url,
+                    "title_sim_fuzzy": 0.25,
+                    "matched_sources": [canonical_src],
+                }
+            ),
+        )
+        # (3) bare doi: (checked_url=None) + short/translated title + doi_exact_match=True
+        bare_short_raw = f"[47] Platt, J. (2000). Xác suất cho máy SVM. doi: {PLATT_RAW_DOI}"
+        v_db_bare_short = VerdictRecord(
+            id=103,
+            essay_id=1,
+            citation_raw=bare_short_raw,
+            label="verified",
+            confidence=0.98,
+            reasoning="Matched via bare repaired DOI.",
+            triggered_rules="[]",
+            mismatched_fields="[]",
+            features=json.dumps(
+                {
+                    "doi_linebreak_repaired": True,
+                    "raw_extracted_doi": PLATT_RAW_DOI,
+                    "doi_exact_match": True,
+                    "checked_url": None,
+                    "title_sim_fuzzy": 0.25,
+                    "matched_sources": [canonical_src],
+                }
+            ),
+        )
+        # (4) bare doi: (checked_url=None) + canonical DOI match -> MUST NOT spuriously mark repaired
+        bare_full_raw = (
+            '[47] J. C. Platt (2000). "Probabilities for SV machines." '
+            f"Advances in Large Margin Classifiers. doi: {PLATT_RAW_DOI}"
+        )
+        v_db_bare_full = VerdictRecord(
+            id=104,
+            essay_id=1,
+            citation_raw=bare_full_raw,
+            label="verified",
+            confidence=0.99,
+            reasoning="Verified via bare repaired DOI.",
+            triggered_rules="[]",
+            mismatched_fields="[]",
+            features=json.dumps(
+                {
+                    "doi_linebreak_repaired": True,
+                    "raw_extracted_doi": PLATT_RAW_DOI,
+                    "doi_exact_match": True,
+                    "checked_url": None,
+                    "title_sim_fuzzy": 0.99,
+                    "matched_sources": [canonical_src],
+                }
+            ),
+        )
+        db_entries = remediate_verdicts(
+            [v_db_local_no_doi, v_db_short_checked_url, v_db_bare_short, v_db_bare_full],
+            style="apa",
+        )
+        for db_e in db_entries:
+            assert db_e.canonical_metadata["doi"] == PLATT_CANON_DOI
+            assert db_e.remediation_status == "verified"
+            assert db_e.was_modified is False
+            assert db_e.diff_fields == []
+            assert f"doi = {{{PLATT_CANON_DOI}}}" in db_e.bibtex
+            assert "mit-press" not in db_e.bibtex
+            assert f"DO  - {PLATT_CANON_DOI}" in db_e.ris
+            assert "mit-press" not in db_e.ris
+            assert canonical_url in db_e.apa
+            assert "mit-press" not in db_e.apa
+        assert db_entries[0].canonical_metadata["url"] == canonical_url
+        assert db_entries[1].source_used == "crossref"
+        assert db_entries[1].canonical_metadata["title"] == PLATT_TITLE
+        assert db_entries[1].canonical_metadata["url"] == canonical_url
+        assert db_entries[2].source_used == "crossref"
+        assert db_entries[2].canonical_metadata["title"] == PLATT_TITLE
+
+        # End-to-end export_auto_healed_docx() on the exact DB VerdictRecord payload
+        from docx import Document as DocxDocument
+
+        healed_bytes = export_auto_healed_docx(
+            essay_filename="thesis.pdf",
+            verdicts=[v_db_local_no_doi, v_db_short_checked_url, v_db_bare_short],  # type: ignore[list-item]
+            style="apa",
+            lang="en",
+        )
+        healed_doc = DocxDocument(io.BytesIO(healed_bytes))
+        healed_text = "\n".join(p.text for p in healed_doc.paragraphs)
+        assert canonical_url in healed_text
+        assert "mit-press" not in healed_text
+
+        # (g) Genuine unrepaired inline typo (doi_linebreak_repaired=False, unmatched):
+        # original raw broken DOI & URL MUST remain untouched!
+        v_unrepaired_typo = {
+            "citation_id": "v7",
+            "citation_raw": broken_raw,
+            "label": "metadata_error",
+            "reasoning": "Broken inline DOI typo without candidate match.",
+            "mismatched_fields": ["doi"],
+            "features": {
+                "doi_linebreak_repaired": False,
+                "doi_exact_match": False,
+                "checked_url": f"https://doi.org/{PLATT_RAW_DOI}",
+            },
+            "matched_sources": [],
+        }
+        e_unrepaired = remediate_verdicts([v_unrepaired_typo], style="apa")[0]
+        assert e_unrepaired.was_modified is False
+        assert e_unrepaired.remediation_status == "manual_review"
+        assert e_unrepaired.canonical_metadata["doi"] == PLATT_RAW_DOI
+        assert e_unrepaired.canonical_metadata["url"] == f"https://doi.org/{PLATT_RAW_DOI}"
+        assert f"https://doi.org/{PLATT_RAW_DOI}" in e_unrepaired.apa
+        assert PLATT_CANON_DOI not in e_unrepaired.apa
+
+    def test_sandbox_defense_in_depth_blocks_leaked_repaired_doi_on_unwrapped_citation(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Even if a mocked/cached SourceResult leaks repaired_doi + raw_extracted_doi onto
+        an unwrapped citation (doi_wrap_candidates == [], doi_linebreak_repaired == False),
+        Sandbox (essays.py:5223-5229) must refuse to promote it and clear the leaked fields.
+        """
+        db_url = f"sqlite:///{tmp_path / 'sandbox_guard.db'}"
+        engine = create_engine(db_url, connect_args={"check_same_thread": False})
+        Base.metadata.create_all(bind=engine)
+        session_factory = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+
+        def _override_get_db():
+            db = session_factory()
+            try:
+                yield db
+            finally:
+                db.close()
+
+        monkeypatch.setattr(db_session_mod, "get_session", lambda: session_factory())
+        with essays_mod._public_sandbox_rate_lock:
+            essays_mod._public_sandbox_rate_buckets.clear()
+
+        seen_before_check: list[tuple[str | None, bool, str | None, str | None, str | None]] = []
+        real_checker = NeuroSymbolicChecker()
+
+        class _LeakySandboxOrch:
+            async def retrieve(self, cit: Citation, *, allow_serpapi=None) -> SourceResult:
+                # Deliberately leak repaired_doi + raw_extracted_doi unconditionally
+                # (simulating a poisoned cache or buggy upstream client)
+                return SourceResult(
+                    citation_raw=cit.raw_text,
+                    candidates=[_platt_candidate("crossref"), _platt_candidate("openalex")],
+                    sources_queried=["crossref", "openalex"],
+                    sources_succeeded=["crossref", "openalex"],
+                    repaired_doi=PLATT_CANON_DOI,
+                    raw_extracted_doi=PLATT_RAW_DOI,
+                )
+
+        class _SpyChecker:
+            def check(self, citation: Citation, source: SourceResult, **kw) -> CitationVerdict:
+                seen_before_check.append(
+                    (
+                        citation.doi,
+                        bool(citation.doi_linebreak_repaired),
+                        citation.raw_extracted_doi,
+                        source.repaired_doi,
+                        source.raw_extracted_doi,
+                    )
+                )
+                return real_checker.check(citation, source, **kw)
+
+        fake_pipeline = IntegrityPipeline(
+            parser=_offline_doc_parser(),
+            orchestrator=_LeakySandboxOrch(),  # type: ignore[arg-type]
+            checker=_SpyChecker(),  # type: ignore[arg-type]
+        )
+
+        app = create_app()
+        app.dependency_overrides[deps.get_db] = _override_get_db
+        app.dependency_overrides[deps.get_pipeline] = lambda: fake_pipeline
+        try:
+            with TestClient(app) as client:
+                # 1. Unwrapped 1-line inline typo: MUST refuse leaked repaired_doi!
+                resp_unwrapped = client.post(
+                    "/api/essays/sandbox/public-verify",
+                    json={
+                        "references_text": (
+                            '[47] J. C. Platt, "Probabilities for SV machines," '
+                            "in Advances in Large Margin Classifiers, 2000, "
+                            f"https://doi.org/{PLATT_RAW_DOI}"
+                        ),
+                        "lang": "en",
+                    },
+                )
+                assert resp_unwrapped.status_code == 200, resp_unwrapped.text
+                data_unwrapped = resp_unwrapped.json()
+                assert seen_before_check == [
+                    (PLATT_RAW_DOI, False, None, None, None),
+                ]
+                item_u = data_unwrapped["results"][0]
+                assert item_u["label"] == "metadata_error"
+                assert "R-DOI-CONFLICT" in item_u["triggered_rules"]
+                assert item_u["cited_doi"] == PLATT_RAW_DOI
+                assert item_u["features"]["doi_linebreak_repaired"] is False
+                assert item_u["features"]["raw_extracted_doi"] is None
+
+                # 2. Genuinely wrapped reference: STILL promotes cleanly and remediation
+                # emits synchronized doi.org URL with zero dead mit-press links!
+                resp_wrapped = client.post(
+                    "/api/essays/sandbox/public-verify",
+                    json={
+                        "references_text": (
+                            '[47] J. C. Platt, "Probabilities for SV machines," '
+                            "in Advances in Large Margin Classifiers, 2000, "
+                            "https://doi.org/10.7551/mit-\npress/1113.003.0008"
+                        ),
+                        "lang": "en",
+                    },
+                )
+                assert resp_wrapped.status_code == 200, resp_wrapped.text
+                data_wrapped = resp_wrapped.json()
+                item_w = data_wrapped["results"][0]
+                assert item_w["label"] == "verified"
+                assert item_w["cited_doi"] == PLATT_CANON_DOI
+                assert item_w["features"]["doi_linebreak_repaired"] is True
+                assert item_w["features"]["raw_extracted_doi"] == PLATT_RAW_DOI
+                remediation = data_wrapped.get("remediation") or {}
+                assert f"https://doi.org/{PLATT_CANON_DOI}" in remediation.get("combined_bibtex", "")
+                assert "mit-press" not in remediation.get("combined_bibtex", "")
+                assert f"https://doi.org/{PLATT_CANON_DOI}" in remediation.get("combined_ris", "")
+                assert "mit-press" not in remediation.get("combined_ris", "")
+        finally:
+            with essays_mod._public_sandbox_rate_lock:
+                essays_mod._public_sandbox_rate_buckets.clear()
+            app.dependency_overrides.clear()
+            engine.dispose()
