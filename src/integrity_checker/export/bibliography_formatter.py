@@ -25,6 +25,7 @@ from rapidfuzz import fuzz
 _YEAR_RE = re.compile(r"\b((?:19|20)\d{2})[a-z]?\b")
 _DOI_RE = re.compile(r"10\.\d{4,9}/[^\s\]\)\,;]+", re.IGNORECASE)
 _URL_RE = re.compile(r"https?://[^\s\]\)\,;]+", re.IGNORECASE)
+_DOI_ORG_URL_RE = re.compile(r"^https?://(?:www\.)?(?:dx\.)?doi\.org/", re.IGNORECASE)
 _REGISTRY_CODE_RE = re.compile(
     r"(?:\b\d{1,4}/\d{4}/[A-ZĐƯƠĂÂÊÔa-zđươăâêô0-9\-]+\b"
     r"|\b(?:ISO(?:/IEC)?|IEEE(?:\s+Std)?|NIST(?:\s+SP|\s+FIPS)?|RFC|TCVN|QCVN|WCAG|OWASP)\s*[\d]+(?:[\.\-:][\w]+)*\b)",
@@ -101,6 +102,30 @@ def _clean_text(val: Any) -> str:
         return ""
     s = str(val).strip()
     return " ".join(s.split())
+
+
+def _strip_doi_prefix(val: Any) -> str:
+    """Strip leading doi.org URL or 'doi:' prefix while preserving valid DOI characters."""
+    d = _clean_text(val)
+    if not d:
+        return ""
+    d = _DOI_ORG_URL_RE.sub("", d).strip()
+    if d.lower().startswith("doi:"):
+        d = d[4:].strip()
+    return d
+
+
+def _compact_doi_no_hyphens(val: str) -> str:
+    """Normalize a DOI for line-break hyphen comparison (strip spaces and dash variants)."""
+    return re.sub(r"[\s\-\u00ad\u2010-\u2015\u2212]+", "", val).lower()
+
+
+def _sync_doi_url(meta: dict[str, Any]) -> None:
+    """Synchronize a doi.org/ URL with canonical/repaired DOI without touching non-DOI URLs."""
+    clean_doi = _strip_doi_prefix(meta.get("doi"))
+    cur_url = _clean_text(meta.get("url"))
+    if clean_doi and cur_url and _DOI_ORG_URL_RE.match(cur_url):
+        meta["url"] = f"https://doi.org/{clean_doi}"
 
 
 _SURNAME_PARTICLES = frozenset({
@@ -563,11 +588,7 @@ def format_ieee(
     authors = _normalize_author_list(meta.get("authors"))
     year = _clean_text(meta.get("year")) or "n.d."
     venue = _clean_venue_str(meta.get("venue") or "")
-    doi = _clean_text(meta.get("doi"))
-    if doi.lower().startswith("https://doi.org/"):
-        doi = doi[16:].strip()
-    elif doi.lower().startswith("doi:"):
-        doi = doi[4:].strip()
+    doi = _strip_doi_prefix(meta.get("doi"))
     url = _clean_text(meta.get("url"))
 
     ieee_authors = _format_authors_ieee(authors)
@@ -617,11 +638,7 @@ def format_canonical_entry(
     authors = _normalize_author_list(meta.get("authors"))
     year = _clean_text(meta.get("year")) or "n.d."
     venue = _clean_venue_str(meta.get("venue") or "")
-    doi = _clean_text(meta.get("doi"))
-    if doi.lower().startswith("https://doi.org/"):
-        doi = doi[16:].strip()
-    elif doi.lower().startswith("doi:"):
-        doi = doi[4:].strip()
+    doi = _strip_doi_prefix(meta.get("doi"))
     url = _clean_text(meta.get("url"))
 
     # 1. APA 7th
@@ -951,6 +968,8 @@ def remediate_verdicts(
             display_index = str(logical_num_counter)
 
         fallback_meta = _extract_raw_fallback_metadata(raw_text)
+        c_doi = ""
+        c_url = ""
         if matched_cit is not None:
             c_title = _clean_text(getattr(matched_cit, "title", "") if not isinstance(matched_cit, dict) else matched_cit.get("title", ""))
             c_authors_raw = getattr(matched_cit, "authors", None) if not isinstance(matched_cit, dict) else matched_cit.get("authors")
@@ -976,10 +995,53 @@ def remediate_verdicts(
                 fallback_meta["year"] = c_year
             if c_venue and not fallback_meta["venue"]:
                 fallback_meta["venue"] = c_venue
-            if c_doi and not fallback_meta["doi"]:
-                fallback_meta["doi"] = c_doi
-            if c_url and not fallback_meta["url"]:
-                fallback_meta["url"] = c_url
+
+        raw_feat_lbr = features_dict.get("doi_linebreak_repaired", False)
+        raw_cit_lbr = (
+            (
+                matched_cit.get("doi_linebreak_repaired", False)
+                if isinstance(matched_cit, dict)
+                else getattr(matched_cit, "doi_linebreak_repaired", False)
+            )
+            if matched_cit is not None
+            else False
+        )
+        is_doi_lbr = (
+            (isinstance(raw_feat_lbr, (bool, int)) and bool(raw_feat_lbr))
+            or (isinstance(raw_cit_lbr, (bool, int)) and bool(raw_cit_lbr))
+        )
+        v_cited_doi = _clean_text(
+            v.get("cited_doi", "") if isinstance(v, dict) else getattr(v, "cited_doi", "")
+        )
+        v_cited_url = _clean_text(
+            v.get("cited_url", "") if isinstance(v, dict) else getattr(v, "cited_url", "")
+        )
+        feat_cited_doi = _clean_text(features_dict.get("cited_doi"))
+        feat_cited_url = _clean_text(
+            features_dict.get("cited_url")
+            or (features_dict.get("checked_url") if is_doi_lbr else "")
+        )
+        effective_cited_url = c_url or v_cited_url or feat_cited_url
+        effective_cited_doi = _strip_doi_prefix(c_doi or v_cited_doi or feat_cited_doi)
+        if (
+            not effective_cited_doi
+            and is_doi_lbr
+            and effective_cited_url
+            and _DOI_ORG_URL_RE.match(effective_cited_url)
+        ):
+            derived_doi = _strip_doi_prefix(effective_cited_url)
+            if derived_doi.lower().startswith("10."):
+                effective_cited_doi = derived_doi
+
+        if effective_cited_doi and (not fallback_meta["doi"] or is_doi_lbr):
+            fallback_meta["doi"] = effective_cited_doi
+        if effective_cited_url and (
+            not fallback_meta["url"]
+            or (is_doi_lbr and bool(_DOI_ORG_URL_RE.match(fallback_meta["url"])))
+        ):
+            fallback_meta["url"] = effective_cited_url
+        if is_doi_lbr and fallback_meta["doi"]:
+            _sync_doi_url(fallback_meta)
 
         canonical_meta = dict(fallback_meta)
         diff_fields: list[str] = list(mismatched_fields)
@@ -1048,11 +1110,31 @@ def remediate_verdicts(
                 else 0.0
             )
 
-            doi_matches = bool(
-                fallback_meta["doi"]
-                and cand_doi_raw
-                and fallback_meta["doi"].lower() == cand_doi_raw.lower()
+            cited_doi_cmp = (
+                effective_cited_doi
+                if (is_doi_lbr and effective_cited_doi)
+                else _strip_doi_prefix(fallback_meta["doi"])
             )
+            cand_doi_cmp = _strip_doi_prefix(cand_doi_raw)
+            doi_matches = bool(
+                cited_doi_cmp
+                and cand_doi_cmp
+                and cited_doi_cmp.lower() == cand_doi_cmp.lower()
+            )
+            if (
+                not doi_matches
+                and is_doi_lbr
+                and bool(features_dict.get("doi_exact_match"))
+                and cand_doi_cmp
+            ):
+                raw_doi_ref = _strip_doi_prefix(
+                    features_dict.get("raw_extracted_doi") or fallback_meta["doi"]
+                )
+                if raw_doi_ref and (
+                    _compact_doi_no_hyphens(raw_doi_ref)
+                    == _compact_doi_no_hyphens(cand_doi_cmp)
+                ):
+                    doi_matches = True
             exact_code_match = _has_exact_registry_code_match(raw_text, cand_title_raw, best)
 
             # Author & year agreement for cross-lingual title healing
@@ -1171,13 +1253,39 @@ def remediate_verdicts(
                     canonical_meta["venue"] = cand_venue
 
                 if cand_doi:
-                    if not fallback_meta["doi"]:
-                        if label in ("verified", "metadata_error") and "doi" not in diff_fields:
+                    cand_doi_clean = _strip_doi_prefix(cand_doi) or cand_doi
+                    fallback_doi_clean = _strip_doi_prefix(fallback_meta["doi"])
+                    lbr_same_doi = bool(
+                        label == "verified"
+                        and is_doi_lbr
+                        and not effective_cited_doi
+                        and (
+                            (
+                                fallback_doi_clean
+                                and _compact_doi_no_hyphens(fallback_doi_clean)
+                                == _compact_doi_no_hyphens(cand_doi_clean)
+                            )
+                            or (
+                                features_dict.get("raw_extracted_doi")
+                                and _compact_doi_no_hyphens(
+                                    _strip_doi_prefix(features_dict.get("raw_extracted_doi"))
+                                )
+                                == _compact_doi_no_hyphens(cand_doi_clean)
+                            )
+                        )
+                    )
+                    if not fallback_doi_clean:
+                        if (
+                            label in ("verified", "metadata_error")
+                            and not lbr_same_doi
+                            and "doi" not in diff_fields
+                        ):
                             diff_fields.append("doi")
-                    elif fallback_meta["doi"].lower() != cand_doi.lower():
-                        if "doi" not in diff_fields:
+                    elif fallback_doi_clean.lower() != cand_doi_clean.lower():
+                        if not lbr_same_doi and "doi" not in diff_fields:
                             diff_fields.append("doi")
-                    canonical_meta["doi"] = cand_doi
+                    canonical_meta["doi"] = cand_doi_clean
+                    _sync_doi_url(canonical_meta)
 
         rendered = format_canonical_entry(
             canonical_meta,
