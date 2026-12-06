@@ -51,7 +51,7 @@ VNPAY_HASH_SECRET=change-me-in-production-vnpay-hmac-sha512-secret
 \appsection{Cấu trúc triển khai container phát triển}{app:docker}
 \setcounter{lstlisting}{0}
 
-Đoạn mã~\ref{app:compose-listing} trích lược cấu hình Docker Compose gồm ba dịch vụ đã tăng cường bảo mật (\texttt{docker-compose.yml}, phiên bản \texttt{v3.94.0}). Toàn bộ cổng host chỉ mở trên giao diện cục bộ \texttt{127.0.0.1}; khóa bí mật được nạp qua \texttt{env\_file} và không gắn tệp \texttt{.env} vào hệ thống tệp container. Riêng container \texttt{grobid/grobid:0.9.1-crf} chạy dưới giới hạn bộ nhớ \texttt{4G} cùng cờ \texttt{-Xmx768m} thông qua kịch bản \texttt{grobid-entrypoint.sh}.
+Đoạn mã~\ref{app:compose-listing} trích lược cấu hình Docker Compose gồm ba dịch vụ đã tăng cường bảo mật (\texttt{docker-compose.yml}, phiên bản \texttt{v3.95.0}). Toàn bộ cổng host chỉ mở trên giao diện cục bộ \texttt{127.0.0.1}; khóa bí mật được nạp qua \texttt{env\_file} và không gắn tệp \texttt{.env} vào hệ thống tệp container. Riêng container \texttt{grobid/grobid:0.9.1-crf} chạy dưới giới hạn bộ nhớ \texttt{4G} cùng cờ \texttt{-Xmx768m} thông qua kịch bản \texttt{grobid-entrypoint.sh}.
 
 \begin{lstlisting}[language=yaml, captionpos=t, caption={Trích lược cấu trúc đa container phát triển đã tăng cường bảo mật (\texttt{docker-compose.yml}).}, label={app:compose-listing}]
 services:
@@ -128,7 +128,7 @@ volumes:
 
 \appsection{Kiểm kê mã nguồn và hướng dẫn tái lập thực nghiệm}{app:packages}
 
-Phiên bản \textbf{CITRA} \texttt{v3.94.0} tổ chức nền tảng kiểm chứng thành 13 gói Python backend (\texttt{src/integrity\_checker/}) và giao diện web React 18.3 / TypeScript 5.9 (\texttt{web/src/}):
+Phiên bản \textbf{CITRA} \texttt{v3.95.0} tổ chức nền tảng kiểm chứng thành 13 gói Python backend (\texttt{src/integrity\_checker/}) và giao diện web React 18.3 / TypeScript 5.9 (\texttt{web/src/}):
 \begin{itemize}\setlength{\itemsep}{0pt}\setlength{\parsep}{0pt}\setlength{\topsep}{1pt}
     \item \textbf{Đường ống 8 tầng:} \texttt{extraction/} (GROBID \texttt{0.9.1-crf}, PyMuPDF, \texttt{pdfplumber}, Tesseract, DOCX, 12 chuẩn), \texttt{linking/} (7 phương pháp, 8 trạng thái), \texttt{database/} (SQLite FTS5, 129,137 bản ghi bản chụp đóng băng), \texttt{retrieval/} (4 tầng 15+ API, Retraction Watch, đệm, SSRF ghim IP), \texttt{matching/} (RapidFuzz, SBERT, ONNX INT8), \texttt{logic/} (68 luật, MLR 16D, Platt, CIS, luật VN), \texttt{pipeline/}, \texttt{models/}, \texttt{evaluation/} và \texttt{export/}.
     \item \textbf{Lưu trữ, an ninh \& web:} \texttt{db/}, \texttt{billing/} và \texttt{api/} hiện thực \textbf{18 mô hình ORM}, \textbf{mười bốn bản di trú xác thực bằng mã băm SHA-256 (\texttt{0001} đến \texttt{0014})}, tăng cường OWASP Top~10:2025 (băm SHA-256 phiên, nhật ký bảo mật, chia sẻ thu hồi, xóa/khóa Luật 91/2025~\cite{law91-2025}) và cổng nâng hạn mức tùy chọn (Stripe, VNPay v2.1.0); \texttt{web/} cung cấp SPA React 4 thẻ.
@@ -161,7 +161,7 @@ Phiên bản \textbf{CITRA} \texttt{v3.94.0} tổ chức nền tảng kiểm ch�
 \hline
 \textbf{10 đến 14} & Nơ-ron/Ký hiệu \& Web & Đối sánh SBERT/ONNX, 68 luật, MLR 16D \& Platt, API FastAPI phân quyền/SSE và SPA React 4 thẻ. \\
 \hline
-\textbf{15 đến 18} & Thực nghiệm \& Bảo mật & Đánh giá kiểm soát, OOD, 15~API mở rộng ($N=500$ + Blind-100) và PDF; GROBID không tráo bộ nhớ trên GCE; OWASP (18 bảng, \texttt{0001} đến \texttt{0014}, 3,371 kiểm thử); loại bỏ thành phần cốt lõi \texttt{B6}/\texttt{B7} (\texttt{v3.94.0}); báo cáo song ngữ. \\
+\textbf{15 đến 18} & Thực nghiệm \& Bảo mật & Đánh giá kiểm soát, OOD, 15~API mở rộng ($N=500$ + Blind-100) và PDF; GROBID không tráo bộ nhớ trên GCE; OWASP (18 bảng, \texttt{0001} đến \texttt{0014}, 3,371 kiểm thử); loại bỏ thành phần cốt lõi \texttt{B6}/\texttt{B7} (\texttt{v3.95.0}); báo cáo song ngữ. \\
 \hline
 \end{tabular}
 \end{table}

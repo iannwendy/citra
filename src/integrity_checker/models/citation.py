@@ -143,6 +143,12 @@ class Citation:
     is_grobid_linked: bool = False
     conflict_fields: list = field(default_factory=list)
 
+    # Provenance-scoped PDF line-break hyphen disambiguation
+    doi_wrap_candidates: list[str] = field(default_factory=list)
+    url_wrap_candidates: list[str] = field(default_factory=list)
+    raw_extracted_doi: str | None = None
+    doi_linebreak_repaired: bool = False
+
     def to_search_query(self) -> str:
         """Ghép chuỗi truy vấn để gọi API theo title + author + year.
 

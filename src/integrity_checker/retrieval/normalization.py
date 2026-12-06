@@ -19,6 +19,7 @@ _DOI_PREFIX_RE = re.compile(
     r"^(?:doi\s*:\s*)?(?:(?:https?://)?(?:www\.)?(?:dx\.)?doi\.org/)?(?:doi\s*:\s*)?",
     re.IGNORECASE,
 )
+_DOI_ZERO_WIDTH_RE = re.compile(r"[\u00ad\u200b\u200c\u200d\ufeff]")
 _ARXIV_PREFIX_RE = re.compile(
     r"^(?:https?://)?(?:www\.)?arxiv\.org/(?:abs|pdf)/|^arxiv:",
     re.IGNORECASE,
@@ -83,17 +84,18 @@ def normalize_doi(value: str | None) -> str | None:
     """Return a stable DOI key, or ``None`` for an empty value."""
     if not value:
         return None
-    value = unicodedata.normalize("NFKC", str(value)).strip()
-    value = _DOI_PREFIX_RE.sub("", value)
-    value = value.rstrip(" \t\r\n.,;:")
-    while value and (
-        (value.endswith(")") and value.count(")") > value.count("("))
-        or (value.endswith("]") and value.count("]") > value.count("["))
-        or (value.endswith("}") and value.count("}") > value.count("{"))
-        or (value.endswith(">") and value.count(">") > value.count("<"))
+    cleaned = _DOI_ZERO_WIDTH_RE.sub("", str(value)).replace("\u037e", ";")
+    cleaned = unicodedata.normalize("NFKC", cleaned).translate(_DASH_TRANSLATION).strip()
+    cleaned = _DOI_PREFIX_RE.sub("", cleaned)
+    cleaned = cleaned.rstrip(" \t\r\n.,;:")
+    while cleaned and (
+        (cleaned.endswith(")") and cleaned.count(")") > cleaned.count("("))
+        or (cleaned.endswith("]") and cleaned.count("]") > cleaned.count("["))
+        or (cleaned.endswith("}") and cleaned.count("}") > cleaned.count("{"))
+        or (cleaned.endswith(">") and cleaned.count(">") > cleaned.count("<"))
     ):
-        value = value[:-1].rstrip(" \t\r\n.,;:")
-    return value.casefold() or None
+        cleaned = cleaned[:-1].rstrip(" \t\r\n.,;:")
+    return cleaned.casefold() or None
 
 
 def normalize_arxiv_id(value: str | None) -> str | None:

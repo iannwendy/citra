@@ -87,6 +87,8 @@ class MatchFeatures:
     has_scholarly_candidate: bool = True
     api_exhausted: bool = False
     doi_ra_status: str = ""
+    doi_linebreak_repaired: bool = False
+    raw_extracted_doi: str | None = None
 
     @property
     def title_sim_max(self) -> float:

@@ -2,11 +2,27 @@
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from integrity_checker.retrieval.html_meta_verifier import HtmlPageMeta
+
+_DOI_ZERO_WIDTH_RE = re.compile(r"[\u00ad\u200b\u200c\u200d\ufeff]")
+_DOI_DASH_TRANSLATION = str.maketrans({
+    "\u2010": "-",
+    "\u2011": "-",
+    "\u2012": "-",
+    "\u2013": "-",
+    "\u2014": "-",
+    "\u2212": "-",
+})
+_DOI_PREFIX_RE = re.compile(
+    r"^(?:doi\s*:\s*)?(?:(?:https?://)?(?:www\.)?(?:dx\.)?doi\.org/)?(?:doi\s*:\s*)?",
+    re.IGNORECASE,
+)
 
 
 @dataclass
@@ -57,18 +73,7 @@ class SourceCandidate:
         Ưu tiên DOI; fallback normalized title.
         """
         if self.doi:
-            d = self.doi.strip().lower()
-            for prefix in (
-                "https://doi.org/",
-                "http://doi.org/",
-                "https://dx.doi.org/",
-                "http://dx.doi.org/",
-                "doi:",
-            ):
-                if d.startswith(prefix):
-                    d = d[len(prefix) :].strip()
-                    break
-            d = d.rstrip(".")
+            d = SourceResult._normalize_doi_key(self.doi)
             if d:
                 return f"doi:{d}"
         if self.title:
@@ -93,23 +98,25 @@ class SourceResult:
     archive_url: str | None = None
     is_retracted: bool = False
     html_meta: HtmlPageMeta | None = None
+    repaired_doi: str | None = None
+    raw_extracted_doi: str | None = None
 
     @staticmethod
     def _normalize_doi_key(doi: str | None) -> str:
         if not doi:
             return ""
-        d = doi.strip().lower()
-        for prefix in (
-            "https://doi.org/",
-            "http://doi.org/",
-            "https://dx.doi.org/",
-            "http://dx.doi.org/",
-            "doi:",
+        d = _DOI_ZERO_WIDTH_RE.sub("", str(doi)).replace("\u037e", ";")
+        d = unicodedata.normalize("NFKC", d).translate(_DOI_DASH_TRANSLATION).strip()
+        d = _DOI_PREFIX_RE.sub("", d)
+        d = d.rstrip(" \t\r\n.,;:")
+        while d and (
+            (d.endswith(")") and d.count(")") > d.count("("))
+            or (d.endswith("]") and d.count("]") > d.count("["))
+            or (d.endswith("}") and d.count("}") > d.count("{"))
+            or (d.endswith(">") and d.count(">") > d.count("<"))
         ):
-            if d.startswith(prefix):
-                d = d[len(prefix) :].strip()
-                break
-        return d.rstrip(".")
+            d = d[:-1].rstrip(" \t\r\n.,;:")
+        return d.casefold()
 
     @staticmethod
     def _normalize_title_key(title: str | None) -> str:
