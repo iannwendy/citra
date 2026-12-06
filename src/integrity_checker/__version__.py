@@ -1,3 +1,3 @@
 """Version của package."""
 
-__version__ = "3.95.1"
+__version__ = "3.95.2"

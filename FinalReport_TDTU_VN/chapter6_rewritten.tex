@@ -3,7 +3,7 @@
 
 \section{Tổng kết kết quả đạt được so với mục tiêu đề ra}
 
-Đồ án tốt nghiệp đã thiết kế, hiện thực và đánh giá thực nghiệm \textbf{CITRA} (\texttt{v3.95.1}), nền tảng phần mềm lai Nơ-ron/Ký hiệu có khả năng giải thích phục vụ chấm điểm tự động tính toàn vẹn trích dẫn (CIS), phát hiện tài liệu tham khảo bịa đặt và chuẩn hóa danh mục tham khảo. Bảng~\ref{tab:obj-summary} đối chiếu trực tiếp các sản phẩm kỹ thuật và kết quả thực nghiệm đã kiểm chứng với sáu mục tiêu SMART đặt ra tại Mục~\ref{sec:objectives}.
+Đồ án tốt nghiệp đã thiết kế, hiện thực và đánh giá thực nghiệm \textbf{CITRA} (\texttt{v3.95.2}), nền tảng phần mềm lai Nơ-ron/Ký hiệu có khả năng giải thích phục vụ chấm điểm tự động tính toàn vẹn trích dẫn (CIS), phát hiện tài liệu tham khảo bịa đặt và chuẩn hóa danh mục tham khảo. Bảng~\ref{tab:obj-summary} đối chiếu trực tiếp các sản phẩm kỹ thuật và kết quả thực nghiệm đã kiểm chứng với sáu mục tiêu SMART đặt ra tại Mục~\ref{sec:objectives}.
 
 \begin{longtable}{|C{0.13}|L{0.30}|L{0.57}|}
 \caption[Tổng hợp kết quả đạt được đối chiếu với sáu mục tiêu nghiên cứu của đồ án]{Tổng hợp kết quả đạt được đối chiếu với sáu mục tiêu nghiên cứu của đồ án.}\label{tab:obj-summary}\\
@@ -48,7 +48,7 @@ Ba bài học kỹ thuật phần mềm cốt lõi được rút ra từ thực 
 \section{Hạn chế của hệ thống}
 \label{sec:limitations}
 
-Ở cấp độ kiến trúc, phương pháp thực nghiệm và vận hành, phiên bản \texttt{3.95.1} còn sáu hạn chế thực tế định hướng các chu kỳ phát triển tiếp theo:
+Ở cấp độ kiến trúc, phương pháp thực nghiệm và vận hành, phiên bản \texttt{3.95.2} còn sáu hạn chế thực tế định hướng các chu kỳ phát triển tiếp theo:
 {\setlength{\itemsep}{1pt}\setlength{\parsep}{0pt}\setlength{\topsep}{2pt}
 \begin{itemize}
     \item \textbf{L1 (Giới hạn của siêu dữ liệu truy cập mở, hạn mức API và cơ quan DOI khu vực):} Theo thiết kế không thu phí API, đối sánh ngữ nghĩa chỉ sử dụng tiêu đề và tóm tắt truy cập mở, chưa tiếp cận được toàn văn sau tường phí. Dù CITRA hiện bảo toàn truy vấn đơn OpenAlex DOI \$0 và xử lý an toàn mã DOI CNKI đã đăng ký thiếu CSL ($8/8$ trên \texttt{Blind-380}), hạn mức tìm kiếm theo ngày và các thời điểm chạm giới hạn tần suất của Crossref vẫn có thể định tuyến một số bài đuôi dài không DOI sang từ chối an toàn \texttt{unresolved} ($5/500$ ở Vòng~2).
@@ -75,4 +75,4 @@ Sáu hạng mục kỹ thuật tiếp theo ánh xạ trực tiếp tới từng 
 
 \section{Lời kết}
 
-Ở phiên bản \textbf{CITRA} (\texttt{v3.95.1}), đồ án xây dựng một hệ thống kiểm chứng trích dẫn dựa trên nguồn thư mục có thể truy vết. Từng tài liệu tham khảo được đối chiếu với các kho học thuật mở, đánh giá bằng so khớp ngữ nghĩa song ngữ, 68 luật ký hiệu và hiệu chỉnh xác suất Platt để xuất kèm lý giải cụ thể cho từng nhãn phán quyết. Trong quá trình vận hành, nếu bằng chứng truy hồi chưa đủ hoặc API gặp giới hạn tần suất, hệ thống chuyển mục trích dẫn sang trạng thái \texttt{unresolved} để giảng viên tự kiểm tra lại nhằm hạn chế cáo buộc ảo giác sai. Song song với cơ chế phòng vệ lúc chạy, đồ án báo cáo tách bạch kết quả có kiểm soát và kết quả trên 15~API trực tuyến, đồng thời phân tích đầy đủ các ca lỗi tồn dư và giới hạn hạ tầng. Cách tổng hợp minh bạch này cung cấp đầy đủ dữ liệu thực nghiệm để các đơn vị đào tạo cân nhắc áp dụng công cụ vào quy trình chấm bài và rà soát đồ án ở bậc đại học.
+Ở phiên bản \textbf{CITRA} (\texttt{v3.95.2}), đồ án xây dựng một hệ thống kiểm chứng trích dẫn dựa trên nguồn thư mục có thể truy vết. Từng tài liệu tham khảo được đối chiếu với các kho học thuật mở, đánh giá bằng so khớp ngữ nghĩa song ngữ, 68 luật ký hiệu và hiệu chỉnh xác suất Platt để xuất kèm lý giải cụ thể cho từng nhãn phán quyết. Trong quá trình vận hành, nếu bằng chứng truy hồi chưa đủ hoặc API gặp giới hạn tần suất, hệ thống chuyển mục trích dẫn sang trạng thái \texttt{unresolved} để giảng viên tự kiểm tra lại nhằm hạn chế cáo buộc ảo giác sai. Song song với cơ chế phòng vệ lúc chạy, đồ án báo cáo tách bạch kết quả có kiểm soát và kết quả trên 15~API trực tuyến, đồng thời phân tích đầy đủ các ca lỗi tồn dư và giới hạn hạ tầng. Cách tổng hợp minh bạch này cung cấp đầy đủ dữ liệu thực nghiệm để các đơn vị đào tạo cân nhắc áp dụng công cụ vào quy trình chấm bài và rà soát đồ án ở bậc đại học.

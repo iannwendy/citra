@@ -29,6 +29,7 @@ import logging
 import re
 import unicodedata
 
+from integrity_checker.extraction.patterns.utils import extract_doi
 from integrity_checker.linking.duplicate_detector import DuplicateDetector
 from integrity_checker.linking.statuses import (
     CitationMappingStatus,
@@ -37,6 +38,7 @@ from integrity_checker.linking.statuses import (
 )
 from integrity_checker.models.citation import Citation, CitationType
 from integrity_checker.models.validation import CitationLink, MappingMethod
+from integrity_checker.retrieval.normalization import normalize_doi
 
 logger = logging.getLogger(__name__)
 
@@ -102,6 +104,8 @@ _PAREN_COMPOSITE_NUM_RE = re.compile(
 )
 # Regex cho year extraction từ bib entry
 _BIB_YEAR_RE = re.compile(r"\((?:19|20)\d{2}[a-z]?\)|(?:19|20)\d{2}[a-z]?")
+# Valid normalized DOI key: registrant prefix + non-empty suffix (excludes "N/A", "arXiv:...", bare "10.1234/")
+_DOI_KEY_RE = re.compile(r"^10\.\d+/\S")
 
 
 class CitationLinker:
@@ -752,11 +756,11 @@ class CitationLinker:
                 )
 
         # 1. DOI exact
-        doi = self._extract_doi(cit.raw_text)
-        if doi and doi in bib_by_doi:
-            return _bib_link(
-                bib_by_doi[doi], self.doi_confidence, MappingMethod.DOI_EXACT
-            )
+        for doi_cand in (normalize_doi(cit.doi), self._extract_doi(cit.raw_text)):
+            if doi_cand and doi_cand in bib_by_doi:
+                return _bib_link(
+                    bib_by_doi[doi_cand], self.doi_confidence, MappingMethod.DOI_EXACT
+                )
 
         # 2. arXiv exact (version-normalized e.g. 1706.03762v7 -> 1706.03762)
         if bib_by_arxiv:
@@ -1521,9 +1525,9 @@ class CitationLinker:
     def _index_by_doi(self, bibs: list[Citation]) -> dict[str, Citation]:
         out: dict[str, Citation] = {}
         for bib in bibs:
-            doi = (bib.doi or "").strip()
-            if doi:
-                out[doi.lower()] = bib
+            doi = normalize_doi(bib.doi)
+            if doi and _DOI_KEY_RE.match(doi) and doi not in out:
+                out[doi] = bib
         return out
 
     @staticmethod
@@ -1819,13 +1823,17 @@ class CitationLinker:
 
     # -- extractors --
 
-    def _extract_doi(self, text: str) -> str | None:
-        """Trích DOI từ raw text."""
-        doi_match = re.search(
-            r"10\.\d{4,}/[^\s\])\"'>]+", text, re.IGNORECASE
-        )
-        if doi_match:
-            return doi_match.group(0).rstrip(".,;:").lower()
+    def _extract_doi(self, text: str | None) -> str | None:
+        """Trích và chuẩn hóa DOI từ raw text."""
+        if not text:
+            return None
+        raw_doi = extract_doi(unicodedata.normalize("NFKC", str(text)))
+        if not raw_doi:
+            return None
+        raw_doi = re.split(r'["\u201d]', raw_doi, maxsplit=1)[0].rstrip("' \u2019")
+        norm = normalize_doi(raw_doi)
+        if norm and _DOI_KEY_RE.match(norm):
+            return norm
         return None
 
     def _extract_numeric_targets(

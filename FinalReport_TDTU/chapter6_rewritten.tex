@@ -3,7 +3,7 @@
 
 \section{Summary of Achievements Against Objectives}
 
-This graduation project designed, implemented, and empirically evaluated \textbf{CITRA} (\texttt{v3.95.1}), an explainable neuro-symbolic software platform for automated Citation Integrity Scoring (CIS), fabricated reference detection, and bibliography remediation. Table~\ref{tab:obj-summary} maps the delivered engineering artifacts and verified experimental outcomes to the six SMART objectives defined in Section~\ref{sec:objectives}.
+This graduation project designed, implemented, and empirically evaluated \textbf{CITRA} (\texttt{v3.95.2}), an explainable neuro-symbolic software platform for automated Citation Integrity Scoring (CIS), fabricated reference detection, and bibliography remediation. Table~\ref{tab:obj-summary} maps the delivered engineering artifacts and verified experimental outcomes to the six SMART objectives defined in Section~\ref{sec:objectives}.
 
 \begin{longtable}{|C{0.13}|L{0.30}|L{0.57}|}
 \caption[Summary of graduation project achievements mapped against six research objectives]{Summary of graduation project achievements mapped against the six project research objectives.}\label{tab:obj-summary}\\
@@ -48,7 +48,7 @@ Three software engineering lessons emerge from the empirical evaluation in Chapt
 \section{System Limitations}
 \label{sec:limitations}
 
-Version \texttt{3.95.1} retains six known limitations across architecture, evaluation, and operations:
+Version \texttt{3.95.2} retains six known limitations across architecture, evaluation, and operations:
 {\setlength{\itemsep}{1pt}\setlength{\parsep}{0pt}\setlength{\topsep}{2pt}
 \begin{itemize}
     \item \textbf{L1 (Open-Metadata Boundaries, Metered APIs, and Regional DOI Agencies):} To stay free of subscription costs, semantic entailment checks titles and open abstracts only and does not read paywalled full text. Although CITRA preserves \$0 singleton OpenAlex DOI lookups and handles registered CNKI no-CSL DOIs safely ($8/8$ in \texttt{Blind-380}), daily metered search caps and brief Crossref rate-limit spikes can still route valid no-DOI long-tail works to \texttt{unresolved} abstention ($5/500$ in Round~2).
@@ -75,4 +75,4 @@ Six engineering tasks address the limitations in Section~\ref{sec:limitations}:
 
 \section{Concluding Remarks}
 
-Software used in academic grading must produce verifiable evidence and leave final decisions with instructors. \textbf{CITRA} (\texttt{v3.95.1}) grounds each citation check in external scholarly registries and combines bilingual semantic matching with 68 auditable symbolic rules, explicit abstention states, and Platt-calibrated confidence scores. When metadata is incomplete or upstream APIs throttle requests, the system defers the entry to \texttt{unresolved} to avoid unsupported accusations, and faculty members can inspect the evidence and override any verdict. Keeping controlled and live benchmarks separate during evaluation establishes clear operating bounds for deploying CITRA in university courses.
+Software used in academic grading must produce verifiable evidence and leave final decisions with instructors. \textbf{CITRA} (\texttt{v3.95.2}) grounds each citation check in external scholarly registries and combines bilingual semantic matching with 68 auditable symbolic rules, explicit abstention states, and Platt-calibrated confidence scores. When metadata is incomplete or upstream APIs throttle requests, the system defers the entry to \texttt{unresolved} to avoid unsupported accusations, and faculty members can inspect the evidence and override any verdict. Keeping controlled and live benchmarks separate during evaluation establishes clear operating bounds for deploying CITRA in university courses.

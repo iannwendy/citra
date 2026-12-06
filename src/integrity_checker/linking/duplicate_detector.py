@@ -24,14 +24,14 @@ import re
 from dataclasses import dataclass
 
 from integrity_checker.models.citation import Citation
+from integrity_checker.retrieval.normalization import normalize_doi
 
 logger = logging.getLogger(__name__)
 
 # arXiv ID pattern — accepts "arXiv:2103.12345", "arXiv 2103.12345" and the
 # DataCite DOI form "10.48550/arXiv.2103.12345".
-_ARXIV_RE = re.compile(r"arXiv[:.\s]?((\d{4}\.\d{4,5}|[a-z-]+/\d{7}))", re.IGNORECASE)
 # Version suffix on arXiv IDs ("2103.12345v2") is ignored for grouping.
-_DOI_PREFIX_RE = re.compile(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", re.IGNORECASE)
+_ARXIV_RE = re.compile(r"arXiv[:.\s]?((\d{4}\.\d{4,5}|[a-z-]+/\d{7}))", re.IGNORECASE)
 # Year with disambiguation suffix: "2020a", "(2020b)".
 _YEAR_SUFFIX_RE = re.compile(r"\b(?:19|20)\d{2}([a-z])\b")
 # Edition markers: "2nd ed.", "3rd edition", "tái bản lần thứ 2", "xuất bản lần 3".
@@ -316,11 +316,8 @@ class DuplicateDetector:
 
     @staticmethod
     def _normalize_doi(doi: str | None) -> str:
-        """Lowercase DOI without resolver prefix / trailing punctuation."""
-        if not doi:
-            return ""
-        d = _DOI_PREFIX_RE.sub("", str(doi).strip())
-        return d.rstrip(".,;)").strip().lower()
+        """Canonicalize a DOI via ``normalize_doi()``, returning ``""`` when empty."""
+        return normalize_doi(doi) or ""
 
     @staticmethod
     def _normalize_specific_url(url: str | None) -> str:
