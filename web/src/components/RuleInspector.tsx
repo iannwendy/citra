@@ -139,10 +139,10 @@ export const RULE_DEFINITIONS: Record<string, RuleDefinition> = {
   },
   "R-DOI-CONFLICT": {
     id: "R-DOI-CONFLICT",
-    name: "Conflicting DOI Across Academic Libraries",
-    nameVi: "Mã DOI khác nhau giữa các thư viện học thuật",
-    description: "Different academic libraries list conflicting DOI identifiers for this matched publication.",
-    descriptionVi: "Các thư viện học thuật ghi nhận mã DOI khác nhau cho cùng công trình này — hãy kiểm tra lại mã DOI chính thức.",
+    name: "Cited DOI Conflicts with Published Record",
+    nameVi: "Mã DOI trích dẫn xung đột với bản ghi gốc",
+    description: "The cited DOI differs from the official DOI of the matched publication (or conflicts across academic records).",
+    descriptionVi: "Mã DOI bạn ghi khác với mã DOI chính thức của ấn phẩm đối chiếu (hoặc có xung đột giữa các bản ghi học thuật).",
     category: "warning",
     conditions: [
       { field: "distinct_dois", operator: ">", value: "1" },

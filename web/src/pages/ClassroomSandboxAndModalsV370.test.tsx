@@ -847,7 +847,7 @@ describe('v3.70.0 Classroom, Pending Reviews, Sandbox, Modals & RuleInspector', 
       />,
     );
     expect(
-      screen.getByText('Mã DOI khác nhau giữa các thư viện học thuật'),
+      screen.getByText('Mã DOI trích dẫn xung đột với bản ghi gốc'),
     ).toBeTruthy();
   });
 

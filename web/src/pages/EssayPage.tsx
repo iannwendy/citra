@@ -1319,10 +1319,12 @@ const RULE_CATALOG: Record<
     status: 'warning',
   },
   'R-DOI-CONFLICT': {
-    nameEn: 'Conflicting DOI Across Academic Libraries',
-    nameVi: 'Mã DOI khác nhau giữa các thư viện học thuật',
-    explanationVi: 'Các thư viện học thuật ghi nhận mã DOI khác nhau cho cùng công trình này — hãy kiểm tra lại mã DOI chính thức.',
-    explanationEn: 'Different academic libraries list conflicting DOI identifiers for this matched publication.',
+    nameEn: 'Cited DOI Conflicts with Published Record',
+    nameVi: 'Mã DOI trích dẫn xung đột với bản ghi gốc',
+    explanationVi:
+      'Mã DOI bạn ghi khác với mã DOI chính thức của ấn phẩm đối chiếu (hoặc có xung đột giữa các bản ghi học thuật).',
+    explanationEn:
+      'The cited DOI differs from the official DOI of the matched publication (or conflicts across academic records).',
     status: 'warning',
   },
   'R-CHIMERIC-DOI-MISMATCH': {
@@ -1397,6 +1399,8 @@ function stripUrlAccessBoilerplate(text: string): string {
     )
     .replace(/\s*(?:Available\s+at|Retrieved\s+from|Truy\s+cập\s+tại|Available)\s*:?\s*$/gi, '')
     .replace(/\s*\[Online\]\.?\s*$/gi, '')
+    .replace(/[,.;\s]*\bdoi\s*:?\.?\s*$/gi, '')
+    .replace(/[,;:\s]+$/, '')
     .trim();
 }
 
@@ -1578,7 +1582,7 @@ function parseRawCitationMeta(
     .trim();
 
   // Extract DOI if present
-  const doiMatch = cleaned.match(/\b(10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+)\b/);
+  const doiMatch = cleaned.match(/\b(10\.\d{4,9}\/[-\u00ad\u2010-\u2013\u2212._;()/:A-Za-z0-9]+)\b/);
   const doi = doiMatch ? doiMatch[1].replace(/[.,;]+$/, '') : '—';
 
   const urlMatch = cleaned.match(/\bhttps?:\/\/[^\s<>")'\]]+/i);
@@ -1831,9 +1835,11 @@ const BOGUS_VENUE_RE =
 function normalizeDoiForCompare(raw: string): string {
   if (!raw || raw === '—') return '';
   return raw
+    .replace(/[\u00ad\u200b-\u200d\u2060\ufeff]/g, '')
+    .replace(/[\u2010\u2011\u2012\u2013\u2212]/g, '-')
     .trim()
     .toLowerCase()
-    .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '')
+    .replace(/^https?:\/\/(?:www\.)?(?:dx\.)?doi\.org\//i, '')
     .replace(/^doi:\s*/i, '')
     .replace(/\.+$/, '')
     .trim();
@@ -2577,13 +2583,31 @@ function enrichVerdictItem(
         (c.raw_text ?? '').toLowerCase().includes(matchedRef.authors[0].split(',')[0].toLowerCase()))
   );
 
-  const citedDoi = matchedRef?.doi || parsedFallback.doi || '—';
-  const citedUrl =
+  const citedDoi = matchedRef?.doi || verdict.cited_doi || parsedFallback.doi || '—';
+  const fallbackUrl =
+    parsedFallback.url &&
+    parsedFallback.url !== '—' &&
+    !(
+      citedDoi !== '—' &&
+      /^https?:\/\/(?:www\.)?(?:dx\.)?doi\.org\//i.test(parsedFallback.url)
+    )
+      ? parsedFallback.url
+      : '';
+  const rawCitedUrl =
     matchedRef?.url ||
     verdict.cited_url ||
     verdict.features?.checked_url ||
-    parsedFallback.url ||
+    fallbackUrl ||
     (citedDoi !== '—' ? `https://doi.org/${citedDoi}` : '—');
+  const citedUrl =
+    verdict.features?.doi_linebreak_repaired &&
+    citedDoi !== '—' &&
+    verdict.features.raw_extracted_doi &&
+    /^https?:\/\/(?:www\.)?(?:dx\.)?doi\.org\//i.test(rawCitedUrl) &&
+    normalizeDoiForCompare(rawCitedUrl) ===
+      normalizeDoiForCompare(verdict.features.raw_extracted_doi)
+      ? `https://doi.org/${citedDoi}`
+      : rawCitedUrl;
 
   const cleanedMatchedVenue = matchedRef?.venue
     ? stripUrlAccessBoilerplate(matchedRef.venue) || matchedRef.venue
@@ -5945,6 +5969,23 @@ export function EssayPage() {
                                       }
                                       return <SoftTextSwap text={activeItem.citedMeta[key]} />;
                                     })()}
+                                    {key === 'doi' &&
+                                      Boolean(activeItem.verdict.features?.doi_linebreak_repaired) &&
+                                      activeItem.citedMeta.doi !== '—' && (
+                                        <span
+                                          data-testid="doi-linebreak-normalized-note"
+                                          className="block text-[11px] font-sans font-normal text-slate-500 dark:text-slate-400 mt-0.5"
+                                          title={
+                                            activeItem.verdict.features?.raw_extracted_doi?.trim()
+                                              ? `${activeItem.verdict.features.raw_extracted_doi.trim()} → ${activeItem.citedMeta.doi}`
+                                              : undefined
+                                          }
+                                        >
+                                          {lang === 'vi'
+                                            ? 'Đã chuẩn hóa dấu gạch nối xuống dòng PDF'
+                                            : 'PDF line-break hyphen normalized'}
+                                        </span>
+                                      )}
                                   </td>
                                   <td className="py-0.5 sm:py-2.5 lg:py-0.5 xl:py-2.5 px-0 sm:px-3 lg:px-0 xl:px-3 text-slate-700 dark:text-slate-300 align-top break-words [overflow-wrap:anywhere] sm:table-cell lg:block xl:table-cell">
                                     <span className="sm:hidden lg:block xl:hidden block text-[10px] uppercase text-slate-400 mb-0.5">

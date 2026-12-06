@@ -183,7 +183,7 @@ describe('v3.70.0 Groups 5 & 6: Cross-Lingual ONNX INT8 UI, RevisionDiff Polarit
     await waitFor(() =>
       expect(container.textContent).toContain('DOI Points to a Different Publication'),
     );
-    expect(container.textContent).toContain('Conflicting DOI Across Academic Libraries');
+    expect(container.textContent).toContain('Cited DOI Conflicts with Published Record');
     expect(container.textContent).not.toContain('R-CHIMERIC-DOI-MISMATCH');
     expect(container.textContent).not.toContain('IF doi_resolved');
 

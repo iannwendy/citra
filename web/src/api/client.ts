@@ -169,6 +169,8 @@ export interface Verdict {
     author_jaccard?: number;
     year_distance?: number;
     doi_exact_match?: boolean;
+    doi_linebreak_repaired?: boolean;
+    raw_extracted_doi?: string | null;
     source_consensus?: number;
     source_used?: string | null;
     agreed_sources?: string[];
