@@ -5220,13 +5220,37 @@ async def _execute_instant_citations_verification(
             verdict_items.append(gib_dict)
             continue
 
-        repaired_doi = getattr(source, "repaired_doi", None)
-        if isinstance(repaired_doi, str) and repaired_doi.strip():
+        repaired_raw = getattr(source, "repaired_doi", None)
+        repaired_doi = (
+            repaired_raw.strip()
+            if isinstance(repaired_raw, str) and repaired_raw.strip()
+            else None
+        )
+        raw_cit_lbr = getattr(citation, "doi_linebreak_repaired", False)
+        cit_already_repaired = (
+            bool(raw_cit_lbr) if isinstance(raw_cit_lbr, (bool, int)) else False
+        )
+        if repaired_doi:
             from integrity_checker.extraction.patterns.utils import (
                 apply_resolved_citation_doi,
             )
+            from integrity_checker.retrieval.normalization import normalize_doi
 
-            apply_resolved_citation_doi(citation, repaired_doi, result=source)
+            repaired_norm = normalize_doi(repaired_doi)
+            cand_norms = {
+                norm
+                for x in (getattr(citation, "doi_wrap_candidates", None) or [])
+                if isinstance(x, str) and (norm := normalize_doi(x))
+            }
+            if cit_already_repaired or (repaired_norm and repaired_norm in cand_norms):
+                apply_resolved_citation_doi(citation, repaired_doi, result=source)
+            else:
+                # Defense-in-depth: prevent an unwrapped Sandbox citation from
+                # inheriting repair metadata via a cached/shared SourceResult.
+                source.repaired_doi = None
+                source.raw_extracted_doi = None
+        elif not cit_already_repaired and getattr(source, "raw_extracted_doi", None):
+            source.raw_extracted_doi = None
 
         used_local = "local_db" in (source.sources_succeeded or [])
         verdict = await asyncio.to_thread(

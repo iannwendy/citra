@@ -337,6 +337,8 @@ class _TTLNegativeCache:
             return
         expires_at = time.monotonic() + self._ttl
         snapshot = copy.deepcopy(result)
+        snapshot.repaired_doi = None
+        snapshot.raw_extracted_doi = None
         with self._lock:
             self._store[key] = (expires_at, snapshot)
             self._store.move_to_end(key)
@@ -2551,6 +2553,7 @@ class RetrievalOrchestrator:
                 raw_fallback,
                 f"doi_wraps={doi_wraps_part}",
                 f"url_wraps={url_wraps_part}",
+                f"lbr_wrap={int(bool(citation.doi_linebreak_repaired and doi_wraps_part))}",
                 f"serp={int(bool(serpapi_enabled))}",
             ]
         ).encode("utf-8")
@@ -4062,6 +4065,12 @@ class RetrievalOrchestrator:
             if neg_hit is not None:
                 self._record_session_cache_hit(1)
                 neg_hit.citation_raw = citation.raw_text
+                if citation.doi_linebreak_repaired and citation.doi:
+                    neg_hit.repaired_doi = citation.doi
+                    neg_hit.raw_extracted_doi = citation.raw_extracted_doi
+                else:
+                    neg_hit.repaired_doi = None
+                    neg_hit.raw_extracted_doi = None
                 logger.debug(
                     f"Negative Cache HIT (clean miss): '{(citation.title or citation.raw_text)[:50]}'"
                 )
@@ -4084,6 +4093,7 @@ class RetrievalOrchestrator:
                 if citation.doi_linebreak_repaired or (
                     norm_repaired is not None and norm_repaired in wrap_norms
                 ):
+                    result.raw_extracted_doi = citation.raw_extracted_doi
                     apply_resolved_citation_doi(
                         citation, result.repaired_doi, result=result
                     )
@@ -4099,7 +4109,10 @@ class RetrievalOrchestrator:
         else:
             self._record_session_cache_miss(1)
             if self._is_cacheable_clean_miss(citation, result):
-                self._negative_cache.set(sf_key, result)
+                neg_snapshot = copy.copy(result)
+                neg_snapshot.repaired_doi = None
+                neg_snapshot.raw_extracted_doi = None
+                self._negative_cache.set(sf_key, neg_snapshot)
             self._persist_verification_result(citation, result)
 
         return result
