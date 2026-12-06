@@ -324,6 +324,24 @@ class Repository:
                             "html_meta": getattr(v.features, "html_meta", None) if v.features else None,
                             "html_meta_title_sim": getattr(v.features, "html_meta_title_sim", None) if v.features else None,
                             "has_scholarly_candidate": bool(getattr(v.features, "has_scholarly_candidate", True)) if v.features else True,
+                            "doi_linebreak_repaired": (
+                                bool(val)
+                                if v.features
+                                and isinstance(
+                                    (val := getattr(v.features, "doi_linebreak_repaired", False)),
+                                    (bool, int),
+                                )
+                                else False
+                            ),
+                            "raw_extracted_doi": (
+                                raw_doi
+                                if v.features
+                                and isinstance(
+                                    (raw_doi := getattr(v.features, "raw_extracted_doi", None)),
+                                    str,
+                                )
+                                else None
+                            ),
                             "numeric_index": num_idx,
                             "sub_index": sub_idx,
                             "composite_label": comp_lbl,

@@ -553,6 +553,20 @@ class NeuroSymbolicChecker:
         is_dead_url_early = url_stat_early in ("dead_link", "fake_domain")
         archive_url_early = getattr(source, "archive_url", None)
 
+        _src_repaired_doi_raw = getattr(source, "repaired_doi", None)
+        _src_repaired_doi = (
+            _src_repaired_doi_raw.strip()
+            if isinstance(_src_repaired_doi_raw, str) and _src_repaired_doi_raw.strip()
+            else None
+        )
+        _src_raw_extracted_doi_raw = getattr(source, "raw_extracted_doi", None)
+        _src_raw_extracted_doi = (
+            _src_raw_extracted_doi_raw.strip()
+            if isinstance(_src_raw_extracted_doi_raw, str) and _src_raw_extracted_doi_raw.strip()
+            else None
+        )
+        effective_input_doi = _src_repaired_doi or citation.doi
+
         scholarly_paper_url_re = (
             r"(?:doi\.org/10\.|(?:^|[./])arxiv\.org/(?:abs|pdf|html)/|"
             r"aclanthology\.org/[A-Za-z0-9.\-]+/?$|"
@@ -563,7 +577,7 @@ class NeuroSymbolicChecker:
             r"ncbi\.nlm\.nih\.gov/pmc/articles/|pubmed\.ncbi\.nlm\.nih\.gov/\d)"
         )
         is_scholarly_paper_url = bool(
-            citation.doi
+            effective_input_doi
             or re.search(scholarly_paper_url_re, compact_url_candidate, re.IGNORECASE)
         )
 
@@ -598,7 +612,7 @@ class NeuroSymbolicChecker:
             and not re.match(r"^(?:https?://|www\.)\S+$", eff_url_title_early, re.IGNORECASE)
         )
         has_html_doi_candidate = bool(
-            not citation.doi
+            not effective_input_doi
             and (has_substantive_non_url_title or bool(citation.authors))
             and getattr(getattr(source, "html_meta", None), "citation_doi", None)
             and any(
@@ -671,7 +685,7 @@ class NeuroSymbolicChecker:
             and not has_html_doi_candidate
         ):
             for pattern in _WEB_RESOURCE_PATTERNS:
-                if not citation.doi and pattern.search(check_resource_str):
+                if not effective_input_doi and pattern.search(check_resource_str):
                     logger.debug(
                         f"Web resource/API detected: raw='{raw_text[:80]}' "
                         f"matched pattern: {pattern.pattern[:50]}"
@@ -949,7 +963,7 @@ class NeuroSymbolicChecker:
         # FIX Bug 5: Check for known seminal papers first (skip if fake URL or fabricated DOI)
         # FIX v1.5: Now checks title similarity to detect METADATA_ERROR
         has_fake_url, _ = _is_fake_url(citation.url)
-        has_fabricated_doi = self.rules._is_fabricated_doi(citation.doi)
+        has_fabricated_doi = self.rules._is_fabricated_doi(effective_input_doi)
         _norm_cit_t = (citation.title or "").strip().rstrip(".,;").lower()
         _norm_cit_v = (citation.venue or "").strip().rstrip(".,;").lower()
         _is_titleless_ref_entry = (
@@ -1071,6 +1085,8 @@ class NeuroSymbolicChecker:
                             archive_url=getattr(source, "archive_url", None),
                             is_retracted=getattr(source, "is_retracted", False),
                             html_meta=getattr(source, "html_meta", None),
+                            repaired_doi=_src_repaired_doi,
+                            raw_extracted_doi=_src_raw_extracted_doi,
                         )
                         features = self.feature_calculator.compute(citation, enhanced_source, effective_context)
                         if is_bib_only:
@@ -1089,23 +1105,23 @@ class NeuroSymbolicChecker:
                             and float(getattr(features, "cross_lingual_title_sim", 0.0) or 0.0) >= 0.58
                         )
                         has_doi_matched_other_cand = bool(
-                            citation.doi
+                            effective_input_doi
                             and any(
-                                c.found and c.doi and FeatureCalculator._doi_matches(citation.doi, c.doi)
+                                c.found and c.doi and FeatureCalculator._doi_matches(effective_input_doi, c.doi)
                                 for c in other_cands
                             )
                         )
                         has_known_doi_conflict = bool(
-                            citation.doi
+                            effective_input_doi
                             and known_doi
-                            and not FeatureCalculator._doi_matches(citation.doi, known_doi)
-                            and "10.48550/arxiv" not in str(citation.doi).lower()
+                            and not FeatureCalculator._doi_matches(effective_input_doi, known_doi)
+                            and "10.48550/arxiv" not in str(effective_input_doi).lower()
                             and "10.48550/arxiv" not in str(known_doi).lower()
                         )
                         norm_kp_title_sim = title_similarity(citation_title, known_title)
                         is_chimeric_known_bypass = bool(
                             not is_cross_lingual_kp
-                            and citation.doi
+                            and effective_input_doi
                             and norm_kp_title_sim < 0.30
                             and (has_doi_matched_other_cand or has_known_doi_conflict)
                         )
@@ -1183,10 +1199,10 @@ class NeuroSymbolicChecker:
                             )
                             and (
                                 (
-                                    citation.doi
+                                    effective_input_doi
                                     and cand.doi
-                                    and FeatureCalculator._doi_matches(str(citation.doi), str(cand.doi))
-                                    and (not known_doi or not FeatureCalculator._doi_matches(str(citation.doi), str(known_doi)))
+                                    and FeatureCalculator._doi_matches(str(effective_input_doi), str(cand.doi))
+                                    and (not known_doi or not FeatureCalculator._doi_matches(str(effective_input_doi), str(known_doi)))
                                 )
                                 or (
                                     self.feature_calculator._compute_title_similarity(
@@ -1261,6 +1277,8 @@ class NeuroSymbolicChecker:
                             archive_url=getattr(source, "archive_url", None),
                             is_retracted=getattr(source, "is_retracted", False),
                             html_meta=getattr(source, "html_meta", None),
+                            repaired_doi=_src_repaired_doi,
+                            raw_extracted_doi=_src_raw_extracted_doi,
                         )
                         features = self.feature_calculator.compute(citation, enhanced_source, effective_context)
                         if is_bib_only:
@@ -1286,12 +1304,12 @@ class NeuroSymbolicChecker:
                             mapping_status=mapping_status,
                         )
                         kp_verified_exact_doi = bool(
-                            citation.doi
-                            and str(citation.doi).strip()
+                            effective_input_doi
+                            and str(effective_input_doi).strip()
                             and (
-                                (known_doi and FeatureCalculator._doi_matches(str(citation.doi).strip(), str(known_doi).strip()))
+                                (known_doi and FeatureCalculator._doi_matches(str(effective_input_doi).strip(), str(known_doi).strip()))
                                 or any(
-                                    c.doi and FeatureCalculator._doi_matches(str(citation.doi).strip(), str(c.doi))
+                                    c.doi and FeatureCalculator._doi_matches(str(effective_input_doi).strip(), str(c.doi))
                                     for c in agreeing_other_cands
                                 )
                             )
@@ -1333,8 +1351,8 @@ class NeuroSymbolicChecker:
                         ):
                             known_rules.append("R-CROSS-LINGUAL-ALIGNMENT")
 
-                        if citation.doi and str(citation.doi).strip():
-                            cit_doi_str = str(citation.doi).strip()
+                        if effective_input_doi and str(effective_input_doi).strip():
+                            cit_doi_str = str(effective_input_doi).strip()
                             kp_doi_str = str(known_doi).strip() if known_doi else ""
                             is_fab_kp_doi = self.rules._is_fabricated_doi(cit_doi_str)
                             matches_kp_doi = bool(
@@ -1433,7 +1451,7 @@ class NeuroSymbolicChecker:
                             if self.rules.check_explicit_venue_conflict(
                                 citation.venue,
                                 known_candidate.venue,
-                                citation_doi=citation.doi,
+                                citation_doi=effective_input_doi,
                                 candidate_doi=known_candidate.doi,
                                 candidate_external_ids=known_candidate.external_ids,
                                 doi_exact_match=bool(features.doi_exact_match),
@@ -1515,7 +1533,7 @@ class NeuroSymbolicChecker:
                             ),
                             enhanced_source,
                         )
-            elif citation.citation_type != CitationType.REFERENCE_LIST and not citation.doi:
+            elif citation.citation_type != CitationType.REFERENCE_LIST and not effective_input_doi:
                 # Citation has no title (bare in-text callout) → VERIFIED via known paper
                 if not known_candidate.abstract or len(str(known_candidate.abstract).strip()) < 40:
                     for oc in other_cands:
@@ -1534,6 +1552,8 @@ class NeuroSymbolicChecker:
                     archive_url=getattr(source, "archive_url", None),
                     is_retracted=getattr(source, "is_retracted", False),
                     html_meta=getattr(source, "html_meta", None),
+                    repaired_doi=_src_repaired_doi,
+                    raw_extracted_doi=_src_raw_extracted_doi,
                 )
                 features = self.feature_calculator.compute(citation, enhanced_source, effective_context)
                 if is_bib_only:
@@ -1682,7 +1702,7 @@ class NeuroSymbolicChecker:
         features.has_scholarly_candidate = has_found_scholarly_cand
 
         # Apply symbolic rules với content alignment features
-        effective_citation_doi = citation.doi
+        effective_citation_doi = effective_input_doi
         if not effective_citation_doi and has_html_doi_candidate and features.doi_exact_match:
             effective_citation_doi = getattr(
                 getattr(source, "html_meta", None), "citation_doi", None
@@ -1712,7 +1732,7 @@ class NeuroSymbolicChecker:
         ):
             features.has_scholarly_candidate = False
         if (
-            not citation.doi
+            not effective_input_doi
             and has_html_doi_candidate
             and outcome.label == ValidationLabel.UNRESOLVED
             and url_stat_early in ("alive", "restricted_alive")

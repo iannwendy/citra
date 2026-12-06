@@ -41,7 +41,10 @@ from integrity_checker.extraction import (
     ReferenceListParser,
 )
 from integrity_checker.extraction.base import BasePDFParser, Page, chain_parsers
-from integrity_checker.extraction.patterns.utils import _ALPHA_LATIN_VN
+from integrity_checker.extraction.patterns.utils import (
+    _ALPHA_LATIN_VN,
+    apply_resolved_citation_doi,
+)
 from integrity_checker.linking.citation_linker import CitationLinker
 from integrity_checker.linking.statuses import (
     CitationLink,
@@ -63,7 +66,7 @@ from integrity_checker.models.validation import (
     ValidationLabel,
 )
 from integrity_checker.retrieval import RetrievalOrchestrator
-from integrity_checker.retrieval.normalization import citation_key
+from integrity_checker.retrieval.normalization import citation_key, normalize_doi
 
 SCANNED_PDF_WARNING_VI = (
     "Phát hiện tài liệu PDF dạng ảnh quét (Scanned/Image-only PDF) thiếu lớp văn bản số hóa (Text Layer). "
@@ -162,7 +165,41 @@ logger = get_logger(__name__)
 
 # Bump whenever extraction/linking output shape changes so previously cached
 # (and possibly wrong) reports are recomputed instead of served from disk.
-_REPORT_CACHE_VERSION = "report-v21"
+_REPORT_CACHE_VERSION = "report-v22"
+
+
+def _pipeline_retrieval_dedup_key(citation: Citation) -> str:
+    """Pipeline-local pre-retrieval dedup key isolating wrap provenance.
+
+    Augments ``citation_key(citation)`` with sorted normalized
+    ``doi_wrap_candidates``, ``url_wrap_candidates``, and L1 repair status
+    without modifying ``normalization.citation_key()``. Prevents a PDF-wrapped
+    DOI/URL from collapsing onto an unwrapped inline typo with the same raw DOI
+    (or leaking repair metadata onto clean unwrapped entries).
+    """
+    base = citation_key(citation)
+    doi_wraps = sorted({
+        norm
+        for cand in (getattr(citation, "doi_wrap_candidates", None) or [])
+        if isinstance(cand, str) and (norm := normalize_doi(cand))
+    })
+    url_wraps = sorted({
+        cand.strip().rstrip("/.,;").lower()
+        for cand in (getattr(citation, "url_wrap_candidates", None) or [])
+        if isinstance(cand, str) and cand.strip()
+    })
+    raw_lbr = getattr(citation, "doi_linebreak_repaired", False)
+    is_l1_repaired = bool(raw_lbr) if isinstance(raw_lbr, (bool, int)) else False
+    if not doi_wraps and not url_wraps and not is_l1_repaired:
+        return base
+    parts = [base]
+    if doi_wraps:
+        parts.append(f"dwrap:{','.join(doi_wraps)}")
+    if url_wraps:
+        parts.append(f"uwrap:{','.join(url_wraps)}")
+    if is_l1_repaired:
+        parts.append("lbr:1")
+    return "|".join(parts)
 
 # NEW v1.7: Only retrieve + verify REFERENCE_LIST citations (and DOI/URL inline
 # with enough metadata). In-text citations are verified via linking only.
@@ -283,6 +320,24 @@ class AnalysisReport:
                         "has_scholarly_candidate": bool(getattr(v.features, "has_scholarly_candidate", True)) if v.features else True,
                         "api_exhausted": bool(getattr(v.features, "api_exhausted", False)) if v.features else False,
                         "doi_ra_status": getattr(v.features, "doi_ra_status", "") if v.features else "",
+                        "doi_linebreak_repaired": (
+                            bool(val)
+                            if v.features
+                            and isinstance(
+                                (val := getattr(v.features, "doi_linebreak_repaired", False)),
+                                (bool, int),
+                            )
+                            else False
+                        ),
+                        "raw_extracted_doi": (
+                            raw_doi
+                            if v.features
+                            and isinstance(
+                                (raw_doi := getattr(v.features, "raw_extracted_doi", None)),
+                                str,
+                            )
+                            else None
+                        ),
                         "numeric_index": getattr(v.citation, "numeric_index", None) if v.citation else None,
                         "sub_index": getattr(v.citation, "sub_index", None) if v.citation else None,
                         "composite_label": getattr(v.citation, "composite_label", None) if v.citation else None,
@@ -966,8 +1021,9 @@ class IntegrityPipeline:
         for citation in all_citations:
             # A reference list entry and its in-text occurrence describe the
             # same source; resolve to the linked entry's key so retrieval only
-            # queries that paper once.
-            key = citation_key(citation)
+            # queries that paper once, while isolating wrap provenance so
+            # wrapped DOIs/URLs never collapse onto unwrapped inline typos.
+            key = _pipeline_retrieval_dedup_key(citation)
             unique_citations.setdefault(key, citation)
 
         # FIX v1.7: Only keep verifiable citations for retrieval + verdicts.
@@ -1145,13 +1201,75 @@ class IntegrityPipeline:
                     break
                 if id(ref) in in_verdicts or not _is_verifiable(ref):
                     continue
-                shared_source = source_by_key.get(citation_key(ref))
+                shared_source = source_by_key.get(_pipeline_retrieval_dedup_key(ref))
                 if shared_source is None:
                     entry_source = await _bounded_retrieve(ref)
                 else:
                     entry_source = _clone_source_for_slot(shared_source)
                 verdict_pairs.append((ref, entry_source))
                 in_verdicts.add(id(ref))
+
+        # Post-retrieval Canonical DOI Sync (L4): promote resolved line-break-repaired
+        # DOIs across EVERY (cit, src) in verdict_pairs (including duplicate bibliography
+        # entries skipped from unique_list) AFTER source_by_key lookup, strictly gated by
+        # wrap provenance and NEVER mutating cit.raw_text.
+        repaired_refs_by_id: dict[str, Citation] = {}
+        for cit_v, src_v in verdict_pairs:
+            repaired_raw = getattr(src_v, "repaired_doi", None)
+            repaired_doi = (
+                repaired_raw.strip()
+                if isinstance(repaired_raw, str) and repaired_raw.strip()
+                else None
+            )
+            if repaired_doi:
+                repaired_norm = normalize_doi(repaired_doi)
+                cand_norms = {
+                    norm
+                    for x in (getattr(cit_v, "doi_wrap_candidates", None) or [])
+                    if isinstance(x, str) and (norm := normalize_doi(x))
+                }
+                raw_cit_lbr = getattr(cit_v, "doi_linebreak_repaired", False)
+                cit_already_repaired = (
+                    bool(raw_cit_lbr) if isinstance(raw_cit_lbr, (bool, int)) else False
+                )
+                if cit_already_repaired or (repaired_norm and repaired_norm in cand_norms):
+                    apply_resolved_citation_doi(cit_v, repaired_doi, result=src_v)
+                else:
+                    # Defense-in-depth (#20 P0 #2): prevent an unwrapped slot from
+                    # inheriting repair metadata via a shared SourceResult.
+                    src_v.repaired_doi = None
+                    src_v.raw_extracted_doi = None
+            raw_post_lbr = getattr(cit_v, "doi_linebreak_repaired", False)
+            if (
+                isinstance(raw_post_lbr, (bool, int))
+                and bool(raw_post_lbr)
+                and getattr(cit_v, "reference_id", None)
+                and getattr(cit_v, "doi", None)
+                and getattr(cit_v, "raw_extracted_doi", None)
+            ):
+                repaired_refs_by_id[str(cit_v.reference_id)] = cit_v
+
+        # Propagate promoted reference DOIs back to linked in-text citations (which copied
+        # ref.doi at Step 04/08) via links_by_key_multi so multi-ref citations like
+        # "[9, 10]" stay synchronized without mutating raw_text.
+        if repaired_refs_by_id and in_text_citations:
+            for in_text_cit in in_text_citations:
+                if not getattr(in_text_cit, "doi", None):
+                    continue
+                in_text_doi_norm = normalize_doi(in_text_cit.doi)
+                if not in_text_doi_norm:
+                    continue
+                for lnk in self._links_for_occurrence(in_text_cit, links_by_key_multi):
+                    ref_id = getattr(lnk, "reference_id", None)
+                    if not ref_id:
+                        continue
+                    repaired_ref = repaired_refs_by_id.get(str(ref_id))
+                    if repaired_ref is None or not repaired_ref.doi:
+                        continue
+                    raw_ref_doi_norm = normalize_doi(repaired_ref.raw_extracted_doi)
+                    if raw_ref_doi_norm and in_text_doi_norm == raw_ref_doi_norm:
+                        apply_resolved_citation_doi(in_text_cit, repaired_ref.doi)
+                        break
 
         # Surface per-data-source outcomes to the UI. Sources_queried is built
         # from the union of all retrieved SourceResults — a source is "ok" if
@@ -2416,6 +2534,22 @@ def _serialize_citation(citation: Citation) -> dict[str, Any]:
         "grobid_ref_id": getattr(citation, "grobid_ref_id", None),
         "is_grobid_linked": getattr(citation, "is_grobid_linked", False),
         "conflict_fields": getattr(citation, "conflict_fields", []),
+        # Provenance-scoped PDF line-break hyphen disambiguation
+        "doi_wrap_candidates": list(getattr(citation, "doi_wrap_candidates", None) or []),
+        "url_wrap_candidates": list(getattr(citation, "url_wrap_candidates", None) or []),
+        "raw_extracted_doi": (
+            raw_doi
+            if isinstance((raw_doi := getattr(citation, "raw_extracted_doi", None)), str)
+            else None
+        ),
+        "doi_linebreak_repaired": (
+            bool(val)
+            if isinstance(
+                (val := getattr(citation, "doi_linebreak_repaired", False)),
+                (bool, int),
+            )
+            else False
+        ),
     }
 
 
@@ -2472,6 +2606,10 @@ def _deserialize_citation(data: dict[str, Any]) -> Citation:
         grobid_ref_id=data.get("grobid_ref_id"),
         is_grobid_linked=data.get("is_grobid_linked", False),
         conflict_fields=list(data.get("conflict_fields") or []),
+        doi_wrap_candidates=list(data.get("doi_wrap_candidates") or []),
+        url_wrap_candidates=list(data.get("url_wrap_candidates") or []),
+        raw_extracted_doi=data.get("raw_extracted_doi"),
+        doi_linebreak_repaired=bool(data.get("doi_linebreak_repaired", False)),
     )
 
 
@@ -2519,6 +2657,8 @@ def _match_features_from_dict(data: dict[str, Any]) -> MatchFeatures:
         has_scholarly_candidate=bool(data.get("has_scholarly_candidate", True)),
         api_exhausted=bool(data.get("api_exhausted") or False),
         doi_ra_status=str(data.get("doi_ra_status") or ""),
+        doi_linebreak_repaired=bool(data.get("doi_linebreak_repaired") or False),
+        raw_extracted_doi=data.get("raw_extracted_doi"),
     )
 
 
@@ -2597,6 +2737,24 @@ def _serialize_verdict_for_json(v: CitationVerdict) -> dict[str, Any]:
             "html_meta": getattr(v.features, "html_meta", None) if v.features else None,
             "html_meta_title_sim": getattr(v.features, "html_meta_title_sim", None) if v.features else None,
             "has_scholarly_candidate": bool(getattr(v.features, "has_scholarly_candidate", True)) if v.features else True,
+            "doi_linebreak_repaired": (
+                bool(val)
+                if v.features
+                and isinstance(
+                    (val := getattr(v.features, "doi_linebreak_repaired", False)),
+                    (bool, int),
+                )
+                else False
+            ),
+            "raw_extracted_doi": (
+                raw_doi
+                if v.features
+                and isinstance(
+                    (raw_doi := getattr(v.features, "raw_extracted_doi", None)),
+                    str,
+                )
+                else None
+            ),
             "numeric_index": getattr(v.citation, "numeric_index", None) if v.citation else None,
             "sub_index": getattr(v.citation, "sub_index", None) if v.citation else None,
             "composite_label": getattr(v.citation, "composite_label", None) if v.citation else None,

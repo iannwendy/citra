@@ -47,6 +47,7 @@ from integrity_checker.pipeline.integrity_pipeline import (
     SCANNED_PDF_WARNING_VI,
     _serialize_citation_link,
 )
+from integrity_checker.retrieval.normalization import normalize_doi
 
 router = APIRouter()
 
@@ -535,6 +536,7 @@ def _safe_content_disposition(filename: str, suffix: str) -> str:
 
 
 _CITED_URL_RE = re.compile(r"https?://[^\s\]\)\,;\"'>]+", re.IGNORECASE)
+_DOI_URL_PREFIX_RE = re.compile(r"^https?://(?:www\.)?(?:dx\.)?doi\.org/", re.IGNORECASE)
 _COMPOSITE_BRACKET_PREFIX_RE = re.compile(
     r"^\s*(?:\[\s*\d+[a-z]?\s*\]|\d+[a-z]?[\.\)])\s*",
     re.IGNORECASE,
@@ -1380,9 +1382,23 @@ def _json_response(
             audit_overrides = {}
 
     cit_url_by_raw: dict[str, str] = {}
+    cit_doi_by_raw: dict[str, str] = {}
     for c in citations:
-        if getattr(c, "raw_text", None) and getattr(c, "url", None) and c.raw_text not in cit_url_by_raw:
-            cit_url_by_raw[c.raw_text] = str(c.url)
+        c_raw = getattr(c, "raw_text", None)
+        if not c_raw:
+            continue
+        c_url = getattr(c, "url", None)
+        if c_url and (
+            c_raw not in cit_url_by_raw
+            or getattr(c, "citation_type", None) == "reference_list"
+        ):
+            cit_url_by_raw[c_raw] = str(c_url)
+        c_doi = getattr(c, "doi", None)
+        if c_doi and (
+            c_raw not in cit_doi_by_raw
+            or getattr(c, "citation_type", None) == "reference_list"
+        ):
+            cit_doi_by_raw[c_raw] = str(c_doi)
 
     for v in verdicts:
         status = v.mapping_status or "matched"
@@ -1425,6 +1441,14 @@ def _json_response(
         if v_comp_lbl is not None and features_dict.get("composite_label") is None:
             features_dict["composite_label"] = v_comp_lbl
 
+        cited_doi: str | None = cit_doi_by_raw.get(v.citation_raw or "")
+        if (
+            not cited_doi
+            and isinstance(features_dict.get("cited_doi"), str)
+            and features_dict["cited_doi"].strip()
+        ):
+            cited_doi = features_dict["cited_doi"].strip()
+
         cited_url: str | None = None
         for url_cand in (
             features_dict.get("cited_url"),
@@ -1438,6 +1462,49 @@ def _json_response(
             url_m = _CITED_URL_RE.search(v.citation_raw)
             if url_m:
                 cited_url = url_m.group(0).rstrip(".,;)]>\"'")
+                if (
+                    features_dict.get("doi_linebreak_repaired")
+                    and cited_doi
+                    and _DOI_URL_PREFIX_RE.match(cited_url)
+                ):
+                    raw_doi_norm = normalize_doi(features_dict.get("raw_extracted_doi"))
+                    cited_doi_norm = normalize_doi(cited_doi)
+                    url_doi_norm = normalize_doi(urllib.parse.unquote(cited_url))
+                    followed_by_ws = (
+                        url_m.end() < len(v.citation_raw)
+                        and v.citation_raw[url_m.end()].isspace()
+                    )
+                    should_rewrite = False
+                    if url_doi_norm and (raw_doi_norm or cited_doi_norm):
+                        if raw_doi_norm and (
+                            url_doi_norm == raw_doi_norm
+                            or (
+                                raw_doi_norm.endswith("-")
+                                and url_doi_norm.startswith(raw_doi_norm)
+                            )
+                        ):
+                            should_rewrite = True
+                        elif url_doi_norm.endswith("-") or followed_by_ws:
+                            url_reg, _, url_sfx = url_doi_norm.partition("/")
+                            target_regs = {
+                                d.partition("/")[0]
+                                for d in (raw_doi_norm, cited_doi_norm)
+                                if d
+                            }
+                            if (
+                                url_reg.startswith("10.")
+                                and url_sfx.replace("-", "")
+                                and url_reg in target_regs
+                            ):
+                                url_compact = url_doi_norm.replace("-", "")
+                                if any(
+                                    d.replace("-", "").startswith(url_compact)
+                                    for d in (raw_doi_norm, cited_doi_norm)
+                                    if d
+                                ):
+                                    should_rewrite = True
+                    if should_rewrite:
+                        cited_url = f"https://doi.org/{cited_doi}"
 
         if v.citation_raw and v.citation_raw not in verdict_meta_by_raw:
             verdict_meta_by_raw[v.citation_raw] = {
@@ -1539,6 +1606,7 @@ def _json_response(
             "numeric_index": v_num_idx,
             "sub_index": v_sub_idx,
             "composite_label": v_comp_lbl,
+            "cited_doi": cited_doi,
             "cited_url": cited_url,
             # NEW v1.16 — surrounding PDF text, so the Document Inspector can
             # show the sentence the citation appears in (Pro/Ultra Deep Inspector).

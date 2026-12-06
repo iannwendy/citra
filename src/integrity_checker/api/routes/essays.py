@@ -2441,7 +2441,10 @@ def get_shared_essay_report(
     citations = repo.get_citations(essay.id)
     cit_by_raw: dict[str, Any] = {}
     for c_rec in citations:
-        if getattr(c_rec, "raw_text", None) and c_rec.raw_text not in cit_by_raw:
+        if getattr(c_rec, "raw_text", None) and (
+            c_rec.raw_text not in cit_by_raw
+            or getattr(c_rec, "citation_type", None) == "reference_list"
+        ):
             cit_by_raw[c_rec.raw_text] = c_rec
     in_text_count = sum(1 for c in citations if c.citation_type in {"in_text", "numeric"})
     num_citations = in_text_count or len(verdicts)
@@ -2508,6 +2511,16 @@ def get_shared_essay_report(
         ]
         matched_source = matched_sources[0] if matched_sources else None
         matched_cit_rec = cit_by_raw.get(v.citation_raw)
+        cited_doi = (
+            features_dict.get("cited_doi").strip()
+            if isinstance(features_dict.get("cited_doi"), str)
+            and features_dict["cited_doi"].strip()
+            else (
+                str(getattr(matched_cit_rec, "doi", "") or "").strip() or None
+                if matched_cit_rec is not None
+                else None
+            )
+        )
         cited_url = (
             features_dict.get("cited_url")
             or features_dict.get("checked_url")
@@ -2578,6 +2591,12 @@ def get_shared_essay_report(
             "is_retracted": is_retracted_val,
             "is_overridden": is_ovr,
             "overridden_at": ovr_at,
+            "doi_linebreak_repaired": bool(features_dict.get("doi_linebreak_repaired", False)),
+            "raw_extracted_doi": (
+                features_dict.get("raw_extracted_doi")
+                if isinstance(features_dict.get("raw_extracted_doi"), str)
+                else None
+            ),
         }
         for safe_scalar_key in (
             "title_sim_fuzzy",
@@ -2611,6 +2630,7 @@ def get_shared_essay_report(
             "url_status": features_dict.get("url_status"),
             "url_status_code": features_dict.get("url_status_code"),
             "archive_url": features_dict.get("archive_url"),
+            "cited_doi": cited_doi,
             "cited_url": cited_url,
             "is_retracted": is_retracted_val,
             "retracted": is_retracted_val,
@@ -5188,6 +5208,8 @@ async def _execute_instant_citations_verification(
                     "best_evidence_score": 0.0,
                     "content_alignment_score": 0.0,
                     "citation_intent": "",
+                    "doi_linebreak_repaired": False,
+                    "raw_extracted_doi": None,
                 },
                 "matched_source": None,
                 "matched_sources": [],
@@ -5197,6 +5219,14 @@ async def _execute_instant_citations_verification(
             }
             verdict_items.append(gib_dict)
             continue
+
+        repaired_doi = getattr(source, "repaired_doi", None)
+        if isinstance(repaired_doi, str) and repaired_doi.strip():
+            from integrity_checker.extraction.patterns.utils import (
+                apply_resolved_citation_doi,
+            )
+
+            apply_resolved_citation_doi(citation, repaired_doi, result=source)
 
         used_local = "local_db" in (source.sources_succeeded or [])
         verdict = await asyncio.to_thread(
@@ -5496,6 +5526,24 @@ async def _execute_instant_citations_verification(
             "best_evidence_score": best_evidence_score_val,
             "content_alignment_score": content_alignment_score_val,
             "citation_intent": citation_intent_val,
+            "doi_linebreak_repaired": (
+                bool(val)
+                if vf is not None
+                and isinstance(
+                    (val := getattr(vf, "doi_linebreak_repaired", False)),
+                    (bool, int),
+                )
+                else False
+            ),
+            "raw_extracted_doi": (
+                raw_doi
+                if vf is not None
+                and isinstance(
+                    (raw_doi := getattr(vf, "raw_extracted_doi", None)),
+                    str,
+                )
+                else None
+            ),
         }
 
         effective_verdict_source = getattr(verdict, "matched_source", None) or source

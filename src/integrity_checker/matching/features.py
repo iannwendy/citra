@@ -18,6 +18,7 @@ from integrity_checker.matching.semantic import (
 from integrity_checker.models.citation import Citation
 from integrity_checker.models.source import SourceCandidate, SourceResult
 from integrity_checker.models.validation import MatchFeatures
+from integrity_checker.retrieval.normalization import normalize_doi
 
 
 class FeatureCalculator:
@@ -134,6 +135,27 @@ class FeatureCalculator:
                     extracted_author = match.group(1)
                     cited_authors = [extracted_author]
 
+        repaired_doi_raw = getattr(source, "repaired_doi", None)
+        repaired_doi = (
+            repaired_doi_raw.strip()
+            if isinstance(repaired_doi_raw, str) and repaired_doi_raw.strip()
+            else None
+        )
+        cit_lbr_raw = getattr(citation, "doi_linebreak_repaired", False)
+        cit_lbr = bool(cit_lbr_raw) if isinstance(cit_lbr_raw, (bool, int)) else False
+        doi_linebreak_repaired = bool(cit_lbr or repaired_doi)
+        cit_raw_doi = getattr(citation, "raw_extracted_doi", None)
+        src_raw_doi = getattr(source, "raw_extracted_doi", None)
+        raw_extracted_doi = (
+            cit_raw_doi.strip()
+            if isinstance(cit_raw_doi, str) and cit_raw_doi.strip()
+            else (
+                src_raw_doi.strip()
+                if isinstance(src_raw_doi, str) and src_raw_doi.strip()
+                else None
+            )
+        )
+
         best = self._select_best_candidate(citation, source, cited_authors)
         if best is None:
             html_sem = 0.0
@@ -156,6 +178,8 @@ class FeatureCalculator:
             return MatchFeatures(
                 source_consensus=source.consensus_count(),
                 title_sim_semantic=html_sem,
+                doi_linebreak_repaired=doi_linebreak_repaired,
+                raw_extracted_doi=raw_extracted_doi,
             )
 
         # Cross-candidate metadata fusion: enrich missing fields on `best` from consensus candidates
@@ -218,7 +242,7 @@ class FeatureCalculator:
         from integrity_checker.retrieval.arxiv_client import ArxivClient
 
         cit_arxiv_id = ArxivClient.extract_arxiv_id(citation)
-        cit_doi_effective = citation.doi
+        cit_doi_effective = repaired_doi or citation.doi
         if not cit_doi_effective and cit_arxiv_id:
             cit_doi_effective = f"10.48550/arxiv.{cit_arxiv_id}"
         if not cit_doi_effective:
@@ -485,19 +509,20 @@ class FeatureCalculator:
             if not context_source:
                 context_source = "in_text_citation"
 
+        cit_doi_for_conflict = repaired_doi or citation.doi
         is_arxiv_vs_pub_doi = bool(
-            citation.doi
+            cit_doi_for_conflict
             and best.doi
             and (
-                "10.48550/arxiv" in str(citation.doi).lower()
+                "10.48550/arxiv" in str(cit_doi_for_conflict).lower()
                 or "10.48550/arxiv" in str(best.doi).lower()
             )
             and fuzzy_sim >= 0.85
             and author_sim >= 0.35
         )
         has_doi_conflict_flag = bool(
-            citation.doi
-            and str(citation.doi).strip()
+            cit_doi_for_conflict
+            and str(cit_doi_for_conflict).strip()
             and best.doi
             and str(best.doi).strip()
             and not doi_match
@@ -529,6 +554,8 @@ class FeatureCalculator:
             cross_lingual_title_sim=cross_lingual_title_sim,
             context_source=context_source,
             occurrence_alignments=occurrence_alignments,
+            doi_linebreak_repaired=doi_linebreak_repaired,
+            raw_extracted_doi=raw_extracted_doi,
         )
         result_features.has_doi_conflict = has_doi_conflict_flag  # type: ignore[attr-defined]
         return result_features
@@ -545,13 +572,7 @@ class FeatureCalculator:
 
     @staticmethod
     def _normalize_doi_str(doi: str | None) -> str:
-        if not doi:
-            return ""
-        d = doi.strip().lower()
-        for prefix in ("https://doi.org/", "http://doi.org/", "doi:"):
-            if d.startswith(prefix):
-                d = d[len(prefix):].strip()
-        return d.rstrip(".")
+        return normalize_doi(doi) or ""
 
     @classmethod
     def _doi_matches(cls, doi1: str | None, doi2: str | None) -> bool:
@@ -624,8 +645,14 @@ class FeatureCalculator:
             citation.title or citation.raw_text or ""
         )
         is_raw = not bool(citation.title)
+        repaired_doi_raw = getattr(source, "repaired_doi", None)
+        effective_cit_doi = (
+            repaired_doi_raw.strip()
+            if isinstance(repaired_doi_raw, str) and repaired_doi_raw.strip()
+            else citation.doi
+        )
         cit_is_choice = (
-            "10.5860/choice" in (citation.doi or "").lower()
+            "10.5860/choice" in (effective_cit_doi or "").lower()
             or "choice reviews" in (citation.venue or "").lower()
         )
         has_et_al = self._citation_has_et_al(citation, cited_authors)
@@ -633,7 +660,7 @@ class FeatureCalculator:
         cit_url_low = (citation.url or "").lower().strip()
         prelim: list[tuple[SourceCandidate, float, float, float, int, str]] = []
         for cand in valid:
-            doi_bonus = 2.0 if self._doi_matches(citation.doi, cand.doi) else 0.0
+            doi_bonus = 2.0 if self._doi_matches(effective_cit_doi, cand.doi) else 0.0
             # Grant canonical identifier bonus when citation explicitly cites a software/model registry URL
             # (PyPI, NPM, GitHub, Hugging Face) and the official registry verified that exact artifact.
             ext_ids = cand.external_ids or {}
@@ -677,7 +704,7 @@ class FeatureCalculator:
                     0.0
                     if (
                         id_bonus > 0.0
-                        and self._doi_matches(citation.doi, cand.doi)
+                        and self._doi_matches(effective_cit_doi, cand.doi)
                         and t_sim < 0.45
                         and (bool(cited_authors) and a_sim < 0.25)
                     )
