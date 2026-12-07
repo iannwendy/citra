@@ -160,6 +160,7 @@ def test_evaluate_g3_with_v4_shots_and_legacy_beats() -> None:
     assert g3["final_beat_id"] == 18
     assert g3["resolve_at_sec"] == 88.722752
     assert g3["end_hold_sec"] == 1.2
+    assert g3["end_hold_range_sec"] == [1.2, 1.4]
 
     legacy = {
         "durationSec": 90,
@@ -169,6 +170,55 @@ def test_evaluate_g3_with_v4_shots_and_legacy_beats() -> None:
     assert g3_legacy["pass"] is True
     assert g3_legacy["timeline_unit"] == "beat"
     assert g3_legacy["final_beat_id"] == "5.6"
+    assert g3_legacy["end_hold_range_sec"] == [0.6, 1.4]
+
+
+def test_evaluate_g3_end_hold_bounds_v4_vs_legacy() -> None:
+    timeline = json.loads(V4_TIMELINE.read_text(encoding="utf-8"))
+    legacy = {
+        "durationSec": 90,
+        "beats": [{"id": "5.6", "start": 84.5, "end": 90.0, "resolveAt": 88.75}],
+    }
+
+    def run_g3(hold_frames: int, data: dict[str, Any]) -> dict[str, Any]:
+        mad = np.full(2699, 1.0, dtype=np.float32)
+        if hold_frames > 0:
+            mad[-hold_frames:] = 0.0
+        return audit_film.evaluate_g3(mad, effective_fps=30.0, timeline_data=data)
+
+    # v4 shots require >= 1.2 s (spec §4): 0.9 s and 1.1667 s fail, while 1.2667 s (38f master) passes
+    g3_v4_09 = run_g3(27, timeline)
+    assert g3_v4_09["end_hold_sec"] == 0.9
+    assert g3_v4_09["end_hold_ok"] is False
+    assert g3_v4_09["pass"] is False
+
+    g3_v4_117 = run_g3(35, timeline)
+    assert g3_v4_117["end_hold_ok"] is False
+    assert g3_v4_117["pass"] is False
+
+    g3_v4_master = run_g3(38, timeline)
+    assert g3_v4_master["end_hold_sec"] == 1.2667
+    assert g3_v4_master["end_hold_range_sec"] == [1.2, 1.4]
+    assert g3_v4_master["end_hold_ok"] is True
+    assert g3_v4_master["pass"] is True
+
+    # If local gitignored master QA report exists, verify its measured G3 hold still passes tightened bounds
+    master_report_path = SCRIPTS_DIR.parent / "out" / "qa-master" / "report.json"
+    if master_report_path.exists():
+        master_report = json.loads(master_report_path.read_text(encoding="utf-8"))
+        prev_g3 = master_report["gates"]["G3"]
+        re_eval = run_g3(int(prev_g3["end_hold_frames"]), timeline)
+        assert re_eval["end_hold_sec"] == prev_g3["end_hold_sec"]
+        assert re_eval["pass"] is True
+
+    # Legacy beats preserve 0.6-1.4 s bounds
+    g3_legacy_09 = run_g3(27, legacy)
+    assert g3_legacy_09["end_hold_ok"] is True
+    assert g3_legacy_09["pass"] is True
+
+    g3_legacy_05 = run_g3(15, legacy)
+    assert g3_legacy_05["end_hold_ok"] is False
+    assert g3_legacy_05["pass"] is False
 
 
 def test_contact_sheet_and_sheet_1s_dimensions(tmp_path: Path) -> None:

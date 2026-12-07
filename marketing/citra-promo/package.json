@@ -5,9 +5,8 @@
   "type": "module",
   "scripts": {
     "studio": "remotion studio",
-    "test": "node --test src/__tests__/*.test.ts",
+    "test": "node --test src/__tests__/*.test.ts capture/capture_v4.test.mjs",
     "typecheck": "tsc --noEmit",
-    "capture": "node capture/capture.mjs",
     "capture:v4": "node capture/capture_v4.mjs",
     "music:v4": "../../.venv/bin/python audio/edit_music_v4.py",
     "render:poster": "remotion still CitraPoster out/poster.png --scale=1.3333333333333333 --props='{\"grain\":false}'",

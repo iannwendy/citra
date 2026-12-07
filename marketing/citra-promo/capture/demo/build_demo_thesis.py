@@ -5,8 +5,8 @@ The thesis is a realistic TDTU Computer Science graduation thesis on
 sits in a sentence that describes what the cited paper actually does, so the
 real CITRA pipeline sees honest citation contexts. Exactly one reference is
 fabricated (Smith & Nguyen, 2024, DOI prefix ``10.9999/``) and one has a
-year/venue drift (Devlin et al. cited as a 2018 arXiv preprint while the DOI is
-the NAACL 2019 version).
+year drift (Devlin et al. cited as 2021 while the NAACL 2019 DOI is the
+2019 version).
 
 Usage (from the worktree root):
     .venv/bin/python marketing/citra-promo/capture/demo/build_demo_thesis.py \

@@ -438,6 +438,10 @@ def evaluate_g2(frames: np.ndarray, fps: float, resolve_at_sec: float) -> tuple[
 
 def evaluate_g3(luma_mad: np.ndarray, effective_fps: float, timeline_data: dict[str, Any]) -> dict[str, Any]:
     """Gate G3: verify intentional resolved end hold and final shot/beat duration <= 10% of film."""
+    unit_kind, segments = extract_timeline_segments(timeline_data)
+    min_hold_sec = 1.2 if unit_kind == "shot" else 0.6
+    max_hold_sec = 1.4
+
     hold_transitions = 0
     for val in reversed(luma_mad):
         if float(val) < 0.15:
@@ -445,9 +449,8 @@ def evaluate_g3(luma_mad: np.ndarray, effective_fps: float, timeline_data: dict[
         else:
             break
     end_hold_sec = round(hold_transitions / effective_fps, 4) if effective_fps > 0 and len(luma_mad) > 0 else 0.0
-    end_hold_ok = 0.6 <= end_hold_sec <= 1.4
+    end_hold_ok = min_hold_sec <= end_hold_sec <= max_hold_sec
 
-    unit_kind, segments = extract_timeline_segments(timeline_data)
     final_segment = segments[-1]
     final_duration = round(float(final_segment["end"]) - float(final_segment["start"]), 4)
     duration_limit = round(0.10 * float(timeline_data["durationSec"]), 4)
@@ -458,7 +461,7 @@ def evaluate_g3(luma_mad: np.ndarray, effective_fps: float, timeline_data: dict[
         "effective_fps": round(effective_fps, 4),
         "end_hold_frames": hold_transitions,
         "end_hold_sec": end_hold_sec,
-        "end_hold_range_sec": [0.6, 1.4],
+        "end_hold_range_sec": [min_hold_sec, max_hold_sec],
         "end_hold_ok": end_hold_ok,
         "timeline_unit": unit_kind,
         "final_beat_id": final_segment["id"],

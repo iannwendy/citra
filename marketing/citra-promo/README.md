@@ -91,7 +91,6 @@ cd marketing/citra-promo
 
 # 1) TypeScript check, v4 film contract tests, and capture guard tests
 npm test && npx tsc --noEmit
-node --test capture/capture_v4.test.mjs
 
 # 2) Edit Pixabay #167600 track to 90.000 s, derive 115 BPM beatgrid, generate SFX & run audio/demo/audit tests
 npm run music:v4
@@ -121,11 +120,11 @@ Every candidate cut goes through a two-stage verification loop before shipping:
 1. **Automated Quality Oracle (`scripts/audit_film.py`)**:
    - **Gate `G0`**: Verifies video + audio streams, `89.9–90.1 s` total duration, audio/video duration sync (`|audio_dur - video_dur| <= 0.5 s` when `fps >= 60`), EBU R128 loudness (`-16.5 <= LUFS <= -12.5`), and true peak (`<= -1.0 dBTP`).
    - **Gate `G2`**: Checks all frames for blank stretches (`<= 3` frames with `luma_std < 1.5`) and checks pre-hold frames (`t < resolveAt - 0.1 s` at 30 Hz stride) for unintended freezes (`<= 2.0 s`).
-   - **Gate `G3`**: Verifies the pixel-settled end hold (`0.6–1.4 s`) and final shot duration (`<= 10%` of film duration).
+   - **Gate `G3`**: Verifies the pixel-settled end hold (`1.2–1.4 s` for v4 shots; `0.6–1.4 s` legacy) and final shot duration (`<= 10%` of film duration).
    - **Gate `TEASER_LOOP`**: Verifies `3.9–4.1 s` duration, seamless loop boundary (`MAD(f0, f_last) < 2.0`), and calm center Play-pill band (`spatial_std < 12.0`).
    - Emits `report.json` plus `contact_sheet_20.jpg`, `sheet_1s.jpg`, `seam_strips.jpg`, `poster_with_play_pill.jpg`, and `teaser_loop_strip.jpg` into `out/qa/` (draft) or `out/qa-master/` (master).
 2. **Independent Director-Gate Visual Critique**: Inspects the rendered draft (`contact_sheet_20.jpg`, `seam_strips.jpg`, `poster_with_play_pill.jpg`, `teaser_loop_strip.jpg`) for framing discipline (wide margins vs full-bleed macro), shallow-DoF subject padding (`>= 48 px`), typography hierarchy, beat-locked cut seams, Play-pill clearance, and end-card settle hold before locking the cut for the 1440p120 master render.
-3. **Web Encode Spot-Check**: Extracts verification frames from `web/public/media/citra-film-v2/film-1080p.h264.mp4` (`5 s`, `12 s`, `35 s`, `46 s`, `70 s`, `87 s`) to confirm color, sharpness, and audio/subtitle alignment after transcoding.
+3. **Web Encode Spot-Check**: Extracts verification frames from `web/public/media/citra-film-v2/film-1080p.h264.mp4` (`5 s`, `12 s`, `35 s`, `46 s`, `70 s`, `87 s`) to inspect visual framing, color, and sharpness after transcoding.
 
 ---
 

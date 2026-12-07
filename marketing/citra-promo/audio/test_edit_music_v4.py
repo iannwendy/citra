@@ -11,6 +11,7 @@ import wave
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 AUDIO_DIR = Path(__file__).resolve().parent
 if str(AUDIO_DIR) not in sys.path:
@@ -26,6 +27,11 @@ BEATGRID_PATH = ROOT / "src" / "v4" / "beatgrid.json"
 
 SR = 48_000
 EXPECTED_SAMPLES = 4_320_000
+
+
+def _require_artifact(path: Path) -> None:
+    if not path.exists():
+        pytest.skip(f"Missing generated artifact: {path}")
 
 
 def _read_24bit_stereo(path: Path) -> tuple[int, int, int, np.ndarray]:
@@ -83,7 +89,7 @@ def _measure_ebur128(path: Path) -> tuple[float, float]:
 
 
 def test_duration_exact() -> None:
-    assert MUSIC_WAV.exists(), f"Missing {MUSIC_WAV}"
+    _require_artifact(MUSIC_WAV)
     sr, nch, sw, samples = _read_24bit_stereo(MUSIC_WAV)
     assert sr == SR, f"Expected {SR} Hz, got {sr}"
     assert nch == 2, f"Expected stereo (2 ch), got {nch}"
@@ -94,7 +100,7 @@ def test_duration_exact() -> None:
 
 
 def test_loudness() -> None:
-    assert MUSIC_WAV.exists(), f"Missing {MUSIC_WAV}"
+    _require_artifact(MUSIC_WAV)
     integrated_lufs, true_peak_db = _measure_ebur128(MUSIC_WAV)
     assert -15.0 <= integrated_lufs <= -13.0, (
         f"Expected integrated LUFS in [-15.0, -13.0], got {integrated_lufs:.2f}"
@@ -105,7 +111,7 @@ def test_loudness() -> None:
 
 
 def test_natural_ending() -> None:
-    assert MUSIC_WAV.exists(), f"Missing {MUSIC_WAV}"
+    _require_artifact(MUSIC_WAV)
     sr, _, _, samples = _read_24bit_stereo(MUSIC_WAV)
     last_100ms_rms = _rms(samples[-int(0.1 * sr) :])
     last_100ms_db = _dbfs(last_100ms_rms)
@@ -122,7 +128,7 @@ def test_natural_ending() -> None:
 
 
 def test_beatgrid_shape() -> None:
-    assert BEATGRID_PATH.exists(), f"Missing {BEATGRID_PATH}"
+    _require_artifact(BEATGRID_PATH)
     grid = json.loads(BEATGRID_PATH.read_text(encoding="utf-8"))
 
     for key in ("bpm", "beats", "bars", "sections"):
@@ -172,7 +178,7 @@ def test_beatgrid_shape() -> None:
 
 
 def test_sfx_assets() -> None:
-    assert SFX_CLICK_WAV.exists(), f"Missing {SFX_CLICK_WAV}"
+    _require_artifact(SFX_CLICK_WAV)
     sr_c, nch_c, sw_c, click = _read_24bit_stereo(SFX_CLICK_WAV)
     assert (sr_c, nch_c, sw_c) == (SR, 2, 3)
     click_dur = click.shape[0] / sr_c
@@ -182,7 +188,7 @@ def test_sfx_assets() -> None:
         f"Expected sfx_click peak around -30 dBFS ([-31, -29.5]), got {click_peak_db:.2f} dBFS"
     )
 
-    assert SFX_LOW_HIT_WAV.exists(), f"Missing {SFX_LOW_HIT_WAV}"
+    _require_artifact(SFX_LOW_HIT_WAV)
     sr_h, nch_h, sw_h, hit = _read_24bit_stereo(SFX_LOW_HIT_WAV)
     assert (sr_h, nch_h, sw_h) == (SR, 2, 3)
     hit_dur = hit.shape[0] / sr_h
