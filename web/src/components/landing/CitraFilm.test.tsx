@@ -191,7 +191,11 @@ describe('CitraFilm 90s · 120fps hybrid ladder & landing section', () => {
         .filter((b) => !b.startsWith('NOTE'));
       expect(blocks.length).toBeGreaterThanOrEqual(12);
 
+      const decodeVttEntities = (s: string) =>
+        s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+
       let prevEnd = 0;
+      const parsedCues: Array<{ start: number; end: number; rendered: string }> = [];
       for (const block of blocks) {
         const lines = block.split('\n').map((l) => l.trimEnd());
         const timingIdx = lines[0]?.includes('-->') ? 0 : 1;
@@ -216,6 +220,33 @@ describe('CitraFilm 90s · 120fps hybrid ladder & landing section', () => {
             textLine,
             `unescaped ampersand in WebVTT cue in ${rel}: "${textLine}"`,
           ).not.toMatch(/(?<!&amp;|&lt;|&gt;)&(?!amp;|lt;|gt;)/);
+        }
+
+        const rendered = textLines.map(decodeVttEntities).join(' ');
+        const cps = rendered.length / (end - start);
+        expect(
+          cps,
+          `cue reading speed ${cps.toFixed(2)} cps exceeds 17 cps in ${rel} [${start}..${end}]: "${rendered}"`,
+        ).toBeLessThanOrEqual(17);
+        parsedCues.push({ start, end, rendered });
+      }
+
+      // Ensure cues describing delayed UI reveals do not appear before those UI panels fade in
+      for (const cue of parsedCues) {
+        if (/Crossref|OpenAlex/i.test(cue.rendered)) {
+          expect(cue.start, `Shot 8 UI cue premature in ${rel}`).toBeGreaterThanOrEqual(28.72);
+        }
+        if (/Filter Issues|Lọc Vấn đề/i.test(cue.rendered)) {
+          expect(cue.start, `Shot 9 Issues cue premature in ${rel}`).toBeGreaterThanOrEqual(36.02);
+        }
+        if (/\bNOT FOUND\b/.test(cue.rendered) || /Logic trace|Chuỗi suy luận/i.test(cue.rendered)) {
+          expect(cue.start, `Shot 11 logicTrace cue premature in ${rel}`).toBeGreaterThanOrEqual(50.63);
+        }
+        if (/Devlin/i.test(cue.rendered)) {
+          expect(cue.start, `Shot 12 fixFormat cue premature in ${rel}`).toBeGreaterThanOrEqual(56.89);
+        }
+        if (/Phạm Huy|Trần Linh|Nguyễn Minh Anh/i.test(cue.rendered)) {
+          expect(cue.start, `Shot 13 teacherClass cue premature in ${rel}`).toBeGreaterThanOrEqual(62.63);
         }
       }
 

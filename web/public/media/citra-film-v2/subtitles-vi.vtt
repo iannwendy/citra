@@ -1,80 +1,84 @@
 WEBVTT
 
-00:00.250 --> 00:03.550
-Trang tài liệu tham khảo khóa luận.
-Các trích dẫn được trình bày chỉn chu.
+00:00.150 --> 00:03.600
+Trang tài liệu tham khảo.
+Nhiều trích dẫn học thuật.
 
-00:03.700 --> 00:06.200
+00:03.680 --> 00:06.250
 47 tài liệu tham khảo.
 
-00:06.350 --> 00:09.850
-[23] Smith &amp; Nguyen (2024), DOI 10.9999
-Trích dẫn này trông như có thật.
+00:06.350 --> 00:09.900
+[23] Smith &amp; Nguyen · DOI 10.9999
+Nguồn này trông như thật.
 
-00:09.950 --> 00:13.500
+00:09.950 --> 00:13.550
 Công trình này chưa từng được công bố.
 
-00:13.650 --> 00:16.650
+00:13.650 --> 00:16.680
 Do AI tạo sinh.
 Nhưng được trích dẫn đầy tự tin.
 
-00:16.750 --> 00:20.800
+00:16.750 --> 00:20.850
 CITRA.
 Mọi trích dẫn đều được xác minh.
 
-00:20.950 --> 00:27.050
+00:20.950 --> 00:27.100
 Tải lên thesis_2026_nguyen_minh_anh.pdf
 và bắt đầu kiểm tra.
 
-00:27.200 --> 00:33.300
-Hơn 15 thư viện học thuật.
+00:27.160 --> 00:28.720
+15+ thư viện học thuật.
+
+00:28.760 --> 00:33.350
 Tra cứu trực tiếp Crossref, OpenAlex, arXiv.
 
-00:33.450 --> 00:37.300
-Báo cáo kiểm tra: lọc theo Vấn đề.
-2 mục cần xem xét trong 47 trích dẫn.
+00:33.450 --> 00:36.000
+Báo cáo tổng quan: 2/47 có vấn đề.
 
-00:37.450 --> 00:41.650
-Chọn [23] Smith &amp; Nguyen (2024):
+00:36.050 --> 00:41.700
+Lọc Vấn đề — [23] Smith &amp; Nguyen:
 bị gắn cờ Không tìm thấy nguồn.
 
-00:41.800 --> 00:43.300
-Không tìm thấy. Ở bất kỳ đâu.
+00:41.780 --> 00:43.320
+Không tìm thấy ở đâu cả.
 
-00:43.350 --> 00:48.950
+00:43.380 --> 00:49.000
 Đối chiếu chi tiết nguồn [23]:
 DOI 10.9999/... không có bản ghi công bố.
 
-00:49.100 --> 00:54.700
-Mọi kết luận đều được giải thích.
+00:49.080 --> 00:50.620
+Giải thích mọi kết luận.
+
+00:50.660 --> 00:54.750
 Chuỗi suy luận: DOI chưa đăng ký (NOT FOUND).
 
-00:54.850 --> 01:00.950
-Sửa chuẩn chỉ với một cú nhấp.
+00:54.820 --> 00:56.880
+Sửa lỗi chỉ với một cú nhấp chuột.
+
+00:56.920 --> 01:01.000
 [7] Devlin et al. sửa năm 2021 → 2019 (APA).
 
-01:01.100 --> 01:03.650
+01:01.080 --> 01:02.620
 Dành cho mọi lớp học.
-Phát hiện trích dẫn bịa đặt lặp lại:
 
-01:03.750 --> 01:06.700
-Cùng nguồn [23] ở 3 bài: Phạm Huy,
+01:02.660 --> 01:06.750
+Một nguồn giả [23] ở 3 bài: Phạm Huy,
 Trần Linh, Nguyễn Minh Anh.
 
-01:06.850 --> 01:09.850
+01:06.850 --> 01:09.900
 120.000 trích dẫn được kiểm chuẩn.
 
-01:10.000 --> 01:14.000
+01:09.960 --> 01:14.080
 Độ chính xác 99,67%
 trên 18.000 trích dẫn kiểm thử độc lập.
 
-01:14.150 --> 01:17.650
+01:14.130 --> 01:17.730
 0 trích dẫn thật bị gắn cờ là bịa đặt
-(trên 6.480 trích dẫn kiểm thử).
+(trên 6.480).
 
-01:17.800 --> 01:23.900
+01:17.800 --> 01:23.950
 Từ tải bài, tra cứu, truy vết suy luận
 đến sửa lỗi và kiểm tra toàn lớp học.
 
-01:24.100 --> 01:28.500
+01:24.050 --> 01:28.500
 CITRA · citra.io.vn
