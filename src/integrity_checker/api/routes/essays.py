@@ -2511,10 +2511,10 @@ def get_shared_essay_report(
         ]
         matched_source = matched_sources[0] if matched_sources else None
         matched_cit_rec = cit_by_raw.get(v.citation_raw)
+        raw_feat_cited_doi = features_dict.get("cited_doi")
         cited_doi = (
-            features_dict.get("cited_doi").strip()
-            if isinstance(features_dict.get("cited_doi"), str)
-            and features_dict["cited_doi"].strip()
+            raw_feat_cited_doi.strip()
+            if isinstance(raw_feat_cited_doi, str) and raw_feat_cited_doi.strip()
             else (
                 str(getattr(matched_cit_rec, "doi", "") or "").strip() or None
                 if matched_cit_rec is not None

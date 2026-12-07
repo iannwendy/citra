@@ -369,13 +369,13 @@ def _reconcile_refs_with_page_links(
                     if len(pref_u_matches) == 1:
                         matched_canon_url = pref_u_matches[0]
             else:
-                canon_url = url_uri_map.get(ref_u_key)
-                if canon_url is not None:
+                mapped_canon_url: str | None = url_uri_map.get(ref_u_key)
+                if mapped_canon_url is not None:
                     norm_canon_u = url_uri_norm_map[ref_u_key]
                     if norm_canon_u != norm_ref_url and (
                         norm_canon_u in norm_url_wraps or had_url_ws
                     ):
-                        matched_canon_url = canon_url
+                        matched_canon_url = mapped_canon_url
 
             if matched_canon_url:
                 ref.url = matched_canon_url
