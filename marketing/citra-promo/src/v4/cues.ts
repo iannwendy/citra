@@ -58,9 +58,9 @@ export const REPORT_SEQ = {
 // --- Shot 10 · Night interstitial "Not found. Anywhere." (3 beats) then the [23] verdict macro.
 export const INTERSTITIAL = { start: beat(80), end: beat(83) } as const;
 
-// --- Shot 12 · Fix & Format: the real "Fix & Format Citations" click pops the modal at frame 12;
-// play from frame 6 so the pop lands on b106. The real filter click (frame 60) follows ≈ b109.
-export const FIX_SEQ = { startFrame: 6, start: beat(106) - 6 / 30, popAt: beat(106) } as const;
+// --- Shot 12 · Fix & Format: type "Fixed in one click." cleanly on Day stage until beat(109),
+// then cut to the filtered [7] + [23] state (frame 62+) with focus locked onto [7].
+export const FIX_SEQ = { startFrame: 62, start: beat(109), popAt: beat(109) } as const;
 
 // --- Sound design: subtle, only on real clicks + one low hit on "never published".
 export type SfxCue = {
@@ -79,13 +79,13 @@ export const SFX_CUES: SfxCue[] = [
   { id: 'fix-format-open', shot: 12, t: FIX_SEQ.popAt, src: 'audio/sfx_click.wav', volume: 0.26 },
 ];
 
-// --- Shot 17 · Montage: 6 cuts, 2 beats each, 6 different real captures, 6 different moves.
+// --- Shot 17 · Montage: 6 beat-locked cuts from 6 already-introduced real captures, 6 different camera moves.
 export type MontageMove = 'push' | 'pull' | 'tilt' | 'lateral' | 'vertical' | 'settle';
 export const MONTAGE: Array<{ start: number; capture: string; move: MontageMove }> = [
-  { start: beat(149), capture: 'reportOverview', move: 'push' },
-  { start: beat(151), capture: 'reportIssues', move: 'pull' },
-  { start: beat(153), capture: 'logicTrace', move: 'tilt' },
-  { start: beat(155), capture: 'fixFormat', move: 'lateral' },
-  { start: beat(157), capture: 'teacherClass', move: 'vertical' },
-  { start: beat(159), capture: 'quickCheck', move: 'settle' },
+  { start: beat(149), capture: 'uploadDrop', move: 'push' },
+  { start: beat(151), capture: 'processing', move: 'pull' },
+  { start: beat(153), capture: 'reportIssues', move: 'tilt' },
+  { start: beat(155), capture: 'logicTrace', move: 'vertical' },
+  { start: beat(157), capture: 'fixFormat', move: 'lateral' },
+  { start: beat(159), capture: 'teacherClass', move: 'settle' },
 ];

@@ -1,13 +1,24 @@
 import React from 'react';
 import { AbsoluteFill, Img, staticFile, useVideoConfig } from 'remotion';
 import captures from '../captures.json';
-import { type CameraKey } from '../camera';
-import { type CropInsets, resolveCamera } from '../framing';
+import { type CameraKey, clamp01 } from '../camera';
+import { type CropInsets, type FocusRect, resolveCamera } from '../framing';
 import { type CaptureId, FrameSequence } from './FrameSequence';
 
 export { clampScale } from '../camera';
 
 export type { CropInsets };
+
+export type DofOptions = {
+  /** Subject rectangle in source pixels that stays razor-sharp inside the focal plane. */
+  subject: FocusRect;
+  /** Peripheral defocus blur in px (>= 6 px per director ruling R-A; default 7). */
+  blurPx?: number;
+  /** Blend factor 0..1 so Wide -> Macro transitions smoothly engage shallow DoF. */
+  amount?: number;
+  /** Stage-tone vignette falloff toward viewport edges (0..1; default 0.36). */
+  edgeFade?: number;
+};
 
 export type FloatingWindowProps = {
   capture: CaptureId;
@@ -30,11 +41,11 @@ export type FloatingWindowProps = {
    * Macro shots use > 1 so key UI text reaches >= 40px at 1080p.
    */
   maxUpscale?: number;
+  /** Optional shallow depth-of-field periphery blur + edge fade for Macro shots (R-A). */
+  dof?: DofOptions;
   style?: React.CSSProperties;
   children?: React.ReactNode;
 };
-
-type FocusRect = { x: number; y: number; w: number; h: number };
 
 type CaptureEntry = {
   kind: 'still' | 'sequence';
@@ -72,6 +83,7 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
   shadow = DEFAULT_SHADOW,
   backgroundColor = '#FFFFFF',
   maxUpscale = 1,
+  dof,
   style,
   children,
 }) => {
@@ -124,6 +136,40 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
   const resolvedStartFrame =
     startFrame !== undefined ? startFrame : capture === 'processing' ? 1 : 0;
 
+  const renderCaptureMedia = () =>
+    entry.kind === 'sequence' ? (
+      <FrameSequence
+        capture={capture}
+        tSec={tSec}
+        start={seqStartSec}
+        playbackRate={playbackRate}
+        startFrame={resolvedStartFrame}
+        endFrame={endFrame}
+        style={{ width: innerW, height: innerH, objectFit: 'fill' }}
+      />
+    ) : (
+      <Img
+        src={staticFile(entry.path)}
+        style={{
+          width: innerW,
+          height: innerH,
+          display: 'block',
+        }}
+      />
+    );
+
+  const dofAmount = dof ? clamp01(dof.amount ?? 1) : 0;
+  const dofBlurPx = dof ? Math.max(6, dof.blurPx ?? 7) : 0;
+  const dofEdgeFade = dof ? clamp01(dof.edgeFade ?? 0.36) : 0;
+  let blurMask: string | undefined;
+  if (dof && dofAmount > 0.01) {
+    const cxPct = (((dof.subject.x + dof.subject.w / 2) / entry.width) * 100).toFixed(2);
+    const cyPct = (((dof.subject.y + dof.subject.h / 2) / entry.height) * 100).toFixed(2);
+    const rxPct = Math.max(8, ((dof.subject.w * 0.78) / entry.width) * 100).toFixed(2);
+    const ryPct = Math.max(8, ((dof.subject.h * 0.84) / entry.height) * 100).toFixed(2);
+    blurMask = `radial-gradient(ellipse ${rxPct}% ${ryPct}% at ${cxPct}% ${cyPct}%, rgba(0,0,0,0) 0%, rgba(0,0,0,0) 64%, #000 96%)`;
+  }
+
   return (
     <AbsoluteFill
       style={{
@@ -159,29 +205,33 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
             top: innerTop,
           }}
         >
-          {entry.kind === 'sequence' ? (
-            <FrameSequence
-              capture={capture}
-              tSec={tSec}
-              start={seqStartSec}
-              playbackRate={playbackRate}
-              startFrame={resolvedStartFrame}
-              endFrame={endFrame}
-              style={{ width: innerW, height: innerH, objectFit: 'fill' }}
-            />
-          ) : (
-            <Img
-              src={staticFile(entry.path)}
-              style={{
-                width: innerW,
-                height: innerH,
-                display: 'block',
-              }}
-            />
-          )}
+          {renderCaptureMedia()}
           {children}
+          {blurMask && (
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                opacity: dofAmount,
+                filter: `blur(${dofBlurPx}px)`,
+                WebkitMaskImage: blurMask,
+                maskImage: blurMask,
+                pointerEvents: 'none',
+              }}
+            >
+              {renderCaptureMedia()}
+            </div>
+          )}
         </div>
       </div>
+      {dofAmount > 0.01 && dofEdgeFade > 0.005 && (
+        <AbsoluteFill
+          style={{
+            background: `radial-gradient(ellipse 84% 78% at 50% 50%, rgba(243, 241, 236, 0) 62%, rgba(243, 241, 236, ${(dofEdgeFade * dofAmount).toFixed(3)}) 100%)`,
+            pointerEvents: 'none',
+          }}
+        />
+      )}
     </AbsoluteFill>
   );
 };

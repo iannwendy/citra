@@ -1,18 +1,17 @@
 /**
  * Camera plan for every real-UI shot (pure TS — rendered by the Acts, verified by node:test).
- * Each key is tagged:
- *   - 'macro'  : the window must cover the whole 1920×1080 frame (no window edge, no empty stage);
- *   - 'wide'   : an intentional establishing frame — the whole window is visible inside the frame;
- *   - 'layout' : a type-plus-product composition or an entrance (window deliberately not full-bleed).
- * Tilts are capped at 12° (spec §6). `src/__tests__/v4-framing.test.ts` projects every sampled
- * camera state between two macro keys and fails if the frame is not covered.
+ * Per controller ruling R-A, every UI camera key uses strictly one of two framings:
+ *   - 'wide'  : the whole window is visible inside the 1920×1080 frame with >= 6% margins each side;
+ *   - 'macro' : the window covers the whole 1920×1080 frame (no window edge) AND its `subject`
+ *               rect sits fully inside the frame with >= 48px padding on all four sides, while
+ *               periphery is shallow-DoF defocused (>= 6px blur + soft stage-edge fade).
  */
-import type { CameraKey } from './camera.ts';
-import { type CropInsets, type KOpts, K } from './framing.ts';
+import { type CameraKey, EASE, clamp01, lerp } from './camera.ts';
+import { type CropInsets, type FocusRect, type KOpts, K } from './framing.ts';
 import { MONTAGE, PROCESSING_SEQ, REPORT_SEQ, beat } from './cues.ts';
 
-export type FrameKind = 'macro' | 'wide' | 'layout';
-export type PlanKey = CameraKey & { kind: FrameKind };
+export type FrameKind = 'macro' | 'wide';
+export type PlanKey = CameraKey & { kind: FrameKind; subject?: FocusRect };
 export type ShotPlan = {
   name: string;
   shot: number;
@@ -20,30 +19,55 @@ export type ShotPlan = {
   crop: CropInsets;
   start: number;
   end: number;
+  maxUpscale?: number;
   keys: PlanKey[];
 };
 
 export const MAX_TILT_DEG = 12;
 export const UI_MAX_UPSCALE = 2;
+export const MACRO_DOF_BLUR_PX = 7;
 
-const P = (t: number, sx: number, sy: number, mag: number, kind: FrameKind, o: KOpts = {}): PlanKey => ({
+const P = (
+  t: number,
+  sx: number,
+  sy: number,
+  mag: number,
+  kind: FrameKind,
+  o: KOpts & { subject?: FocusRect } = {},
+): PlanKey => ({
   ...K(t, sx, sy, mag, o),
   kind,
+  subject: o.subject,
 });
 
 /** The dev-only sidebar (and its plan/user footer) is cropped out of every UI shot. */
 export const SIDEBAR_W = 464;
 export const APP_CROP: CropInsets = { left: SIDEBAR_W, right: 120 };
 export const REPORT_CROP: CropInsets = { left: SIDEBAR_W };
+export const TEACHER_CROP: CropInsets = { left: SIDEBAR_W, right: 0 };
 /** Inside the Fix & Format dialog (captures.json fixFormat.modal = 416,162 2048×1476) — no backdrop. */
 export const FIX_CROP: CropInsets = { left: 420, right: 420, top: 166, bottom: 166 };
-export const TRACE_CROP: CropInsets = { left: 1300, right: 0 };
-/** Quick Check content column (x 776..2568) plus a little page margin. */
-export const QUICK_CROP: CropInsets = { left: 740, right: 280 };
+export const TRACE_CROP: CropInsets = { left: 1000, right: 0 };
 
-const SCROLLED = PROCESSING_SEQ.start + 62 / 30 / PROCESSING_SEQ.rate; // real scroll to final state
-export const SHOT11_TYPE_OUT = beat(98) + 0.1;
-export const SHOT13_SLIDE_IN = beat(119) + 0.05;
+/** Focus subjects in source capture pixels (verified >= 48px inside 1920×1080 in v4-framing.test.ts). */
+export const SUBJECTS: Record<string, FocusRect> = {
+  dropZone: { x: 842, y: 919, w: 1660, h: 544 },
+  step05Libs: { x: 826, y: 968, w: 1692, h: 242 },
+  issuesList: { x: 574, y: 632, w: 880, h: 605 },
+  ref23Card: { x: 574, y: 820, w: 880, h: 198 },
+  doiComparison: { x: 1534, y: 1190, w: 1214, h: 310 },
+  traceFinal: { x: 1566, y: 2583, w: 1150, h: 425 },
+  ref7Before: { x: 466, y: 644, w: 904, h: 439 },
+  ref7After: { x: 1510, y: 644, w: 904, h: 439 },
+  flaggedRow: { x: 1542, y: 1243, w: 1174, h: 314 },
+  sharedIn3: { x: 2040, y: 1265, w: 660, h: 52 },
+};
+
+const SCROLLED = PROCESSING_SEQ.start + 62 / 30 / PROCESSING_SEQ.rate; // 31.29s
+export const SHOT8_UI_IN = beat(55);
+export const SHOT11_UI_IN = beat(97);
+export const SHOT12_UI_IN = beat(109);
+export const SHOT13_UI_IN = beat(120);
 
 export const PLANS: Record<string, ShotPlan> = {
   shot7: {
@@ -54,12 +78,12 @@ export const PLANS: Record<string, ShotPlan> = {
     start: beat(40),
     end: beat(52),
     keys: [
-      P(beat(40), 1612, 900, 0.52, 'wide', { rotY: 8 }),
-      P(beat(43) - 0.2, 1612, 1100, 0.9, 'macro', { rotY: 2, rotX: 1, ease: 'keynote' }),
-      P(beat(45) - 0.2, 1620, 1191, 1.12, 'macro', { ease: 'drift' }),
-      P(beat(47) + 0.02, 1700, 1222, 1.26, 'macro', { ease: 'drift' }),
-      P(beat(49) - 0.25, 2330, 1751, 1.15, 'macro', { ox: 500, oy: 492, ease: 'keynote' }),
-      P(beat(52), 2100, 1300, 0.92, 'macro', { ox: 440, oy: 140, rotY: -4, ease: 'drift' }),
+      P(beat(40), 1612, 900, 0.48, 'wide', { rotY: 5 }),
+      P(beat(42.4), 1612, 900, 0.49, 'wide', { rotY: 2, ease: 'drift' }),
+      P(beat(43.2), 1672, 1191, 1.0, 'macro', { subject: SUBJECTS.dropZone, ease: 'keynote' }),
+      P(beat(48), 1672, 1191, 1.05, 'macro', { subject: SUBJECTS.dropZone, ease: 'drift' }),
+      P(beat(48.8), 1612, 900, 0.48, 'wide', { rotY: -2, ease: 'keynote' }),
+      P(beat(52), 1612, 900, 0.49, 'wide', { rotY: -4, ease: 'drift' }),
     ],
   },
   shot8: {
@@ -67,13 +91,13 @@ export const PLANS: Record<string, ShotPlan> = {
     shot: 8,
     capture: 'processing',
     crop: APP_CROP,
-    start: beat(52),
+    start: SHOT8_UI_IN,
     end: beat(64),
     keys: [
-      P(beat(52), 1672, 980, 0.66, 'layout', { ox: 700, oy: 40, rotY: -12, rotX: 3 }),
-      P(SCROLLED - 0.9, 1672, 1060, 0.75, 'layout', { ox: 640, oy: 20, rotY: -8, rotX: 2, ease: 'linear' }),
-      P(SCROLLED + 0.45, 1520, 1110, 1.06, 'macro', { ox: 120, rotY: -3, ease: 'keynote' }),
-      P(beat(64), 1470, 1120, 1.45, 'macro', { ox: 60, oy: -10, ease: 'drift' }),
+      P(SHOT8_UI_IN, 1672, 900, 0.49, 'wide', { rotY: -4 }),
+      P(SCROLLED + 0.05, 1672, 900, 0.5, 'wide', { rotY: -1, ease: 'linear' }),
+      P(beat(61), 1672, 1089, 1.0, 'macro', { subject: SUBJECTS.step05Libs, ease: 'keynote' }),
+      P(beat(64), 1672, 1089, 1.06, 'macro', { subject: SUBJECTS.step05Libs, ease: 'drift' }),
     ],
   },
   shot9: {
@@ -84,12 +108,12 @@ export const PLANS: Record<string, ShotPlan> = {
     start: beat(64),
     end: beat(80),
     keys: [
-      P(beat(64), 902, 323, 1.3, 'macro', { ox: -440, oy: -200, rotX: 4, rotY: 9 }),
-      P(beat(64) + 1.75, 1672, 760, 0.84, 'macro', { ease: 'keynote' }),
-      P(REPORT_SEQ.snapStart, 1650, 740, 0.88, 'macro', { ease: 'linear' }),
-      P(REPORT_SEQ.snapEnd, 1014, 919, 1.42, 'macro', { ox: -190, oy: 40, ease: 'whip' }),
-      P(beat(76), 1040, 919, 1.48, 'macro', { ox: -150, oy: 30, rotY: 3, ease: 'drift' }),
-      P(beat(80), 1500, 900, 1.0, 'macro', { ox: -40, rotY: -4, rotX: 2, ease: 'drift' }),
+      P(beat(64), 1672, 900, 0.49, 'wide', { rotY: 3 }),
+      P(beat(68.2), 1672, 900, 0.5, 'wide', { rotY: 0, ease: 'drift' }),
+      P(beat(69), 1014, 934, 1.32, 'macro', { ox: -245, subject: SUBJECTS.issuesList, ease: 'keynote' }),
+      P(REPORT_SEQ.snapStart, 1014, 934, 1.36, 'macro', { ox: -245, subject: SUBJECTS.issuesList, ease: 'linear' }),
+      P(REPORT_SEQ.snapEnd, 1014, 919, 1.44, 'macro', { ox: -197, subject: SUBJECTS.ref23Card, ease: 'whip' }),
+      P(beat(80), 1014, 919, 1.5, 'macro', { ox: -190, rotY: 2, subject: SUBJECTS.ref23Card, ease: 'drift' }),
     ],
   },
   shot10: {
@@ -100,10 +124,9 @@ export const PLANS: Record<string, ShotPlan> = {
     start: beat(83),
     end: beat(94),
     keys: [
-      P(beat(83), 2141, 650, 1.24, 'macro', { ox: 130, oy: 10, rotY: 7, rotX: 3 }),
-      P(beat(87), 2141, 700, 1.3, 'macro', { ox: 120, oy: -10, rotY: 2, rotX: 1, ease: 'drift' }),
-      P(beat(90) + 0.1, 2141, 930, 1.34, 'macro', { ox: 110, oy: -20, rotY: -2, ease: 'keynote' }),
-      P(beat(94), 2141, 1010, 1.38, 'macro', { ox: 100, oy: -30, rotY: -4, rotX: -1, ease: 'drift' }),
+      P(beat(83), 2141, 1345, 1.38, 'macro', { oy: 110, rotY: 3, subject: SUBJECTS.doiComparison }),
+      P(beat(89), 2141, 1355, 1.43, 'macro', { oy: 90, rotY: 0, subject: SUBJECTS.doiComparison, ease: 'drift' }),
+      P(beat(94), 2141, 1365, 1.48, 'macro', { oy: 70, rotY: -2, subject: SUBJECTS.doiComparison, ease: 'drift' }),
     ],
   },
   shot11: {
@@ -111,13 +134,11 @@ export const PLANS: Record<string, ShotPlan> = {
     shot: 11,
     capture: 'logicTrace',
     crop: TRACE_CROP,
-    start: beat(94),
+    start: SHOT11_UI_IN,
     end: beat(105),
     keys: [
-      P(beat(94), 2100, 1560, 0.8, 'layout', { ox: -400, rotY: 10 }),
-      P(SHOT11_TYPE_OUT, 2100, 2080, 0.84, 'layout', { ox: -390, rotY: 8, ease: 'drift' }),
-      P(SHOT11_TYPE_OUT + 1.15, 2110, 2470, 1.3, 'macro', { ox: 20, ease: 'keynote' }),
-      P(beat(105), 2110, 2860, 1.36, 'macro', { ox: 20, ease: 'drift' }),
+      P(SHOT11_UI_IN, 2141, 2760, 1.36, 'macro', { rotX: 2, subject: SUBJECTS.traceFinal }),
+      P(beat(105), 2141, 2825, 1.44, 'macro', { rotX: 0, subject: SUBJECTS.traceFinal, ease: 'drift' }),
     ],
   },
   shot12: {
@@ -125,37 +146,35 @@ export const PLANS: Record<string, ShotPlan> = {
     shot: 12,
     capture: 'fixFormat',
     crop: FIX_CROP,
-    start: beat(105),
+    start: SHOT12_UI_IN,
     end: beat(117),
     keys: [
-      P(beat(105), 1440, 860, 1.04, 'layout', { oy: 430, rotX: 10 }),
-      P(beat(109) - 0.3, 1440, 860, 1.06, 'layout', { oy: 420, rotX: 6, ease: 'drift' }),
-      P(beat(111) + 0.1, 920, 900, 1.42, 'macro', { ox: -290, ease: 'keynote' }),
-      P(beat(112) + 0.3, 960, 900, 1.45, 'macro', { ox: -290, ease: 'linear' }),
-      P(beat(115) - 0.2, 1959, 900, 1.45, 'macro', { ox: 280, ease: 'keynote' }),
-      P(beat(117), 1440, 1100, 1.2, 'macro', { oy: 40, rotY: -4, ease: 'drift' }),
+      P(SHOT12_UI_IN, 918, 864, 1.41, 'macro', { ox: -266, subject: SUBJECTS.ref7Before }),
+      P(beat(112.5), 918, 864, 1.44, 'macro', { ox: -252, subject: SUBJECTS.ref7Before, ease: 'drift' }),
+      P(beat(114.6), 1962, 864, 1.41, 'macro', { ox: 266, subject: SUBJECTS.ref7After, ease: 'keynote' }),
+      P(beat(117), 1962, 864, 1.44, 'macro', { ox: 252, subject: SUBJECTS.ref7After, ease: 'drift' }),
     ],
   },
   shot13: {
     name: 'shot13',
     shot: 13,
     capture: 'teacherClass',
-    crop: APP_CROP,
-    start: beat(117),
+    crop: TEACHER_CROP,
+    start: SHOT13_UI_IN,
     end: beat(128),
+    maxUpscale: 2.35,
     keys: [
-      P(beat(117), 1500, 600, 0.86, 'layout', { ox: 2300, rotY: -12 }),
-      P(SHOT13_SLIDE_IN, 1500, 600, 0.86, 'layout', { ox: 2300, rotY: -12 }),
-      P(SHOT13_SLIDE_IN + 0.85, 1500, 600, 0.86, 'macro', { ox: -100, oy: -60, rotY: -2, ease: 'keynote' }),
-      P(beat(123) + 0.3, 2129, 1400, 1.4, 'macro', { ox: 110, oy: 20, ease: 'keynote' }),
-      P(beat(128), 2010, 1420, 1.44, 'macro', { ox: 60, oy: 10, rotX: 2, ease: 'drift' }),
+      P(SHOT13_UI_IN, 2129, 1400, 1.38, 'macro', { oy: 40, subject: SUBJECTS.flaggedRow }),
+      P(beat(123), 2129, 1400, 1.46, 'macro', { oy: 25, subject: SUBJECTS.flaggedRow, ease: 'drift' }),
+      P(beat(124.8), 2295, 1300, 1.68, 'macro', { ox: 0, oy: 15, subject: SUBJECTS.sharedIn3, ease: 'keynote' }),
+      P(beat(128), 2295, 1300, 1.74, 'macro', { ox: 0, oy: 0, subject: SUBJECTS.sharedIn3, ease: 'drift' }),
     ],
   },
 };
 
 const cutEnd = (i: number) => (i + 1 < MONTAGE.length ? MONTAGE[i + 1].start : beat(161));
 
-/** Shot 17 montage: one plan per beat-locked cut (captures/moves from cues.MONTAGE). */
+/** Shot 17 montage: 6 beat-locked macro cuts from captures already introduced in Shots 7–13. */
 export const MONTAGE_PLANS: ShotPlan[] = MONTAGE.map((cut, i) => {
   const a = cut.start;
   const b = cutEnd(i);
@@ -164,28 +183,37 @@ export const MONTAGE_PLANS: ShotPlan[] = MONTAGE.map((cut, i) => {
     case 'push':
       return {
         ...base,
-        crop: REPORT_CROP,
+        crop: APP_CROP,
         keys: [
-          P(a, 902, 330, 0.95, 'macro', { ox: -560, oy: -250 }),
-          P(b, 902, 330, 1.32, 'macro', { ox: -420, oy: -230, ease: 'drift' }),
+          P(a, 1672, 1191, 0.98, 'macro', { subject: SUBJECTS.dropZone }),
+          P(b, 1672, 1191, 1.06, 'macro', { subject: SUBJECTS.dropZone, ease: 'drift' }),
         ],
       };
     case 'pull':
       return {
         ...base,
-        crop: REPORT_CROP,
+        crop: APP_CROP,
         keys: [
-          P(a, 1014, 1560, 1.45, 'macro', { ox: -190, oy: 230 }),
-          P(b, 1100, 1480, 1.0, 'macro', { ox: -430, oy: 250, ease: 'drift' }),
+          P(a, 1672, 1089, 1.06, 'macro', { subject: SUBJECTS.step05Libs }),
+          P(b, 1672, 1089, 0.99, 'macro', { subject: SUBJECTS.step05Libs, ease: 'drift' }),
         ],
       };
     case 'tilt':
       return {
         ...base,
+        crop: REPORT_CROP,
+        keys: [
+          P(a, 1014, 919, 1.46, 'macro', { ox: -197, rotY: -4, subject: SUBJECTS.ref23Card }),
+          P(b, 1014, 919, 1.46, 'macro', { ox: -197, rotY: 4, subject: SUBJECTS.ref23Card, ease: 'drift' }),
+        ],
+      };
+    case 'vertical':
+      return {
+        ...base,
         crop: TRACE_CROP,
         keys: [
-          P(a, 2090, 2380, 1.4, 'macro', { rotY: -8, rotX: 3 }),
-          P(b, 2090, 2440, 1.4, 'macro', { rotY: 6, ease: 'drift' }),
+          P(a, 2141, 2765, 1.38, 'macro', { subject: SUBJECTS.traceFinal }),
+          P(b, 2141, 2825, 1.42, 'macro', { subject: SUBJECTS.traceFinal, ease: 'drift' }),
         ],
       };
     case 'lateral':
@@ -193,29 +221,56 @@ export const MONTAGE_PLANS: ShotPlan[] = MONTAGE.map((cut, i) => {
         ...base,
         crop: FIX_CROP,
         keys: [
-          P(a, 980, 900, 1.3, 'macro', { ox: -260 }),
-          P(b, 1900, 900, 1.3, 'macro', { ox: 260, ease: 'drift' }),
-        ],
-      };
-    case 'vertical':
-      return {
-        ...base,
-        crop: APP_CROP,
-        keys: [
-          P(a, 1900, 1480, 1.18, 'macro', { oy: 190 }),
-          P(b, 1900, 1000, 1.18, 'macro', { oy: 40, ease: 'drift' }),
+          P(a, 1962, 864, 1.41, 'macro', { ox: 266, subject: SUBJECTS.ref7After }),
+          P(b, 1962, 864, 1.44, 'macro', { ox: 252, subject: SUBJECTS.ref7After, ease: 'drift' }),
         ],
       };
     default:
       return {
         ...base,
-        crop: QUICK_CROP,
+        crop: TEACHER_CROP,
+        maxUpscale: 2.35,
         keys: [
-          P(a, 1670, 760, 1.2, 'macro', { oy: 60, rotX: 12 }),
-          P(b, 1670, 820, 1.34, 'macro', { ease: 'keynote' }),
+          P(a, 2295, 1300, 1.74, 'macro', { oy: 15, subject: SUBJECTS.sharedIn3 }),
+          P(b, 2295, 1300, 1.66, 'macro', { oy: 0, subject: SUBJECTS.sharedIn3, ease: 'keynote' }),
         ],
       };
   }
 });
 
 export const ALL_PLANS: ShotPlan[] = [...Object.values(PLANS), ...MONTAGE_PLANS];
+
+const lerpRect = (a: FocusRect, b: FocusRect, u: number): FocusRect => ({
+  x: lerp(a.x, b.x, u),
+  y: lerp(a.y, b.y, u),
+  w: lerp(a.w, b.w, u),
+  h: lerp(a.h, b.h, u),
+});
+
+/** Resolves shallow depth-of-field parameters at time `t` for any ShotPlan (R-A). */
+export function dofForPlan(
+  plan: ShotPlan,
+  t: number,
+): { subject: FocusRect; blurPx: number; amount: number } | undefined {
+  const keys = [...plan.keys].sort((a, b) => a.t - b.t);
+  let i = 0;
+  while (i < keys.length - 2 && t > keys[i + 1].t) i++;
+  const prev = keys[i];
+  const next = keys[Math.min(i + 1, keys.length - 1)];
+  const span = next.t - prev.t;
+  const rawU = span > 1e-6 ? clamp01((t - prev.t) / span) : 1;
+  const u = EASE[next.ease ?? 'keynote'](rawU);
+
+  const prevMacro = prev.kind === 'macro' && prev.subject ? 1 : 0;
+  const nextMacro = next.kind === 'macro' && next.subject ? 1 : 0;
+  const amount = lerp(prevMacro, nextMacro, u);
+  if (amount <= 0.01) return undefined;
+
+  const sA = prev.subject ?? next.subject!;
+  const sB = next.subject ?? prev.subject!;
+  return {
+    subject: lerpRect(sA, sB, u),
+    blurPx: MACRO_DOF_BLUR_PX,
+    amount,
+  };
+}

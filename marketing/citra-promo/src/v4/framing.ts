@@ -107,11 +107,14 @@ export function resolveCamera(opts: {
   };
 }
 
+export const WIDE_MIN_MARGIN_FRAC = 0.06;
+export const MACRO_SUBJECT_PAD_PX = 48;
+
 export type Pt = { x: number; y: number };
 
-/** Projects the window's four corners to screen space (TL, TR, BR, BL). */
-export function projectWindowQuad(
+function projectLocalRect(
   cam: ResolvedCamera,
+  localRect: { left: number; top: number; right: number; bottom: number },
   stageW = 1920,
   stageH = 1080,
   perspective = 1800,
@@ -119,10 +122,10 @@ export function projectWindowQuad(
   const rx = (cam.rotX * Math.PI) / 180;
   const ry = (cam.rotY * Math.PI) / 180;
   const corners: Pt[] = [
-    { x: -cam.winW / 2, y: -cam.winH / 2 },
-    { x: cam.winW / 2, y: -cam.winH / 2 },
-    { x: cam.winW / 2, y: cam.winH / 2 },
-    { x: -cam.winW / 2, y: cam.winH / 2 },
+    { x: localRect.left, y: localRect.top },
+    { x: localRect.right, y: localRect.top },
+    { x: localRect.right, y: localRect.bottom },
+    { x: localRect.left, y: localRect.bottom },
   ];
   return corners.map((c) => {
     const qx = c.x - cam.dx;
@@ -138,6 +141,52 @@ export function projectWindowQuad(
     const k = perspective / (perspective - z2);
     return { x: stageW / 2 + X * k, y: stageH / 2 + Y * k };
   });
+}
+
+/** Projects the window's four corners to screen space (TL, TR, BR, BL). */
+export function projectWindowQuad(
+  cam: ResolvedCamera,
+  stageW = 1920,
+  stageH = 1080,
+  perspective = 1800,
+): Pt[] {
+  return projectLocalRect(
+    cam,
+    { left: -cam.winW / 2, top: -cam.winH / 2, right: cam.winW / 2, bottom: cam.winH / 2 },
+    stageW,
+    stageH,
+    perspective,
+  );
+}
+
+/** Projects a source-pixel focus subject rect to 1920×1080 screen corners (TL, TR, BR, BL). */
+export function projectSubjectQuad(
+  cam: ResolvedCamera,
+  subject: FocusRect,
+  dims: CaptureDims,
+  crop?: CropInsets,
+  stageW = 1920,
+  stageH = 1080,
+  perspective = 1800,
+): Pt[] {
+  const { w: croppedW } = croppedSize(dims, crop);
+  const pxRatio = cam.winW / croppedW;
+  const cropLeft = crop?.left ?? 0;
+  const cropTop = crop?.top ?? 0;
+  const left = (subject.x - cropLeft) * pxRatio - cam.winW / 2;
+  const top = (subject.y - cropTop) * pxRatio - cam.winH / 2;
+  return projectLocalRect(
+    cam,
+    {
+      left,
+      top,
+      right: left + subject.w * pxRatio,
+      bottom: top + subject.h * pxRatio,
+    },
+    stageW,
+    stageH,
+    perspective,
+  );
 }
 
 const cross = (o: Pt, a: Pt, b: Pt) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
@@ -164,7 +213,34 @@ export function quadCoversFrame(quad: Pt[], w = 1920, h = 1080): boolean {
   ].every((p) => insideConvex(quad, p));
 }
 
+/** True when all corners sit inside [padX, w - padX] × [padY, h - padY]. */
+export function quadInsideMargins(
+  quad: Pt[],
+  w = 1920,
+  h = 1080,
+  padX = 0,
+  padY = padX,
+): boolean {
+  return quad.every(
+    (p) =>
+      p.x >= padX - 1e-6 &&
+      p.x <= w - padX + 1e-6 &&
+      p.y >= padY - 1e-6 &&
+      p.y <= h - padY + 1e-6,
+  );
+}
+
 /** True when the whole projected window is inside the frame (establishing wide). */
 export function quadInsideFrame(quad: Pt[], w = 1920, h = 1080): boolean {
-  return quad.every((p) => p.x >= 0 && p.x <= w && p.y >= 0 && p.y <= h);
+  return quadInsideMargins(quad, w, h, 0, 0);
+}
+
+/** True when a Wide establishing frame leaves at least `frac` (default 6%) margin on every side. */
+export function wideMarginsOk(
+  quad: Pt[],
+  w = 1920,
+  h = 1080,
+  frac = WIDE_MIN_MARGIN_FRAC,
+): boolean {
+  return quadInsideMargins(quad, w, h, w * frac, h * frac);
 }

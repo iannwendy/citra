@@ -1,38 +1,34 @@
 import React from 'react';
-import { AbsoluteFill, Img, staticFile } from 'remotion';
+import { AbsoluteFill } from 'remotion';
 import { COPY, STATS } from './copy';
 import { EASE, lerp } from './camera';
-import { EIGHTH_SEC, MONTAGE, beat } from './cues';
+import { MONTAGE, beat } from './cues';
 import { V4_COLORS } from './fonts';
 import { Stage } from './primitives/Stage';
 import { KineticType } from './primitives/KineticType';
 import { Counter } from './primitives/Counter';
-import { Drift, UiWindow, prog, shotAt, shotById } from './shotKit';
-import { MONTAGE_PLANS } from './cameraPlan';
+import { CitraLockup, Drift, UiWindow, prog, shotAt, shotById } from './shotKit';
+import { MONTAGE_PLANS, dofForPlan } from './cameraPlan';
 import type { CaptureId } from './primitives/FrameSequence';
 
 /**
  * Act III — Proof & confidence (66.81 – 90 s) · Night → Day · music breakdown, lift, outro.
- * Shots 14–16: benchmark numbers (STATS) lock on beats, three different framings.
- * Shot 17: six beat-locked real-UI cuts, six different moves. Shot 18: end card, static from resolveAt.
+ * Shots 14–16: unified centered benchmark cards, ivory labels locked before number lock.
+ * Shot 17: six beat-locked macro cuts from already-introduced captures with shallow DoF.
+ * Shot 18: consistent horizontal CITRA lockup + citra.io.vn, sharp entry, static from resolveAt.
  */
 
-const LABEL_COLOR = 'rgba(244, 241, 234, 0.74)';
+const LABEL_COLOR = 'rgba(244, 241, 234, 0.84)';
 
-const StatLabel: React.FC<{ text: string; t: number; start: number; align?: 'center' | 'left' }> = ({
-  text,
-  t,
-  start,
-  align = 'center',
-}) => (
+const StatLabel: React.FC<{ text: string; t: number; start: number }> = ({ text, t, start }) => (
   <KineticType
     lines={[text]}
     tSec={t}
     start={start}
-    wordStepSec={EIGHTH_SEC / 2}
-    revealDurSec={0.36}
+    mode="lines"
+    revealDurSec={0.28}
     placement="inline"
-    align={align}
+    align="center"
     fontSize={96}
     fontWeight={300}
     color={LABEL_COLOR}
@@ -45,18 +41,18 @@ const Shot14: React.FC<{ t: number }> = ({ t }) => {
   const s = shotById(14);
   return (
     <Stage variant="night">
-      <Drift tSec={t} start={s.start} end={s.end} from={{ s: 1 }} to={{ s: 1.04 }}>
+      <Drift tSec={t} start={s.start} end={s.end} from={{ s: 0.985 }} to={{ s: 1.045 }}>
         <AbsoluteFill style={{ flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 34 }}>
           <Counter
             value={STATS.benchmark}
             label=""
             tSec={t}
-            start={s.start + 0.04}
+            start={s.start - 0.25}
             lockAt={beat(132)}
             fontSize={300}
             placement="inline"
           />
-          <StatLabel text={COPY[14][1]} t={t} start={beat(130)} />
+          <StatLabel text={COPY[14][1]} t={t} start={s.start - 0.14} />
         </AbsoluteFill>
       </Drift>
     </Stage>
@@ -67,20 +63,20 @@ const Shot15: React.FC<{ t: number }> = ({ t }) => {
   const s = shotById(15);
   return (
     <Stage variant="night">
-      <Drift tSec={t} start={s.start} end={s.end} from={{ x: 0 }} to={{ x: 30 }}>
-        <AbsoluteFill style={{ justifyContent: 'center', paddingLeft: 168 }}>
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 30, width: 1320 }}>
-            <Counter
-              value={STATS.accuracy}
-              label=""
-              tSec={t}
-              start={s.start + 0.04}
-              lockAt={beat(138)}
-              fontSize={300}
-              align="left"
-              placement="inline"
-            />
-            <StatLabel text={COPY[15][1]} t={t} start={beat(136)} align="left" />
+      <Drift tSec={t} start={s.start} end={s.end} from={{ s: 1.04 }} to={{ s: 0.985 }}>
+        <AbsoluteFill style={{ flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 30 }}>
+          <Counter
+            value={STATS.accuracy}
+            label=""
+            tSec={t}
+            start={s.start - 0.25}
+            lockAt={beat(138)}
+            fontSize={300}
+            align="center"
+            placement="inline"
+          />
+          <div style={{ width: 1320 }}>
+            <StatLabel text={COPY[15][1]} t={t} start={s.start - 0.14} />
           </div>
         </AbsoluteFill>
       </Drift>
@@ -92,20 +88,20 @@ const Shot16: React.FC<{ t: number }> = ({ t }) => {
   const s = shotById(16);
   return (
     <Stage variant="night">
-      <Drift tSec={t} start={s.start} end={s.end} from={{ s: 1.03 }} to={{ s: 1 }}>
+      <Drift tSec={t} start={s.start} end={s.end} from={{ s: 0.98 }} to={{ s: 1.045 }}>
         <AbsoluteFill style={{ flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 20 }}>
           <Counter
             value={STATS.falseHallucinationFlags}
             label=""
             tSec={t}
-            start={s.start}
-            lockAt={beat(144)}
+            start={s.start - 0.14}
+            lockAt={s.start + 0.52}
             fontSize={440}
             color={V4_COLORS.ivory}
             placement="inline"
           />
           <div style={{ width: 1200 }}>
-            <StatLabel text={COPY[16][1]} t={t} start={beat(144)} />
+            <StatLabel text={COPY[16][1]} t={t} start={s.start - 0.14} />
           </div>
         </AbsoluteFill>
       </Drift>
@@ -115,12 +111,13 @@ const Shot16: React.FC<{ t: number }> = ({ t }) => {
 
 // ---------------------------------------------------------------- Shot 17 · montage
 const STILL_FRAME: Record<string, { startFrame: number; endFrame: number } | undefined> = {
-  reportOverview: { startFrame: 3, endFrame: 3 },
-  reportIssues: { startFrame: 0, endFrame: 0 },
+  uploadDrop: { startFrame: 90, endFrame: 90 },
+  processing: { startFrame: 63, endFrame: 63 },
+  reportIssues: { startFrame: 98, endFrame: 98 },
   fixFormat: { startFrame: 146, endFrame: 146 },
 };
 
-/** One beat-locked cut; keys/crops live in cameraPlan.MONTAGE_PLANS (coverage-tested). */
+/** One beat-locked macro cut; keys/crops/subjects live in cameraPlan.MONTAGE_PLANS (coverage-tested). */
 const MontageCut: React.FC<{ t: number; index: number }> = ({ t, index }) => {
   const plan = MONTAGE_PLANS[index];
   return (
@@ -129,6 +126,8 @@ const MontageCut: React.FC<{ t: number; index: number }> = ({ t, index }) => {
       crop={plan.crop}
       keys={plan.keys}
       tSec={t}
+      maxUpscale={plan.maxUpscale}
+      dof={dofForPlan(plan, t)}
       {...STILL_FRAME[plan.capture]}
     />
   );
@@ -165,36 +164,20 @@ const Shot18: React.FC<{ t: number }> = ({ t }) => {
           transform: `scale(${scale.toFixed(5)})`,
         }}
       >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 40,
-            opacity: lockIn,
-            transform: `translate3d(0, ${lerp(26, 0, lockIn).toFixed(2)}px, 0)`,
-            filter: lockIn < 1 ? `blur(${lerp(10, 0, lockIn).toFixed(2)}px)` : 'none',
-          }}
-        >
-          <Img src={staticFile('brand/citra-logo.png')} style={{ width: 176, height: 176 }} />
-          <KineticType
-            lines={[COPY[18][0]]}
-            tSec={t}
-            start={s.start - 0.12}
-            mode="scaleIn"
-            revealDurSec={0.01}
-            placement="inline"
-            color={V4_COLORS.ink}
-            fontSize={210}
-            letterSpacing="-0.045em"
-          />
-        </div>
-        <div style={{ height: 40 }} />
+        <CitraLockup
+          wordmark={COPY[18][0]}
+          tSec={t}
+          start={s.start - 0.12}
+          opacity={lerp(0.38, 1, lockIn)}
+          translateY={lerp(16, 0, lockIn)}
+        />
+        <div style={{ height: 36 }} />
         <KineticType
           lines={[COPY[18][1]]}
           tSec={t}
           start={beat(164)}
           mode="lines"
-          revealDurSec={0.75}
+          revealDurSec={0.65}
           placement="inline"
           color="#5A574F"
           fontSize={96}

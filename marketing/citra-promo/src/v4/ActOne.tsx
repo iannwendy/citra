@@ -132,7 +132,8 @@ const Shot1: React.FC<{ t: number }> = ({ t }) => {
     { sx: 1560, sy: 1540, mag: 1.08, rotX: 7, rotY: -8, ox: 0, oy: 0 },
     u,
   );
-  const opacity = EASE.drift(prog(t, 0.15, 2.0));
+  // Lift luminance immediately on frame 0 so the opening frame already hints at the printed sheet (Item 12)
+  const opacity = lerp(0.42, 1, EASE.land(prog(t, 0, 1.25)));
   return (
     <Stage variant="night">
       <PaperMacro
@@ -152,9 +153,9 @@ const Shot2: React.FC<{ t: number }> = ({ t }) => {
         <KineticType
           lines={COPY[2]}
           tSec={t}
-          start={beat(8)}
-          wordStepSec={BEAT_SEC}
-          revealDurSec={0.42}
+          start={s.start - 0.06}
+          wordStepSec={0.18}
+          revealDurSec={0.32}
           fontSize={156}
           letterSpacing="-0.035em"
         />
@@ -188,7 +189,8 @@ const Shot3: React.FC<{ t: number }> = ({ t }) => {
         lines={COPY[3]}
         tSec={t}
         start={beat(14)}
-        wordStepSec={EIGHTH_SEC}
+        wordStepSec={0.14}
+        revealDurSec={0.24}
         placement="lowerThird"
         fontSize={96}
         style={{ paddingBottom: 92 }}

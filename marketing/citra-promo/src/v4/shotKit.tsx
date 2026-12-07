@@ -1,10 +1,12 @@
 import React from 'react';
-import { AbsoluteFill } from 'remotion';
+import { AbsoluteFill, Img, staticFile } from 'remotion';
 import captures from './captures.json';
 import timeline from './timeline.v4.json';
 import { type EaseName, EASE, clamp01, lerp } from './camera';
 import { UI_MAX_UPSCALE } from './cameraPlan';
+import { V4_COLORS } from './fonts';
 import { FloatingWindow, type FloatingWindowProps } from './primitives/FloatingWindow';
+import { KineticType } from './primitives/KineticType';
 import type { CaptureId } from './primitives/FrameSequence';
 
 export type ShotDef = {
@@ -125,3 +127,45 @@ export const envelope = (t: number, a: number, b: number, inDur = 0.25, outDur =
   const fout = outDur <= 0 ? (t < b ? 1 : 0) : clamp01((b - t) / outDur);
   return Math.min(fin, fout);
 };
+
+/** Shared horizontal CITRA brand lockup (icon + Sentient wordmark) for Shots 6 and 18 (Item 9). */
+export const CitraLockup: React.FC<{
+  wordmark: string;
+  tSec: number;
+  start: number;
+  opacity?: number;
+  translateY?: number;
+  iconSize?: number;
+  fontSize?: number;
+}> = ({
+  wordmark,
+  tSec,
+  start,
+  opacity = 1,
+  translateY = 0,
+  iconSize = 172,
+  fontSize = 204,
+}) => (
+  <div
+    style={{
+      display: 'flex',
+      alignItems: 'center',
+      gap: 38,
+      opacity,
+      transform: `translate3d(0, ${translateY.toFixed(2)}px, 0)`,
+    }}
+  >
+    <Img src={staticFile('brand/citra-logo.png')} style={{ width: iconSize, height: iconSize }} />
+    <KineticType
+      lines={[wordmark]}
+      tSec={tSec}
+      start={start}
+      mode="scaleIn"
+      revealDurSec={0.01}
+      placement="inline"
+      color={V4_COLORS.ink}
+      fontSize={fontSize}
+      letterSpacing="-0.045em"
+    />
+  </div>
+);
