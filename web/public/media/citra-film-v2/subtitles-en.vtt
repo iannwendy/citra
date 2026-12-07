@@ -7,7 +7,7 @@ Academic citations in print.
 00:03.680 --> 00:06.250
 47 references.
 
-00:06.350 --> 00:09.900
+00:06.350 --> 00:09.900 line:8%
 [23] Smith &amp; Nguyen · DOI 10.9999
 This one looks real.
 
@@ -68,11 +68,11 @@ Trần Linh, Nguyễn Minh Anh.
 01:06.850 --> 01:09.900
 120,000 citations benchmarked.
 
-01:09.960 --> 01:14.080
+01:09.960 --> 01:14.080 line:6%
 99.67% accuracy
 on 18,000 held-out citations.
 
-01:14.130 --> 01:17.730
+01:14.130 --> 01:17.730 line:6%
 0 false hallucination flags
 (6,480 tested).
 

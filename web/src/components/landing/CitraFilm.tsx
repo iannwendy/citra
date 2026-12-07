@@ -26,6 +26,10 @@ import {
    ============================================================ */
 
 export const FILM_MEDIA_BASE = '/media/citra-film-v2';
+export const FILM_ASSET_VERSION = 'v4';
+
+const filmAssetUrl = (filename: string) =>
+  `${FILM_MEDIA_BASE}/${filename}?v=${FILM_ASSET_VERSION}`;
 
 export type Variant = {
   src: string;
@@ -44,7 +48,7 @@ const AAC = 'mp4a.40.2';
 // fall through automatically via MediaCapabilities.decodingInfo({ framerate: v.fps }).
 export const FILM_VARIANTS: Variant[] = [
   {
-    src: `${FILM_MEDIA_BASE}/film-1440p-120.av1.mp4`,
+    src: filmAssetUrl('film-1440p-120.av1.mp4'),
     codecs: 'av01.0.13M.08',
     audio: true,
     width: 2560,
@@ -53,7 +57,7 @@ export const FILM_VARIANTS: Variant[] = [
     fps: 120,
   },
   {
-    src: `${FILM_MEDIA_BASE}/film-1440p.av1.mp4`,
+    src: filmAssetUrl('film-1440p.av1.mp4'),
     codecs: 'av01.0.12M.08',
     audio: true,
     width: 2560,
@@ -62,7 +66,7 @@ export const FILM_VARIANTS: Variant[] = [
     fps: 60,
   },
   {
-    src: `${FILM_MEDIA_BASE}/film-1080p-120.av1.mp4`,
+    src: filmAssetUrl('film-1080p-120.av1.mp4'),
     codecs: 'av01.0.12M.08',
     audio: true,
     width: 1920,
@@ -71,7 +75,7 @@ export const FILM_VARIANTS: Variant[] = [
     fps: 120,
   },
   {
-    src: `${FILM_MEDIA_BASE}/film-1080p-120.h264.mp4`,
+    src: filmAssetUrl('film-1080p-120.h264.mp4'),
     codecs: 'avc1.640033',
     audio: true,
     width: 1920,
@@ -80,7 +84,7 @@ export const FILM_VARIANTS: Variant[] = [
     fps: 120,
   },
   {
-    src: `${FILM_MEDIA_BASE}/film-1080p.av1.mp4`,
+    src: filmAssetUrl('film-1080p.av1.mp4'),
     codecs: 'av01.0.09M.08',
     audio: true,
     width: 1920,
@@ -89,7 +93,7 @@ export const FILM_VARIANTS: Variant[] = [
     fps: 60,
   },
   {
-    src: `${FILM_MEDIA_BASE}/film-1080p.hevc.mp4`,
+    src: filmAssetUrl('film-1080p.hevc.mp4'),
     codecs: 'hvc1.1.6.L123.B0',
     audio: true,
     width: 1920,
@@ -98,7 +102,7 @@ export const FILM_VARIANTS: Variant[] = [
     fps: 60,
   },
   {
-    src: `${FILM_MEDIA_BASE}/film-1080p.h264.mp4`,
+    src: filmAssetUrl('film-1080p.h264.mp4'),
     codecs: 'avc1.64002A',
     audio: true,
     width: 1920,
@@ -107,7 +111,7 @@ export const FILM_VARIANTS: Variant[] = [
     fps: 60,
   },
   {
-    src: `${FILM_MEDIA_BASE}/film-720p.av1.mp4`,
+    src: filmAssetUrl('film-720p.av1.mp4'),
     codecs: 'av01.0.08M.08',
     audio: true,
     width: 1280,
@@ -116,7 +120,7 @@ export const FILM_VARIANTS: Variant[] = [
     fps: 60,
   },
   {
-    src: `${FILM_MEDIA_BASE}/film-720p.h264.mp4`,
+    src: filmAssetUrl('film-720p.h264.mp4'),
     codecs: 'avc1.640020',
     audio: true,
     width: 1280,
@@ -126,9 +130,9 @@ export const FILM_VARIANTS: Variant[] = [
   },
 ];
 
-const TEASER_VARIANTS: Variant[] = [
+export const TEASER_VARIANTS: Variant[] = [
   {
-    src: `${FILM_MEDIA_BASE}/teaser-1080p.av1.mp4`,
+    src: filmAssetUrl('teaser-1080p.av1.mp4'),
     codecs: 'av01.0.08M.08',
     audio: false,
     width: 1920,
@@ -137,7 +141,7 @@ const TEASER_VARIANTS: Variant[] = [
     fps: 30,
   },
   {
-    src: `${FILM_MEDIA_BASE}/teaser-1080p.h264.mp4`,
+    src: filmAssetUrl('teaser-1080p.h264.mp4'),
     codecs: 'avc1.640028',
     audio: false,
     width: 1920,
@@ -339,7 +343,7 @@ function CitraFilmPlayer({ lang }: { lang: Lang }) {
   const startFilm = () => {
     teaserRef.current?.pause();
     modeRef.current = 'film';
-    setFilmSrc((prev) => prev ?? probedFilmSrcRef.current ?? `${FILM_MEDIA_BASE}/film-1080p.h264.mp4`);
+    setFilmSrc((prev) => prev ?? probedFilmSrcRef.current ?? filmAssetUrl('film-1080p.h264.mp4'));
     setMode('film');
   };
 
@@ -369,16 +373,16 @@ function CitraFilmPlayer({ lang }: { lang: Lang }) {
             <picture>
               <source
                 type="image/avif"
-                srcSet={`${FILM_MEDIA_BASE}/poster-1280.avif 1280w, ${FILM_MEDIA_BASE}/poster-2560.avif 2560w`}
+                srcSet={`${filmAssetUrl('poster-1280.avif')} 1280w, ${filmAssetUrl('poster-2560.avif')} 2560w`}
                 sizes="(min-width: 1280px) 1120px, 92vw"
               />
               <source
                 type="image/webp"
-                srcSet={`${FILM_MEDIA_BASE}/poster-1280.webp 1280w, ${FILM_MEDIA_BASE}/poster-2560.webp 2560w`}
+                srcSet={`${filmAssetUrl('poster-1280.webp')} 1280w, ${filmAssetUrl('poster-2560.webp')} 2560w`}
                 sizes="(min-width: 1280px) 1120px, 92vw"
               />
               <img
-                src={`${FILM_MEDIA_BASE}/poster-1280.jpg`}
+                src={filmAssetUrl('poster-1280.jpg')}
                 alt=""
                 width={1280}
                 height={720}
@@ -474,7 +478,7 @@ function CitraFilmPlayer({ lang }: { lang: Lang }) {
           <track
             key="vi"
             kind="subtitles"
-            src={`${FILM_MEDIA_BASE}/subtitles-vi.vtt`}
+            src={filmAssetUrl('subtitles-vi.vtt')}
             srcLang="vi"
             label="Tiếng Việt"
             default={lang === 'vi'}
@@ -482,7 +486,7 @@ function CitraFilmPlayer({ lang }: { lang: Lang }) {
           <track
             key="en"
             kind="subtitles"
-            src={`${FILM_MEDIA_BASE}/subtitles-en.vtt`}
+            src={filmAssetUrl('subtitles-en.vtt')}
             srcLang="en"
             label="English"
           />
