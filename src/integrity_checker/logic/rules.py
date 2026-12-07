@@ -1420,6 +1420,7 @@ _THESIS_OR_REPORT_SIGNAL_RE = re.compile(
 )
 
 _LEGAL_OR_STANDARD_SIGNAL_RE = re.compile(
+    r"(?:"
     r"\b(?:"
     r"quốc\s+hội|chính\s+phủ|thủ\s+tướng|"
     r"bộ\s+(?:giáo\s+dục|khoa\s+học|xây\s+dựng|tài\s+nguyên|công\s+thương|y\s+tế|tài\s+chính|"
@@ -1429,9 +1430,15 @@ _LEGAL_OR_STANDARD_SIGNAL_RE = re.compile(
     r"thông\s+tư(?:\s+liên\s+tịch|\s+số|\s+\d+|\s+của|\s+hướng\s+dẫn|\s+quy\s+định)|"
     r"(?<!cây\s)(?<!ra\s)quyết\s+định(?:\s+số|\s+\d+|\s+của|\s+về|\s+ban\s+hành|\s+phê\s+duyệt)|"
     r"luật\s+số|bộ\s+luật|hiến\s+pháp|u\.?s\.?c\.?\s*§|c\.?f\.?r\.?\s*§|pub\.\s*l\.\s*no\.|"
+    r"national\s+assembly\s+of|"
+    r"(?:law|decree|circular|resolution|ordinance)\s+no\.?\s*\d+|"
+    r"regulation\s*\(\s*eu\s*\)\s*(?:no\.?\s*)?\d{4}/\d+|"
+    r"directive\s*(?:\(eu\)\s*)?\d{4}/\d+|"
     r"iso/iec\s*\d+|nist\s+special\s+publication|nist\s+sp\s*\d+|rfc\s*\d+|"
     r"tcvn\s+(?:iso(?:/iec)?\s+)?\d+|qcvn\s+[a-zđ0-9]+"
-    r")\b",
+    r")\b"
+    r"|(?<!\d)\d{1,4}/(?:19|20)\d{2}/(?:qh\d*|n[đd]-cp|tt-[a-zđ0-9\-]+|q[đd]-ttg|nq-qh\d*)\b"
+    r")",
     re.IGNORECASE,
 )
 
@@ -1522,8 +1529,18 @@ def _is_non_journal_or_unindexed_source(
 
     # If it explicitly looks like a journal/conference periodical article, it SHOULD be
     # indexed in scholarly databases — do not exempt it from hallucination rules.
+    # Strip statutory enactment numbers (e.g. "Law No. 91/2025/QH15", "Regulation (EU) No. 2016/679")
+    # before probing so statutory "No. <digits>" does not falsely trigger periodical issue "No. <digits>",
+    # while real journal/conference venues, volumes, pages, and issue numbers remain 100% caught.
     periodical_text = " | ".join(p for p in (raw, venue) if p)
-    if _PERIODICAL_JOURNAL_SIGNAL_RE.search(periodical_text):
+    periodical_text_probe = re.sub(
+        r"\b(?:law|decree|circular|resolution|ordinance|decision|directive|"
+        r"pub\.\s*l\.|regulation\s*\(\s*eu\s*\))\s+no\.?\s*\d+(?:/(?:19|20)\d{2}/[a-zđ0-9\-]+|/\d+)?\b",
+        " ",
+        periodical_text,
+        flags=re.IGNORECASE,
+    )
+    if _PERIODICAL_JOURNAL_SIGNAL_RE.search(periodical_text_probe):
         return False, ""
 
     # 1. Legal / regulatory / technical standard documents
@@ -2557,6 +2574,28 @@ class SymbolicRules:
         if bool(getattr(features, "has_doi_conflict", False)):
             if "R-DOI-CONFLICT" not in outcome.triggered_rules:
                 outcome.triggered_rules.append("R-DOI-CONFLICT")
+        has_rejected_gh_subpath_post = any(
+            getattr(c, "source_name", None) == "tech_standard"
+            and str((c.external_ids or {}).get("github_subpath_verified") or "").strip().lower() == "false"
+            for c in (source.candidates or [])
+        )
+        if (
+            has_rejected_gh_subpath_post
+            and outcome.label in (ValidationLabel.VERIFIED, ValidationLabel.METADATA_ERROR)
+            and "R-DEAD-URL" not in outcome.triggered_rules
+        ):
+            outcome.domain_exception = True
+            if "R-DOMAIN-EXCEPTION" not in outcome.triggered_rules:
+                outcome.triggered_rules.append("R-DOMAIN-EXCEPTION")
+            if "R-BROKEN-LINK" not in outcome.triggered_rules:
+                outcome.triggered_rules.append("R-BROKEN-LINK")
+            if "url" not in outcome.mismatched_fields:
+                outcome.mismatched_fields.append("url")
+            if getattr(source, "url_status", None) != "dead_link" and "[Link check:" not in outcome.reasoning:
+                outcome.reasoning += (
+                    " [Link check: Cited GitHub repository subpath returned HTTP 404, "
+                    "but scholarly record exists in academic registries.]"
+                )
         return outcome
 
     evaluate = apply
@@ -2784,6 +2823,16 @@ class SymbolicRules:
         found_candidates = [
             c for c in (source.candidates or []) if getattr(c, "found", True)
         ]
+        gh_subpath_rejected_cand = next(
+            (
+                c
+                for c in (source.candidates or [])
+                if getattr(c, "source_name", None) == "tech_standard"
+                and str((c.external_ids or {}).get("github_subpath_verified") or "").strip().lower() == "false"
+            ),
+            None,
+        )
+        gh_subpath_rejected = gh_subpath_rejected_cand is not None
         best_probe = source.best_candidate()
 
         # --- Rule 5: No candidates returned ---
@@ -2838,6 +2887,7 @@ class SymbolicRules:
                 citation_url
                 and not (citation_doi and str(citation_doi).strip())
                 and not is_scholarly_paper_url
+                and not gh_subpath_rejected
                 and url_status == "archived_alive"
             ):
                 archive_url = getattr(source, "archive_url", None) or "https://web.archive.org"
@@ -2878,6 +2928,7 @@ class SymbolicRules:
                 citation_url
                 and not (citation_doi and str(citation_doi).strip())
                 and not is_scholarly_paper_url
+                and not gh_subpath_rejected
                 and url_status in ("alive", "restricted_alive")
             ):
                 status_code_str = f"HTTP {url_status_code}" if url_status_code else "HTTP 200 OK"
@@ -3044,6 +3095,7 @@ class SymbolicRules:
                 if is_non_journal:
                     if (
                         non_journal_kind in ("web_resource", "legal_or_standard")
+                        and not gh_subpath_rejected
                         and url_status not in ("dead_link", "fake_domain")
                     ):
                         return RuleOutcome(
@@ -3475,6 +3527,7 @@ class SymbolicRules:
         tech_pkg_url_match = False
         if best and best.source_name == "tech_standard":
             ext_ids_pkg = best.external_ids or {}
+            gh_subpath_verified = str(ext_ids_pkg.get("github_subpath_verified") or "").strip().lower()
             pkg_slug = str(
                 ext_ids_pkg.get("pypi_package")
                 or ext_ids_pkg.get("npm_package")
@@ -3484,20 +3537,132 @@ class SymbolicRules:
             cit_url_pkg = str(citation_url or "").lower()
             raw_no_url_pkg = re.sub(r"https?://\S+", " ", citation_raw or source.citation_raw or "").lower()
             pkg_short = pkg_slug.rsplit("/", 1)[-1] if "/" in pkg_slug else pkg_slug
+            url_is_dead_or_fake = url_status in ("dead_link", "fake_domain")
             if (
-                pkg_slug
+                not gh_subpath_rejected
+                and not url_is_dead_or_fake
+                and pkg_slug
                 and (
                     f"pypi.org/project/{pkg_slug}" in cit_url_pkg
                     or f"npmjs.com/package/{pkg_slug}" in cit_url_pkg
                     or f"github.com/{pkg_slug}" in cit_url_pkg
                 )
-                and pkg_short
-                and re.search(rf"(?<![a-z0-9]){re.escape(pkg_short)}(?![a-z0-9])", raw_no_url_pkg)
-                and max(features.title_sim_fuzzy, features.title_sim_semantic) >= 0.45
             ):
-                tech_pkg_url_match = True
-        if best and best.source_name == "tech_standard" and (
-            features.title_sim_fuzzy >= 0.80 or tech_dehyph_match or tech_pkg_url_match
+                if (
+                    pkg_short
+                    and re.search(rf"(?<![a-z0-9]){re.escape(pkg_short)}(?![a-z0-9])", raw_no_url_pkg)
+                    and max(features.title_sim_fuzzy, features.title_sim_semantic) >= 0.45
+                ):
+                    tech_pkg_url_match = True
+                elif "github_repo" in ext_ids_pkg:
+                    gh_subpath = str(ext_ids_pkg.get("github_subpath") or "").strip().strip("/")
+                    if not gh_subpath:
+                        sub_m = re.search(
+                            rf"github\.com/{re.escape(pkg_slug)}/(?:tree|blob)/[^/?#]+/([^?#]+)",
+                            cit_url_pkg,
+                        )
+                        if sub_m:
+                            gh_subpath = sub_m.group(1).strip("/")
+                    hm_pkg = getattr(source, "html_meta", None)
+                    hm_is_soft_404 = (
+                        bool(hm_pkg.get("is_soft_404", False))
+                        if isinstance(hm_pkg, dict)
+                        else bool(getattr(hm_pkg, "is_soft_404", False))
+                    )
+                    subpath_exists_ok = (
+                        gh_subpath_verified == "true"
+                        or (url_status == "alive" and not hm_is_soft_404)
+                    )
+                    gh_lifespan_pkg_ok = ext_ids_pkg.get("github_year_in_lifespan") != "false"
+                    if gh_subpath and subpath_exists_ok and gh_lifespan_pkg_ok:
+                        subpath_leaf = gh_subpath.rsplit("/", 1)[-1]
+                        subpath_stem = re.sub(
+                            r"\.(?:md|rst|txt|html?|py|js|ts|json|ya?ml)$",
+                            "",
+                            subpath_leaf,
+                            flags=re.IGNORECASE,
+                        )
+                        if subpath_stem.lower() in {"readme", "index"} and "/" in gh_subpath:
+                            subpath_stem = gh_subpath.rsplit("/", 2)[-2]
+                        raw_dehyph_pkg = re.sub(r"[-_/–—]+", " ", raw_no_url_pkg)
+                        leaf_toks = [
+                            t
+                            for t in re.findall(r"[a-z0-9]+", re.sub(r"[-_/]+", " ", subpath_stem.lower()))
+                            if len(t) >= 2
+                        ]
+                        generic_single_leaves = {
+                            "docs",
+                            "doc",
+                            "src",
+                            "lib",
+                            "api",
+                            "app",
+                            "bin",
+                            "pkg",
+                            "cmd",
+                            "test",
+                            "tests",
+                            "main",
+                            "master",
+                            "readme",
+                            "index",
+                        }
+                        if (
+                            len(leaf_toks) >= 2
+                            and sum(len(t) for t in leaf_toks) >= 5
+                            and all(re.search(rf"\b{re.escape(t)}\b", raw_dehyph_pkg) for t in leaf_toks)
+                        ) or (
+                            len(leaf_toks) == 1
+                            and len(leaf_toks[0]) >= 3
+                            and leaf_toks[0] not in generic_single_leaves
+                            and re.search(rf"\b{re.escape(leaf_toks[0])}\b", raw_dehyph_pkg)
+                            and pkg_short
+                            and re.search(rf"(?<![a-z0-9]){re.escape(pkg_short)}(?![a-z0-9])", raw_no_url_pkg)
+                        ):
+                            tech_pkg_url_match = True
+        has_genuine_scholarly_match = bool(
+            best is not None
+            and best.source_name != "tech_standard"
+            and features.title_sim_fuzzy >= 0.85
+            and not has_lexical_title_corruption
+            and (not citation_authors or author_sim >= 0.50)
+            and (year_dist <= self.year_tolerance or year_dist >= 900)
+        )
+        if gh_subpath_rejected and gh_subpath_rejected_cand is not None and not has_genuine_scholarly_match:
+            rej_ext_ids = gh_subpath_rejected_cand.external_ids or {}
+            subpath_label = str(rej_ext_ids.get("github_subpath") or "").strip()
+            repo_label = str(rej_ext_ids.get("github_repo") or gh_subpath_rejected_cand.title or "").strip()
+            if (
+                best
+                and best.source_name == "tech_standard"
+                and max(features.title_sim_fuzzy, features.title_sim_semantic) >= 0.80
+            ):
+                return RuleOutcome(
+                    label=ValidationLabel.METADATA_ERROR,
+                    confidence=max(0.0, 0.78 - style_penalty),
+                    reasoning=(
+                        f"GitHub repository '{repo_label}' exists, but cited repository subpath "
+                        f"'{subpath_label}' returned HTTP 404 (not found)."
+                    ),
+                    triggered_rules=triggered_rules + ["R-DEAD-URL", "R-SINGLE-SOURCE-PARTIAL"],
+                    mismatched_fields=["url"],
+                    style_penalty=style_penalty,
+                )
+            return RuleOutcome(
+                label=ValidationLabel.SUSPECTED_HALLUCINATION,
+                confidence=max(0.0, 0.85 - style_penalty),
+                reasoning=(
+                    f"Cited GitHub repository subpath '{subpath_label}' inside '{repo_label}' "
+                    f"does not exist (HTTP 404). Suspected fabricated deep-link."
+                ),
+                triggered_rules=triggered_rules + ["R-DEAD-URL"],
+                mismatched_fields=["url"],
+                style_penalty=style_penalty,
+            )
+        if (
+            best
+            and best.source_name == "tech_standard"
+            and (features.title_sim_fuzzy >= 0.80 or tech_dehyph_match or tech_pkg_url_match)
         ):
             ext_ids = best.external_ids or {}
             triggered_rules.append("R-RFC-VERIFIED")
@@ -4688,6 +4853,7 @@ class SymbolicRules:
             and not (citation_doi and str(citation_doi).strip())
             and not _is_scholarly_paper_url_4e
             and not _is_single_source_semantic_only_noise
+            and not gh_subpath_rejected
             and url_status == "archived_alive"
             and not is_known_author
         ):
@@ -4709,6 +4875,7 @@ class SymbolicRules:
             and not (citation_doi and str(citation_doi).strip())
             and not _is_scholarly_paper_url_4e
             and not _is_single_source_semantic_only_noise
+            and not gh_subpath_rejected
             and url_status in ("alive", "restricted_alive")
             and not is_known_author
         ):
@@ -4995,6 +5162,7 @@ class SymbolicRules:
             if is_non_journal:
                 if (
                     non_journal_kind in ("web_resource", "legal_or_standard")
+                    and not gh_subpath_rejected
                     and url_status not in ("dead_link", "fake_domain")
                 ):
                     return RuleOutcome(

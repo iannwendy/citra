@@ -620,6 +620,96 @@ class NeuroSymbolicChecker:
                 for c in (source.candidates or [])
             )
         )
+        specialist_sources = {"huggingface", "tech_standard"}
+        has_specialist_candidate = any(
+            getattr(c, "found", False)
+            and getattr(c, "source_name", "") in specialist_sources
+            for c in (source.candidates or [])
+        )
+        queried_specialists = [
+            s
+            for s in (getattr(source, "sources_queried", None) or [])
+            if s in specialist_sources
+        ]
+        failed_map_early = getattr(source, "sources_failed", None) or {}
+        specialist_cands = [
+            c
+            for c in (source.candidates or [])
+            if getattr(c, "source_name", "") in specialist_sources
+        ]
+        for sp_cand in specialist_cands:
+            sp_cand_name = str(getattr(sp_cand, "source_name", "") or "")
+            if sp_cand_name and sp_cand_name not in queried_specialists:
+                queried_specialists.append(sp_cand_name)
+        for sp_name in sorted(specialist_sources):
+            if sp_name not in queried_specialists and failed_map_early.get(sp_name):
+                queried_specialists.append(sp_name)
+        specialist_err_texts = [
+            str(failed_map_early.get(s) or "").lower()
+            for s in queried_specialists
+            if failed_map_early.get(s)
+        ] + [
+            str(getattr(c, "error", "") or "").lower()
+            for c in specialist_cands
+            if getattr(c, "error", None)
+        ]
+        specialist_transient_markers = (
+            "429",
+            "403",
+            "forbidden",
+            "rate limit",
+            "rate-limit",
+            "backoff",
+            "circuit_open",
+            "timeout",
+            "timed out",
+            "network error",
+            "connection",
+            "500",
+            "502",
+            "503",
+            "504",
+        )
+        specialist_has_transient_err = any(
+            any(marker in err for marker in specialist_transient_markers)
+            for err in specialist_err_texts
+        )
+        specialist_has_nonexistent_ext_id = any(
+            not getattr(c, "found", False)
+            and any(
+                str((getattr(c, "external_ids", None) or {}).get(k, "")).strip().lower()
+                == "nonexistent"
+                for k in ("github_status", "pypi_status", "npm_status", "hf_status")
+            )
+            for c in specialist_cands
+        )
+        specialist_has_explicit_not_found_err = any(
+            (not any(marker in err for marker in specialist_transient_markers))
+            and any(marker in err for marker in ("404", "not found", "does not exist"))
+            for err in specialist_err_texts
+        )
+        specialist_confirmed_not_found = (not has_specialist_candidate) and (
+            specialist_has_nonexistent_ext_id or specialist_has_explicit_not_found_err
+        )
+        specialist_explicitly_not_found = bool(
+            queried_specialists
+            and not any(getattr(c, "found", False) for c in (source.candidates or []))
+        )
+        rejected_github_subpath_cand = next(
+            (
+                c
+                for c in (source.candidates or [])
+                if getattr(c, "source_name", None) == "tech_standard"
+                and str(
+                    (getattr(c, "external_ids", None) or {}).get("github_subpath_verified", "")
+                )
+                .strip()
+                .lower()
+                == "false"
+            ),
+            None,
+        )
+        has_rejected_github_subpath = rejected_github_subpath_cand is not None
 
         # Match if the candidate starts with a URL scheme (including PDF-wrapped fragment URLs).
         prefix_match = re.match(r"^(https?://|www\.)", url_candidate, re.IGNORECASE)
@@ -642,6 +732,13 @@ class NeuroSymbolicChecker:
             and not is_dead_url_early
             and not has_url_mismatch_early
             and not has_html_doi_candidate
+            and not has_rejected_github_subpath
+            and not specialist_explicitly_not_found
+            and not specialist_confirmed_not_found
+            and not (
+                has_specialist_candidate
+                and (has_substantive_non_url_title or bool(citation.authors))
+            )
             and not url_candidate[len(prefix_match.group(0)) :].startswith((" ", "\n", "\t"))
         ):
             logger.debug(
@@ -683,6 +780,10 @@ class NeuroSymbolicChecker:
             and not is_dead_url_early
             and not has_url_mismatch_early
             and not has_html_doi_candidate
+            and not has_specialist_candidate
+            and not specialist_explicitly_not_found
+            and not specialist_confirmed_not_found
+            and not has_rejected_github_subpath
         ):
             for pattern in _WEB_RESOURCE_PATTERNS:
                 if not effective_input_doi and pattern.search(check_resource_str):
@@ -903,18 +1004,6 @@ class NeuroSymbolicChecker:
             )
 
         # --- Check 4: Unified RetrievalOrchestrator web/documentation resource check ---
-        has_specialist_candidate = any(
-            getattr(c, "found", False)
-            and getattr(c, "source_name", "") in {"huggingface", "tech_standard"}
-            for c in (source.candidates or [])
-        )
-        specialist_explicitly_not_found = (
-            any(
-                s in {"huggingface", "tech_standard"}
-                for s in (getattr(source, "sources_queried", None) or [])
-            )
-            and not any(getattr(c, "found", False) for c in (source.candidates or []))
-        )
         if (
             not has_fake_url_early
             and not is_dead_url_early
@@ -922,6 +1011,8 @@ class NeuroSymbolicChecker:
             and not has_html_doi_candidate
             and not has_specialist_candidate
             and not specialist_explicitly_not_found
+            and not specialist_confirmed_not_found
+            and not has_rejected_github_subpath
             and RetrievalOrchestrator.is_web_or_legal_resource(citation)
         ):
             url_stat = getattr(source, "url_status", None)
@@ -1731,6 +1822,65 @@ class NeuroSymbolicChecker:
             ["R-URL-CONTENT-MISMATCH"],
         ):
             features.has_scholarly_candidate = False
+        if has_rejected_github_subpath and outcome.label in (
+            ValidationLabel.RESOURCE,
+            ValidationLabel.UNRESOLVED,
+        ):
+            rej_ext_ids = (
+                getattr(rejected_github_subpath_cand, "external_ids", None) or {}
+                if rejected_github_subpath_cand is not None
+                else {}
+            )
+            subpath_label = str(rej_ext_ids.get("github_subpath") or "").strip()
+            repo_label = str(
+                rej_ext_ids.get("github_repo")
+                or getattr(rejected_github_subpath_cand, "title", None)
+                or ""
+            ).strip()
+            features.has_scholarly_candidate = False
+            outcome.label = ValidationLabel.SUSPECTED_HALLUCINATION
+            outcome.confidence = max(0.0, 0.85 - outcome.style_penalty)
+            outcome.triggered_rules = ["R-DEAD-URL"]
+            outcome.mismatched_fields = ["url"]
+            outcome.reasoning = (
+                f"Cited GitHub repository subpath '{subpath_label}' inside '{repo_label}' "
+                f"does not exist (HTTP 404). Suspected fabricated deep-link."
+                if subpath_label or repo_label
+                else "Cited GitHub repository subpath does not exist (HTTP 404). Suspected fabricated deep-link."
+            )
+        if (
+            specialist_explicitly_not_found or specialist_confirmed_not_found
+        ) and outcome.label == ValidationLabel.RESOURCE:
+            features.has_scholarly_candidate = False
+            specialist_label = ", ".join(queried_specialists) or "tech_standard"
+            if specialist_confirmed_not_found:
+                has_cit_url = bool(effective_url_check or citation.url)
+                outcome.label = ValidationLabel.SUSPECTED_HALLUCINATION
+                outcome.confidence = max(0.0, 0.85 - outcome.style_penalty)
+                outcome.triggered_rules = (
+                    ["R-DEAD-URL", "R-NO-CANDIDATE"]
+                    if has_cit_url
+                    else ["R-NO-CANDIDATE", "R-NO-SCHOLARLY-RECORD"]
+                )
+                outcome.mismatched_fields = ["url"] if has_cit_url else ["title"]
+                outcome.reasoning = (
+                    f"Authoritative specialist registry ({specialist_label}) "
+                    f"explicitly reported the cited artifact/repository as not found, "
+                    f"overriding web/URL resource fallback."
+                )
+            else:
+                outcome.label = ValidationLabel.UNRESOLVED
+                outcome.confidence = max(0.0, 0.45 - outcome.style_penalty)
+                outcome.triggered_rules = (
+                    ["R-NO-CANDIDATE", "R-RATE-LIMITED-ABSTAIN"]
+                    if specialist_has_transient_err
+                    else ["R-NO-CANDIDATE"]
+                )
+                outcome.mismatched_fields = []
+                outcome.reasoning = (
+                    f"Authoritative specialist registry ({specialist_label}) "
+                    f"returned no matching record — abstaining from RESOURCE verdict pending verification."
+                )
         if (
             not effective_input_doi
             and has_html_doi_candidate
@@ -1738,6 +1888,9 @@ class NeuroSymbolicChecker:
             and url_stat_early in ("alive", "restricted_alive")
             and not has_url_mismatch_early
             and not is_scholarly_paper_url
+            and not has_rejected_github_subpath
+            and not specialist_explicitly_not_found
+            and not specialist_confirmed_not_found
         ):
             features.has_scholarly_candidate = False
             return CitationVerdict(
