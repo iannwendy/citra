@@ -31,6 +31,8 @@ from integrity_checker.retrieval.normalization import (
 if TYPE_CHECKING:
     from integrity_checker.db.models import CitationCache
 
+PERSISTENT_CACHE_SCHEMA_VERSION = 2
+
 POSITIVE_MATCH_TTL_SECONDS = 2_592_000  # 30 days
 URL_CHECK_TTL_SECONDS = 604_800  # 7 days
 CLEAN_MISS_TTL_SECONDS = 86_400  # 24 hours
@@ -493,6 +495,15 @@ class PersistentVerificationCache:
             envelope = json.loads(entry.raw_response)
             if not isinstance(envelope, dict):
                 return None, True
+            raw_version = envelope.get("schema_version")
+            if isinstance(raw_version, bool):
+                return None, True
+            try:
+                schema_version = int(raw_version or 0)
+            except (TypeError, ValueError):
+                return None, True
+            if schema_version < PERSISTENT_CACHE_SCHEMA_VERSION:
+                return None, True
             expires_at = envelope.get("expires_at")
             if isinstance(expires_at, (int, float)) and now_ts >= float(expires_at):
                 return None, True
@@ -684,7 +695,7 @@ class PersistentVerificationCache:
 
         raw_json = json.dumps(
             {
-                "schema_version": 1,
+                "schema_version": PERSISTENT_CACHE_SCHEMA_VERSION,
                 "cached_at": now_ts,
                 "ttl_seconds": effective_ttl,
                 "expires_at": expires_at,

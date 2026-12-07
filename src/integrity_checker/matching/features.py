@@ -665,7 +665,11 @@ class FeatureCalculator:
             # (PyPI, NPM, GitHub, Hugging Face) and the official registry verified that exact artifact.
             ext_ids = cand.external_ids or {}
             reg_url_bonus = 0.0
-            if cit_url_low and cand.source_name in {"tech_standard", "huggingface"}:
+            if (
+                cit_url_low
+                and cand.source_name in {"tech_standard", "huggingface"}
+                and str(ext_ids.get("github_subpath_verified") or "").strip().lower() != "false"
+            ):
                 pkg_slug = str(
                     ext_ids.get("pypi_package")
                     or ext_ids.get("npm_package")

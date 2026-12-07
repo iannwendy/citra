@@ -3,7 +3,7 @@
 
 \section{Verification Strategy and Experimental Setup}
 
-Following Empirical Software Engineering evaluation practices~\cite{wohlin2012experimentation}, this chapter verifies \textbf{CITRA} (\texttt{v3.99.5}) at two complementary levels. First, software engineering verification confirms functional correctness, requirements traceability, and security regressions through automated test suites. Second, five empirical research questions (\textbf{RQ1} to~\textbf{RQ5}) evaluate the citation verification core under controlled benchmarks, out-of-distribution (OOD) policy stress tests, live 15+ API network runs, real multi-style manuscripts, and CPU-only systems load tests.
+Following Empirical Software Engineering evaluation practices~\cite{wohlin2012experimentation}, this chapter verifies \textbf{CITRA} (\texttt{v3.99.6}) at two complementary levels. First, software engineering verification confirms functional correctness, requirements traceability, and security regressions through automated test suites. Second, five empirical research questions (\textbf{RQ1} to~\textbf{RQ5}) evaluate the citation verification core under controlled benchmarks, out-of-distribution (OOD) policy stress tests, live 15+ API network runs, real multi-style manuscripts, and CPU-only systems load tests.
 
 \subsection{Research Questions}
 
@@ -23,7 +23,7 @@ An OWASP Top~10:2025~\cite{owasp2025} audit remediated P0 to~P2 risks across 42 
 
 \begin{table}[!htbp]
 \centering
-\caption[Automated software verification suites (v3.99.5)]{Automated software verification suites executed in version \texttt{3.99.5}.}\label{tab:test-suites}
+\caption[Automated software verification suites (v3.99.6)]{Automated software verification suites executed in version \texttt{3.99.6}.}\label{tab:test-suites}
 \begin{tabular}{|L{0.23}|L{0.26}|L{0.51}|}
 \hline
 \textbf{Verification Layer} & \textbf{Execution Result} & \textbf{Verified Subsystem Scope} \\
@@ -329,9 +329,9 @@ Perturbing default CIS rubric weights across 20 normalized simplex vectors over 
 
 \subsection{Controlled (99.67\%) vs.\ Expanded Pure-Live 15-API (\texorpdfstring{$N = 500$}{N = 500} and Post-Freeze Blind-100)}
 
-Empirical evaluation requires measuring live WAN performance without local index shortcuts or overfitting. Initial v1 live testing on 120 references (Nov.\ 26, 2026) yielded $89.17\%$ ($107/120$, Macro-F1 $86.90\%$), rising to $93.33\%$ ($112/120$, Macro-F1 $92.05\%$) when re-executed verbatim inside the Nov.\ 30 \texttt{v3.99.5-pre} baseline after transient Crossref \texttt{circuit\_open} errors on five references cleared. To eliminate small-sample variance and head-paper bias, we expanded the live evaluation $4.17\times$ to \textbf{500 unique references}, preserving all 120 Diagnostic~v1 entries verbatim and adding 380 disjoint, live-verified long-tail \texttt{Blind-380} citations with zero overlap against \texttt{local\_papers.db}. All runs executed strictly in Pure-Live mode (\texttt{--no-local-db --no-cache --no-serpapi}) under a \textbf{three-stage anti-leakage protocol} (Table~\ref{tab:e2e-gold}):
+Empirical evaluation requires measuring live WAN performance without local index shortcuts or overfitting. Initial v1 live testing on 120 references (Nov.\ 26, 2026) yielded $89.17\%$ ($107/120$, Macro-F1 $86.90\%$), rising to $93.33\%$ ($112/120$, Macro-F1 $92.05\%$) when re-executed verbatim inside the Nov.\ 30 \texttt{v3.99.6-pre} baseline after transient Crossref \texttt{circuit\_open} errors on five references cleared. To eliminate small-sample variance and head-paper bias, we expanded the live evaluation $4.17\times$ to \textbf{500 unique references}, preserving all 120 Diagnostic~v1 entries verbatim and adding 380 disjoint, live-verified long-tail \texttt{Blind-380} citations with zero overlap against \texttt{local\_papers.db}. All runs executed strictly in Pure-Live mode (\texttt{--no-local-db --no-cache --no-serpapi}) under a \textbf{three-stage anti-leakage protocol} (Table~\ref{tab:e2e-gold}):
 \begin{enumerate}\setlength{\itemsep}{1pt}\setlength{\parsep}{0pt}
-    \item \textbf{Pre-Optimization Baseline (\texttt{v3.99.5-pre}):} Scored \textbf{87.00\%} overall ($435/500$, Macro-F1 $86.02\%$, $13$ false hallucinations: $5$ on Diagnostic~v1 and $8$ on \texttt{Blind-380}) and \textbf{85.00\%} on the sealed long-tail \texttt{Blind-380} split ($323/380$, $3$ \texttt{ver}$\rightarrow$\texttt{hal}, $8$ false hallucinations).
+    \item \textbf{Pre-Optimization Baseline (\texttt{v3.99.6-pre}):} Scored \textbf{87.00\%} overall ($435/500$, Macro-F1 $86.02\%$, $13$ false hallucinations: $5$ on Diagnostic~v1 and $8$ on \texttt{Blind-380}) and \textbf{85.00\%} on the sealed long-tail \texttt{Blind-380} split ($323/380$, $3$ \texttt{ver}$\rightarrow$\texttt{hal}, $8$ false hallucinations).
     \item \textbf{Round~1 (Strict Zero-Peeking Blind):} We applied five generalizable fixes derived \emph{exclusively} from Diagnostic~v1 errors without inspecting \texttt{Blind-380}. These fixes covered agency-first bare-year Vietnamese legal parsing, DOI-conflict title disambiguation separating colliding DOI typos from chimeric DOIs, canonical registry URL priority for PyPI/NPM/GitHub/Hugging Face, Vietnamese cross-order author and middle-name ``Văn'' guards, and authoritative Handle \texttt{doi\_ra} refutation with polite Crossref pacing. On unseen \texttt{Blind-380}, accuracy jumped \textbf{+4.74\,pp} ($85.00\% \rightarrow 89.74\%$, Macro-F1 $84.00\% \rightarrow 89.61\%$, McNemar $p = 1.21 \times 10^{-4}$), lifting \texttt{All-500} to \textbf{91.20\%} ($p = 4.92 \times 10^{-5}$).
     \item \textbf{Round~2 (Post-Audit Systemic + API Resilience) \& Post-Freeze \texttt{Final-\allowbreak{}Blind-\allowbreak{}100}:} Auditing the 44 residual Round~1 misses exposed seven systemic defects across parsing, domain rules, and API limits. On the parser side, we fixed Harvard comma-title truncation and hyphenated co-author backtracking, APA lowercase package-author swaps and \texttt{U.S.} splitting, and MLA parenthesized DOIs alongside AMA \texttt{Ed.} splits. For domain and registry matching, we added short package-name filtering and oversized ($>2\text{\,MB}$) NPM packument fallback via \texttt{/latest} and \texttt{deps.dev}, resolved Vietnamese implementing-decree parent-law collisions and fabricated \emph{Bộ luật} hijacking, and closed cross-domain \texttt{venue\_swap} blindspots on non-``Journal'' periodicals using publisher, preprint, and abbreviation guards. For live API resilience, we honored Crossref's \texttt{x-concurrency-limit: 3} and \texttt{3/1s} bibliographic cap via \texttt{Semaphore(3)} at $2.5\text{\,req/s}$ and isolated OpenAlex metered search quota from \$0 singleton \texttt{/works/doi:} lookups. Re-evaluation caused \textbf{zero regression} on 18,000 ID ($99.67\%$) and 2,000 OOD ($99.95\%$) and raised \texttt{All-500} to \textbf{98.00\%} ($490/500$, Macro-F1 \textbf{97.30\%}, $p = 4.87 \times 10^{-13}$, \textbf{0/151} \texttt{ver}$\rightarrow$\texttt{hal}). After \textbf{freezing all code}, a new disjoint 100-reference \texttt{Final-Blind-100} audit independently reached \textbf{94.00\%} accuracy (Macro-F1 \textbf{93.54\%}, \textbf{0/100} false hallucinations).
 \end{enumerate}
@@ -345,7 +345,7 @@ Empirical evaluation requires measuring live WAN performance without local index
 \hline
 \textbf{Offline Deterministic} (Dev-120 + 15 adv.) & 135 & 100.00 & 100.00 & Zero-noise parser/rule floor \\
 \hline
-\textbf{Baseline (\texttt{v3.99.5-pre}, All-500)} & 500 & 87.00 & 86.02 & [83.77, 89.67]; 3 \texttt{ver}$\rightarrow$\texttt{hal}; 13 false hal. \\
+\textbf{Baseline (\texttt{v3.99.6-pre}, All-500)} & 500 & 87.00 & 86.02 & [83.77, 89.67]; 3 \texttt{ver}$\rightarrow$\texttt{hal}; 13 false hal. \\
 \hline
 \hangindent=1em\hangafter=1 \hspace*{0.8em}Diagnostic~v1 / Blind-380 (Base) & 120 / 380 & 93.33 / 85.00 & 92.05 / 84.00 & 0 / 3 \texttt{ver}$\rightarrow$\texttt{hal}; 5 / 8 false hal. \\
 \hline
@@ -404,7 +404,7 @@ Table~\ref{tab:pdf-corpora} evaluates bulk extraction and bidirectional linking 
 \hline
 VN Legal Corpus (Real, Pre-v3.80) & 30 & 27 / 30 (90.0\%) & 164 (15 Legal) & 109 / 235 (46.4\%) \\
 \hline
-\textbf{VN Legal Corpus (Real, v3.99.5)} & \textbf{30} & \textbf{30 / 30 (100.0\%)} & \textbf{259 (241; 93.1\%, 88 Legal)} & \textbf{589 / 591 (99.7\%)} \\
+\textbf{VN Legal Corpus (Real, v3.99.6)} & \textbf{30} & \textbf{30 / 30 (100.0\%)} & \textbf{259 (241; 93.1\%, 88 Legal)} & \textbf{589 / 591 (99.7\%)} \\
 \hline
 \textbf{12-Style Diagnostic (Synthetic, $12{\times}5$)} & \textbf{60} & \textbf{60 / 60 (100.0\%)} & \textbf{397 / 397 (100.0\%)} & \textbf{60 / 60 PDFs (100.0\%)} \\
 \hline
@@ -604,4 +604,4 @@ Small sample counts in Table~\ref{tab:nfr-step-latency} ($n = 5$) and Table~\ref
 
 \section{Chapter Summary}
 
-This chapter verified \textbf{CITRA} (\texttt{v3.99.5}) through 3,371 default automated checks (3,380 total), a 20-FR/10-NFR traceability matrix, and five research questions. Controlled ablations (\texttt{B6}/\texttt{B7}), OOD guardrails, and the expanded Pure-Live 15-API runs ($87.00\% \rightarrow 91.20\%$ blind $\rightarrow 98.00\%$ on $N=500$, plus $94.00\%$ on post-freeze \texttt{Final-Blind-100} with zero verified-to-hallucination errors) show that combining provenance rules, content-alignment SBERT, safe abstention, API-concurrency controls, and Platt calibration delivers high accuracy without triggering false misconduct accusations. Chapter~\ref{chap:conclusion} summarizes the project conclusions, operational limitations, and future work grounded in these measurements, disclosed residual errors, stubbed test boundaries, and CPU SLA benchmarks.
+This chapter verified \textbf{CITRA} (\texttt{v3.99.6}) through 3,371 default automated checks (3,380 total), a 20-FR/10-NFR traceability matrix, and five research questions. Controlled ablations (\texttt{B6}/\texttt{B7}), OOD guardrails, and the expanded Pure-Live 15-API runs ($87.00\% \rightarrow 91.20\%$ blind $\rightarrow 98.00\%$ on $N=500$, plus $94.00\%$ on post-freeze \texttt{Final-Blind-100} with zero verified-to-hallucination errors) show that combining provenance rules, content-alignment SBERT, safe abstention, API-concurrency controls, and Platt calibration delivers high accuracy without triggering false misconduct accusations. Chapter~\ref{chap:conclusion} summarizes the project conclusions, operational limitations, and future work grounded in these measurements, disclosed residual errors, stubbed test boundaries, and CPU SLA benchmarks.

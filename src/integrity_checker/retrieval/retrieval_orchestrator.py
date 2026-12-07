@@ -70,7 +70,9 @@ from integrity_checker.retrieval.normalization import (
     is_book_review_mismatch,
     normalize_arxiv_id,
     normalize_doi,
+    normalize_text,
     title_similarity,
+    title_tokens,
 )
 from integrity_checker.retrieval.openaire_hal_client import OpenAIREHalClient
 from integrity_checker.retrieval.openalex_client import OpenAlexClient
@@ -2292,6 +2294,8 @@ class RetrievalOrchestrator:
             alt_doi_norm = normalize_doi(alt.doi) if alt.doi else None
             if ref_doi and alt_doi_norm:
                 if alt_doi_norm == ref_doi:
+                    if ref_title and alt.title and self._titles_contradict(ref_title, alt.title):
+                        return False
                     return True
                 if not _dois_compatible(ref_doi, alt_doi_norm):
                     return False
@@ -2737,6 +2741,83 @@ class RetrievalOrchestrator:
             for cand in (candidates or [])
             if cand.found
         )
+
+    _SUBTITLE_SPLIT_RE = re.compile(r":|\s+[—–-]\s+")
+    _GENERIC_SUBTITLE_MAIN_TITLES = frozenset({
+        "editorial",
+        "review",
+        "reviews",
+        "commentary",
+        "erratum",
+        "corrigendum",
+        "introduction",
+        "preface",
+        "foreword",
+        "letter",
+        "notes",
+        "abstract",
+        "discussion",
+        "reply",
+        "response",
+        "correction",
+        "retraction",
+        "addendum",
+        "appendix",
+        "book",
+        "article",
+        "paper",
+    })
+
+    @classmethod
+    def _symmetric_title_similarity(cls, title_a: str | None, title_b: str | None) -> float:
+        """Return symmetric title similarity in ``[0, 1]`` handling edition/subtitle variations."""
+        t_a = (title_a or "").strip()
+        t_b = (title_b or "").strip()
+        if not t_a or not t_b:
+            return 0.0
+        s_a = OpenLibraryClient.strip_edition_suffix(t_a)
+        s_b = OpenLibraryClient.strip_edition_suffix(t_b)
+        best = max(
+            title_similarity(t_a, t_b),
+            title_similarity(t_b, t_a),
+            title_similarity(s_a, s_b),
+            title_similarity(s_b, s_a),
+        )
+        if best < 0.35:
+            for short_t, long_t in ((s_a, s_b), (s_b, s_a)):
+                parts = cls._SUBTITLE_SPLIT_RE.split(long_t, maxsplit=1)
+                if len(parts) < 2:
+                    continue
+                main_part = parts[0].strip()
+                norm_short = normalize_text(short_t)
+                norm_main = normalize_text(main_part)
+                if (
+                    norm_short
+                    and norm_main
+                    and len(norm_main) >= 2
+                    and norm_short == norm_main
+                    and norm_main not in cls._GENERIC_SUBTITLE_MAIN_TITLES
+                ):
+                    best = max(best, 0.95)
+                elif len(title_tokens(main_part)) >= 2:
+                    sub_sim = max(
+                        title_similarity(short_t, main_part),
+                        title_similarity(main_part, short_t),
+                    )
+                    if sub_sim >= 0.90:
+                        best = max(best, sub_sim)
+        return best
+
+    @classmethod
+    def _titles_contradict(cls, title_a: str | None, title_b: str | None) -> bool:
+        """Return True iff both titles are non-empty and strongly contradict each other (< 0.35)."""
+        t_a = (title_a or "").strip()
+        t_b = (title_b or "").strip()
+        if not t_a or not t_b:
+            return False
+        if not title_tokens(t_a) or not title_tokens(t_b):
+            return False
+        return cls._symmetric_title_similarity(t_a, t_b) < 0.35
 
     @staticmethod
     def _candidates_titles_agree(
@@ -4552,32 +4633,143 @@ class RetrievalOrchestrator:
                             if p_client.name not in succeeded:
                                 succeeded.append(p_client.name)
 
-        # ===== 3.5. Global DOI RA / CSL-JSON Fallback (trước arXiv & SerpApi) =====
-        # Khi citation có DOI mà các kho học thuật trên chưa khớp được chính xác DOI đó
-        # (hoặc chỉ trả về kết quả nhiễu từ title search), kiểm tra trực tiếp hệ thống
-        # Handle/DOI toàn cầu (JaLC, mEDRA, CNKI, KISTI, DataCite...) qua doi.org/doiRA
-        has_exact_doi_cand = bool(
-            cit_doi_norm
-            and any(
-                c.found and c.doi and normalize_doi(c.doi) == cit_doi_norm
+        # ===== 3.5. Global DOI RA / CSL-JSON Fallback & Authoritative Reconciliation =====
+        # Run DoiRaClient whenever no exact DOI match was found, OR when neither primary DOI
+        # registry (Crossref, DataCite) returned an exact DOI hit and secondary-aggregator hits
+        # are suspicious (all mismatch citation, mutually contradict on title, or IDF 10.1000/).
+        primary_doi_registries = frozenset({"crossref", "datacite"})
+        exact_doi_cands_35 = (
+            [
+                c
                 for c in valid
-            )
+                if c.found and c.doi and normalize_doi(c.doi) == cit_doi_norm
+            ]
+            if cit_doi_norm
+            else []
         )
+        has_exact_doi_cand = bool(exact_doi_cands_35)
+        has_primary_doi_registry_hit = any(
+            c.source_name in primary_doi_registries for c in exact_doi_cands_35
+        )
+        needs_secondary_doi_ra_reconciliation = False
+        if has_exact_doi_cand and not has_primary_doi_registry_hit and cit_doi_norm:
+            has_cit_title_35 = bool((citation.title or "").strip())
+            has_cit_authors_35 = bool(citation.authors)
+            all_secondary_mismatch = bool(
+                (has_cit_title_35 or has_cit_authors_35)
+                and all(
+                    (
+                        not has_cit_title_35
+                        or not c.title
+                        or self._symmetric_title_similarity(citation.title, c.title) < 0.45
+                    )
+                    and (
+                        not has_cit_authors_35
+                        or author_match_score(citation.authors, c.authors or []) < 0.25
+                    )
+                    for c in exact_doi_cands_35
+                )
+            )
+            titled_exact_35 = [
+                c for c in exact_doi_cands_35 if c.title and c.title.strip()
+            ]
+            has_conflicting_exact_doi_titles = any(
+                self._titles_contradict(titled_exact_35[i].title, titled_exact_35[j].title)
+                for i in range(len(titled_exact_35))
+                for j in range(i + 1, len(titled_exact_35))
+            )
+            is_idf_prefix = cit_doi_norm.startswith("10.1000/")
+            needs_secondary_doi_ra_reconciliation = (
+                all_secondary_mismatch
+                or has_conflicting_exact_doi_titles
+                or is_idf_prefix
+            )
+
         if (
             not self._six_core_only_explicit_mode
             and cit_doi_norm
-            and not has_exact_doi_cand
+            and (not has_exact_doi_cand or needs_secondary_doi_ra_reconciliation)
             and not is_known_fabricated_doi_prefix
             and self.doi_ra is not None
             and getattr(get_settings().retrieval.sources, "doi_ra", True)
             and self.doi_ra.name not in sources_queried
         ):
             logger.debug(
-                f"Tier 1+2 found no exact DOI match for '{citation.doi}' "
-                f"-> checking global DOI Registration Agency (doi_ra)"
+                f"Checking global DOI Registration Agency (doi_ra) for '{citation.doi}' "
+                f"(has_exact_doi={has_exact_doi_cand}, "
+                f"reconcile_secondary={needs_secondary_doi_ra_reconciliation})"
             )
             doi_ra_results = await self._execute_client_batch([self.doi_ra], citation)
             _collect_batch([self.doi_ra], doi_ra_results)
+
+        # Discard poisoned secondary-aggregator exact-DOI hits when doi_ra returned an
+        # authoritative record (found=True or registered_no_csl) and neither Crossref nor
+        # DataCite returned an exact DOI hit.
+        if cit_doi_norm and not has_primary_doi_registry_hit:
+            doi_ra_found_cands = [
+                c
+                for c in valid
+                if c.source_name == "doi_ra"
+                and c.found
+                and (not c.doi or normalize_doi(c.doi) == cit_doi_norm)
+            ]
+            doi_ra_registered_no_csl = any(
+                c.source_name == "doi_ra"
+                and not c.found
+                and (getattr(c, "external_ids", None) or {}).get("doi_ra_status")
+                == "registered_no_csl"
+                and (not c.doi or normalize_doi(c.doi) == cit_doi_norm)
+                for c in valid
+            )
+            if doi_ra_found_cands or doi_ra_registered_no_csl:
+                doi_ra_title = next(
+                    (c.title for c in doi_ra_found_cands if c.title and c.title.strip()),
+                    None,
+                )
+                secondary_exact_doi = [
+                    c
+                    for c in valid
+                    if c.found
+                    and c.doi
+                    and normalize_doi(c.doi) == cit_doi_norm
+                    and c.source_name not in (primary_doi_registries | {"doi_ra"})
+                ]
+                poisoned_ids: set[int] = set()
+                if doi_ra_title:
+                    for sec in secondary_exact_doi:
+                        if sec.title and self._titles_contradict(sec.title, doi_ra_title):
+                            poisoned_ids.add(id(sec))
+                else:
+                    titled_sec = [
+                        sec for sec in secondary_exact_doi if sec.title and sec.title.strip()
+                    ]
+                    for i in range(len(titled_sec)):
+                        for j in range(i + 1, len(titled_sec)):
+                            if self._titles_contradict(
+                                titled_sec[i].title, titled_sec[j].title
+                            ):
+                                poisoned_ids.add(id(titled_sec[i]))
+                                poisoned_ids.add(id(titled_sec[j]))
+                if poisoned_ids:
+                    discarded_sources = {
+                        c.source_name
+                        for c in valid
+                        if id(c) in poisoned_ids and c.source_name
+                    }
+                    valid = [c for c in valid if id(c) not in poisoned_ids]
+                    remaining_found_sources = {
+                        c.source_name for c in valid if c.found and c.source_name
+                    }
+                    succeeded = [
+                        s
+                        for s in succeeded
+                        if s not in discarded_sources or s in remaining_found_sources
+                    ]
+                    logger.info(
+                        f"Discarded {len(poisoned_ids)} conflicting secondary exact-DOI "
+                        f"candidate(s) for '{cit_doi_norm}' from {sorted(discarded_sources)} "
+                        f"after authoritative doi_ra reconciliation"
+                    )
 
         # ===== 3.5b. L3 Hook B: Wrapped DOI Rescue when primary DOI RA returns nonexistent =====
         doi_ra_nonexistent = any(
@@ -5133,6 +5325,39 @@ class RetrievalOrchestrator:
                 return kp_authors
         return raw_authors
 
+    @staticmethod
+    def _is_doi_ra_excluded_from_local_db(
+        *,
+        source_name: str | None,
+        external_ids: dict[str, Any] | None,
+    ) -> bool:
+        """Return True when a candidate/row belongs to ``doi_ra`` or HTML landing resolution.
+
+        ``doi_ra`` candidates (including ``doi_ra_landing_html == "true"``) must never be
+        persisted into or served from ``local_papers.db`` so subsequent runs always resolve
+        cleanly via ``doi_ra`` / ``R-GLOBAL-DOI-RA-VERIFIED`` rather than short-circuiting
+        into ``local_db`` metadata errors.
+        """
+        if str(source_name or "").strip().lower() == "doi_ra":
+            return True
+        ext = external_ids or {}
+        return str(ext.get("doi_ra_landing_html") or "").strip().lower() == "true"
+
+    @staticmethod
+    def _has_github_subpath_url(citation: Citation) -> bool:
+        """Return True if ``citation`` references a GitHub ``/tree/`` or ``/blob/`` deep-link."""
+        gh_target = TechStandardClient.extract_github_target(citation)
+        if gh_target is not None and gh_target[1] in {"tree", "blob"} and gh_target[2]:
+            return True
+        for text in (citation.url or "", citation.raw_text or "", citation.venue or ""):
+            if text and re.search(
+                r"(?:https?://)?(?:www\.)?github\.com/[^/\s]+/[^/\s]+/(?:tree|blob)/\S+",
+                text,
+                re.IGNORECASE,
+            ):
+                return True
+        return False
+
     def _lookup_local_db(self, citation: Citation) -> SourceResult | None:
         """Lookup paper in local database.
 
@@ -5149,6 +5374,11 @@ class RetrievalOrchestrator:
             primary_paper = self._local_db.find_by_doi(doi) if doi else None
             paper = primary_paper
             promoted_alt_doi: str | None = None
+            if paper and self._is_doi_ra_excluded_from_local_db(
+                source_name=getattr(paper, "source", None),
+                external_ids=getattr(paper, "external_ids", None),
+            ):
+                paper = None
             if paper:
                 # Guard against stale/polluted local_db rows whose title conflicts with the cited title
                 if citation.title and paper.title:
@@ -5166,7 +5396,10 @@ class RetrievalOrchestrator:
                 # mismatched paper, which may be a chimeric DOI): probe wrap candidates.
                 for raw_alt, norm_alt in self._normalized_wrap_doi_candidates(citation):
                     alt_paper = self._local_db.find_by_doi(norm_alt)
-                    if alt_paper is None:
+                    if alt_paper is None or self._is_doi_ra_excluded_from_local_db(
+                        source_name=getattr(alt_paper, "source", None),
+                        external_ids=getattr(alt_paper, "external_ids", None),
+                    ):
                         continue
                     alt_authors = (
                         self._resolve_known_authors(citation, alt_paper)
@@ -5262,6 +5495,12 @@ class RetrievalOrchestrator:
         # FIX Phase 3 (BUG-20): Require normalized title similarity >= 0.85, year difference <= 1,
         # and author overlap >= 0.50 (when cited authors exist) before accepting a non-DOI local_db
         # FTS5 hit, so weak/partial FTS5 hits never short-circuit live Tier-1 APIs.
+        # Defense-in-depth: never trust local_db FTS hits to vouch for a live GitHub /tree/ or /blob/ subpath.
+        if self._has_github_subpath_url(citation):
+            return None
+        gh_target_fts = TechStandardClient.extract_github_target(citation)
+        cit_gh_repo = gh_target_fts[0].lower() if gh_target_fts is not None else None
+
         if citation.title and self._local_db is not None:
             try:
                 # Extract first author last name from citation
@@ -5292,6 +5531,17 @@ class RetrievalOrchestrator:
                     for r_paper in results:
                         if not r_paper.title:
                             continue
+                        if self._is_doi_ra_excluded_from_local_db(
+                            source_name=getattr(r_paper, "source", None),
+                            external_ids=getattr(r_paper, "external_ids", None),
+                        ):
+                            continue
+                        r_ext = getattr(r_paper, "external_ids", None) or {}
+                        if r_ext.get("github_subpath") or "github_subpath_verified" in r_ext:
+                            continue
+                        if cit_gh_repo and r_ext.get("github_repo"):
+                            if str(r_ext.get("github_repo")).strip().lower() != cit_gh_repo:
+                                continue
                         r_sim = max(
                             title_similarity(search_title, r_paper.title),
                             title_similarity(
@@ -5734,10 +5984,13 @@ class RetrievalOrchestrator:
                 is_exact_doi_cand = bool(
                     cit_doi_norm and cand_doi_norm and cit_doi_norm == cand_doi_norm
                 )
-                if is_exact_doi_cand or cand.source_name in {
+                if cand.source_name == "doi_ra":
+                    # Preserve empty authors on authorless doi_ra records (e.g. HTML landing pages)
+                    # instead of fabricating synthetic venue/RA strings like "Public (www.doi.org)".
+                    pass
+                elif is_exact_doi_cand or cand.source_name in {
                     "tech_standard",
                     "wikidata_opencitations",
-                    "doi_ra",
                 }:
                     used_cit_author = False
                     if cand.venue and cand.venue.strip():
@@ -6104,6 +6357,24 @@ class RetrievalOrchestrator:
         if self._local_db is None or not succeeded or not candidates:
             return
 
+        authoritative_doi_sources = frozenset({"crossref", "datacite", "doi_ra"})
+        titles_by_doi: dict[str, list[str]] = {}
+        for c in candidates:
+            if c.found and c.doi and c.title and c.title.strip():
+                nd = normalize_doi(c.doi)
+                if nd:
+                    titles_by_doi.setdefault(nd, []).append(c.title.strip())
+        conflicting_dois: set[str] = {
+            nd
+            for nd, t_list in titles_by_doi.items()
+            if len(t_list) >= 2
+            and any(
+                self._titles_contradict(t_list[i], t_list[j])
+                for i in range(len(t_list))
+                for j in range(i + 1, len(t_list))
+            )
+        }
+
         for cand in candidates:
             if not cand.found:
                 continue
@@ -6112,12 +6383,54 @@ class RetrievalOrchestrator:
             if not cand.title or len(cand.title.strip()) < 5:
                 continue
 
+            cand_ext = cand.external_ids or {}
+
+            # Never sync doi_ra or doi_ra_landing_html candidates into local_papers.db:
+            # doi_ra records must verify live via doi_ra / R-GLOBAL-DOI-RA-VERIFIED rather
+            # than short-circuiting Run 2 into R-LOCAL_DB_METADATA_ERROR.
+            if self._is_doi_ra_excluded_from_local_db(
+                source_name=cand.source_name,
+                external_ids=cand_ext,
+            ):
+                logger.debug(
+                    f"Skipping local DB sync for doi_ra candidate: '{cand.title[:50]}'"
+                )
+                continue
+
+            # Never sync GitHub repository/subpath tech_standard candidates into local_papers.db:
+            # GitHub repo and /tree|/blob subpath liveness must always be verified cleanly rather
+            # than cached into FTS5 (prevents stale subpath verification / FTS spoofing).
+            if (
+                cand.source_name == "tech_standard"
+                and (
+                    cand_ext.get("github_subpath")
+                    or cand_ext.get("github_repo")
+                    or "github_subpath_verified" in cand_ext
+                )
+            ) or cand_ext.get("github_subpath") or "github_subpath_verified" in cand_ext:
+                logger.debug(
+                    f"Skipping local DB sync for GitHub tech_standard candidate: "
+                    f"'{cand.title[:50]}'"
+                )
+                continue
+
+            cand_doi_norm = normalize_doi(cand.doi) if cand.doi else None
+            is_secondary_source = cand.source_name not in (
+                {"local_db", "known_papers"} | authoritative_doi_sources
+            )
+            if is_secondary_source and cand_doi_norm and cand_doi_norm in conflicting_dois:
+                logger.debug(
+                    f"Skipping local DB sync for secondary source '{cand.source_name}' on "
+                    f"conflicting-title DOI '{cand_doi_norm}': '{cand.title[:50]}'"
+                )
+                continue
+
             # Guard against syncing unrelated API search hits into local_papers.db
             if citation is not None and cand.source_name not in {"local_db", "known_papers"}:
                 doi_matched = bool(
                     citation.doi
-                    and cand.doi
-                    and normalize_doi(citation.doi) == normalize_doi(cand.doi)
+                    and cand_doi_norm
+                    and normalize_doi(citation.doi) == cand_doi_norm
                 )
                 title_matched = bool(
                     citation.title
@@ -6130,6 +6443,13 @@ class RetrievalOrchestrator:
                     )
                     >= 0.75
                 )
+                if doi_matched and is_secondary_source and not title_matched:
+                    logger.debug(
+                        f"Skipping local DB sync for title-mismatched secondary exact-DOI hit "
+                        f"({cand.source_name}): '{cand.title[:50]}' "
+                        f"(query='{str(citation.title)[:50]}')"
+                    )
+                    continue
                 if not doi_matched and not title_matched:
                     logger.debug(
                         f"Skipping local DB sync for low-similarity search hit: "
@@ -6216,10 +6536,29 @@ class RetrievalOrchestrator:
         preserving abstract/edition year, and recording multi-source consensus count.
         """
         bucket: dict[str, SourceCandidate] = {}
+        doi_keys_by_fp: dict[str, list[str]] = {}
         title_to_key: dict[str, str] = {}
         arxiv_to_key: dict[str, str] = {}
         sources_by_key: dict[str, list[str]] = {}
         corroborating_by_key: dict[str, dict[str, dict[str, object]]] = {}
+
+        primary_doi_registries = frozenset({"crossref", "datacite"})
+        primary_doi_registry_fps: set[str] = {
+            cand_obj.fingerprint()
+            for cand_obj in candidates
+            if cand_obj.found
+            and cand_obj.source_name in primary_doi_registries
+            and cand_obj.fingerprint().startswith("doi:")
+        }
+
+        def _is_authoritative_doi_ra(cand_obj: SourceCandidate) -> bool:
+            if not cand_obj.found or cand_obj.source_name != "doi_ra":
+                return False
+            ext = cand_obj.external_ids or {}
+            if str(ext.get("doi_ra_landing_html", "")).lower() == "true":
+                return True
+            cand_fp = cand_obj.fingerprint()
+            return cand_fp.startswith("doi:") and cand_fp not in primary_doi_registry_fps
 
         def _snapshot_candidate(cand_obj: SourceCandidate) -> dict[str, object]:
             clean_ext = {
@@ -6276,14 +6615,83 @@ class RetrievalOrchestrator:
 
             t_fp = _title_fp(c.title)
             c_ax = _cand_arxiv(c)
-            # Link DOI-based, arXiv-based, and title-only candidates across sources
-            canonical_key = fp
-            if fp in bucket:
-                canonical_key = fp
-            elif c_ax and c_ax in arxiv_to_key:
-                canonical_key = arxiv_to_key[c_ax]
-            elif t_fp and t_fp in title_to_key:
-                canonical_key = title_to_key[t_fp]
+            # Link DOI-based, arXiv-based, and title-only candidates across sources while
+            # refusing to collapse contradicting same-DOI titles into the same bucket.
+            if fp.startswith("doi:"):
+                existing_doi_keys = doi_keys_by_fp.get(fp, [])
+                matched_doi_key: str | None = None
+                for candidate_key in existing_doi_keys:
+                    existing_cand = bucket.get(candidate_key)
+                    if existing_cand is not None and not RetrievalOrchestrator._titles_contradict(
+                        c.title, existing_cand.title
+                    ):
+                        matched_doi_key = candidate_key
+                        break
+                if matched_doi_key is not None:
+                    canonical_key = matched_doi_key
+                elif existing_doi_keys:
+                    if t_fp:
+                        split_key = f"{fp}#{t_fp}"
+                    else:
+                        raw_norm = "".join(ch for ch in (c.title or "").lower() if ch.isalnum())[
+                            :120
+                        ]
+                        split_key = f"{fp}#title:{raw_norm}" if raw_norm else f"{fp}#{id(c)}"
+                    if split_key in bucket and RetrievalOrchestrator._titles_contradict(
+                        c.title, bucket[split_key].title
+                    ):
+                        split_key = f"{split_key}#{id(c)}"
+                    canonical_key = split_key
+                elif (
+                    c_ax
+                    and c_ax in arxiv_to_key
+                    and not RetrievalOrchestrator._titles_contradict(
+                        c.title, bucket[arxiv_to_key[c_ax]].title
+                    )
+                ):
+                    canonical_key = arxiv_to_key[c_ax]
+                elif (
+                    t_fp
+                    and t_fp in title_to_key
+                    and not RetrievalOrchestrator._titles_contradict(
+                        c.title, bucket[title_to_key[t_fp]].title
+                    )
+                ):
+                    canonical_key = title_to_key[t_fp]
+                else:
+                    canonical_key = fp
+                if canonical_key not in existing_doi_keys:
+                    doi_keys_by_fp.setdefault(fp, []).append(canonical_key)
+            else:
+                if fp in bucket and not RetrievalOrchestrator._titles_contradict(
+                    c.title, bucket[fp].title
+                ):
+                    canonical_key = fp
+                elif (
+                    c_ax
+                    and c_ax in arxiv_to_key
+                    and not RetrievalOrchestrator._titles_contradict(
+                        c.title, bucket[arxiv_to_key[c_ax]].title
+                    )
+                ):
+                    canonical_key = arxiv_to_key[c_ax]
+                elif (
+                    t_fp
+                    and t_fp in title_to_key
+                    and not RetrievalOrchestrator._titles_contradict(
+                        c.title, bucket[title_to_key[t_fp]].title
+                    )
+                ):
+                    canonical_key = title_to_key[t_fp]
+                elif fp in bucket:
+                    split_key = f"{fp}#{t_fp}" if t_fp else f"{fp}#{id(c)}"
+                    if split_key in bucket and RetrievalOrchestrator._titles_contradict(
+                        c.title, bucket[split_key].title
+                    ):
+                        split_key = f"{split_key}#{id(c)}"
+                    canonical_key = split_key
+                else:
+                    canonical_key = fp
 
             if t_fp and t_fp not in title_to_key:
                 title_to_key[t_fp] = canonical_key
@@ -6368,7 +6776,17 @@ class RetrievalOrchestrator:
                     and existing.doi
                     and normalize_doi(existing.doi) == cit_doi_norm
                 )
-                if c_auth >= 0.5 and ex_auth < 0.5:
+                c_auth_doi_ra = _is_authoritative_doi_ra(c)
+                ex_auth_doi_ra = _is_authoritative_doi_ra(existing)
+                c_is_secondary = c.source_name not in (primary_doi_registries | {"doi_ra"})
+                ex_is_secondary = existing.source_name not in (
+                    primary_doi_registries | {"doi_ra"}
+                )
+                if c_auth_doi_ra and ex_is_secondary:
+                    primary, secondary = c, existing
+                elif ex_auth_doi_ra and c_is_secondary:
+                    primary, secondary = existing, c
+                elif c_auth >= 0.5 and ex_auth < 0.5:
                     primary, secondary = c, existing
                 elif ex_auth >= 0.5 and c_auth < 0.5:
                     primary, secondary = existing, c
@@ -6382,60 +6800,80 @@ class RetrievalOrchestrator:
                         if c.confidence > existing.confidence
                         else (existing, c)
                     )
-                if not primary.abstract and secondary.abstract:
-                    primary.abstract = secondary.abstract
-                sec_is_book_review = (
-                    (secondary.doi or "").lower().startswith("10.5860/choice")
-                    or "choice reviews" in (secondary.venue or "").lower()
+                titles_compatible = not RetrievalOrchestrator._titles_contradict(
+                    primary.title, secondary.title
                 )
-                same_authors = (
-                    not primary.authors
-                    or not secondary.authors
-                    or author_match_score(primary.authors, secondary.authors) >= 0.50
-                )
-                if (
-                    (not primary.doi or (cit_doi_norm and normalize_doi(secondary.doi or "") == cit_doi_norm))
-                    and secondary.doi
-                    and same_authors
-                    and not sec_is_book_review
-                ):
-                    primary.doi = secondary.doi
-                if (
-                    secondary.venue
-                    and same_authors
-                    and not sec_is_book_review
-                    and (
-                        not primary.venue
-                        or (len(primary.venue.strip()) <= 8 and len(secondary.venue.strip()) >= 15)
+                if titles_compatible:
+                    if not primary.abstract and secondary.abstract:
+                        primary.abstract = secondary.abstract
+                    sec_is_book_review = (
+                        (secondary.doi or "").lower().startswith("10.5860/choice")
+                        or "choice reviews" in (secondary.venue or "").lower()
                     )
-                ):
-                    primary.venue = secondary.venue
-                if not primary.url and secondary.url and same_authors and not sec_is_book_review:
-                    primary.url = secondary.url
-                if not primary.authors and secondary.authors:
-                    primary.authors = secondary.authors
-                # Preserve edition-matching year when one source (e.g. OpenLibrary) has the exact cited edition year
-                if not _year_matches(primary.year) and _year_matches(secondary.year):
-                    primary.year = secondary.year
-                if secondary.external_ids:
-                    merged_ext = {
-                        str(k): v
-                        for k, v in secondary.external_ids.items()
-                        if not str(k).startswith("_")
-                    }
-                    merged_ext.update(
-                        {
-                            str(k): v
-                            for k, v in (primary.external_ids or {}).items()
-                            if not str(k).startswith("_")
-                        }
+                    same_authors = (
+                        not primary.authors
+                        or not secondary.authors
+                        or author_match_score(primary.authors, secondary.authors) >= 0.50
                     )
                     if (
-                        str((secondary.external_ids or {}).get("is_retracted", "")).lower() == "true"
-                        or str((primary.external_ids or {}).get("is_retracted", "")).lower() == "true"
+                        (
+                            not primary.doi
+                            or (
+                                cit_doi_norm
+                                and normalize_doi(secondary.doi or "") == cit_doi_norm
+                            )
+                        )
+                        and secondary.doi
+                        and same_authors
+                        and not sec_is_book_review
                     ):
-                        merged_ext["is_retracted"] = "true"
-                    primary.external_ids = merged_ext
+                        primary.doi = secondary.doi
+                    if (
+                        secondary.venue
+                        and same_authors
+                        and not sec_is_book_review
+                        and (
+                            not primary.venue
+                            or (
+                                len(primary.venue.strip()) <= 8
+                                and len(secondary.venue.strip()) >= 15
+                            )
+                        )
+                    ):
+                        primary.venue = secondary.venue
+                    if (
+                        not primary.url
+                        and secondary.url
+                        and same_authors
+                        and not sec_is_book_review
+                    ):
+                        primary.url = secondary.url
+                    if not primary.authors and secondary.authors:
+                        primary.authors = secondary.authors
+                    # Preserve edition-matching year when one source (e.g. OpenLibrary) has the exact cited edition year
+                    if not _year_matches(primary.year) and _year_matches(secondary.year):
+                        primary.year = secondary.year
+                    if secondary.external_ids:
+                        merged_ext = {
+                            str(k): v
+                            for k, v in secondary.external_ids.items()
+                            if not str(k).startswith("_")
+                        }
+                        merged_ext.update(
+                            {
+                                str(k): v
+                                for k, v in (primary.external_ids or {}).items()
+                                if not str(k).startswith("_")
+                            }
+                        )
+                        if (
+                            str((secondary.external_ids or {}).get("is_retracted", "")).lower()
+                            == "true"
+                            or str((primary.external_ids or {}).get("is_retracted", "")).lower()
+                            == "true"
+                        ):
+                            merged_ext["is_retracted"] = "true"
+                        primary.external_ids = merged_ext
                 bucket[canonical_key] = primary
             else:
                 bucket[canonical_key] = c

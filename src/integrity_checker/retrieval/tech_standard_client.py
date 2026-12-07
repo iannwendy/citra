@@ -30,7 +30,7 @@ import unicodedata
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, unquote, urljoin, urlparse
 
 import httpx
 import yaml
@@ -65,7 +65,14 @@ _NPM_URL_PATTERN = re.compile(
 )
 
 _GITHUB_URL_PATTERN = re.compile(
-    r"https?://(?:www\.)?github\.com/(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+)",
+    r"https?://(?:www\.)?github\.com/(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+)"
+    r"(?:/(?P<kind>tree|blob)/(?P<rest>[^\s<>\"'\)\]]+))?",
+    re.IGNORECASE,
+)
+
+_GITHUB_URL_EXACT_PATTERN = re.compile(
+    r"https?://(?:www\.)?github\.com/(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+)"
+    r"(?:/(?P<kind>tree|blob)/(?P<rest>[^<>\"'\)\]]+))?",
     re.IGNORECASE,
 )
 
@@ -453,7 +460,24 @@ _GITHUB_RESERVED_OWNERS = frozenset({
 
 
 _ORIG_ASYNC_GET = httpx.AsyncClient.get
+_ORIG_ASYNC_HEAD = httpx.AsyncClient.head
 MAX_CITATION_CFF_BYTES = 64 * 1024
+MAX_GITHUB_SUBPATH_BYTES = 64 * 1024
+MAX_GITHUB_CONTENTS_BYTES = 256 * 1024
+MAX_GITHUB_SUBPATH_DEPTH = 12
+MAX_GITHUB_SUBPATH_LEN = 256
+_ALLOWED_GITHUB_RAW_HOSTS = frozenset({"raw.githubusercontent.com"})
+_ALLOWED_GITHUB_API_HOSTS = frozenset({"api.github.com"})
+_ALLOWED_GITHUB_PROBE_HOSTS = _ALLOWED_GITHUB_RAW_HOSTS | _ALLOWED_GITHUB_API_HOSTS
+_GITHUB_REDIRECT_STATUS_CODES = frozenset({301, 302, 303, 307, 308})
+_GITHUB_DOC_EXTENSIONS = (".md", ".markdown", ".rst", ".txt")
+_GITHUB_ALT_README_NAMES = frozenset({
+    "readme.md",
+    "readme.markdown",
+    "readme.rst",
+    "readme.txt",
+    "readme",
+})
 
 
 class TechStandardClient(BaseScholarClient):
@@ -571,26 +595,287 @@ class TechStandardClient(BaseScholarClient):
             return pkg if cls._is_safe_slug_segment(pkg) else None
         return None
 
+    @staticmethod
+    def _clean_github_rest(raw_rest: str) -> str:
+        """Strip URL query/fragment and safe trailing sentence punctuation without mangling ``..``."""
+        cleaned = raw_rest.split("#", 1)[0].split("?", 1)[0]
+        stripped_trailing_slash = False
+        while cleaned:
+            prev = cleaned
+            cleaned = cleaned.rstrip(",;:)\"'")
+            if (
+                not stripped_trailing_slash
+                and cleaned.endswith("/")
+                and not cleaned.endswith(("//", "/..", "/."))
+            ):
+                cleaned = cleaned[:-1]
+                stripped_trailing_slash = True
+            elif (
+                cleaned.endswith(".")
+                and cleaned != "."
+                and not cleaned.endswith("..")
+                and not cleaned.endswith("/.")
+            ):
+                cleaned = cleaned[:-1]
+            if cleaned == prev:
+                break
+        return cleaned
+
+    @classmethod
+    def extract_github_target(
+        cls,
+        citation: Citation,
+    ) -> tuple[str, str | None, str | None] | None:
+        """Extract ``(owner/repo, kind, rest)`` from a GitHub URL, preserving optional ``/tree/`` or ``/blob/``."""
+        sources: tuple[tuple[str, bool], ...] = (
+            (citation.url or "", True),
+            (citation.raw_text or "", False),
+            (citation.venue or "", False),
+        )
+        first_root_match: tuple[str, str | None, str | None] | None = None
+        for text, is_url_field in sources:
+            if not text:
+                continue
+            pattern = _GITHUB_URL_EXACT_PATTERN if is_url_field else _GITHUB_URL_PATTERN
+            subject = text.strip() if is_url_field else text
+            for m in pattern.finditer(subject):
+                owner = m.group("owner").strip().rstrip(".,;:)\"'/")
+                repo = m.group("repo").strip().rstrip(".,;:)\"'/")
+                if repo.lower().endswith(".git"):
+                    repo = repo[:-4]
+                if not (
+                    cls._is_safe_slug_segment(owner)
+                    and cls._is_safe_slug_segment(repo)
+                    and owner.lower() not in _GITHUB_RESERVED_OWNERS
+                    and repo.lower()
+                    not in ("issues", "pulls", "discussions", "wiki", "releases", "actions")
+                ):
+                    continue
+                slug = f"{owner}/{repo}"
+                kind_raw = m.group("kind")
+                rest_raw = m.group("rest")
+                if kind_raw and rest_raw is not None:
+                    cleaned_rest = cls._clean_github_rest(rest_raw)
+                    if cleaned_rest:
+                        if first_root_match is None or first_root_match[0].lower() == slug.lower():
+                            return (slug, kind_raw.lower(), cleaned_rest)
+                elif first_root_match is None:
+                    first_root_match = (slug, None, None)
+        return first_root_match
+
     @classmethod
     def extract_github_repo(cls, citation: Citation) -> str | None:
         """Extract `owner/repo` slug if citation references a GitHub repository."""
-        combined = " ".join(
-            part
-            for part in (citation.url or "", citation.raw_text or "", citation.venue or "")
-            if part
-        )
-        for m in _GITHUB_URL_PATTERN.finditer(combined):
-            owner = m.group("owner").strip().rstrip(".,;:)\"'/")
-            repo = m.group("repo").strip().rstrip(".,;:)\"'/")
-            if repo.lower().endswith(".git"):
-                repo = repo[:-4]
+        target = cls.extract_github_target(citation)
+        return target[0] if target is not None else None
+
+    @staticmethod
+    def _validate_github_path_segment(raw_seg: str) -> str | None:
+        """Validate a single GitHub ref/path segment against multi-layer traversal, encoding tricks, and control chars."""
+        if not raw_seg or len(raw_seg) > MAX_GITHUB_SUBPATH_LEN:
+            return None
+
+        def _is_seg_variant_safe(val: str) -> bool:
+            if not val or val in {".", ".."}:
+                return False
+            if "/" in val or "\\" in val:
+                return False
+            if "%" in val and re.search(r"%(?![0-9A-Fa-f]{2})", val):
+                return False
+            return not any(
+                ord(ch) < 0x20
+                or ord(ch) == 0x7F
+                or unicodedata.category(ch).startswith("C")
+                for ch in val
+            )
+
+        if not _is_seg_variant_safe(raw_seg):
+            return None
+
+        current = raw_seg
+        first_decoded: str | None = None
+        for _ in range(6):
+            nxt = unquote(current)
+            if first_decoded is None:
+                first_decoded = nxt
+            if nxt == current:
+                return first_decoded
+            if not _is_seg_variant_safe(nxt):
+                return None
+            current = nxt
+
+        if unquote(current) != current:
+            return None
+        return first_decoded
+
+    @classmethod
+    def _split_github_ref_and_subpath(
+        cls,
+        rest: str,
+        *,
+        default_branch: str | None = None,
+    ) -> tuple[str, list[str], list[str]]:
+        """Split ``rest`` after ``/(tree|blob)/`` into validated ``(status, ref_parts, subpath_parts)``.
+
+        Matches ``default_branch`` as a segment prefix first (supporting branch names with ``/``,
+        e.g. ``release/v2``), falling back to ``rest.split('/', 1)``.
+        Returns ``status`` in ``{'valid', 'branch_root', 'invalid'}``.
+        """
+        if not rest or len(rest) > MAX_GITHUB_SUBPATH_LEN:
+            return ("invalid", [], [])
+        if "\\" in rest or any(
+            ord(ch) < 0x20 or ord(ch) == 0x7F or unicodedata.category(ch).startswith("C")
+            for ch in rest
+        ):
+            return ("invalid", [], [])
+        if "%" in rest and re.search(r"%(?![0-9A-Fa-f]{2})", rest):
+            return ("invalid", [], [])
+
+        raw_parts = rest.split("/")
+        if any(seg == "" for seg in raw_parts):
+            return ("invalid", [], [])
+
+        decoded_parts: list[str] = []
+        for raw_seg in raw_parts:
+            validated = cls._validate_github_path_segment(raw_seg)
+            if validated is None:
+                return ("invalid", [], [])
+            decoded_parts.append(validated)
+
+        branch_parts = [
+            seg for seg in str(default_branch or "").strip().strip("/").split("/") if seg
+        ]
+        if branch_parts and decoded_parts == branch_parts:
+            return ("branch_root", branch_parts, [])
+        if (
+            branch_parts
+            and len(decoded_parts) > len(branch_parts)
+            and decoded_parts[: len(branch_parts)] == branch_parts
+        ):
+            ref_parts = branch_parts
+            subpath_parts = decoded_parts[len(branch_parts) :]
+        elif len(decoded_parts) == 1:
+            ref_only = decoded_parts[0]
             if (
-                cls._is_safe_slug_segment(owner)
-                and cls._is_safe_slug_segment(repo)
-                and owner.lower() not in _GITHUB_RESERVED_OWNERS
-                and repo.lower() not in ("issues", "pulls", "discussions", "wiki", "releases", "actions")
+                ".." in ref_only
+                or "@{" in ref_only
+                or any(ch in " \t\r\n~^:?*[" for ch in ref_only)
             ):
-                return f"{owner}/{repo}"
+                return ("invalid", [], [])
+            return ("branch_root", decoded_parts, [])
+        else:
+            ref_parts = decoded_parts[:1]
+            subpath_parts = decoded_parts[1:]
+
+        if (
+            not ref_parts
+            or not subpath_parts
+            or len(ref_parts) > MAX_GITHUB_SUBPATH_DEPTH
+            or len(subpath_parts) > MAX_GITHUB_SUBPATH_DEPTH
+        ):
+            return ("invalid", [], [])
+
+        ref_str = "/".join(ref_parts)
+        subpath_str = "/".join(subpath_parts)
+        if len(ref_str) > MAX_GITHUB_SUBPATH_LEN or len(subpath_str) > MAX_GITHUB_SUBPATH_LEN:
+            return ("invalid", [], [])
+        if (
+            ".." in ref_str
+            or "@{" in ref_str
+            or any(ch in " \t\r\n~^:?*[" for ch in ref_str)
+        ):
+            return ("invalid", [], [])
+
+        return ("valid", ref_parts, subpath_parts)
+
+    @classmethod
+    def _clean_markdown_heading(cls, raw_heading: str) -> str | None:
+        """Strip Markdown badge images, unwrap inline/reference links, and clean HTML/whitespace."""
+        text = raw_heading.strip()[:2048]
+        if not text:
+            return None
+        # Strip linked badge images [![alt](img)](link) and reference-style variants first
+        text = re.sub(
+            r"\[\s*!\[[^\[\]]*\](?:\([^()]*\)|\[[^\[\]]*\])\s*\](?:\([^()]*\)|\[[^\[\]]*\])",
+            "",
+            text,
+        )
+        # Strip standalone Markdown images ![alt](img)
+        text = re.sub(r"!\[[^\[\]]*\](?:\([^()]*\)|\[[^\[\]]*\])", "", text)
+        # Unwrap inline links [label](url) -> label and reference links [label][ref] -> label
+        text = re.sub(r"\[([^\[\]]+)\]\([^()]*\)", r"\1", text)
+        text = re.sub(r"\[([^\[\]]+)\]\[[^\[\]]*\]", r"\1", text)
+        # Strip bold/italic asterisks and inline code backticks (preserve underscores in identifiers)
+        text = re.sub(r"[*`]+", "", text)
+        cleaned = cls._clean_text(text)
+        if not cleaned or len(cleaned) < 2:
+            return None
+        return cleaned[:200]
+
+    @classmethod
+    def _extract_markdown_h1(cls, text: str | None) -> str | None:
+        """Extract the first Markdown ATX (`# Title`) or Setext (`Title\\n===`) H1 heading."""
+        if not text:
+            return None
+        lines = text.splitlines()
+        idx = 0
+        # Skip optional YAML frontmatter block at start of file
+        if lines and lines[0].strip() == "---":
+            for end_idx in range(1, min(len(lines), 80)):
+                if lines[end_idx].strip() in {"---", "..."}:
+                    idx = end_idx + 1
+                    break
+
+        in_fence = False
+        fence_char = ""
+        fence_len = 0
+        total_lines = len(lines)
+        while idx < total_lines:
+            line = lines[idx]
+            stripped = line.strip()
+            fence_m = re.match(r"^\s{0,3}(`{3,}|~{3,})", line)
+            if fence_m:
+                marker = fence_m.group(1)
+                if not in_fence:
+                    in_fence = True
+                    fence_char = marker[0]
+                    fence_len = len(marker)
+                elif marker[0] == fence_char and len(marker) >= fence_len:
+                    in_fence = False
+                idx += 1
+                continue
+            if in_fence:
+                idx += 1
+                continue
+
+            # ATX H1: single '#' followed by whitespace (not '##')
+            atx_m = re.match(r"^\s{0,3}#(?!#)\s+", line)
+            if atx_m:
+                raw_h = line[atx_m.end() :].strip()
+                stripped_hashes = raw_h.rstrip("#")
+                if stripped_hashes != raw_h and stripped_hashes and stripped_hashes[-1].isspace():
+                    raw_h = stripped_hashes.rstrip()
+                cleaned = cls._clean_markdown_heading(raw_h)
+                if cleaned:
+                    return cleaned
+                idx += 1
+                continue
+
+            # Setext H1: non-empty text line followed by '===' underline
+            if (
+                stripped
+                and not re.fullmatch(r"[=\-~#*`]{2,}", stripped)
+                and not re.match(r"^\s{0,3}(?:[#>\-+*]|<!--|\|)", line)
+                and idx + 1 < total_lines
+                and re.match(r"^\s{0,3}={3,}\s*$", lines[idx + 1])
+            ):
+                cleaned = cls._clean_markdown_heading(stripped)
+                if cleaned:
+                    return cleaned
+                idx += 2
+                continue
+
+            idx += 1
         return None
 
     @classmethod
@@ -794,9 +1079,15 @@ class TechStandardClient(BaseScholarClient):
             if npm_cand is not None:
                 return npm_cand
 
-        gh_repo = self.extract_github_repo(citation)
-        if gh_repo:
-            gh_cand = await self._lookup_github_repo(gh_repo, citation=citation)
+        gh_target = self.extract_github_target(citation)
+        if gh_target:
+            gh_repo, gh_kind, gh_rest = gh_target
+            gh_cand = await self._lookup_github_repo(
+                gh_repo,
+                citation=citation,
+                subpath_kind=gh_kind,
+                subpath_rest=gh_rest,
+            )
             if gh_cand is not None:
                 return gh_cand
 
@@ -1253,14 +1544,27 @@ class TechStandardClient(BaseScholarClient):
         self,
         repo_slug: str,
         citation: Citation | None = None,
+        *,
+        subpath_kind: str | None = None,
+        subpath_rest: str | None = None,
     ) -> SourceCandidate | None:
-        """Verify GitHub repository via GitHub REST API + optional `CITATION.cff` enrichment."""
+        """Verify GitHub repository via GitHub REST API + optional `CITATION.cff` & subpath enrichment."""
         if "/" not in repo_slug:
             return None
         owner_seg, repo_seg = repo_slug.split("/", 1)
         if not (self._is_safe_slug_segment(owner_seg) and self._is_safe_slug_segment(repo_seg)):
             return None
         encoded_slug = f"{quote(owner_seg, safe='')}/{quote(repo_seg, safe='')}"
+
+        if subpath_kind is None and subpath_rest is None and citation is not None:
+            extracted_target = self.extract_github_target(citation)
+            if (
+                extracted_target is not None
+                and extracted_target[0].lower() == repo_slug.lower()
+                and extracted_target[1] is not None
+                and extracted_target[2] is not None
+            ):
+                _, subpath_kind, subpath_rest = extracted_target
 
         headers = dict(self._headers)
         headers["Accept"] = "application/vnd.github+json, application/json"
@@ -1295,7 +1599,32 @@ class TechStandardClient(BaseScholarClient):
         cff_abs = cff_meta.get("abstract") if cff_meta else None
         description = cff_abs or repo_desc
 
-        # Build title strictly from CITATION.cff or GitHub repository metadata
+        # Optional quota-free /tree/{ref}/{subpath} & /blob/{ref}/{subpath} verification.
+        # Root repo URLs (subpath_kind is None) perform 0 extra network calls.
+        subpath_str: str | None = None
+        subpath_parts: list[str] = []
+        subpath_verified: bool | None = None
+        subpath_h1: str | None = None
+        subpath_invalid = False
+        if subpath_kind and subpath_rest:
+            default_branch_val = str(data.get("default_branch") or "").strip() or None
+            split_status, ref_parts, subpath_parts = self._split_github_ref_and_subpath(
+                subpath_rest,
+                default_branch=default_branch_val,
+            )
+            if split_status == "valid":
+                subpath_str = "/".join(subpath_parts)
+                subpath_verified, subpath_h1 = await self._probe_github_subpath(
+                    encoded_slug,
+                    subpath_kind,
+                    ref_parts,
+                    subpath_parts,
+                    api_headers=headers,
+                )
+            elif split_status == "invalid":
+                subpath_invalid = True
+
+        # Build title strictly from CITATION.cff, GitHub repository metadata, or verified subpath README/leaf
         cff_title = cff_meta.get("title") if cff_meta else None
         api_title_candidates = [
             t
@@ -1308,7 +1637,34 @@ class TechStandardClient(BaseScholarClient):
             )
             if t
         ]
-        title = api_title_candidates[0] if api_title_candidates else full_name
+        if subpath_verified is True and subpath_parts:
+            subpath_leaf = subpath_parts[-1]
+            dehyph_leaf = re.sub(r"[-_]+", " ", subpath_leaf).strip()
+            extra_subpath_titles: list[str | None] = [
+                subpath_h1,
+                dehyph_leaf,
+                subpath_leaf,
+                f"{repo_name}/{subpath_leaf}",
+            ]
+            if subpath_kind == "blob" and "." in subpath_leaf and not subpath_leaf.startswith("."):
+                stem = Path(subpath_leaf).stem
+                stem_dehyph = re.sub(r"[-_]+", " ", stem).strip()
+                extra_subpath_titles.extend([stem, stem_dehyph])
+                if subpath_leaf.lower() in _GITHUB_ALT_README_NAMES and len(subpath_parts) >= 2:
+                    parent_leaf = subpath_parts[-2]
+                    parent_dehyph = re.sub(r"[-_]+", " ", parent_leaf).strip()
+                    extra_subpath_titles.extend(
+                        [parent_leaf, parent_dehyph, f"{repo_name}/{parent_leaf}"]
+                    )
+            for extra_t in extra_subpath_titles:
+                if extra_t and extra_t not in api_title_candidates:
+                    api_title_candidates.append(extra_t)
+
+        title = (
+            subpath_h1
+            if (subpath_verified is True and subpath_h1)
+            else (api_title_candidates[0] if api_title_candidates else full_name)
+        )
         if citation and citation.title and api_title_candidates:
             title = max(
                 api_title_candidates,
@@ -1360,6 +1716,14 @@ class TechStandardClient(BaseScholarClient):
 
         doi = normalize_doi(cff_meta.get("doi")) if (cff_meta and cff_meta.get("doi")) else None
         ext_ids: dict[str, str] = {"github_repo": full_name}
+        if subpath_str:
+            ext_ids["github_subpath"] = subpath_str
+            if subpath_verified is True:
+                ext_ids["github_subpath_verified"] = "true"
+            elif subpath_verified is False:
+                ext_ids["github_subpath_verified"] = "false"
+        elif subpath_invalid:
+            ext_ids["github_subpath_verified"] = "false"
         if min_repo_yr is not None and max_repo_yr is not None:
             ext_ids["github_min_year"] = str(min_repo_yr)
             ext_ids["github_max_year"] = str(max_repo_yr)
@@ -1386,6 +1750,289 @@ class TechStandardClient(BaseScholarClient):
             external_ids=ext_ids,
             confidence=0.95,
         )
+
+    @staticmethod
+    def _is_allowed_github_probe_url(
+        url: str,
+        *,
+        allowed_hosts: frozenset[str] | set[str] | tuple[str, ...] = _ALLOWED_GITHUB_PROBE_HOSTS,
+    ) -> bool:
+        try:
+            parsed = urlparse(url)
+            port = parsed.port
+        except ValueError:
+            return False
+        return (
+            parsed.scheme == "https"
+            and parsed.username is None
+            and parsed.password is None
+            and port in (None, 443)
+            and (parsed.hostname or "").lower() in allowed_hosts
+        )
+
+    async def _fetch_github_raw_probe(
+        self,
+        url: str,
+        *,
+        method: str = "GET",
+        max_bytes: int = MAX_GITHUB_SUBPATH_BYTES,
+    ) -> tuple[int | None, str | None]:
+        """Probe ``raw.githubusercontent.com`` with strict host-pinned redirects and 64 KiB cap."""
+        current_url = url
+        req_headers = {"User-Agent": self._headers["User-Agent"]}
+        req_timeout = min(self.timeout, 3.5)
+        try:
+            client = get_shared_http_client(follow_redirects=False)
+            for hop in range(3):
+                if not self._is_allowed_github_probe_url(
+                    current_url,
+                    allowed_hosts=_ALLOWED_GITHUB_RAW_HOSTS,
+                ):
+                    return (None, None)
+                if method == "HEAD":
+                    if (
+                        httpx.AsyncClient.head is _ORIG_ASYNC_HEAD
+                        and httpx.AsyncClient.get is not _ORIG_ASYNC_GET
+                    ):
+                        resp = await client.get(
+                            current_url,
+                            headers=req_headers,
+                            timeout=req_timeout,
+                        )
+                    else:
+                        resp = await client.head(
+                            current_url,
+                            headers=req_headers,
+                            timeout=req_timeout,
+                        )
+                        if resp.status_code == 405:
+                            return await self._fetch_github_raw_probe(
+                                current_url,
+                                method="GET",
+                                max_bytes=0,
+                            )
+                    if resp.status_code in _GITHUB_REDIRECT_STATUS_CODES:
+                        loc = (resp.headers.get("location") or "").strip()
+                        if not loc or hop >= 2:
+                            return (None, None)
+                        current_url = urljoin(current_url, loc)
+                        continue
+                    return (resp.status_code, None)
+
+                if httpx.AsyncClient.get is not _ORIG_ASYNC_GET:
+                    resp = await client.get(
+                        current_url,
+                        headers=req_headers,
+                        timeout=req_timeout,
+                    )
+                    if resp.status_code in _GITHUB_REDIRECT_STATUS_CODES:
+                        loc = (resp.headers.get("location") or "").strip()
+                        if not loc or hop >= 2:
+                            return (None, None)
+                        current_url = urljoin(current_url, loc)
+                        continue
+                    if resp.status_code != 200:
+                        return (resp.status_code, None)
+                    if max_bytes <= 0:
+                        return (200, None)
+                    raw_bytes = resp.content[:max_bytes]
+                    return (200, raw_bytes.decode(resp.encoding or "utf-8", errors="replace"))
+
+                async with client.stream(
+                    "GET",
+                    current_url,
+                    headers=req_headers,
+                    timeout=req_timeout,
+                ) as resp:
+                    if resp.status_code in _GITHUB_REDIRECT_STATUS_CODES:
+                        loc = (resp.headers.get("location") or "").strip()
+                        if not loc or hop >= 2:
+                            return (None, None)
+                        current_url = urljoin(current_url, loc)
+                        continue
+                    if resp.status_code != 200:
+                        return (resp.status_code, None)
+                    if max_bytes <= 0:
+                        return (200, None)
+                    buf = bytearray()
+                    async for chunk in resp.aiter_bytes():
+                        remaining = max_bytes - len(buf)
+                        if remaining <= 0:
+                            break
+                        buf.extend(chunk[:remaining])
+                        if len(buf) >= max_bytes:
+                            break
+                    text = bytes(buf).decode(resp.encoding or "utf-8", errors="replace")
+                    return (200, text)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug(f"GitHub raw subpath probe failed for {url}: {exc}")
+        return (None, None)
+
+    async def _fetch_github_contents_api(
+        self,
+        url: str,
+        *,
+        headers: dict[str, str],
+    ) -> tuple[int | None, list[Any] | dict[str, Any] | None]:
+        """Fallback GitHub Contents API GET (handles both directory lists and file dicts)."""
+        current_url = url
+        req_timeout = min(self.timeout, 4.0)
+        try:
+            client = get_shared_http_client(follow_redirects=False)
+            for hop in range(3):
+                if not self._is_allowed_github_probe_url(
+                    current_url,
+                    allowed_hosts=_ALLOWED_GITHUB_API_HOSTS,
+                ):
+                    return (None, None)
+                if httpx.AsyncClient.get is not _ORIG_ASYNC_GET:
+                    resp = await client.get(
+                        current_url,
+                        headers=headers,
+                        timeout=req_timeout,
+                    )
+                    if resp.status_code in _GITHUB_REDIRECT_STATUS_CODES:
+                        loc = (resp.headers.get("location") or "").strip()
+                        if not loc or hop >= 2:
+                            return (None, None)
+                        current_url = urljoin(current_url, loc)
+                        continue
+                    if resp.status_code != 200:
+                        return (resp.status_code, None)
+                    if len(resp.content) > MAX_GITHUB_CONTENTS_BYTES:
+                        return (200, None)
+                    parsed = resp.json()
+                    return (200, parsed if isinstance(parsed, (list, dict)) else None)
+
+                async with client.stream(
+                    "GET",
+                    current_url,
+                    headers=headers,
+                    timeout=req_timeout,
+                ) as resp:
+                    if resp.status_code in _GITHUB_REDIRECT_STATUS_CODES:
+                        loc = (resp.headers.get("location") or "").strip()
+                        if not loc or hop >= 2:
+                            return (None, None)
+                        current_url = urljoin(current_url, loc)
+                        continue
+                    if resp.status_code != 200:
+                        return (resp.status_code, None)
+                    cl_hdr = (resp.headers.get("content-length") or "").strip()
+                    if cl_hdr.isdigit() and int(cl_hdr) > MAX_GITHUB_CONTENTS_BYTES:
+                        return (200, None)
+                    buf = bytearray()
+                    exceeded = False
+                    async for chunk in resp.aiter_bytes():
+                        if len(buf) + len(chunk) > MAX_GITHUB_CONTENTS_BYTES:
+                            exceeded = True
+                            break
+                        buf.extend(chunk)
+                    if exceeded or not buf:
+                        return (200, None)
+                    parsed = json.loads(bytes(buf).decode(resp.encoding or "utf-8", errors="replace"))
+                    return (200, parsed if isinstance(parsed, (list, dict)) else None)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug(f"GitHub Contents API fallback failed for {url}: {exc}")
+        return (None, None)
+
+    async def _probe_github_subpath(
+        self,
+        encoded_slug: str,
+        kind: str,
+        ref_parts: list[str],
+        subpath_parts: list[str],
+        *,
+        api_headers: dict[str, str],
+    ) -> tuple[bool | None, str | None]:
+        """Verify GitHub ``/tree/{ref}/{subpath}`` or ``/blob/{ref}/{subpath}`` quota-efficiently."""
+        encoded_ref = "/".join(quote(seg, safe="") for seg in ref_parts)
+        encoded_subpath = "/".join(quote(seg, safe="") for seg in subpath_parts)
+        ref_str = "/".join(ref_parts)
+
+        if kind == "tree":
+            raw_readme_url = (
+                f"{self.GITHUB_RAW_BASE}/{encoded_slug}/{encoded_ref}/{encoded_subpath}/README.md"
+            )
+            raw_status, raw_text = await self._fetch_github_raw_probe(
+                raw_readme_url,
+                method="GET",
+                max_bytes=MAX_GITHUB_SUBPATH_BYTES,
+            )
+            if raw_status == 200:
+                return (True, self._extract_markdown_h1(raw_text))
+            if raw_status == 404:
+                contents_url = (
+                    f"{self.GITHUB_API_BASE}/{encoded_slug}/contents/{encoded_subpath}"
+                    f"?ref={quote(ref_str, safe='')}"
+                )
+                c_status, c_data = await self._fetch_github_contents_api(
+                    contents_url,
+                    headers=api_headers,
+                )
+                if c_status == 200:
+                    alt_h1: str | None = None
+                    if isinstance(c_data, list):
+                        for entry in c_data:
+                            if not isinstance(entry, dict):
+                                continue
+                            if str(entry.get("type") or "").lower() != "file":
+                                continue
+                            alt_name = str(entry.get("name") or "").strip()
+                            if (
+                                alt_name.lower() in _GITHUB_ALT_README_NAMES
+                                and alt_name != "README.md"
+                                and self._validate_github_path_segment(alt_name) is not None
+                            ):
+                                alt_url = (
+                                    f"{self.GITHUB_RAW_BASE}/{encoded_slug}/{encoded_ref}/"
+                                    f"{encoded_subpath}/{quote(alt_name, safe='')}"
+                                )
+                                alt_status, alt_text = await self._fetch_github_raw_probe(
+                                    alt_url,
+                                    method="GET",
+                                    max_bytes=MAX_GITHUB_SUBPATH_BYTES,
+                                )
+                                if alt_status == 200:
+                                    alt_h1 = self._extract_markdown_h1(alt_text)
+                                break
+                    return (True, alt_h1)
+                if c_status == 404:
+                    return (False, None)
+            return (None, None)
+
+        if kind == "blob":
+            raw_blob_url = f"{self.GITHUB_RAW_BASE}/{encoded_slug}/{encoded_ref}/{encoded_subpath}"
+            leaf_lower = subpath_parts[-1].lower()
+            if leaf_lower.endswith(_GITHUB_DOC_EXTENSIONS):
+                raw_status, raw_text = await self._fetch_github_raw_probe(
+                    raw_blob_url,
+                    method="GET",
+                    max_bytes=MAX_GITHUB_SUBPATH_BYTES,
+                )
+                if raw_status == 200:
+                    h1 = (
+                        self._extract_markdown_h1(raw_text)
+                        if leaf_lower.endswith((".md", ".markdown", ".rst"))
+                        else None
+                    )
+                    return (True, h1)
+                if raw_status == 404:
+                    return (False, None)
+                return (None, None)
+
+            head_status, _ = await self._fetch_github_raw_probe(
+                raw_blob_url,
+                method="HEAD",
+                max_bytes=0,
+            )
+            if head_status == 200:
+                return (True, None)
+            if head_status == 404:
+                return (False, None)
+            return (None, None)
+
+        return (None, None)
 
     async def _fetch_github_citation_cff(self, repo_slug: str) -> dict[str, Any] | None:
         """Fetch and parse `CITATION.cff` from `raw.githubusercontent.com/{owner}/{repo}/HEAD/CITATION.cff`
@@ -1505,7 +2152,7 @@ class TechStandardClient(BaseScholarClient):
         if not text:
             return None
         cleaned = html.unescape(str(text))
-        cleaned = re.sub(r"<[^>]+>", " ", cleaned)
+        cleaned = re.sub(r"<[^<>]+>", " ", cleaned)
         cleaned = re.sub(r"\s+", " ", cleaned).strip()
         return cleaned or None
 

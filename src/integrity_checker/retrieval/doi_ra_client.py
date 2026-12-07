@@ -25,7 +25,7 @@ import re
 import socket
 from collections.abc import Callable
 from typing import Any
-from urllib.parse import quote, urljoin
+from urllib.parse import quote, urljoin, urlsplit
 
 import httpx
 
@@ -35,8 +35,12 @@ from integrity_checker.models.citation import Citation
 from integrity_checker.models.source import SourceCandidate
 from integrity_checker.retrieval.base import BaseScholarClient
 from integrity_checker.retrieval.html_meta_verifier import (
+    MAX_HTML_HEAD_BYTES,
     SSRFBlockedError,
     build_ssrf_safe_transport,
+    is_gatekeeper_or_generic_html_title,
+    is_soft_404_title,
+    parse_html_head_meta,
     validate_public_target_ips,
     validate_url_syntax_and_literal_ip,
 )
@@ -56,6 +60,113 @@ logger = get_logger(__name__)
 _MAX_CSL_JSON_BYTES = 262_144
 _MAX_CSL_REDIRECTS = 4
 _REDIRECT_STATUS_CODES = frozenset({301, 302, 303, 307, 308})
+_HTML_LANDING_MIMES = frozenset({"text/html", "application/xhtml+xml"})
+_HTML_HEAD_END_RE = re.compile(rb"</head\s*>|<body(?:\s|>)", re.IGNORECASE)
+_GENERIC_LANDING_TITLES = frozenset({
+    "home",
+    "home page",
+    "homepage",
+    "main page",
+    "index",
+    "untitled",
+    "untitled document",
+    "document",
+    "welcome",
+    "error",
+    "error page",
+    "not found",
+    "doi not found",
+    "handle not found",
+    "access denied",
+    "forbidden",
+    "unauthorized",
+    "sign in",
+    "signin",
+    "log in",
+    "login",
+    "redirecting",
+    "just a moment",
+    "please wait",
+    "loading",
+    "article",
+    "article landing",
+    "landing page",
+    "doi landing page",
+    "article page",
+    "abstract",
+    "full text",
+    "publication",
+    "citation",
+    "metadata",
+    "doi resolver",
+    "doi resolution",
+    "handle system",
+    "handle proxy",
+    "search",
+    "search results",
+    "maintenance",
+    "service unavailable",
+    "trang chủ",
+})
+_REJECTED_ANY_SEGMENTS = frozenset({
+    "home",
+    "home page",
+    "homepage",
+    "main page",
+    "start page",
+    "welcome",
+    "trang chủ",
+    "error",
+    "error page",
+    "not found",
+    "doi not found",
+    "handle not found",
+    "access denied",
+    "forbidden",
+    "unauthorized",
+    "sign in",
+    "signin",
+    "log in",
+    "login",
+    "redirecting",
+    "just a moment",
+    "please wait",
+    "article landing",
+    "landing page",
+    "doi landing page",
+    "service unavailable",
+    "maintenance",
+})
+_BARE_DOMAIN_OR_URL_RE = re.compile(
+    r"^(?:"
+    r"https?://\S+"
+    r"|www\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+/?"
+    r"|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*"
+    r"\.(?:com|org|net|edu|gov|mil|int|info|biz|io|dev|app|ai|eu|ch|de|fr|uk|jp|cn|kr|vn|"
+    r"nl|it|es|se|au|ca|ru|br|in|tw|hk|sg|za|pl|be|at|dk|no|fi|cz|pt|gr|tr|mx|ar|cl|co|ac|go|"
+    r"example|invalid|test|localhost)/?"
+    r")$",
+    re.IGNORECASE,
+)
+_LANDING_ERROR_OR_NOT_FOUND_RE = re.compile(
+    r"(?:"
+    r"^(?:doi|handle|page|record|item|resource|document|article|file)\s+not\s+found\b"
+    r"|^(?:invalid|unknown)\s+(?:doi|handle)(?:\s*$|\s+[-–—/|•]|\s*[:!])"
+    r"|^not\s+found(?:\s*$|\s+[-–—/|•]|\s*[:!])"
+    r"|^(?:http\s+)?(?:400|401|403|404|405|410|429|500|502|503|504)"
+    r"(?:\s*$|\s+[-–—/|•]|\s*[:!]|\s+(?:bad|unauthorized|forbidden|not\s+found|error|gone|too\s+many|internal|gateway|service|unavailable))"
+    r"|^(?:internal\s+server\s+|server\s+|system\s+|application\s+|page\s+|fatal\s+|runtime\s+)?error(?:\s*$|\s+[-–—/|•]|\s*[:!]|\s+\d{3}\b)"
+    r"|\b(?:doi|handle|page|record|item|resource|document|article|file)\s+"
+    r"(?:(?:is|was|were|are|has\s+been|have\s+been)\s+)?"
+    r"(?:not\s+found|(?:can(?:not|'t)|could\s+not)\s+be\s+(?:found|resolved|located)|does\s+not\s+exist|unavailable)\b"
+    r"|\b(?:doi|handle)\s+(?:is|was|were|are)\s+invalid\b"
+    r"|\b(?:bad\s+gateway|gateway\s+timeout|internal\s+server\s+error|bad\s+request|too\s+many\s+requests)\b"
+    r"|\b(?:under\s+maintenance|temporarily\s+unavailable|page\s+unavailable)\b"
+    r"|^redirecting(?:\.{0,3}|\s|$)"
+    r"|^loading(?:\.{0,3}|\s*$)"
+    r")",
+    re.IGNORECASE,
+)
 _ORIG_ASYNC_GET = httpx.AsyncClient.get
 _ORIG_ASYNC_STREAM = httpx.AsyncClient.stream
 _ORIG_SOCKET_GETADDRINFO = socket.getaddrinfo
@@ -149,15 +260,26 @@ class DoiRaClient(BaseScholarClient):
                         error=f"DOI RA: CSL title mismatch for '{doi_norm}'",
                     )
             csl_cand.found = True
-            if not csl_cand.authors:
+            is_html_landing_cand = (
+                str((csl_cand.external_ids or {}).get("doi_ra_landing_html") or "")
+                .strip()
+                .lower()
+                == "true"
+            )
+            if (
+                not csl_cand.authors
+                and not is_html_landing_cand
+                and ra_name.strip().lower() != "public"
+            ):
                 csl_cand.authors = [ra_name]
-            csl_cand.confidence = 0.96
+            if csl_cand.confidence <= 0.0:
+                csl_cand.confidence = 0.96
             return csl_cand
 
         # When a recognized non-Crossref RA confirms DOI registration via doi.org/doiRA,
         # but CSL-JSON metadata is unavailable, NEVER echo student-supplied metadata:
         # return found=False with doi_ra_status="registered_no_csl" so SymbolicRules abstains (UNRESOLVED).
-        if ra_name not in ("Crossref",):
+        if ra_name.strip().lower() != "crossref":
             return SourceCandidate(
                 source_name=self.name,
                 found=False,
@@ -271,12 +393,15 @@ class DoiRaClient(BaseScholarClient):
             "User-Agent": self._user_agent,
             "Accept": "application/vnd.citationstyles.csl+json, application/json",
         }
+        is_non_crossref_ra = bool(ra_name and ra_name.strip().lower() != "crossref")
         for hop in range(_MAX_CSL_REDIRECTS + 1):
             if not await self._validate_csl_hop(
                 current_url,
                 uses_pinned_backend=uses_pinned_backend,
             ):
                 return None
+            content_type = ""
+            is_html_landing = False
             if use_patched_get:
                 resp = await client.get(current_url, headers=headers, timeout=self.timeout)
                 self._record_http_response(resp)
@@ -288,13 +413,26 @@ class DoiRaClient(BaseScholarClient):
                     continue
                 if resp.status_code != 200:
                     return None
+                content_type = (resp.headers.get("content-type") or "").strip()
+                mime = content_type.split(";", 1)[0].strip().lower()
+                is_html_landing = is_non_crossref_ra and mime in _HTML_LANDING_MIMES
                 raw_bytes = resp.content
-                if len(raw_bytes) > _MAX_CSL_JSON_BYTES:
+                if not is_html_landing and len(raw_bytes) > _MAX_CSL_JSON_BYTES:
                     logger.warning(f"DOI RA CSL-JSON exceeded {_MAX_CSL_JSON_BYTES}B for '{doi}'")
                     return None
+                if is_html_landing and len(raw_bytes) > MAX_HTML_HEAD_BYTES:
+                    raw_bytes = raw_bytes[:MAX_HTML_HEAD_BYTES]
                 try:
                     data = json.loads(raw_bytes.decode("utf-8", errors="replace"))
                 except (json.JSONDecodeError, ValueError):
+                    if is_html_landing:
+                        return self._html_landing_to_candidate(
+                            raw_bytes,
+                            doi=doi,
+                            ra_name=ra_name,
+                            current_url=current_url,
+                            content_type=content_type,
+                        )
                     return None
             else:
                 async with client.stream(
@@ -312,26 +450,62 @@ class DoiRaClient(BaseScholarClient):
                         continue
                     if resp.status_code != 200:
                         return None
-                    cl_raw = (resp.headers.get("content-length") or "").strip()
-                    if cl_raw.isdigit() and int(cl_raw) > _MAX_CSL_JSON_BYTES:
-                        logger.warning(
-                            f"DOI RA CSL-JSON Content-Length {cl_raw} > {_MAX_CSL_JSON_BYTES}B for '{doi}'"
-                        )
-                        return None
-                    chunks: list[bytes] = []
-                    total = 0
-                    async for chunk in resp.aiter_bytes():
-                        total += len(chunk)
-                        if total > _MAX_CSL_JSON_BYTES:
+                    content_type = (resp.headers.get("content-type") or "").strip()
+                    mime = content_type.split(";", 1)[0].strip().lower()
+                    is_html_landing = is_non_crossref_ra and mime in _HTML_LANDING_MIMES
+                    if not is_html_landing:
+                        cl_raw = (resp.headers.get("content-length") or "").strip()
+                        if cl_raw.isdigit() and int(cl_raw) > _MAX_CSL_JSON_BYTES:
                             logger.warning(
-                                f"DOI RA CSL-JSON stream exceeded {_MAX_CSL_JSON_BYTES}B for '{doi}'"
+                                f"DOI RA CSL-JSON Content-Length {cl_raw} > {_MAX_CSL_JSON_BYTES}B for '{doi}'"
                             )
                             return None
-                        chunks.append(chunk)
+                    chunks: list[bytes] = []
+                    total = 0
+                    byte_limit = MAX_HTML_HEAD_BYTES if is_html_landing else _MAX_CSL_JSON_BYTES
+                    prev_tail = b""
+                    starts_like_json: bool | None = None
+                    async for chunk in resp.aiter_bytes():
+                        if not chunk:
+                            continue
+                        if is_html_landing:
+                            if starts_like_json is None:
+                                stripped = chunk.lstrip()
+                                if stripped:
+                                    starts_like_json = stripped.startswith(b"{")
+                            remaining = byte_limit - total
+                            if remaining <= 0:
+                                break
+                            take = chunk if len(chunk) <= remaining else chunk[:remaining]
+                            chunks.append(take)
+                            total += len(take)
+                            window = prev_tail + take
+                            prev_tail = window[-16:]
+                            if (
+                                (not starts_like_json and _HTML_HEAD_END_RE.search(window))
+                                or total >= byte_limit
+                            ):
+                                break
+                        else:
+                            total += len(chunk)
+                            if total > byte_limit:
+                                logger.warning(
+                                    f"DOI RA CSL-JSON stream exceeded {_MAX_CSL_JSON_BYTES}B for '{doi}'"
+                                )
+                                return None
+                            chunks.append(chunk)
                     raw_bytes = b"".join(chunks)
                 try:
                     data = json.loads(raw_bytes.decode("utf-8", errors="replace"))
                 except (json.JSONDecodeError, ValueError):
+                    if is_html_landing:
+                        return self._html_landing_to_candidate(
+                            raw_bytes,
+                            doi=doi,
+                            ra_name=ra_name,
+                            current_url=current_url,
+                            content_type=content_type,
+                        )
                     return None
 
             if not isinstance(data, dict):
@@ -410,6 +584,177 @@ class DoiRaClient(BaseScholarClient):
         cleaned = re.sub(r"<[^>]+>", " ", cleaned)
         cleaned = re.sub(r"\s+", " ", cleaned).strip()
         return cleaned or None
+
+    @classmethod
+    def _is_blocked_landing_page_title(cls, page_title: str | None) -> bool:
+        """Return True if an HTML ``<title>`` indicates an error, soft-404, WAF/login gate, or homepage."""
+        cleaned = cls._clean_text(page_title)
+        if not cleaned:
+            return False
+        if is_soft_404_title(cleaned):
+            return True
+        if len(cleaned) >= 4 and is_gatekeeper_or_generic_html_title(cleaned):
+            return True
+        if _LANDING_ERROR_OR_NOT_FOUND_RE.search(cleaned):
+            return True
+        norm_key = cleaned.casefold().strip(" \t\r\n.!?…:;-–—|/")
+        if norm_key in _REJECTED_ANY_SEGMENTS:
+            return True
+        segments = [
+            seg.strip(" \t\r\n.!?…")
+            for seg in re.split(r"\s+(?:[-–—|•·]|::)\s+", cleaned)
+            if seg and seg.strip()
+        ]
+        if len(segments) >= 2:
+            for seg in segments:
+                seg_low = seg.casefold()
+                if (
+                    seg_low in _REJECTED_ANY_SEGMENTS
+                    or is_soft_404_title(seg)
+                    or _LANDING_ERROR_OR_NOT_FOUND_RE.search(seg)
+                    or (len(seg) >= 4 and is_gatekeeper_or_generic_html_title(seg))
+                ):
+                    return True
+        return False
+
+    @classmethod
+    def _is_usable_landing_title(
+        cls,
+        title: str | None,
+        *,
+        doi_norm: str,
+        ra_name: str,
+        host: str,
+    ) -> bool:
+        """Return True iff ``title`` is a substantive, non-error, non-generic landing title."""
+        cleaned = cls._clean_text(title)
+        if not cleaned or len(cleaned) < 4:
+            return False
+        if sum(1 for ch in cleaned if ch.isalnum()) < 3:
+            return False
+        if cls._is_blocked_landing_page_title(cleaned):
+            return False
+
+        norm_key = cleaned.casefold().strip(" \t\r\n.!?…:;-–—|/")
+        if not norm_key or norm_key in _GENERIC_LANDING_TITLES:
+            return False
+        if _BARE_DOMAIN_OR_URL_RE.match(norm_key):
+            return False
+        if norm_key == ra_name.strip().casefold():
+            return False
+        if host:
+            host_low = host.casefold()
+            host_no_www = host_low[4:] if host_low.startswith("www.") else host_low
+            norm_no_www = norm_key[4:] if norm_key.startswith("www.") else norm_key
+            if norm_key in {host_low, host_no_www} or norm_no_www == host_no_www:
+                return False
+        cleaned_doi = normalize_doi(cleaned)
+        if cleaned_doi and cleaned_doi == doi_norm.casefold():
+            return False
+
+        segments = [
+            seg.strip(" \t\r\n.!?…")
+            for seg in re.split(r"\s+(?:[-–—|•·]|::)\s+", cleaned)
+            if seg and seg.strip()
+        ]
+        if len(segments) >= 2:
+            first_seg = segments[0].casefold()
+            if first_seg in _GENERIC_LANDING_TITLES:
+                return False
+            host_forms = (
+                {host.casefold(), host.casefold().removeprefix("www.")} if host else set()
+            )
+            if all(
+                seg.casefold() in _GENERIC_LANDING_TITLES
+                or seg.casefold() in host_forms
+                or seg.casefold().removeprefix("www.") in host_forms
+                or bool(_BARE_DOMAIN_OR_URL_RE.match(seg.casefold()))
+                or seg.casefold() == ra_name.strip().casefold()
+                for seg in segments
+            ):
+                return False
+        return True
+
+    def _html_landing_to_candidate(
+        self,
+        raw_bytes: bytes,
+        *,
+        doi: str,
+        ra_name: str,
+        current_url: str,
+        content_type: str,
+    ) -> SourceCandidate | None:
+        """Extract landing-page metadata from an already-fetched non-Crossref HTML response."""
+        if not ra_name or ra_name.strip().lower() == "crossref":
+            return None
+        mime = content_type.split(";", 1)[0].strip().lower()
+        if mime not in _HTML_LANDING_MIMES:
+            return None
+        try:
+            meta = parse_html_head_meta(
+                raw_bytes,
+                content_type=content_type,
+                source_url=current_url,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.debug(f"DOI RA HTML head parse failed for '{doi}' ({current_url}): {exc}")
+            return None
+        if meta is None or meta.is_soft_404:
+            return None
+        if self._is_blocked_landing_page_title(meta.page_title):
+            return None
+
+        doi_norm = normalize_doi(doi) or doi
+        host = (urlsplit(current_url).hostname or "").strip().lower()
+
+        chosen_raw_title: str | None = None
+        for candidate_title in (meta.citation_title, meta.page_title):
+            if self._is_usable_landing_title(
+                candidate_title,
+                doi_norm=doi_norm,
+                ra_name=ra_name,
+                host=host,
+            ):
+                chosen_raw_title = self._clean_text(candidate_title)
+                break
+        if not chosen_raw_title:
+            return None
+
+        page_title, is_retracted = detect_and_strip_retraction_title(chosen_raw_title)
+        if not page_title or not self._is_usable_landing_title(
+            page_title,
+            doi_norm=doi_norm,
+            ra_name=ra_name,
+            host=host,
+        ):
+            return None
+
+        meta_authors = [a.strip() for a in (meta.citation_authors or []) if a and a.strip()]
+        meta_year = (meta.published_year or "").strip() or None
+        site_name = self._clean_text(meta.site_name)
+        venue = site_name or (f"{ra_name} ({host})" if host else ra_name)
+
+        ext_ids: dict[str, str] = {
+            "doi": doi_norm,
+            "doi_ra": ra_name,
+            "handle_landing_url": current_url,
+            "doi_ra_landing_html": "true",
+        }
+        if is_retracted:
+            ext_ids["is_retracted"] = "true"
+
+        return SourceCandidate(
+            source_name=self.name,
+            found=True,
+            doi=doi_norm,
+            title=page_title,
+            authors=list(meta_authors),
+            year=meta_year,
+            url=current_url,
+            venue=venue,
+            external_ids=ext_ids,
+            confidence=0.98,
+        )
 
     def _csl_to_candidate(
         self,
