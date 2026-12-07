@@ -1,72 +1,86 @@
-# CITRA Film v3.2 — Solva Warm Editorial Launch Film (`CITRA v3.91.3`)
+# CITRA Film v4 — Keynote Launch Film ("Looks Real.")
 
-Programmatic 90-second launch film for **CITRA (`v3.91.3`)**, engineered with [Remotion](https://remotion.dev) at **true 120 fps (`10,800` frames · `90.0s`)** in the **Solva Warm Editorial** craft aesthetic (`80%+` archival ivory `#FAF8F3` paper world, strict semantic ink rule, zero neon or purple glow) for both the **Software Engineering Graduation Thesis Defense (Tôn Đức Thắng University)** and the official **`citra.io.vn`** landing page.
+Programmatic 90-second keynote product film for **CITRA**, built with [Remotion](https://remotion.dev) at **true 120 fps (`10,800` frames · `90.0 s`)** using **100% real-UI captures** from the live CITRA application and real verification pipeline (GROBID + free scholarly APIs + local ACL corpus). Designed for both the **Software Engineering Graduation Thesis Defense (Ton Duc Thang University)** and the official **`citra.io.vn`** landing page.
 
 | Item | Specification |
 | :--- | :--- |
-| **Compositions** | `CitraPromo` (`1920×1080 @ 120fps`, scaled `1.333×` to `2560×1440`) · `CitraPoster` (`2560×1440` 1-frame still) · `CitraTeaser` (`1920×1080 @ 30fps`, seamless `4.0s` periodic loop) |
+| **Compositions** | `CitraPromo` (`1920×1080 @ 120fps`, scaled `1.333×` to `2560×1440`) · `CitraPoster` (`2560×1440` 1-frame still) · `CitraTeaser` (`1920×1080 @ 30fps`, `120` frames / `4.0 s` seamless loop) |
 | **Masters** | `out/web_master_1440p120.mp4` (`2560×1440 @ 120fps`) · `out/poster.png` (`2560×1440`) · `out/teaser_1080p30.mp4` (`1920×1080 @ 30fps`) |
-| **Web Delivery** | `web/public/media/citra-film-v2/` (16-asset hybrid `120fps` + `60fps` AV1 / HEVC / H.264 ladder + `4.0s` teaser loops + AVIF/WebP/JPG posters + toggleable `subtitles-vi.vtt` & `subtitles-en.vtt`) |
-| **Audio Score** | Organic shared-room Python DSP soundtrack + foley (`48 kHz`, 24-bit stereo WAV → AAC `320 kbps`): damped felt Rhodes, Karplus-Strong marimba & harp, upright bass, and tactile desk foley in one wooden chamber IR (`-16.5 <= LUFS <= -12.5`, `<= -1.0 dBTP`) |
-| **Typography** | `Sentient` (`300`/`400`) English display headlines (Latin-only safe) · `Plus Jakarta Sans` UI & Vietnamese cohort metadata · `Source Serif 4` bibliography prose · `JetBrains Mono` DOIs, rules & odometer telemetry |
-| **Canonical Proof (`v3.91.3`)** | **`120,000`** benchmark samples (`18,000` held-out test) · **`99.67%`** Neuro-Symbolic accuracy · **`99.96%`** OOD guardrail vs **`57.33%`** Pure ML (`2,400` adversarial cases) · **`0`** false hallucinations (`6,480` verified support) · **`68`** rules · **`ECE = 0.0405`** |
+| **Web Delivery** | `web/public/media/citra-film-v2/` (16-asset hybrid `120fps` + `60fps` AV1 / HEVC / H.264 ladder + `4.0 s` teaser loops + AVIF/WebP/JPG posters + toggleable `subtitles-vi.vtt` & `subtitles-en.vtt`) |
+| **Stages & Palette** | Night stage `#0D0D0B` with subtle 24 Hz grain · Day stage `#F3F1EC` · Ivory `#F4F1EA` · Ink `#1C1B18` · Vermilion `#C8372D` · Green `#1F6B4E` |
+| **Typography** | `Sentient` (`300`/`400`) English keynote display headlines · `Plus Jakarta Sans` UI captures & labels |
+| **Music & SFX** | **Infographic Technology — The_Mountain (Pixabay #167600, Pixabay Content License)** edited to `90.000 s` (`48 kHz` 24-bit stereo `public/audio/music_v4.wav`, `115 BPM`, `−14 ±1 LUFS`, true peak `≤ −1.0 dBTP`) + minimal tactile clicks (`sfx_click.wav`) & single sub hit (`sfx_low_hit.wav`) |
+| **Canonical Proof** | **`120,000`** citations benchmarked · **`99.67%`** accuracy on **`18,000`** held-out citations · **`0`** false hallucination flags (**`6,480`** tested) |
 
 ---
 
-## 5-Movement · 22-Beat Storyboard (`src/timeline.json`)
+## 3-Act · 18-Shot Storyboard (`src/v4/timeline.v4.json`)
 
-Every movement follows one unified thesis story — **`thesis_2026.pdf`** (`Minh Anh Nguyen · Ton Duc Thang University · 24 References`) tracking **`[1] Vaswani et al. (2017)`** (`VERIFIED`), **`[2] Devlin et al. (2018 -> 2019)`** (`YEAR DRIFT` → `NAACL-HLT 2019`), and **`[3] Kowalski, M. (2024)`** (`doi:10.9999/fake.2024` → `HALLUCINATION`).
+The film follows one unified thesis case — *Transformer-based Automatic Essay Feedback* (**Nguyễn Minh Anh · Ton Duc Thang University · 14 pages · 47 references**), tracking **`[7] Devlin et al. (2021)`** (real `metadata_error` year drift → `2019`) and fabricated **`[23] Smith, J., & Nguyen, T. (2024)`** (`doi:10.9999/jecai.2024.0317` → `suspected_hallucination` / `R-FABRICATED-DOI`), plus classmates **Trần Linh** and **Phạm Huy** in **Đồ án Tốt nghiệp CNTT 2026**.
 
-### Movement I — The Quiet Crack (`00.0s – 08.6s`)
-| Beat | Time | World | Choreography & Story |
-| :---: | :--- | :---: | :--- |
-| `1.1` | `00.0–03.2s` | Paper | Archival thesis bibliography sheet (`thesis_2026.pdf`), calm downward reading glide past `[1] Vaswani` and `[2] Devlin`. |
-| `1.2` | `03.2–06.8s` | Paper | `1.45×` macro push onto `[3] Kowalski, M. (2024)`, explicit `0.45s` breath (`3.20–3.65s`), `12Hz` vermilion fountain-pen oval + strike (`3.60s`), cut-on headline `"Looks real. Doesn't exist."`, floating card lift. |
-| `1.3` | `06.8–08.6s` | Botanical | Tactile page-turn onto sunlit `hero-bg.png` mat with unified `[Icon] CITRA` stamp decelerating cleanly before Movement II handoff. |
+### Act I — "Looks real." (`00.00 s – 16.72 s` · Night · Music Intro)
+| Shot | Time | Stage | Source / Copy | Choreography & Story |
+| :---: | :--- | :---: | :--- | :--- |
+| `1` | `00.00–03.68 s` | Night | `pdfRefPage` | 300 dpi demo thesis reference page emerging from darkness with shallow depth-of-field drift across `[16]–[18]`. |
+| `2` | `03.68–06.29 s` | Night | `"47 references."` | Keynote type establish (`156 px` Sentient). |
+| `3` | `06.29–09.94 s` | Night | `pdfRefPage` · `"This one looks real."` | Macro push onto `[23]` as the fabricated `10.9999` DOI ink glows vermilion. |
+| `4` | `09.94–13.59 s` | Night | `"It was never published."` | Scale-in reveal with vermilion emphasis on `"never"` and single low sub hit (`sfx_low_hit.wav`). |
+| `5` | `13.59–16.72 s` | Night | `"Generated by AI."` / `"Cited with confidence."` | Two-beat left-aligned thesis hook before the Night → Day transition. |
 
-### Movement II — Ingest & Federated Verification (`08.6s – 25.6s`)
-| Beat | Time | World | Choreography & Story |
-| :---: | :--- | :---: | :--- |
-| `2.1` | `08.6–13.0s` | Paper | Clean Solva upload workspace; curved Bezier cursor delivers `thesis_2026.pdf`, clicks (`11.2s`) → `morphRect` expands into parsed `24 References · 12 Styles + VN Legal`. |
-| `2.2` | `13.0–17.5s` | Paper | Magnified `1.6×` Citation Queue populating via uneven `reactSec(i)` timing (`[1] Vaswani`, `[2] Devlin`, `[3] Kowalski`), ending in a `0.35s` horizontal whip-pan (`CardinalMotionBlur`). |
-| `2.3` | `17.5–21.8s` | Paper | Federated Libraries matrix (`ACL Anthology 128K`, `Crossref`, `OpenAlex`, `arXiv`, `Retraction Watch`, `Wayback Machine`); `[1]` locks `VERIFIED`, `[2]` flags `YEAR DRIFT: 2018 → 2019`. |
-| `2.4` | `21.8–25.6s` | Paper | Tight `1.85×` macro on `[3] Kowalski` (`0 / 15+ libraries`), `0.5s` stillness breath (`24.5–25.0s`), decisive vermilion `HALLUCINATION` stamp (`25.0s`), cursor click (`25.3s`) into Movement III. |
+### Act II — The Product (`16.72 s – 66.81 s` · Day · Build & First Drop on Shot 9)
+| Shot | Time | Stage | Source / Copy | Choreography & Story |
+| :---: | :--- | :---: | :--- | :--- |
+| `6` | `16.72–20.90 s` | Day | `"CITRA."` / `"Every citation, verified."` | Crisp Night → Day lockup (`[Icon] CITRA`) and subhead on Day stage `#F3F1EC`. |
+| `7` | `20.90–27.16 s` | Day | `uploadDrop` | Live upload workspace (`Wide → Drop Zone Macro → Wide Start Check click`) retimed so drop & click land on beat (`sfx_click.wav`). |
+| `8` | `27.16–33.42 s` | Day | `processing` · `"15+ scholarly libraries."` | Keynote beat into live verification pipeline progression (`Wide → Step 05 scholarly libraries macro`). |
+| `9` | `33.42–41.77 s` | Day | `reportIssues` / `reportOverview` | Music drop on `reportOverview` → `Issues` filter click (`sfx_click.wav`) → rapid whip-snap macro onto flagged `[23]` card. |
+| `10` | `41.77–49.07 s` | Day / Night | `ref23Detail` · `"Not found. Anywhere."` | 3-beat Night interstitial (`"Anywhere"` in vermilion) → Day macro on `[23]` details with vermilion sweep across the `10.9999` DOI comparison. |
+| `11` | `49.07–54.81 s` | Day | `logicTrace` · `"Every verdict explained."` | Keynote beat into the Logic Trace panel showing Final Result and `R-FABRICATED-DOI`. |
+| `12` | `54.81–61.07 s` | Day | `fixFormat` · `"Fixed in one click."` | Keynote beat into Fix & Format dialog (`[7] Devlin et al.` `2021 → 2019` repair). |
+| `13` | `61.07–66.81 s` | Day | `teacherClass` · `"For every class."` | Keynote beat into Teacher Class view (`Đồ án Tốt nghiệp CNTT 2026`), highlighting `[23]` shared across 3 submissions. |
 
-### Movement III — Explainable Forensic Proof (`25.6s – 48.0s`)
-| Beat | Time | World | Choreography & Story |
-| :---: | :--- | :---: | :--- |
-| `3.1` | `25.6–30.2s` | Paper | Solva Split-Pane Forensic Debugger (`82% W`); left list locks `[3] Kowalski`, right inspector opens `Inspecting Reference [3]`. |
-| `3.2` | `30.2–35.4s` | Paper | Isolated `1.8×` Forensic Reasoning panel (`10.9999` fake DOI prefix, `0 / 15+` indexes, `0.00` overlap, `R-FABRICATED-DOI`); cursor arcs to `[2] Devlin (2018)` tab and clicks (`34.8s`). |
-| `3.3` | `35.4–40.6s` | Paper | Same container morphs (`morphRect`) into `[2] Devlin` Metadata Diff (`2018 → 2019`, `arXiv draft → NAACL-HLT 2019`, Crossref + ACL Anthology DOI). |
-| `3.4` | `40.6–45.5s` | Paper | Editorial two-column Abstract Evidence Spread (`Thesis Sentence` vs `Source Abstract` with botanical mint highlight + `Supported Claim`). |
-| `3.5` | `45.5–48.0s` | Paper | Compact 5-Stage Transparent Trace strip (`Parse → Search 15+ DBs → Semantic Match → 68 Rules → Calibrated Verdict`) + `"No black box."`, crisp `leave` exit into Beat 4.1. |
+### Act III — Proof & Confidence (`66.81 s – 90.00 s` · Night → Day · Breakdown, Lift & Outro)
+| Shot | Time | Stage | Source / Copy | Choreography & Story |
+| :---: | :--- | :---: | :--- | :--- |
+| `14` | `66.81–69.94 s` | Night | `"120,000"` / `"citations benchmarked"` | Beat-locked odometer counter (`300 px`). |
+| `15` | `69.94–74.11 s` | Night | `"99.67%"` / `"accuracy on 18,000 held-out citations"` | Beat-locked odometer accuracy proof (`300 px`). |
+| `16` | `74.11–77.77 s` | Night | `"0"` / `"false hallucination flags (6,480 tested)"` | Solitary ivory zero (`440 px`) with false-positive guardrail proof. |
+| `17` | `77.77–84.03 s` | Day | `MONTAGE` (6 real captures) | Six beat-locked macro cuts (`uploadDrop`, `processing`, `reportIssues`, `logicTrace`, `fixFormat`, `teacherClass`), each with a distinct camera move. |
+| `18` | `84.03–90.00 s` | Day | `"CITRA"` / `"citra.io.vn"` | Brand lockup + domain settling cleanly and clamping deterministically at `resolveAt = 88.72 s` (`~1.28 s` pixel-static end hold). |
 
-### Movement IV — One-Click Auto-Remediation (`48.0s – 63.5s`)
-| Beat | Time | World | Choreography & Story |
-| :---: | :--- | :---: | :--- |
-| `4.1` | `48.0–50.0s` | Charcoal | Matte book-print charcoal `#181715` plate (`"Every verified source repaired. / Every fabricated one removed."`), hard cut at `50.0s`. |
-| `4.2` | `50.0–54.4s` | Paper | Solva Auto-Remediation Studio (`APA 7th` active · `IEEE` · `Harvard · TDTU` · `BibTeX`); cursor clicks `Auto-Heal .DOCX` (`52.2s`, 2f press + 1f target depress). |
-| `4.3` | `54.4–59.6s` | Paper | `1.85×` dual repair choreography: `[2] Devlin` repairs in place to `2019 · NAACL-HLT · doi:10.18653/v1/N19-1423`; `[3] Kowalski` receives `12Hz` vermilion strike + `Removed — Fabricated Source`. |
-| `4.4` | `59.6–63.5s` | Paper | Both entries fold into `thesis_2026_healed.docx` (`23 Verified · 1 Repaired · 1 Fabricated Removed · Audit Log Included`) at `60.2s`, then morph into left-column root carry into Movement V. |
+---
 
-### Movement V — Cohort Scale, Honest Proof & Quiet Authority (`63.5s – 90.0s`)
-| Beat | Time | World | Choreography & Story |
-| :---: | :--- | :---: | :--- |
-| `5.1` | `63.5–68.0s` | Paper | Carried `thesis_2026_healed.docx` docks into Solva Faculty Cohort (`Đồ án Tốt nghiệp CNTT 2026 · 42 Students · Cohort Avg CIS 91.4`), pushing smoothly into the Radar pane. |
-| `5.2` | `68.0–73.0s` | Paper | Isolated `1.8×` Shared AI Hallucination Radar flagging `[3] Kowalski, M. (2024)` across `Minh N. · Linh T. · Huy P.` (`SHARED ACROSS 3 SUBMISSIONS`), exiting via `0.32s` cardinal whip. |
-| `5.3` | `73.0–77.5s` | Paper | Live OOD Guardrail Stress Test (`2,400` cases): Pure ML `57.33%` vs CITRA `68` Rules `99.96%` (`<OdometerValue />`), plus `Retracted Papers` & `Fake / Placeholder URLs` (`0%` vs `100%`). |
-| `5.4` | `77.5–81.2s` | Paper | Calm archival statement: `"120,000 papers audited. / 99.67% accuracy. Zero false accusations."` + `"15+ scholarly libraries · 128,000 local papers · 68 formal rules"`. |
-| `5.5` | `81.2–86.0s` | Paper | Proof sheet contracts (`morphRect`) into solitary emerald `[✓]` `"Every claim traceable."` plaque over sunlit `pricing-floral.png` mat (`83.00s` pullback). |
-| `5.6` | `86.0–90.0s` | Botanical | Unified `[Icon] CITRA` + `citra.io.vn` endcard overlaps smoothly across `85.94–86.34s` and clamps deterministically at `resolveAt = 88.75s` for an exact `1.25s` pixel-settled hold. |
+## Demo Environment & Real-UI Capture
+
+Every UI pixel in v4 comes directly from the running CITRA frontend + FastAPI backend + GROBID container against an isolated demo database outside the repository (`/Users/iannwendy/Desktop/DATN/citra-film-demo/`). **Nothing is mocked or manually drawn on top of UI screenshots** — only crop insets (hiding the dev-only sidebar footer), camera moves, shallow depth-of-field blur, and subtle optical highlight sweeps are applied.
+
+- See [**`capture/demo/README.md`**](capture/demo/README.md) for complete instructions on starting GROBID + API + Vite against `film_demo.db`, verifying the story (`verify_demo.py`), rebuilding from `references.json`, and restoring `film_demo.golden.db` after live captures.
+- Real-UI captures are saved at `1440×900 @2x` (`2880×1800`) into `public/v4/` and indexed in `src/v4/captures.json` (plus `pdfRefPage` rendered from the demo thesis PDF via PyMuPDF at 300 dpi):
+
+```bash
+cd marketing/citra-promo
+
+# Capture all non-live UI stills and sequences (stack running on :8000 / :5173)
+npm run capture:v4
+
+# Capture live upload + processing sequences (restore golden DB afterwards; see capture/demo/README.md)
+node capture/capture_v4.mjs --live
+
+# Verify capture integrity, dimensions, focus rects & build out/v4-captures-grid.jpg
+node capture/verify_v4.mjs
+
+# Unit test the forbidden-string guard (capture/forbidden.mjs)
+node --test capture/capture_v4.test.mjs
+```
 
 ---
 
 ## Compositions & Bilingual Captions
 
-- **`CitraPromo`**: Main `90.0s @ 120fps` film (`out/web_master_1440p120.mp4`).
-- **`CitraPoster`**: Dedicated `2560×1440` editorial still (`out/poster.png`) with an unobstructed center band (`y: 35%–63%`) reserved for `CitraFilm.tsx`'s Play pill overlay.
-- **`CitraTeaser`**: Seamless `4.0s @ 30fps` (`120` frames) periodic loop (`out/teaser_1080p30.mp4`, zero audio) featuring dual counter-scrolling registry and citation strips with `grainOpacity={0}` so `frame[0]` and `frame[119]` wrap seamlessly.
-- **Toggleable WebVTT Subtitles**: `web/public/media/citra-film-v2/subtitles-vi.vtt` and `subtitles-en.vtt` ship as `<track kind="subtitles">` in `CitraFilm.tsx` (`Tiếng Việt` default when `lang="vi"`, off by default when `lang="en"`), zero hardcoded subtitle burn-ins in the video stream.
+- **`CitraPromo`** (`src/Video.tsx` → `src/v4/FilmV4.tsx`): Main `90.0 s @ 120 fps` film (`out/web_master_1440p120.mp4`, `2560×1440`), ignoring legacy v3 `grain` input props by design.
+- **`CitraPoster`** (`src/v4/PosterV4.tsx`): Dedicated `2560×1440` still (`out/poster.png`) built from Shot 10 (`ref23Detail` + `"Not found. Anywhere."`) with an unobstructed center band (`y: 35%–63%`) for `CitraFilm.tsx`'s Play pill overlay.
+- **`CitraTeaser`** (`src/v4/TeaserV4.tsx`): Seamless `4.0 s @ 30 fps` (`120` frames) periodic loop (`out/teaser_1080p30.mp4`, zero audio) featuring a periodic optical spotlight across the `[23]` entry and `10.9999` DOI above a calm center corridor (`grain={0}`).
+- **Toggleable WebVTT Subtitles**: `web/public/media/citra-film-v2/subtitles-vi.vtt` and `subtitles-en.vtt` are preserved across web encodes and mounted as `<track kind="subtitles">` in `CitraFilm.tsx`.
 
 ---
 
@@ -75,14 +89,15 @@ Every movement follows one unified thesis story — **`thesis_2026.pdf`** (`Minh
 ```bash
 cd marketing/citra-promo
 
-# 1) Unit tests & strict TypeScript check
+# 1) TypeScript check, v4 film contract tests, and capture guard tests
 npm test && npx tsc --noEmit
+node --test capture/capture_v4.test.mjs
 
-# 2) Synthesize deterministic 90.0s 48kHz 24-bit stereo soundtrack + foley (plus DSP tests)
-../../.venv/bin/pytest audio/test_make_music.py -v
-npm run music
+# 2) Edit Pixabay #167600 track to 90.000 s, derive 115 BPM beatgrid, generate SFX & run audio/demo/audit tests
+npm run music:v4
+../../.venv/bin/pytest audio/test_edit_music_v4.py capture/demo/test_demo_data.py scripts/test_audit_film.py -v
 
-# 3) Render dedicated poster, periodic teaser, and 1440p120 production master
+# 3) Render poster, seamless teaser loop, and 1440p120 production master
 npm run render:poster
 npm run render:teaser
 npm run render:web-master
@@ -96,3 +111,24 @@ npm run audit:master
 # 5) Encode 16-asset hybrid 120fps/60fps web delivery ladder to web/public/media/citra-film-v2/
 npm run encode:web
 ```
+
+---
+
+## Director-Gate QA Process
+
+Every candidate cut goes through a two-stage verification loop before shipping:
+
+1. **Automated Quality Oracle (`scripts/audit_film.py`)**:
+   - **Gate `G0`**: Verifies video + audio streams, `89.9–90.1 s` total duration, audio/video duration sync (`|audio_dur - video_dur| <= 0.5 s` when `fps >= 60`), EBU R128 loudness (`-16.5 <= LUFS <= -12.5`), and true peak (`<= -1.0 dBTP`).
+   - **Gate `G2`**: Checks all frames for blank stretches (`<= 3` frames with `luma_std < 1.5`) and checks pre-hold frames (`t < resolveAt - 0.1 s` at 30 Hz stride) for unintended freezes (`<= 2.0 s`).
+   - **Gate `G3`**: Verifies the pixel-settled end hold (`0.6–1.4 s`) and final shot duration (`<= 10%` of film duration).
+   - **Gate `TEASER_LOOP`**: Verifies `3.9–4.1 s` duration, seamless loop boundary (`MAD(f0, f_last) < 2.0`), and calm center Play-pill band (`spatial_std < 12.0`).
+   - Emits `report.json` plus `contact_sheet_20.jpg`, `sheet_1s.jpg`, `seam_strips.jpg`, `poster_with_play_pill.jpg`, and `teaser_loop_strip.jpg` into `out/qa/` (draft) or `out/qa-master/` (master).
+2. **Independent Director-Gate Visual Critique**: Inspects the rendered draft (`contact_sheet_20.jpg`, `seam_strips.jpg`, `poster_with_play_pill.jpg`, `teaser_loop_strip.jpg`) for framing discipline (wide margins vs full-bleed macro), shallow-DoF subject padding (`>= 48 px`), typography hierarchy, beat-locked cut seams, Play-pill clearance, and end-card settle hold before locking the cut for the 1440p120 master render.
+3. **Web Encode Spot-Check**: Extracts verification frames from `web/public/media/citra-film-v2/film-1080p.h264.mp4` (`5 s`, `12 s`, `35 s`, `46 s`, `70 s`, `87 s`) to confirm color, sharpness, and audio/subtitle alignment after transcoding.
+
+---
+
+## Music Credit
+
+> **Infographic Technology — The_Mountain (Pixabay #167600, Pixabay Content License)**

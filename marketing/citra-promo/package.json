@@ -1,13 +1,15 @@
 {
   "name": "citra-promo",
   "private": true,
-  "version": "3.0.0",
+  "version": "4.0.0",
   "type": "module",
   "scripts": {
     "studio": "remotion studio",
     "test": "node --test src/__tests__/*.test.ts",
     "typecheck": "tsc --noEmit",
     "capture": "node capture/capture.mjs",
+    "capture:v4": "node capture/capture_v4.mjs",
+    "music:v4": "../../.venv/bin/python audio/edit_music_v4.py",
     "render:poster": "remotion still CitraPoster out/poster.png --scale=1.3333333333333333 --props='{\"grain\":false}'",
     "render:teaser": "remotion render CitraTeaser out/teaser_1080p30.mp4 --codec=h264 --crf=18 --image-format=jpeg --jpeg-quality=92 --props='{\"grain\":false}'",
     "render:draft30": "remotion render CitraPromo out/draft_1080p30.mp4 --every-nth-frame=4 --codec=h264 --crf=18 --image-format=jpeg --jpeg-quality=90 --audio-codec=aac --audio-bitrate=192k --props='{\"grain\":false}'",
