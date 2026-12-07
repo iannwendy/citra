@@ -35,6 +35,11 @@ export type FloatingWindowProps = {
   border?: string;
   shadow?: string;
   backgroundColor?: string;
+  /**
+   * Allowed upscale beyond source-pixel parity at the 2560px master (default 1 = never upscale).
+   * Macro shots use > 1 so key UI text reaches >= 40px at 1080p.
+   */
+  maxUpscale?: number;
   style?: React.CSSProperties;
   children?: React.ReactNode;
 };
@@ -76,6 +81,7 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
   border = '1px solid rgba(28, 27, 24, 0.085)',
   shadow = DEFAULT_SHADOW,
   backgroundColor = '#FFFFFF',
+  maxUpscale = 1,
   style,
   children,
 }) => {
@@ -94,6 +100,13 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
   const winH = winW * (croppedH / croppedW);
 
   const resolveFocusNorm = (focusName: string | 'full'): { nx: number; ny: number } => {
+    // `@x,y` = an explicit point in full-capture source pixels (for thirds-line framing).
+    if (focusName.startsWith('@')) {
+      const [px, py] = focusName.slice(1).split(',').map(Number);
+      if (Number.isFinite(px) && Number.isFinite(py)) {
+        return { nx: (px - cropLeft) / croppedW, ny: (py - cropTop) / croppedH };
+      }
+    }
     if (focusName === 'full' || !entry.focus || !entry.focus[focusName]) {
       return { nx: 0.5, ny: 0.5 };
     }
@@ -116,7 +129,7 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
   const dy = (normY - 0.5) * winH;
 
   // Enforce source px >= output px at the 2560px master width.
-  const crispMax = maxCrispScale(croppedW, 2560, widthFrac);
+  const crispMax = maxCrispScale(croppedW, 2560, widthFrac) * Math.max(1, maxUpscale);
   const safeScale = clampScale(seg.state.scale, crispMax);
 
   const hasTilt =

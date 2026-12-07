@@ -7,7 +7,6 @@
     "studio": "remotion studio",
     "test": "node --test src/__tests__/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "music": "../../.venv/bin/python audio/make_music.py",
     "capture": "node capture/capture.mjs",
     "render:poster": "remotion still CitraPoster out/poster.png --scale=1.3333333333333333 --props='{\"grain\":false}'",
     "render:teaser": "remotion render CitraTeaser out/teaser_1080p30.mp4 --codec=h264 --crf=18 --image-format=jpeg --jpeg-quality=92 --props='{\"grain\":false}'",

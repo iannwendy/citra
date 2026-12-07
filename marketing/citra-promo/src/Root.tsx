@@ -1,36 +1,30 @@
 import React from 'react';
 import { Composition } from 'remotion';
 import { CitraPromo } from './Video';
-import { CitraPoster } from './scenes/CitraPoster';
-import { CitraTeaser } from './scenes/CitraTeaser';
-import timeline from './timeline.json';
-import './theme';
+import { PosterV4 } from './v4/PosterV4';
+import { TeaserV4 } from './v4/TeaserV4';
+import { COMPOSITIONS, type CompositionMeta } from './v4/compositions';
+
+export { COMPOSITIONS } from './v4/compositions';
+
+const COMPONENTS: Record<CompositionMeta['id'], React.FC> = {
+  CitraPromo,
+  CitraPoster: PosterV4,
+  CitraTeaser: TeaserV4,
+};
 
 export const RemotionRoot: React.FC = () => (
   <>
-    <Composition
-      id="CitraPromo"
-      component={CitraPromo}
-      durationInFrames={timeline.durationSec * timeline.fps}
-      fps={timeline.fps}
-      width={1920}
-      height={1080}
-    />
-    <Composition
-      id="CitraPoster"
-      component={CitraPoster}
-      durationInFrames={1}
-      fps={30}
-      width={1920}
-      height={1080}
-    />
-    <Composition
-      id="CitraTeaser"
-      component={CitraTeaser}
-      durationInFrames={120}
-      fps={30}
-      width={1920}
-      height={1080}
-    />
+    {COMPOSITIONS.map((meta) => (
+      <Composition
+        key={meta.id}
+        id={meta.id}
+        component={COMPONENTS[meta.id]}
+        durationInFrames={meta.durationInFrames}
+        fps={meta.fps}
+        width={meta.width}
+        height={meta.height}
+      />
+    ))}
   </>
 );

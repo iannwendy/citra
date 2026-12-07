@@ -6,9 +6,13 @@ export type CameraKey = {
   rotY?: number;
   x?: number;
   y?: number;
+  /** Optional easing for the segment that ENDS at this key (overrides the call-level ease). */
+  ease?: EaseName;
 };
 
-export type CameraState = Required<Omit<CameraKey, 'focus' | 't'>> & {
+export type EaseName = 'linear' | 'keynote' | 'land' | 'whip' | 'drift';
+
+export type CameraState = Required<Omit<CameraKey, 'focus' | 't' | 'ease'>> & {
   focus: string | 'full';
 };
 
@@ -150,7 +154,8 @@ export function cameraSegmentAt(
   const next = toState(b);
   const span = b.t - a.t;
   const rawU = span <= 0 ? 1 : clamp01((t - a.t) / span);
-  const u = clamp01(ease(rawU));
+  const segEase = b.ease ? EASE[b.ease] : ease;
+  const u = clamp01(segEase(rawU));
 
   const state: CameraState = {
     focus: u >= 0.5 ? next.focus : prev.focus,

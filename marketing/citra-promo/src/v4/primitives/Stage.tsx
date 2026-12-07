@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   AbsoluteFill,
-  getInputProps,
   random,
   staticFile,
   useCurrentFrame,
@@ -16,15 +15,6 @@ export type StageProps = {
   children?: React.ReactNode;
   style?: React.CSSProperties;
 };
-
-function resolveInputGrainEnabled(): boolean {
-  try {
-    const props = getInputProps() as { grain?: boolean } | undefined;
-    return props?.grain !== false;
-  } catch {
-    return true;
-  }
-}
 
 /**
  * Apple-keynote stage plate:
@@ -44,12 +34,9 @@ export const Stage: React.FC<StageProps> = ({
 
   const isNight = variant === 'night';
   const defaultGrain = isNight ? 0.038 : 0.02;
-  const resolvedGrain =
-    grain !== undefined
-      ? Math.max(0, grain)
-      : resolveInputGrainEnabled()
-        ? defaultGrain
-        : 0;
+  // v4 ignores the legacy v3 `--props='{"grain":false}'` render flag (controller ruling 5):
+  // grain is controlled per Stage only.
+  const resolvedGrain = grain !== undefined ? Math.max(0, grain) : defaultGrain;
 
   const resolvedVignette = vignette ?? (isNight ? 0.42 : 0.085);
 
