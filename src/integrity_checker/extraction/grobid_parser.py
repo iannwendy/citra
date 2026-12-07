@@ -118,6 +118,7 @@ class GrobidBibEntry:
         url: URL nếu có.
         raw_reference: raw text từ <note type="raw_reference">.
         raw_xml: lưu xml string để debug / re-parse.
+        page: 1-based page number từ thuộc tính coords (khi bật teiCoordinates).
     """
 
     id: str
@@ -131,6 +132,7 @@ class GrobidBibEntry:
     raw_xml: str = ""
     doi_wrap_candidates: list[str] = field(default_factory=list)
     url_wrap_candidates: list[str] = field(default_factory=list)
+    page: int | None = None
 
 
 @dataclass
@@ -602,6 +604,33 @@ def _detect_section_type(div: ET.Element) -> str:
     return "body"
 
 
+def _parse_tei_coords_page(el: ET.Element) -> int | None:
+    """Extract 1-based PDF page number from a TEI element's ``coords`` attribute.
+
+    GROBID emits ``coords="page,x,y,w,h[;page2,x2,y2,w2,h2...]"`` when
+    ``teiCoordinates`` is enabled. Falls back to the first descendant carrying
+    ``coords`` if the element itself omits it. Returns ``None`` when absent or
+    malformed.
+    """
+    coords_raw = (el.get("coords") or "").strip()
+    if not coords_raw:
+        for child in el.iter():
+            if child is el:
+                continue
+            child_coords = (child.get("coords") or "").strip()
+            if child_coords:
+                coords_raw = child_coords
+                break
+    if not coords_raw:
+        return None
+    first_box = coords_raw.split(";", 1)[0].strip()
+    first_tok = first_box.split(",", 1)[0].strip()
+    if first_tok.isdigit():
+        page_num = int(first_tok)
+        return page_num if page_num >= 1 else None
+    return None
+
+
 def _extract_citations(root: ET.Element) -> list[GrobidCitation]:
     """Trích in-text citations từ <body>/<p>/<ref type='bibr'>."""
     citations: list[GrobidCitation] = []
@@ -612,8 +641,72 @@ def _extract_citations(root: ET.Element) -> list[GrobidCitation]:
             ref_id = target[1:]
         else:
             ref_id = None
-        citations.append(GrobidCitation(raw_text=raw_text, ref_id=ref_id))
+        citations.append(
+            GrobidCitation(
+                raw_text=raw_text,
+                ref_id=ref_id,
+                page=_parse_tei_coords_page(ref),
+            )
+        )
     return citations
+
+
+_LEGAL_STATUTE_CODE_RE = re.compile(
+    r"(?:"
+    r"(?:Law|Decree|Circular|Resolution|Decision|Ordinance|"
+    r"Luật|Nghị\s+định|Thông\s+tư(?:\s+liên\s+tịch)?|Quyết\s+định|"
+    r"Nghị\s+quyết(?:\s+liên\s+tịch)?|Chỉ\s+thị|Pháp\s+lệnh)"
+    r"\s+(?:No\.?|số)\s*\d[\d/A-ZĐƯa-zđư\-]*"
+    r"|(?<!\d)\d{1,4}/(?:19|20)\d{2}/"
+    r"(?:QH\d+|N[ĐD]-CP|TT-[A-ZĐƯ0-9\-]+|Q[ĐD]-TTg|NQ-QH\d*|NQ-CP|CT-TTg|UBTVQH\d*)\b"
+    r")",
+    re.IGNORECASE,
+)
+
+_CORP_ORG_KEYWORD_RE = re.compile(
+    r"\b(?:Foundation|Association|Institute|Organization|Organisation|"
+    r"Ministry|Assembly|Government|Committee|Commission|Council|Society|"
+    r"Directory|University|Archive|Group|Corporation|Inc|Ltd)\b\.?"
+    r"|\b(?:Quốc\s+hội|Chính\s+phủ|Thủ\s+tướng|Bộ\s+(?!luật\b)[A-ZÀ-ÝĐ])",
+    re.IGNORECASE,
+)
+
+_CORP_ORG_VENUE_OR_LABEL_DISQUALIFIER_RE = re.compile(
+    r"\b(?:Proceedings\s+of|Journal\s+of|Transactions\s+on|International\s+Standard|et\s+al\.?)\b"
+    r"|^(?:Table|Figure|Section|Chapter|Step|Algorithm)\s+\d",
+    re.IGNORECASE,
+)
+
+_CORP_ORG_PERSONAL_OR_GENERIC_RE = re.compile(
+    r"^(?:(?!U\.S\.|U\.K\.|E\.U\.|U\.N\.)(?:[A-ZÀ-Ý]\.\s*){1,3}[A-ZÀ-Ý][a-zà-ỹ'\u2019-]+$"
+    r"|Group\s+[A-Z0-9](?:\b|$))"
+)
+
+_IEEE_UNQUOTED_CORP_RE = re.compile(
+    r"^(?:\[\s*\d+\s*\]\s*)?"
+    r"(?P<org>[A-ZÀ-Ý][A-Za-zÀ-ỹ0-9\s&'\u2019.\-/]{2,88}?),\s+"
+    r"(?P<title>(?!(?:and|và|&)\s+[A-ZÀ-Ý]\.|[A-ZÀ-Ý]\.(?:\s|,)|[A-ZÀ-Ý][a-zà-ỹ'\u2019-]+,\s*[A-ZÀ-Ý]\.)"
+    r"[^\"\u201c\u201d]{3,220}?),\s+"
+    r"(?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+|tháng\s+\d{1,2}\s*(?:/|năm\s+))?"
+    r"(?P<year>(?:19|20)\d{2}[a-z]?)"
+    r"(?:"
+    r"\s*[.,;]\s*(?:doi\s*:?\s*10\.\d{4,9}/|https?://|"
+    r"(?:\[?(?:Online|Internet|Trực\s+tuyến)\]?[.,:\s]*)?"
+    r"(?:Accessed|Retrieved|Visited|Available|Truy\s+cập|Địa\s+chỉ)\b)"
+    r"|\s*\.?\s*$"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _is_disqualified_corp_org(org_name: str) -> bool:
+    """Return True if ``org_name`` looks like a scholarly venue, personal author, or generic label."""
+    s = org_name.strip()
+    if not s or len(s.split()) > 14:
+        return True
+    if _CORP_ORG_VENUE_OR_LABEL_DISQUALIFIER_RE.search(s):
+        return True
+    return bool(_CORP_ORG_PERSONAL_OR_GENERIC_RE.match(s))
 
 
 _CONTINUATION_START_RE = re.compile(
@@ -1116,7 +1209,12 @@ def _split_merged_raw_reference(raw_ref_text: str) -> list[str]:
     return segments
 
 
-def _parse_raw_bib_segment(raw_seg: str, entry_id: str) -> GrobidBibEntry:
+def _parse_raw_bib_segment(
+    raw_seg: str,
+    entry_id: str,
+    *,
+    page: int | None = None,
+) -> GrobidBibEntry:
     """Parse a single raw bibliography segment that was split from a multi-entry biblStruct."""
     pre_norm_seg = raw_seg or ""
     seg = _normalize_raw_ref_text(pre_norm_seg)
@@ -1230,6 +1328,7 @@ def _parse_raw_bib_segment(raw_seg: str, entry_id: str) -> GrobidBibEntry:
             raw_xml="",
             doi_wrap_candidates=doi_wrap_candidates,
             url_wrap_candidates=url_wrap_candidates,
+            page=page,
         )
 
     # 2. Non-APA (MLA / Chicago / Harvard): extract year
@@ -1321,6 +1420,7 @@ def _parse_raw_bib_segment(raw_seg: str, entry_id: str) -> GrobidBibEntry:
             raw_xml="",
             doi_wrap_candidates=doi_wrap_candidates,
             url_wrap_candidates=url_wrap_candidates,
+            page=page,
         )
 
     # Check if has quoted title: [Author.] "Title." Venue...
@@ -1387,6 +1487,7 @@ def _parse_raw_bib_segment(raw_seg: str, entry_id: str) -> GrobidBibEntry:
         raw_xml="",
         doi_wrap_candidates=doi_wrap_candidates,
         url_wrap_candidates=url_wrap_candidates,
+        page=page,
     )
 
 
@@ -1443,6 +1544,8 @@ def _extract_bibliography(root: ET.Element) -> list[GrobidBibEntry]:
         # Skip entry không có id → likely là header metadata
         if not entry_id:
             continue
+
+        bib_page = _parse_tei_coords_page(bibl)
 
         # Raw reference note (if provided by GROBID) — preserve pre-normalized text BEFORE
         # _normalize_raw_ref_text() destroys "- " / EOL line-wrap provenance.
@@ -1602,7 +1705,7 @@ def _extract_bibliography(root: ET.Element) -> list[GrobidBibEntry]:
                     seg_entries: list[GrobidBibEntry] = []
                     for seg_idx, seg_text in enumerate(_split_merged_raw_reference(raw_ref_text)):
                         seg_id = entry_id if seg_idx == 0 else f"{entry_id}_{seg_idx}"
-                        seg_entries.append(_parse_raw_bib_segment(seg_text, seg_id))
+                        seg_entries.append(_parse_raw_bib_segment(seg_text, seg_id, page=bib_page))
                     if pre_norm_tail and seg_entries:
                         attach_wrap_candidates_from_raw(
                             pre_norm_tail, seg_entries, allow_spaced_hyphen=True
@@ -1637,7 +1740,7 @@ def _extract_bibliography(root: ET.Element) -> list[GrobidBibEntry]:
                     seg_entries = []
                     for seg_idx, seg_text in enumerate(combined_segs):
                         seg_id = entry_id if seg_idx == 0 else f"{entry_id}_{seg_idx}"
-                        seg_entries.append(_parse_raw_bib_segment(seg_text, seg_id))
+                        seg_entries.append(_parse_raw_bib_segment(seg_text, seg_id, page=bib_page))
                     if pre_norm_raw_ref and seg_entries:
                         attach_wrap_candidates_from_raw(
                             pre_norm_raw_ref, seg_entries, allow_spaced_hyphen=True
@@ -1652,7 +1755,7 @@ def _extract_bibliography(root: ET.Element) -> list[GrobidBibEntry]:
             seg_entries = []
             for seg_idx, seg_text in enumerate(split_segments):
                 seg_id = entry_id if seg_idx == 0 else f"{entry_id}_{seg_idx}"
-                seg_entries.append(_parse_raw_bib_segment(seg_text, seg_id))
+                seg_entries.append(_parse_raw_bib_segment(seg_text, seg_id, page=bib_page))
             if pre_norm_raw_ref and seg_entries:
                 attach_wrap_candidates_from_raw(
                     pre_norm_raw_ref, seg_entries, allow_spaced_hyphen=True
@@ -1905,18 +2008,39 @@ def _extract_bibliography(root: ET.Element) -> list[GrobidBibEntry]:
                     title = resp_txt
                     break
 
-        # Preserve non-DOI technical standard <idno> codes (e.g. <idno>ISO/IEC 25010:2023</idno>)
+        # Preserve non-DOI technical standard and legal statute <idno> codes
+        # (e.g. <idno>ISO/IEC 25010:2023</idno>, <idno>Law No. 91/2025/QH15</idno>,
+        # <idno>Luật số 91/2025/QH15 ngày 26/06/2025</idno>)
         for idno_el in bibl.findall(f".//{_TEI}idno"):
             if (idno_el.get("type") or "").strip().upper() == "DOI":
                 continue
             idno_txt = "".join(idno_el.itertext()).strip().rstrip(".,;")
-            if idno_txt and re.match(
-                r"^(?:ISO|IEC|IEEE|ISO/IEC(?:/IEEE)?|ITU(?:-T|-R)?|ANSI|ASTM|NIST|IETF|RFC|ETSI|W3C|CEN|DIN|BS|TCVN|QCVN)\b.*\d",
-                idno_txt,
-                re.IGNORECASE,
-            ):
-                if title and idno_txt.lower() not in title.lower():
-                    title = f"{title}, {idno_txt}"
+            if not idno_txt:
+                continue
+            is_std_idno = bool(
+                re.match(
+                    r"^(?:ISO|IEC|IEEE|ISO/IEC(?:/IEEE)?|ITU(?:-T|-R)?|ANSI|ASTM|NIST|IETF|RFC|ETSI|W3C|CEN|DIN|BS|TCVN|QCVN)\b.*\d",
+                    idno_txt,
+                    re.IGNORECASE,
+                )
+            )
+            legal_idno_m = None if is_std_idno else _LEGAL_STATUTE_CODE_RE.search(idno_txt)
+            if is_std_idno or legal_idno_m is not None:
+                probe_txt = (
+                    legal_idno_m.group(0) if legal_idno_m is not None else idno_txt
+                ).lower()
+                title_low = (title or "").lower()
+                if title and idno_txt.lower() not in title_low and probe_txt not in title_low:
+                    title_r = title.rstrip()
+                    if (
+                        title_r.endswith("(")
+                        or re.search(r"(?:\bsố|\bNo\.?)$", title_r, re.IGNORECASE)
+                        or title_r.count("(") > title_r.count(")")
+                    ):
+                        sep = "" if title_r.endswith("(") else " "
+                        title = f"{title_r}{sep}{idno_txt}"
+                    else:
+                        title = f"{title}, {idno_txt}"
                 elif not title:
                     title = idno_txt
 
@@ -2255,6 +2379,39 @@ def _extract_bibliography(root: ET.Element) -> list[GrobidBibEntry]:
                             venue = title
                         title = candidate_book_title
 
+        # Recover unquoted IEEE corporate-author entries when GROBID leaves <title> empty
+        # (whether <analytic> is absent or carries only an empty <title/> / <idno type="DOI">,
+        # e.g. "[32] International DOI Foundation, DOI Handbook, 2023, doi: 10.1000/182.")
+        if not title and raw_ref_text:
+            corp_ieee_m = _IEEE_UNQUOTED_CORP_RE.match(raw_ref_text.strip())
+            if corp_ieee_m:
+                org_cand = corp_ieee_m.group("org").strip().rstrip(".,;")
+                title_cand = corp_ieee_m.group("title").strip().rstrip(".,;")
+                yr_cand = corp_ieee_m.group("year").strip()[:4]
+                if (
+                    org_cand
+                    and title_cand
+                    and _CORP_ORG_KEYWORD_RE.search(org_cand)
+                    and not _is_disqualified_corp_org(org_cand)
+                    and not _bogus_title_re.match(title_cand)
+                ):
+                    title = title_cand
+                    if not year and yr_cand:
+                        year = yr_cand
+                    if not authors or (
+                        len(authors) == 1
+                        and "," not in org_cand
+                        and (authors[0].last_name or "").strip().lower()
+                        in org_cand.lower().split()
+                    ):
+                        authors = [
+                            GrobidAuthor(
+                                full_name=org_cand,
+                                first_name=None,
+                                last_name=org_cand,
+                            )
+                        ]
+
         # Recover social media post title (e.g. "Daily Wire. X. @realDailyWire, October 5, 2024.")
         if not title and raw_ref_text:
             sm_m = re.search(r"\b(X\.\s+@[A-Za-z0-9_]+),\s+[A-Za-z]+\s+\d{1,2},\s+(?:19|20)\d{2}", raw_ref_text)
@@ -2351,6 +2508,35 @@ def _extract_bibliography(root: ET.Element) -> list[GrobidBibEntry]:
                     authors.append(
                         GrobidAuthor(full_name=org_name, first_name=None, last_name=org_name)
                     )
+                else:
+                    corp_lead_m = re.match(
+                        r"^(?:\[\s*\d+\s*\]\s*)?([A-ZÀ-Ý][A-Za-zÀ-ỹ0-9\s&'\u2019.\-/]{2,88}?),\s+",
+                        raw_ref_text,
+                    )
+                    if corp_lead_m:
+                        org_cand = corp_lead_m.group(1).strip().rstrip(".,;")
+                        after_org = raw_ref_text[corp_lead_m.end():].lstrip(' "\'\u201c')
+                        title_head = re.sub(r"\s+", " ", title.strip().lower())[:12]
+                        if (
+                            org_cand
+                            and _CORP_ORG_KEYWORD_RE.search(org_cand)
+                            and not _is_disqualified_corp_org(org_cand)
+                            and title_head
+                            and (
+                                after_org.lower().startswith(title_head)
+                                or (
+                                    _LEGAL_STATUTE_CODE_RE.search(raw_ref_text) is not None
+                                    and title_head in after_org.lower()
+                                )
+                            )
+                        ):
+                            authors.append(
+                                GrobidAuthor(
+                                    full_name=org_cand,
+                                    first_name=None,
+                                    last_name=org_cand,
+                                )
+                            )
             else:
                 tf_m = re.search(
                     r"\(\s*(?:(?:19|20)\d{2}[a-z]?|n\.?\s*d\.?)\s*\)\.\s*([A-Z][A-Za-z0-9\s&'\u2019-]{2,60}?)\.\s+(?:https?://|www\.)",
@@ -2489,6 +2675,7 @@ def _extract_bibliography(root: ET.Element) -> list[GrobidBibEntry]:
             raw_xml=raw,
             doi_wrap_candidates=doi_wrap_candidates,
             url_wrap_candidates=url_wrap_candidates,
+            page=bib_page,
         ))
 
     # Post-processing across adjacent bibliography entries:

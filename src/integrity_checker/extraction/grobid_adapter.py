@@ -30,8 +30,10 @@ import logging
 import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
+from urllib.parse import unquote
 
 from integrity_checker.extraction.grobid_parser import (
+    _LEGAL_STATUTE_CODE_RE,
     GrobidBibEntry,
     GrobidCitation,
     GrobidOutput,
@@ -94,6 +96,25 @@ class MergeResult:
 # Bibliography: GrobidBibEntry → Citation
 # ===========================================================================
 
+_INVISIBLE_REF_CHARS_RE = re.compile(r"[\u200b\u200c\u200d\ufeff\u00ad]+")
+_DOI_RESOLVER_URL_RE = re.compile(
+    r"^(?:https?://)?(?:www\.)?(?:dx\.)?doi\.org/(.+)$",
+    re.IGNORECASE,
+)
+
+
+def _is_matching_doi_url(url: str | None, doi: str | None) -> bool:
+    """Return True if *url* is a ``doi.org`` / ``dx.doi.org`` URL resolving *doi*."""
+    if not url or not doi:
+        return False
+    cleaned_url = _INVISIBLE_REF_CHARS_RE.sub("", url).strip()
+    if not _DOI_RESOLVER_URL_RE.match(cleaned_url):
+        return False
+    url_base = re.sub(r"[?#].*$", "", cleaned_url).rstrip("/")
+    url_doi_norm = normalize_doi(unquote(url_base))
+    cit_doi_norm = normalize_doi(unquote(doi).rstrip("/"))
+    return bool(url_doi_norm and cit_doi_norm and url_doi_norm == cit_doi_norm)
+
 
 def grobid_to_references(output: GrobidOutput) -> list:
     """Chuyển GrobidOutput.bibliography → list[Citation] (reference list entries).
@@ -120,30 +141,41 @@ def grobid_to_references(output: GrobidOutput) -> list:
         citation = _grobid_bib_to_citation(bib, idx)
         # Guard against GROBID PDF layout bleed attaching a neighbor entry's DOI
         # onto an entry whose raw_reference contains no DOI at all (e.g. 20-theses/30.pdf).
-        raw_ref = (getattr(bib, "raw_reference", "") or "").strip()
-        if citation.doi and len(raw_ref) >= 15 and "10." not in raw_ref:
-            doi_compact = re.sub(r"[\s\-]+", "", citation.doi.lower())
-            neighbor_has_doi = False
-            for n_idx in (idx - 2, idx):
-                if 0 <= n_idx < len(output.bibliography):
-                    n_raw = re.sub(
-                        r"[\s\-]+",
-                        "",
-                        (getattr(output.bibliography[n_idx], "raw_reference", "") or "").lower(),
-                    )
-                    if doi_compact and doi_compact in n_raw:
-                        neighbor_has_doi = True
-                        break
-            if neighbor_has_doi or citation.url:
-                old_doi = citation.doi
-                citation.doi = None
-                citation.doi_wrap_candidates = []
-                if citation.raw_text:
-                    citation.raw_text = re.sub(
-                        rf"\s*DOI:\s*{re.escape(old_doi)}",
-                        "",
-                        citation.raw_text,
-                    ).strip()
+        raw_ref = _INVISIBLE_REF_CHARS_RE.sub(
+            "", getattr(bib, "raw_reference", "") or ""
+        ).strip()
+        if citation.doi and len(raw_ref) >= 15:
+            doi_clean = _INVISIBLE_REF_CHARS_RE.sub("", citation.doi).lower()
+            if (
+                not re.search(r"\b10\.\d{4,9}/", raw_ref)
+                and re.sub(r"[\s\-/]+", "", doi_clean)
+                not in re.sub(r"[\s\-/]+", "", raw_ref.lower())
+            ):
+                doi_compact = re.sub(r"[\s\-]+", "", doi_clean)
+                neighbor_has_doi = False
+                for n_idx in (idx - 2, idx):
+                    if 0 <= n_idx < len(output.bibliography):
+                        n_raw_clean = _INVISIBLE_REF_CHARS_RE.sub(
+                            "",
+                            getattr(output.bibliography[n_idx], "raw_reference", "") or "",
+                        ).lower()
+                        n_raw = re.sub(r"[\s\-]+", "", n_raw_clean)
+                        if doi_compact and doi_compact in n_raw:
+                            neighbor_has_doi = True
+                            break
+                has_independent_url = bool(citation.url) and not _is_matching_doi_url(
+                    citation.url, citation.doi
+                )
+                if neighbor_has_doi or has_independent_url:
+                    old_doi = citation.doi
+                    citation.doi = None
+                    citation.doi_wrap_candidates = []
+                    if citation.raw_text:
+                        citation.raw_text = re.sub(
+                            rf"\s*DOI:\s*{re.escape(old_doi)}",
+                            "",
+                            citation.raw_text,
+                        ).strip()
         citations.append(citation)
 
     return citations
@@ -293,13 +325,32 @@ def _grobid_bib_to_citation(bib: GrobidBibEntry, order_index: int) -> Citation:
         raw_parts.append(title)
     if venue:
         raw_parts.append(venue)
+    if raw_ref_str:
+        existing_compact = re.sub(r"\s+", "", " ".join(raw_parts).lower())
+        for statute_m in _LEGAL_STATUTE_CODE_RE.finditer(raw_ref_str):
+            statute_code = re.sub(r"\s+", " ", statute_m.group(0)).strip().rstrip(".,;")
+            statute_compact = re.sub(r"\s+", "", statute_code.lower())
+            core_m = re.search(r"\d{1,4}/(?:19|20)\d{2}/[a-zđư0-9\-]+", statute_compact)
+            core_tok = core_m.group(0) if core_m else statute_compact
+            if (
+                statute_compact
+                and statute_compact not in existing_compact
+                and core_tok not in existing_compact
+            ):
+                raw_parts.append(statute_code)
+                existing_compact += statute_compact
     if doi_val:
         raw_parts.append(f"DOI: {doi_val}")
     if url:
         raw_parts.append(url)
     raw_text = " ".join(raw_parts) if raw_parts else title or raw_ref_str or ""
-    if len(raw_text) < 35 and len(raw_ref_str) > len(raw_text):
-        raw_text = raw_ref_str
+    if raw_ref_str:
+        from integrity_checker.extraction.patterns.apa import is_vn_legal_reference
+
+        if (len(raw_text) < 35 and len(raw_ref_str) > len(raw_text)) or is_vn_legal_reference(
+            raw_ref_str
+        ):
+            raw_text = raw_ref_str
 
     # Estimate confidence based on field completeness
     confidence = _estimate_bib_confidence(bib, authors_raw, title, year, doi_val)
@@ -325,6 +376,9 @@ def _grobid_bib_to_citation(bib: GrobidBibEntry, order_index: int) -> Citation:
                 seen_url_wraps.add(cand_s)
                 url_wrap_candidates.append(cand_s)
 
+    bib_page = getattr(bib, "page", None)
+    page_num = bib_page if isinstance(bib_page, int) and bib_page > 0 else 0
+
     # Create Citation with provenance stored in matched_pattern (backward compat)
     # NOTE: In Phase 2, we add provenance fields directly to Citation model
     c = Citation(
@@ -340,6 +394,7 @@ def _grobid_bib_to_citation(bib: GrobidBibEntry, order_index: int) -> Citation:
         url=url,
         doi_wrap_candidates=doi_wrap_candidates,
         url_wrap_candidates=url_wrap_candidates,
+        page_num=page_num,
         order_index=order_index,
         numeric_index=order_index,  # GROBID bib order = numeric reference index
         year_suffix=year_suffix,

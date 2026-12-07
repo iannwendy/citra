@@ -86,6 +86,223 @@ def _strip_hyphens_and_ws(val: str) -> str:
     return re.sub(r"[\s\-]+", "", val)
 
 
+_NUMBERED_REF_MARKER_RE = re.compile(
+    r"^\s*(?:\[\s*\d+\s*\]|\(\s*\d{1,3}\s*\)|\d{1,3}\.\s)"
+)
+_ACCESS_DATE_BOILERPLATE_RE = re.compile(
+    r"\b(?:accessed|retrieved|available|visited|truy\s+cập|xem\s+tại)\b",
+    re.IGNORECASE,
+)
+_URL_OR_DOI_TOKEN_RE = re.compile(
+    r"(?:https?://\S+|www\.\S+|(?:dx\.)?doi\.org/\S+|\b10\.\d{4,9}/\S+)",
+    re.IGNORECASE,
+)
+_FRAGMENT_BOILERPLATE_RE = re.compile(
+    r"(?:"
+    r"https?://\S+"
+    r"|www\.\S+"
+    r"|(?:dx\.)?doi\.org/\S+"
+    r"|\b10\.\d{4,9}/\S+"
+    r"|\bdoi\s*:"
+    r"|\bdoi(?=\s+10\.\d)"
+    r"|\b(?:url|uri|http|https|jstor|ebscohost|proquest|sciencedirect|pubmed|researchgate)\b\s*:?"
+    r"|(?:\[\s*(?:online|trực\s+tuyến|internet|web)\s*\]|\b(?:online|trực\s+tuyến|internet|web)\b)"
+    r"|\b(?:accessed|retrieved|available|visited|from|at|on|via|truy\s+cập|ngày|địa\s+chỉ|nguồn|xem\s+tại)\b\s*:?"
+    r"|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december|tháng)\b\.?"
+    r"|\b(?:18|19|20)\d{2}[a-z]?\b"
+    r")",
+    re.IGNORECASE,
+)
+_STANDALONE_WEB_RESOURCE_TITLE_RE = re.compile(
+    r"\b(?:documentation|api\s+reference|user\s+guide|manual|handbook|official\s+website|homepage|docs?)\b",
+    re.IGNORECASE,
+)
+_STANDALONE_WEB_RESOURCE_MARKER_RE = re.compile(
+    r"(?:\[online\]|\[trực\s+tuyến\]|\baccessed\s*:|\btruy\s+cập\b|\bavailable\s*:|\bđịa\s+chỉ\s*:)",
+    re.IGNORECASE,
+)
+_SCHOLARLY_URL_HOST_RE = re.compile(
+    r"(?:arxiv\.org|aclanthology\.org|openreview\.net|proceedings\.mlr\.press|"
+    r"papers\.nips\.cc|proceedings\.neurips\.cc|dl\.acm\.org|ieeexplore\.ieee\.org|"
+    r"link\.springer\.com|sciencedirect\.com|nature\.com|ncbi\.nlm\.nih\.gov|"
+    r"pubmed|jstor\.org|biorxiv\.org|medrxiv\.org)",
+    re.IGNORECASE,
+)
+_LEGAL_STATUTE_NUM_RE = re.compile(
+    r"(?<!\d)\d{1,4}/(?:19|20)\d{2}/(?:QH\d+|N[ĐD]-CP|TT-[A-ZĐ0-9\-]+|Q[ĐD]-TTg)\b",
+    re.IGNORECASE,
+)
+_LEGAL_STATUTE_CODE_RE = re.compile(
+    r"(?:"
+    r"\b(?:Law|Decree|Circular|Resolution|Decision|Ordinance|Luật|Nghị\s+định|Nghị\s+quyết|Thông\s+tư|Quyết\s+định)"
+    r"\s+(?:No\.?|số)\s*\d[\d/A-ZĐa-z\-]*"
+    r"|(?<!\d)\d{1,4}/(?:19|20)\d{2}/(?:QH\d+|N[ĐD]-CP|TT-[A-ZĐ0-9\-]+|Q[ĐD]-TTg)\b"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _compact_nfkc(text: str | None) -> str:
+    """Normalize with NFKC (decomposing ﬁ/ﬂ ligatures), lowercase, and strip non-word chars."""
+    if not text:
+        return ""
+    return re.sub(r"\W+", "", unicodedata.normalize("NFKC", text).lower())
+
+
+def _compact_head_tail_slices(
+    text: str | None,
+    *,
+    min_len: int = 18,
+    slice_len: int = 36,
+) -> list[str]:
+    """Return deduplicated NFKC compact head and tail slices of length >= min_len."""
+    compact = _compact_nfkc(text)
+    if len(compact) < min_len:
+        return []
+    head = compact[:slice_len]
+    tail = compact[-slice_len:]
+    if tail == head:
+        return [head]
+    return [head, tail]
+
+
+def _has_compact_grounding_in_bib(
+    texts: tuple[str | None, ...],
+    bib_compact: str,
+    *,
+    min_len: int = 18,
+) -> bool:
+    """Return True if any >= min_len NFKC compact slice from texts appears in bib_compact."""
+    if not bib_compact:
+        return False
+    for text in texts:
+        compact = _compact_nfkc(text)
+        if len(compact) < min_len:
+            continue
+        if compact[:36] in bib_compact or compact[-36:] in bib_compact:
+            return True
+        if len(compact) > 36:
+            step = max(1, min_len // 2)
+            for start in range(0, len(compact) - min_len + 1, step):
+                if compact[start : start + min_len] in bib_compact:
+                    return True
+            if compact[-min_len:] in bib_compact:
+                return True
+    return False
+
+
+def _slices_exclusively_in_non_bib(
+    text: str | None,
+    non_bib_compact: str,
+    bib_compact: str,
+    *,
+    min_len: int = 18,
+    slice_len: int = 36,
+) -> bool:
+    """Return True when head/tail NFKC compact slices are absent from bib_compact and hit non_bib_compact."""
+    slices = _compact_head_tail_slices(text, min_len=min_len, slice_len=slice_len)
+    if not slices:
+        return False
+    return (
+        not any(s in bib_compact for s in slices)
+        and any(s in non_bib_compact for s in slices)
+    )
+
+
+def _is_url_slug_synthesized_title(cit: Citation, *, orig_bib: Any = None) -> bool:
+    """Return True when cit.title was auto-synthesized from cit.url's trailing path slug."""
+    if not cit.url or not cit.title:
+        return False
+    if orig_bib is not None and (getattr(orig_bib, "title", None) or "").strip():
+        return False
+    slug = cit.url.rstrip("/").split("/")[-1].strip()
+    return bool(len(slug) >= 3 and cit.title.strip() == slug)
+
+
+def _fragment_residual_alpha_count(
+    text: str | None,
+    *,
+    doi: str | None = None,
+    url: str | None = None,
+    strip_slug: str | None = None,
+) -> int:
+    """Count remaining alphabetic chars after removing DOI/URL/access boilerplate and years."""
+    if not text:
+        return 0
+    residual = unicodedata.normalize("NFKC", text)
+    residual = _NUMBERED_REF_MARKER_RE.sub(" ", residual)
+    # Collapse whitespace immediately after DOI prefix slash (e.g. "10.1007/ artificial-intelligence-review-2024")
+    residual = re.sub(r"(\b10\.\d{4,9}/)\s+", r"\1", residual)
+    if strip_slug:
+        residual = residual.replace(strip_slug, " ", 1)
+    if doi:
+        residual = residual.replace(doi, " ")
+        norm_d = normalize_doi(doi)
+        if norm_d:
+            residual = re.sub(re.escape(norm_d), " ", residual, flags=re.IGNORECASE)
+    if url:
+        residual = residual.replace(url, " ")
+    residual = _FRAGMENT_BOILERPLATE_RE.sub(" ", residual)
+    return len(re.findall(r"[A-Za-zÀ-ỹ]", residual))
+
+
+def _is_non_publication_fragment_year(
+    ref_year: str | None,
+    *,
+    raw_text: str | None = None,
+    orig_raw_ref: str | None = None,
+    doi: str | None = None,
+    url: str | None = None,
+) -> bool:
+    """Return True when a bare DOI/URL continuation fragment's ``ref_year`` is
+    an access/retrieval date or a 4-digit year embedded solely inside the
+    DOI/URL token rather than an independent publication year.
+    """
+    yr4 = str(ref_year or "").strip()[:4]
+    if not re.fullmatch(r"(?:18|19|20)\d{2}", yr4):
+        return False
+
+    for text in (orig_raw_ref, raw_text):
+        if text and _ACCESS_DATE_BOILERPLATE_RE.search(text):
+            return True
+
+    source_raw = (orig_raw_ref or "").strip()
+    if source_raw and ((doi and yr4 in doi) or (url and yr4 in url)):
+        stripped = source_raw
+        if doi:
+            stripped = stripped.replace(doi, " ")
+            norm_d = normalize_doi(doi)
+            if norm_d:
+                stripped = re.sub(re.escape(norm_d), " ", stripped, flags=re.IGNORECASE)
+        if url:
+            stripped = stripped.replace(url, " ")
+        stripped = _URL_OR_DOI_TOKEN_RE.sub(" ", stripped)
+        if yr4 not in stripped:
+            return True
+
+    return False
+
+
+def _is_standalone_web_resource_citation(
+    cit: Citation | None,
+    *,
+    orig_raw_ref: str = "",
+) -> bool:
+    """Return True when a citation already has a non-DOI web URL and looks like a standalone web resource."""
+    if cit is None or cit.doi or not cit.url:
+        return False
+    if "doi.org/" in cit.url.lower():
+        return False
+    if _SCHOLARLY_URL_HOST_RE.search(cit.url):
+        return False
+    combined_raw = f"{cit.raw_text or ''} {orig_raw_ref}".strip()
+    return bool(
+        not cit.venue
+        or _STANDALONE_WEB_RESOURCE_TITLE_RE.search(f"{cit.title or ''} {cit.venue or ''}")
+        or _STANDALONE_WEB_RESOURCE_MARKER_RE.search(combined_raw)
+    )
+
+
 def _norm_url_for_link_compare(url: str) -> str:
     return (
         unquote(url.strip().rstrip(".,;)"))
@@ -1510,15 +1727,59 @@ class DocumentParser:
         return added
 
     @staticmethod
+    def _is_predominantly_ieee_numbered_bib(references: list[Citation]) -> bool:
+        """Return True when the bibliography is predominantly bracketed IEEE ``[N]``
+        references (>= 10 references and >= 80% bracketed/IEEE-numbered)."""
+        n_refs = len(references)
+        if n_refs < 10:
+            return False
+        n_ieee = sum(
+            1
+            for r in references
+            if re.match(r"^\s*\[\s*\d+\s*\]", r.raw_text or "")
+            or (r.numeric_index is not None and r.style == CitationStyle.IEEE)
+        )
+        return n_ieee >= 0.80 * n_refs
+
+    @staticmethod
+    def _is_ieee_dominant_with_minority_vn_legal(
+        references: list[Citation],
+        existing_body: list[Citation] | None = None,
+    ) -> bool:
+        """Return True when a predominantly IEEE-numbered bibliography contains only
+        a small minority of Vietnamese legal references (and, when ``existing_body`` is
+        supplied, ``ieee_numeric`` body citations strongly dominate)."""
+        if not DocumentParser._is_predominantly_ieee_numbered_bib(references):
+            return False
+        n_refs = len(references)
+        n_vn_legal = sum(1 for r in references if r.matched_pattern == "vn_legal_document")
+        if not (n_vn_legal < 0.15 * n_refs or n_vn_legal <= 2):
+            return False
+        if existing_body is not None:
+            n_existing = len(existing_body)
+            n_ieee_body = sum(
+                1 for c in existing_body if c.matched_pattern == "ieee_numeric"
+            )
+            if n_existing == 0 or n_ieee_body < 5 or n_ieee_body < 0.70 * n_existing:
+                return False
+        return True
+
+    @staticmethod
     def _is_non_footnote_student_or_tech_report(
-        source_doc: Document, references: list[Citation]
+        source_doc: Document,
+        references: list[Citation],
+        existing_body: list[Citation] | None = None,
     ) -> bool:
         """Return True when the document is a student/IT/engineering project report
-        that does not cite Vietnamese legal statutes or law-journal footnote literature."""
+        that does not cite Vietnamese legal statutes or law-journal footnote literature
+        (or only cites a tiny minority of VN legal refs inside a predominantly IEEE
+        numbered bibliography)."""
         if not source_doc or not source_doc.pages:
             return False
-        has_vn_legal_or_law_pub = any(
-            r.matched_pattern == "vn_legal_document"
+        vn_legal_or_law_pub_count = sum(
+            1
+            for r in references
+            if r.matched_pattern == "vn_legal_document"
             or bool(
                 re.search(
                     r"\b(?:Bộ\s+luật|Hiến\s+pháp|Pháp\s+lệnh|Nghị\s+định|Thông\s+tư|Tạp\s+chí\s+Khoa\s+học\s+Pháp\s+lý|Tạp\s+chí\s+Tòa\s+án|Tạp\s+chí\s+Luật\s+học|Nxb\.|Nhà\s+xuất\s+bản)\b",
@@ -1526,10 +1787,19 @@ class DocumentParser:
                     re.IGNORECASE,
                 )
             )
-            for r in references
         )
-        if has_vn_legal_or_law_pub:
-            return False
+        if vn_legal_or_law_pub_count > 0:
+            is_minority_in_ieee = (
+                DocumentParser._is_ieee_dominant_with_minority_vn_legal(
+                    references, existing_body=existing_body
+                )
+                and (
+                    vn_legal_or_law_pub_count < 0.15 * len(references)
+                    or vn_legal_or_law_pub_count <= 2
+                )
+            )
+            if not is_minority_in_ieee:
+                return False
         first_pages = "\n".join(
             (p.text or "") for p in source_doc.pages[: min(6, len(source_doc.pages))]
         )
@@ -1555,7 +1825,9 @@ class DocumentParser:
         """Extract Chicago Notes & Bibliography bottom-of-page footnotes and linkable citations."""
         import unicodedata
 
-        if self._is_non_footnote_student_or_tech_report(source_doc, references):
+        if self._is_non_footnote_student_or_tech_report(
+            source_doc, references, existing_body=existing_body
+        ):
             return existing_body
 
         has_numbered_refs = sum(1 for r in references if r.numeric_index is not None) >= 3
@@ -1884,6 +2156,11 @@ class DocumentParser:
         if not (has_vn_legal or has_vn_trad or has_vn_bib):
             return existing_body
 
+        if self._is_ieee_dominant_with_minority_vn_legal(
+            references, existing_body=existing_body
+        ):
+            return existing_body
+
         by_page = {p.page_num: p for p in source_doc.pages}
         body_page_texts: dict[int, str] = {}
         for section in sections:
@@ -1922,7 +2199,9 @@ class DocumentParser:
             for p_flat in (_WS_COLLAPSE_RE.sub(" ", p_text),)
         ]
         allow_vn_footnote = (
-            not self._is_non_footnote_student_or_tech_report(source_doc, references)
+            not self._is_non_footnote_student_or_tech_report(
+                source_doc, references, existing_body=existing_body
+            )
             and (
                 has_vn_trad
                 or len(existing_body) <= 4
@@ -2098,7 +2377,9 @@ class DocumentParser:
     ) -> list[Citation]:
         """Extract superscript numeric citations flattened by PDF text extraction
         (e.g. 'motility1–9.', 'pathway10.', 'manner14, 15.', 'sepsis.1,2' in Nature/AMA/ACS)."""
-        if self._is_non_footnote_student_or_tech_report(source_doc, references):
+        if self._is_non_footnote_student_or_tech_report(
+            source_doc, references, existing_body=existing_body
+        ):
             return existing_body
         numbered_refs = [r for r in references if r.numeric_index is not None]
         if len(numbered_refs) < 3 or len(numbered_refs) < len(references) // 2:
@@ -2357,20 +2638,29 @@ class DocumentParser:
 
         # Lấy references từ GROBID (primary) và lọc bỏ fake/appendix entries + gộp các entry
         # bị GROBID tách đôi TRƯỚC khi đánh lại order_index / numeric_index.
-        bib_text_norm = re.sub(
-            r"\s+",
-            " ",
-            " ".join((s.text or "") for s in sections if s.section_type == SectionType.BIBLIOGRAPHY),
+        bib_text_norm = unicodedata.normalize(
+            "NFKC",
+            re.sub(
+                r"\s+",
+                " ",
+                " ".join((s.text or "") for s in sections if s.section_type == SectionType.BIBLIOGRAPHY),
+            ),
         ).lower()
-        appendix_text_norm = re.sub(
-            r"\s+",
-            " ",
-            " ".join((s.text or "") for s in sections if s.section_type == SectionType.APPENDIX),
+        appendix_text_norm = unicodedata.normalize(
+            "NFKC",
+            re.sub(
+                r"\s+",
+                " ",
+                " ".join((s.text or "") for s in sections if s.section_type == SectionType.APPENDIX),
+            ),
         ).lower()
-        body_text_norm = re.sub(
-            r"\s+",
-            " ",
-            " ".join((s.text or "") for s in sections if s.section_type == SectionType.BODY),
+        body_text_norm = unicodedata.normalize(
+            "NFKC",
+            re.sub(
+                r"\s+",
+                " ",
+                " ".join((s.text or "") for s in sections if s.section_type == SectionType.BODY),
+            ),
         ).lower()
         non_bib_text_norm = f"{body_text_norm} {appendix_text_norm}".strip()
 
@@ -2385,18 +2675,97 @@ class DocumentParser:
         bib_words_norm = re.sub(r"\W+", " ", bib_text_norm).strip()
         non_bib_words_norm = re.sub(r"\W+", " ", non_bib_text_norm).strip()
         appendix_words_norm = re.sub(r"\W+", " ", appendix_text_norm).strip()
+        bib_compact = _compact_nfkc(bib_text_norm)
+        non_bib_compact = _compact_nfkc(non_bib_text_norm)
+        bib_page_ranges: list[tuple[int, int]] = [
+            (s.start_page, s.end_page)
+            for s in sections
+            if s.section_type == SectionType.BIBLIOGRAPHY
+            and s.start_page > 0
+            and s.end_page >= s.start_page
+        ]
 
         grobid_refs: list[Citation] = []
         if not has_no_bib_section and grobid is not None and grobid.is_available and grobid.bibliography:
             from integrity_checker.extraction.grobid_adapter import _is_duplicate_reference
 
+            grobid_bib_by_id = {
+                b.id: b for b in grobid.bibliography if getattr(b, "id", None)
+            }
             raw_grobid_refs = self._grobid_to_citations(grobid)
             for ref in raw_grobid_refs:
+                orig_bib = (
+                    grobid_bib_by_id.get(ref.grobid_ref_id)
+                    if ref.grobid_ref_id
+                    else None
+                )
+                orig_raw_ref = (
+                    (getattr(orig_bib, "raw_reference", "") or "").strip()
+                    if orig_bib is not None
+                    else ""
+                )
+                ref_page_cand: Any = getattr(ref, "page", None)
+                if not (
+                    isinstance(ref_page_cand, int)
+                    and not isinstance(ref_page_cand, bool)
+                    and ref_page_cand > 0
+                ):
+                    ref_page_cand = (
+                        getattr(orig_bib, "page", None) if orig_bib is not None else None
+                    )
+                if not (
+                    isinstance(ref_page_cand, int)
+                    and not isinstance(ref_page_cand, bool)
+                    and ref_page_cand > 0
+                ):
+                    ref_page_cand = (
+                        ref.page_num
+                        if isinstance(ref.page_num, int) and ref.page_num > 0
+                        else None
+                    )
+                ref_page: int | None = (
+                    ref_page_cand
+                    if isinstance(ref_page_cand, int)
+                    and not isinstance(ref_page_cand, bool)
+                    and ref_page_cand > 0
+                    else None
+                )
+
                 if _is_fake_entry(ref.raw_text):
                     logger.debug(
                         f"Filtered fake GROBID entry before indexing: {ref.raw_text[:50]}..."
                     )
                     continue
+
+                # Optional teiCoordinates page-bounds gating (safety margin +/- 1 page):
+                # reject entries far outside detected BIBLIOGRAPHY pages when ungrounded in bib_compact.
+                if ref_page is not None and bib_page_ranges and bib_compact:
+                    in_bib_page_window = any(
+                        (sp - 1) <= ref_page <= (ep + 1)
+                        for sp, ep in bib_page_ranges
+                    )
+                    if not in_bib_page_window:
+                        grounded_in_bib = _has_compact_grounding_in_bib(
+                            (ref.title, ref.venue, ref.raw_text, orig_raw_ref),
+                            bib_compact,
+                            min_len=18,
+                        )
+                        if not grounded_in_bib:
+                            short_cands = [
+                                _compact_nfkc(t)
+                                for t in (ref.title, ref.raw_text, orig_raw_ref)
+                                if t
+                            ]
+                            grounded_in_bib = any(
+                                8 <= len(sc) < 18 and sc in bib_compact
+                                for sc in short_cands
+                            )
+                        if not grounded_in_bib:
+                            logger.debug(
+                                f"Filtered out-of-bibliography-page GROBID entry "
+                                f"(page={ref_page}, bib_pages={bib_page_ranges}): {ref.raw_text[:50]}..."
+                            )
+                            continue
 
                 ref_auth_join = " ".join(str(a) for a in (ref.authors or []))
                 if (
@@ -2422,7 +2791,7 @@ class DocumentParser:
                     dup_probe_words = re.sub(
                         r"\W+",
                         " ",
-                        (ref.title or ref.raw_text or "").lower(),
+                        unicodedata.normalize("NFKC", ref.title or ref.raw_text or "").lower(),
                     ).split()
                     dup_snip = " ".join(dup_probe_words[:6]) if len(dup_probe_words) >= 4 else ""
                     if (
@@ -2482,7 +2851,9 @@ class DocumentParser:
                     u_words = re.sub(
                         r"\W+",
                         " ",
-                        (ref.title or ref.venue or ref.raw_text or "").lower(),
+                        unicodedata.normalize(
+                            "NFKC", ref.title or ref.venue or ref.raw_text or ""
+                        ).lower(),
                     ).split()
                     u_snip = " ".join(u_words[:4]) if len(u_words) >= 4 else ""
                     if u_snip and u_snip in non_bib_words_norm and (not bib_words_norm or u_snip not in bib_words_norm):
@@ -2505,14 +2876,38 @@ class DocumentParser:
                     and non_bib_words_norm
                     and bib_words_norm
                 ):
+                    orig_head_or_tail_in_bib = bool(
+                        orig_raw_ref
+                        and bib_compact
+                        and any(
+                            s in bib_compact
+                            for s in _compact_head_tail_slices(
+                                orig_raw_ref, min_len=18, slice_len=36
+                            )
+                        )
+                    )
+                    title_head_or_tail_in_bib = bool(
+                        ref.title
+                        and bib_compact
+                        and any(
+                            s in bib_compact
+                            for s in _compact_head_tail_slices(
+                                ref.title, min_len=18, slice_len=36
+                            )
+                        )
+                    )
                     probe_words = re.sub(
                         r"\W+",
                         " ",
-                        (ref.title or ref.venue or ref.raw_text or "").lower(),
+                        unicodedata.normalize(
+                            "NFKC", ref.title or ref.venue or ref.raw_text or ""
+                        ).lower(),
                     ).split()
                     probe_snip = " ".join(probe_words[:7]) if len(probe_words) >= 5 else ""
                     if (
-                        probe_snip
+                        not orig_head_or_tail_in_bib
+                        and not title_head_or_tail_in_bib
+                        and probe_snip
                         and probe_snip in non_bib_words_norm
                         and probe_snip not in bib_words_norm
                     ):
@@ -2521,11 +2916,17 @@ class DocumentParser:
                         )
                         continue
                     # Also check if the trailing segment of raw_text (e.g. "conducted pre-training experiments")
-                    # is prose from BODY/APPENDIX and absent from BIBLIOGRAPHY
-                    raw_words = re.sub(r"\W+", " ", (ref.raw_text or "").lower()).split()
+                    # is prose from BODY/APPENDIX and absent from BIBLIOGRAPHY (skipping reordered
+                    # synthesized raw_text when original GROBID raw_reference is grounded in bib_compact).
+                    raw_words = re.sub(
+                        r"\W+",
+                        " ",
+                        unicodedata.normalize("NFKC", ref.raw_text or "").lower(),
+                    ).split()
                     tail_snip = " ".join(raw_words[-7:]) if len(raw_words) >= 6 else ""
                     if (
-                        tail_snip
+                        not orig_head_or_tail_in_bib
+                        and tail_snip
                         and tail_snip in non_bib_words_norm
                         and tail_snip not in bib_words_norm
                     ):
@@ -2533,12 +2934,146 @@ class DocumentParser:
                             f"Filtered non-bibliography GROBID prose entry before indexing: {ref.raw_text[:50]}..."
                         )
                         continue
+                    # NFKC whitespace-invariant compact head/tail check (catches PyMuPDF vs pdfalto
+                    # subscript/spacing drift like "Iarxiv" vs "I arxiv" without dropping ﬁ/ﬂ ligatures
+                    # or refs split across page headers/footers in BIBLIOGRAPHY).
+                    if non_bib_compact and bib_compact:
+                        primary_probe = ref.title or ref.venue or ref.raw_text or ""
+                        compact_non_bib_hit = _slices_exclusively_in_non_bib(
+                            primary_probe, non_bib_compact, bib_compact
+                        )
+                        if (
+                            not compact_non_bib_hit
+                            and orig_raw_ref
+                            and orig_raw_ref != primary_probe
+                        ):
+                            compact_non_bib_hit = _slices_exclusively_in_non_bib(
+                                orig_raw_ref, non_bib_compact, bib_compact
+                            )
+                        if (
+                            not compact_non_bib_hit
+                            and ref.raw_text
+                            and ref.raw_text != primary_probe
+                            and not orig_head_or_tail_in_bib
+                            and not (title_head_or_tail_in_bib and not orig_raw_ref)
+                        ):
+                            compact_non_bib_hit = _slices_exclusively_in_non_bib(
+                                ref.raw_text, non_bib_compact, bib_compact
+                            )
+                        if compact_non_bib_hit:
+                            logger.debug(
+                                f"Filtered non-bibliography GROBID entry via NFKC compact filter before indexing: {ref.raw_text[:50]}..."
+                            )
+                            continue
+
+                # Bibliography-section grounding for completely unstructured GROBID entries:
+                # when a substantive BIBLIOGRAPHY section exists, drop any entry lacking ALL of
+                # year, doi, url, authors, and explicit [N] prefix unless grounded in bib_compact.
+                has_explicit_bracket_prefix = bool(
+                    re.match(r"^\s*\[\s*\d+\s*\]", ref.raw_text or "")
+                    or (orig_raw_ref and re.match(r"^\s*\[\s*\d+\s*\]", orig_raw_ref))
+                )
+                is_bare_url_fragment = bool(
+                    re.match(
+                        r"^(?:URL(?:\s+https?://\S+)?|https?://\S+)$",
+                        (ref.raw_text or "").strip(),
+                        re.IGNORECASE,
+                    )
+                )
+                if (
+                    len(bib_compact) >= 200
+                    and not ref.year
+                    and not ref.doi
+                    and not ref.url
+                    and not ref.authors
+                    and not has_explicit_bracket_prefix
+                    and not is_bare_url_fragment
+                    and not _has_compact_grounding_in_bib(
+                        (ref.raw_text, ref.title, ref.venue, orig_raw_ref),
+                        bib_compact,
+                        min_len=18,
+                    )
+                ):
+                    logger.debug(
+                        f"Filtered ungrounded unstructured GROBID entry before indexing: {ref.raw_text[:50]}..."
+                    )
+                    continue
 
                 # Coalesce standalone URL/DOI/Retrieved fragment split by GROBID from the preceding entry
+                prev_g = grobid_refs[-1] if grobid_refs else None
+                is_url_slug_title = _is_url_slug_synthesized_title(ref, orig_bib=orig_bib)
+                has_numbered_marker = bool(
+                    _NUMBERED_REF_MARKER_RE.match(ref.raw_text or "")
+                    or (orig_raw_ref and _NUMBERED_REF_MARKER_RE.match(orig_raw_ref))
+                )
+                years_conflict_prev = bool(
+                    prev_g is not None
+                    and ref.year
+                    and prev_g.year
+                    and str(ref.year)[:4] != str(prev_g.year)[:4]
+                )
+                if is_url_slug_title and orig_raw_ref:
+                    residual_alpha = _fragment_residual_alpha_count(
+                        orig_raw_ref, doi=ref.doi, url=ref.url
+                    )
+                else:
+                    residual_alpha = max(
+                        _fragment_residual_alpha_count(
+                            ref.raw_text,
+                            doi=ref.doi,
+                            url=ref.url,
+                            strip_slug=(ref.title if is_url_slug_title else None),
+                        ),
+                        _fragment_residual_alpha_count(orig_raw_ref, doi=ref.doi, url=ref.url),
+                    )
+                prev_has_non_doi_url = bool(
+                    prev_g is not None
+                    and prev_g.url
+                    and "doi.org/" not in prev_g.url.lower()
+                )
+                prev_orig_bib = (
+                    grobid_bib_by_id.get(prev_g.grobid_ref_id)
+                    if prev_g is not None and prev_g.grobid_ref_id
+                    else None
+                )
+                prev_orig_raw_ref = (
+                    (getattr(prev_orig_bib, "raw_reference", "") or "").strip()
+                    if prev_orig_bib is not None
+                    else ""
+                )
+                doi_onto_web_resource_conflict = bool(
+                    ref.doi
+                    and prev_g is not None
+                    and not prev_g.doi
+                    and prev_has_non_doi_url
+                    and (
+                        years_conflict_prev
+                        or _is_standalone_web_resource_citation(
+                            prev_g, orig_raw_ref=prev_orig_raw_ref
+                        )
+                    )
+                )
+                is_bare_access_or_doi_year_fragment = bool(
+                    years_conflict_prev
+                    and not ref.authors
+                    and (not ref.title or is_url_slug_title)
+                    and not ref.venue
+                    and not has_numbered_marker
+                    and residual_alpha == 0
+                    and not doi_onto_web_resource_conflict
+                    and _is_non_publication_fragment_year(
+                        ref.year,
+                        raw_text=ref.raw_text,
+                        orig_raw_ref=orig_raw_ref,
+                        doi=ref.doi,
+                        url=ref.url,
+                    )
+                )
                 if (
                     not ref.authors
                     and (
                         not ref.title
+                        or is_url_slug_title
                         or (
                             not ref.year
                             and (ref.title or "").strip().lower()
@@ -2557,15 +3092,14 @@ class DocumentParser:
                     and (
                         ref.doi
                         or ref.url
-                        or re.match(
-                            r"^(?:URL(?:\s+https?://\S+)?|https?://\S+)$",
-                            (ref.raw_text or "").strip(),
-                            re.IGNORECASE,
-                        )
+                        or is_bare_url_fragment
                     )
+                    and not has_numbered_marker
+                    and (not years_conflict_prev or is_bare_access_or_doi_year_fragment)
+                    and residual_alpha < 15
+                    and not doi_onto_web_resource_conflict
                 ):
-                    if grobid_refs:
-                        prev_g = grobid_refs[-1]
+                    if prev_g is not None:
                         adopted_doi = False
                         if ref.doi and not prev_g.doi:
                             prev_g.doi = ref.doi
@@ -2714,11 +3248,36 @@ class DocumentParser:
                             r.venue = g.venue
                         if not r.year and g.year:
                             r.year = g.year
+                        vn_years_conflict = bool(
+                            r.year
+                            and g.year
+                            and str(r.year)[:4].isdigit()
+                            and str(g.year)[:4].isdigit()
+                            and str(r.year)[:4] != str(g.year)[:4]
+                        )
                         adopted_doi = False
-                        if not r.doi and g.doi:
-                            r.doi = g.doi
-                            adopted_doi = True
-                        if g.doi:
+                        if not r.doi and g.doi and not vn_years_conflict:
+                            g_doi_norm = normalize_doi(g.doi) or ""
+                            g_doi_compact = _strip_hyphens_and_ws(g_doi_norm.lower())
+                            g_raw_compact = _strip_hyphens_and_ws(
+                                unicodedata.normalize("NFKC", g.raw_text or "").lower()
+                            )
+                            g_has_wrap_prov = bool(
+                                getattr(g, "doi_wrap_candidates", None)
+                                or getattr(g, "doi_linebreak_repaired", False)
+                            )
+                            g_raw_has_doi = bool(
+                                g_doi_compact and g_doi_compact in g_raw_compact
+                            )
+                            r_has_non_doi_web_url = bool(
+                                r.url
+                                and "doi.org/" not in r.url.lower()
+                                and not re.search(r"\b10\.\d{4,9}/", r.raw_text or "")
+                            )
+                            if (g_raw_has_doi or g_has_wrap_prov) and not r_has_non_doi_web_url:
+                                r.doi = g.doi
+                                adopted_doi = True
+                        if g.doi and (r.doi or adopted_doi):
                             _merge_doi_wrap_provenance(r, g, force_take_wrap=adopted_doi)
                         adopted_url = False
                         if not r.url and g.url:
@@ -3416,6 +3975,26 @@ class DocumentParser:
                 )
                 if arxiv_m and arxiv_m.group(0).lower() not in (target.raw_text or "").lower():
                     target.raw_text = f"{target.raw_text}. {arxiv_m.group(0)}"
+                if not donor_is_multi_chunk:
+                    statute_m = _LEGAL_STATUTE_CODE_RE.search(donor.raw_text)
+                    if statute_m:
+                        statute_code = statute_m.group(0).strip().rstrip("-/")
+                        target_raw_now = target.raw_text or ""
+                        target_raw_compact = _compact_nfkc(target_raw_now)
+                        code_num_m = _LEGAL_STATUTE_NUM_RE.search(statute_code)
+                        statute_already_present = (
+                            _compact_nfkc(statute_code) in target_raw_compact
+                            or (
+                                code_num_m is not None
+                                and _compact_nfkc(code_num_m.group(0)) in target_raw_compact
+                            )
+                        )
+                        if statute_code and not statute_already_present:
+                            target.raw_text = (
+                                f"{target_raw_now.rstrip('. ')}. {statute_code}"
+                                if target_raw_now
+                                else statute_code
+                            )
                 if target.url and target.url not in (target.raw_text or ""):
                     target.raw_text = f"{target.raw_text}. Retrieved from {target.url}"
 
@@ -3456,13 +4035,26 @@ class DocumentParser:
                         gi += 2
                         continue
                     # Split Pattern B: cur has authors+title (no DOI), nxt has DOI/URL only (no title, no year)
+                    nxt_is_url_slug_title = _is_url_slug_synthesized_title(nxt)
+                    nxt_has_real_title = nxt_has_title and not nxt_is_url_slug_title
                     if (
                         cur_has_title
                         and cur.authors
                         and not cur.doi
-                        and not nxt_has_title
+                        and not nxt_has_real_title
                         and not nxt.year
+                        and not nxt.authors
+                        and (not nxt_is_url_slug_title or not nxt.venue)
                         and (nxt.doi or nxt.url)
+                        and not _NUMBERED_REF_MARKER_RE.match(nxt.raw_text or "")
+                        and _fragment_residual_alpha_count(
+                            nxt.raw_text,
+                            doi=nxt.doi,
+                            url=nxt.url,
+                            strip_slug=(nxt.title if nxt_is_url_slug_title else None),
+                        )
+                        < 15
+                        and not (nxt.doi and _is_standalone_web_resource_citation(cur))
                     ):
                         cur.doi = nxt.doi
                         if nxt.doi:
@@ -3632,7 +4224,6 @@ class DocumentParser:
         # never overwrite earlier or later entries in the map).
         grobid_by_doi: dict[str, list[Citation]] = {}
         grobid_by_key: dict[tuple, Citation] = {}
-        grobid_by_num: dict[int, Citation] = {}
 
         for c in grobid_refs:
             c_doi_norm = normalize_doi(c.doi)
@@ -3640,8 +4231,6 @@ class DocumentParser:
                 grobid_by_doi.setdefault(c_doi_norm, []).append(c)
             key = self._citation_key(c)
             grobid_by_key[key] = c
-            if c.numeric_index is not None and c.numeric_index not in grobid_by_num:
-                grobid_by_num[c.numeric_index] = c
             merged.append(c)
 
         def _authors_conflict_pair(a: Citation, b: Citation) -> bool:
@@ -3809,29 +4398,72 @@ class DocumentParser:
                 logger.debug(f"Skipping regex duplicate: {c.raw_text[:50]}")
                 continue
 
-            # Check same numeric_index slot (e.g. [10] in GROBID vs [10] in regex
-            # when GROBID and regex parsed slightly different title/author boundaries
-            # from the exact same numbered bibliography entry)
-            if (
-                c.numeric_index is not None
-                and c.numeric_index in grobid_by_num
-                and not _sub_index_conflicts(c, grobid_by_num[c.numeric_index])
-                and (
-                    abs(len(grobid_refs) - len(regex_refs)) <= 2
-                    or bool(re.match(r"^\s*\[\s*\d+\s*\]", grobid_by_num[c.numeric_index].raw_text or ""))
+            # Check same numeric_index slot using LIVE current numeric_index values
+            # (never trusting a stale pre-loop snapshot after earlier _enrich_grobid_ref
+            # calls updated numeric_index and _num_idx_confirmed on shifted GROBID entries).
+            if c.numeric_index is not None:
+                live_slot_candidates = [
+                    g
+                    for g in grobid_refs
+                    if g.numeric_index == c.numeric_index
+                    and not _sub_index_conflicts(c, g)
+                    and not _would_clobber_numbered_slot(c, g)
+                    and not _authors_conflict_pair(c, g)
+                    and (
+                        abs(len(grobid_refs) - len(regex_refs)) <= 2
+                        or bool(re.match(r"^\s*\[\s*\d+\s*\]", g.raw_text or ""))
+                    )
+                ]
+                live_slot_candidates.sort(
+                    key=lambda g: (
+                        1 if getattr(g, "_num_idx_confirmed", False) else 0,
+                        0 if re.match(r"^\s*\[\s*\d+\s*\]", g.raw_text or "") else 1,
+                    )
                 )
-            ):
-                g_num = grobid_by_num[c.numeric_index]
-                g_num_url_norm = (g_num.url or "").strip().rstrip("/.,;").lower()
-                g_num_author = self._citation_key(g_num)[2]
-                c_author = self._citation_key(c)[2]
-                if (
-                    g_num.year == c.year
-                    or (g_num.doi and c.doi and normalize_doi(g_num.doi) == normalize_doi(c.doi))
-                    or (c_url_norm and g_num_url_norm and c_url_norm == g_num_url_norm)
-                    or (g_num_author and c_author and g_num_author == c_author)
-                ):
-                    _enrich_grobid_ref(g_num, c)
+                matched_g_num: Citation | None = None
+                for g_num in live_slot_candidates:
+                    g_num_url_norm = (g_num.url or "").strip().rstrip("/.,;").lower()
+                    g_num_author = self._citation_key(g_num)[2]
+                    c_author = self._citation_key(c)[2]
+                    if (
+                        g_num.doi
+                        and c.doi
+                        and normalize_doi(g_num.doi) != normalize_doi(c.doi)
+                    ):
+                        continue
+                    years_agree = bool(
+                        g_num.year
+                        and c.year
+                        and str(g_num.year)[:4] == str(c.year)[:4]
+                    )
+                    same_doi = bool(
+                        g_num.doi
+                        and c.doi
+                        and normalize_doi(g_num.doi) == normalize_doi(c.doi)
+                    )
+                    same_url = bool(
+                        c_url_norm and g_num_url_norm and c_url_norm == g_num_url_norm
+                    )
+                    same_author = bool(
+                        g_num_author and c_author and g_num_author == c_author
+                    )
+                    both_yearless_confirmed_slot = bool(
+                        not g_num.year
+                        and not c.year
+                        and bool(re.match(r"^\s*\[\s*\d+\s*\]", g_num.raw_text or ""))
+                        and bool(g_num.title or g_num.venue)
+                    )
+                    if (
+                        years_agree
+                        or same_doi
+                        or same_url
+                        or same_author
+                        or both_yearless_confirmed_slot
+                    ):
+                        matched_g_num = g_num
+                        break
+                if matched_g_num is not None:
+                    _enrich_grobid_ref(matched_g_num, c)
                     logger.debug(
                         f"Skipping regex duplicate at same numeric_index={c.numeric_index}: {c.raw_text[:50]}"
                     )
@@ -4005,6 +4637,39 @@ class DocumentParser:
                 or getattr(m, "sub_index", None) is not None
                 or (self._citation_key(m)[2], str(m.year or "")) not in titled_author_years
             ]
+
+        # Drop unconfirmed authorless/yearless/DOI-less/URL-less GROBID ghosts that
+        # collide on a non-composite numeric_index with a confirmed [N]-prefixed entry.
+        confirmed_bracketed_nums: set[int] = {
+            m.numeric_index
+            for m in merged
+            if m.numeric_index is not None
+            and getattr(m, "sub_index", None) is None
+            and not getattr(m, "composite_label", None)
+            and (
+                getattr(m, "_num_idx_confirmed", False)
+                or bool(re.match(r"^\s*\[\s*\d+\s*\]", m.raw_text or ""))
+            )
+            and bool(m.authors or m.year or m.doi or m.url)
+        }
+        if confirmed_bracketed_nums:
+
+            def _is_unconfirmed_grobid_ghost(cit: Citation) -> bool:
+                if cit.numeric_index not in confirmed_bracketed_nums:
+                    return False
+                if getattr(cit, "sub_index", None) is not None or getattr(
+                    cit, "composite_label", None
+                ):
+                    return False
+                if getattr(cit, "_num_idx_confirmed", False):
+                    return False
+                if re.match(r"^\s*\[\s*\d+\s*\]", cit.raw_text or ""):
+                    return False
+                if getattr(cit, "source", "") != "grobid":
+                    return False
+                return not (cit.authors or cit.year or cit.doi or cit.url)
+
+            merged = [m for m in merged if not _is_unconfirmed_grobid_ghost(m)]
 
         # If all merged references have unique numeric_index values (e.g. when
         # regex filled in a numbered entry [16] that GROBID skipped), sort by

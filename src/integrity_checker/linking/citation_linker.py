@@ -837,7 +837,12 @@ class CitationLinker:
                     comp_bibs = [
                         b for b in bibs_at_idx if getattr(b, "sub_index", None) is not None
                     ]
-                    target_bibs = comp_bibs if comp_bibs else [bibs_at_idx[0]]
+                    if comp_bibs:
+                        target_bibs = comp_bibs
+                    elif len(bibs_at_idx) == 1:
+                        target_bibs = [bibs_at_idx[0]]
+                    else:
+                        target_bibs = [self._select_preferred_numeric_bib(bibs_at_idx)]
                     for bib_ref in target_bibs:
                         bib_idx = self._find_bib_index(bib_ref, bib_citations)
                         ref_id = bib_ref.reference_id or f"ref-{bib_idx:04d}"
@@ -1555,12 +1560,44 @@ class CitationLinker:
                 out[aid] = bib
         return out
 
+    @staticmethod
+    def _select_preferred_numeric_bib(bibs: list[Citation]) -> Citation:
+        """Select the best non-composite entry when multiple references share numeric_index.
+
+        Prefers confirmed / explicitly ``[N]``-prefixed entries carrying structured metadata
+        over unconfirmed authorless/yearless/DOI-less/URL-less GROBID ghosts, preserving
+        original order on exact ties.
+        """
+
+        def _rank(item: tuple[int, Citation]) -> tuple[int, int, int, int, int]:
+            pos, b = item
+            has_identity = 1 if (b.authors or b.year or b.doi or b.url) else 0
+            confirmed = 1 if getattr(b, "_num_idx_confirmed", False) else 0
+            has_bracket_prefix = (
+                1 if re.match(r"^\s*\[\s*\d+\s*\]", b.raw_text or "") else 0
+            )
+            richness = (
+                (2 if b.authors else 0)
+                + (2 if b.year else 0)
+                + (2 if b.doi else 0)
+                + (1 if b.url else 0)
+                + (1 if (b.title or "").strip() else 0)
+                + (1 if (b.venue or "").strip() else 0)
+            )
+            return (has_identity, confirmed, has_bracket_prefix, richness, -pos)
+
+        return max(enumerate(bibs), key=_rank)[1]
+
     def _index_by_numeric(self, bibs: list[Citation]) -> dict[int, Citation]:
-        out: dict[int, Citation] = {}
-        for bib in bibs:
-            if bib.numeric_index is not None and bib.numeric_index not in out:
-                out[bib.numeric_index] = bib
-        return out
+        grouped = self._index_by_numeric_multi(bibs)
+        return {
+            num_idx: (
+                entries[0]
+                if len(entries) == 1
+                else self._select_preferred_numeric_bib(entries)
+            )
+            for num_idx, entries in grouped.items()
+        }
 
     def _index_by_numeric_multi(self, bibs: list[Citation]) -> dict[int, list[Citation]]:
         out: dict[int, list[Citation]] = {}

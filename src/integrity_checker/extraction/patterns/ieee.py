@@ -138,6 +138,29 @@ _IEEE_BRACKET_RE = CompiledPattern.create(
     description="IEEE reference list marker: [N]",
 )
 
+_IEEE_CORP_ORG_KEYWORD_RE = re.compile(
+    r'\b(?:Foundation|Association|Institute|Organization|Organisation|'
+    r'Ministry|Assembly|Government|Committee|Commission|Council|Society|'
+    r'Directory|University|Archive|Group|Corporation|Inc|Ltd)\b\.?',
+    re.IGNORECASE,
+)
+_IEEE_CORP_ORG_DISQUALIFIER_RE = re.compile(
+    r'\b(?:Proceedings\s+of|Journal\s+of|Transactions\s+on|International\s+Standard|et\s+al\.?)\b',
+    re.IGNORECASE,
+)
+_IEEE_PERSONAL_INITIAL_NAME_RE = re.compile(
+    r'^(?!U\.S\.|U\.K\.|E\.U\.|U\.N\.)(?:[A-ZÀ-Ý]\.\s*){1,3}[A-ZÀ-Ý][a-zà-ỹ\'-]+$'
+)
+_IEEE_NON_TITLE_SEG_RE = re.compile(
+    r'^(?:\d+(?:st|nd|rd|th)\s+ed\.?$|pp?\.?\s*\d|vol\.?\s*\d|no\.?\s*\d|'
+    r'(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?$|tháng\s+\d)',
+    re.IGNORECASE,
+)
+_IEEE_BARE_MONTH_SEG_RE = re.compile(
+    r'^(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?$',
+    re.IGNORECASE,
+)
+
 
 # =============================================================================
 # IEEE Format Implementation
@@ -800,6 +823,28 @@ class IEEEFormat:
                             citation.title_normalized = self._normalize_title(citation.title)
                             if len(rem_segs) > 1:
                                 self._parse_venue(citation, ', '.join(rem_segs[1:]))
+                        elif (
+                            len(comma_segs) >= 2
+                            and len(comma_segs[0]) <= 90
+                            and len(comma_segs[0].split()) <= 12
+                            and _IEEE_CORP_ORG_KEYWORD_RE.search(comma_segs[0])
+                            and not _IEEE_CORP_ORG_DISQUALIFIER_RE.search(comma_segs[0])
+                            and not _IEEE_PERSONAL_INITIAL_NAME_RE.match(comma_segs[0])
+                            and len(comma_segs[1].strip().rstrip('.,;')) >= 3
+                            and not _IEEE_NON_TITLE_SEG_RE.match(comma_segs[1].strip())
+                        ):
+                            corp_org = comma_segs[0].strip().rstrip('.,;')
+                            parsed_corp = self._parse_authors(corp_org)
+                            citation.authors = parsed_corp if parsed_corp else [corp_org]
+                            rem_segs = comma_segs[1:]
+                            citation.title = rem_segs[0].strip().rstrip('.,;')
+                            citation.title_normalized = self._normalize_title(citation.title)
+                            venue_segs = [
+                                s for s in rem_segs[1:]
+                                if not _IEEE_BARE_MONTH_SEG_RE.fullmatch(s.strip())
+                            ]
+                            if venue_segs:
+                                self._parse_venue(citation, ', '.join(venue_segs))
                         else:
                             citation.title = clean_before_yr
                             citation.title_normalized = self._normalize_title(clean_before_yr)

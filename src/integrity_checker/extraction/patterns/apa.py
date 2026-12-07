@@ -192,30 +192,120 @@ _VN_LEGAL_LIST_PREFIX_RE = re.compile(
 )
 
 _VN_LEGAL_ACADEMIC_EXCLUSION_RE = re.compile(
-    r"\b(?:Nxb\.?|NXB|Nhà\s+xuất\s+bản|Tạp\s+chí|chủ\s+biên|Luận\s+văn|Luận\s+án|Khóa\s+luận|Giáo\s+trình)\b",
+    r"(?:\b(?:Nxb\.?|NXB|Nhà\s+xuất\s+bản|Tạp\s+chí|chủ\s+biên|Luận\s+văn|Luận\s+án|Khóa\s+luận|Giáo\s+trình)\b"
+    r"|\b(?:Journal\s+of|Proceedings\s+of|Transactions\s+on|International\s+Journal|"
+    r"Review\s+of|Conference\s+on|Symposium\s+on|Workshop\s+on|Law\s+Review|Law\s+Journal|"
+    r"Security\s+Review|University\s+Press|Working\s+Paper|Policy\s+Brief|Discussion\s+Paper|"
+    r"Handbook\s+of|Dissertation|Thesis|arXiv|SSRN|Springer|Elsevier|Wiley|Routledge|Palgrave|"
+    r"ISBN|ISSN|ACM|IEEE|LNCS)\b"
+    r"|\b(?:Vol\.?\s*\d|pp\.?\s*\d|doi\s*:\s*10\.|doi\.org/10\.))",
+    re.IGNORECASE,
+)
+
+_VN_LEGAL_ACCESS_TAIL_RE = re.compile(
+    r"(?:[\(\[]?\s*(?:\[?(?:Online|Internet|Trực\s+tuyến)\]?[.,:\s]*)?"
+    r"(?:Accessed|Retrieved|Visited|Available|Truy\s+cập)\b.*)$",
     re.IGNORECASE,
 )
 
 _VN_AGENCY_FIRST_LEGAL_RE = re.compile(
-    r"^(?P<agency>(?:Quốc\s+hội|Ủy\s+ban\s+Thường\s+vụ\s+Quốc\s+hội|Uỷ\s+ban\s+Thường\s+vụ\s+Quốc\s+hội"
-    r"|Văn\s+phòng\s+Quốc\s+hội|Chính\s+phủ|Thủ\s+tướng\s+Chính\s+phủ|Bộ\s+Chính\s+trị|Ban\s+Bí\s+thư"
-    r"|Ban\s+Chấp\s+hành\s+Trung\s+ương(?:\s+Đảng)?|Tòa\s+án\s+nhân\s+dân[^,(\n]{0,55}"
+    r"^(?P<agency>(?:"
+    r"Quốc\s+hội(?:\s+nước\s+Cộng\s*h[òo][àa]\s+xã\s*hội\s+chủ\s*nghĩa\s+Việt\s*Nam|\s+Việt\s*Nam)?"
+    r"|Ủy\s+ban\s+Thường\s+vụ\s+Quốc\s+hội(?:\s+Việt\s*Nam)?"
+    r"|Uỷ\s+ban\s+Thường\s+vụ\s+Quốc\s+hội(?:\s+Việt\s*Nam)?"
+    r"|Văn\s+phòng\s+Quốc\s+hội"
+    r"|Chính\s+phủ(?:\s+nước\s+Cộng\s*h[òo][àa]\s+xã\s*hội\s+chủ\s*nghĩa\s+Việt\s*Nam|\s+Việt\s*Nam)?"
+    r"|Thủ\s+tướng\s+Chính\s+phủ(?:\s+Việt\s*Nam)?"
+    r"|Bộ\s+Chính\s+trị|Ban\s+Bí\s+thư"
+    r"|Ban\s+Chấp\s+hành\s+Trung\s+ương(?:\s+Đảng)?"
+    r"|Tòa\s+án\s+nhân\s+dân[^,(\n]{0,55}"
     r"|Toà\s+án\s+nhân\s+dân[^,(\n]{0,55}|Hội\s+đồng\s+Thẩm\s+phán[^,(\n]{0,55}"
     r"|Viện\s+kiểm\s+sát\s+nhân\s+dân[^,(\n]{0,55}|Thanh\s+tra\s+Chính\s+phủ|Kiểm\s+toán\s+Nhà\s+nước"
-    r"|Ngân\s+hàng\s+Nhà\s+nước(?:\s+Việt\s+Nam)?|Bộ\s+[A-ZÀ-ÝĐ][^,().\n]{2,60}"
+    r"|Ngân\s+hàng\s+Nhà\s+nước(?:\s+Việt\s*Nam)?|Bộ\s+(?!luật\b)[A-ZÀ-ÝĐ][^,().\n]{2,60}"
     r"|Ủy\s+ban\s+nhân\s+dân[^,(\n]{0,50}|Uỷ\s+ban\s+nhân\s+dân[^,(\n]{0,50}"
-    r"|Chủ\s+tịch\s+nước|Chủ\s+tịch\s+Chính\s+phủ[^,(\n]{0,30}))[.,]*\s*"
+    r"|Chủ\s+tịch\s+nước(?:\s+Cộng\s*h[òo][àa]\s+xã\s*hội\s+chủ\s*nghĩa\s+Việt\s*Nam|\s+Việt\s*Nam)?"
+    r"|Chủ\s+tịch\s+Chính\s+phủ[^,(\n]{0,30}"
+    r"|(?:The\s+)?(?:"
+    r"National\s+Assembly\s+of\s+(?:the\s+Socialist\s+Republic\s+of\s+)?Viet\s*nam"
+    r"|Standing\s+Committee\s+of\s+the\s+National\s+Assembly\s+of\s+(?:the\s+Socialist\s+Republic\s+of\s+)?Viet\s*nam"
+    r"|Government\s+of\s+(?:the\s+Socialist\s+Republic\s+of\s+)?Viet\s*nam"
+    r"|Prime\s+Minister\s+of\s+(?:the\s+Socialist\s+Republic\s+of\s+|the\s+Government\s+of\s+)?Viet\s*nam"
+    r"|President\s+of\s+(?:the\s+Socialist\s+Republic\s+of\s+)?Viet\s*nam"
+    r"|State\s+Bank\s+of\s+Viet\s*nam"
+    r"|Supreme\s+People['\u2019]s\s+(?:Court|Procuracy)\s+of\s+(?:the\s+Socialist\s+Republic\s+of\s+)?Viet\s*nam"
+    r"|Ministry\s+of\s+[A-Za-z][A-Za-z\s,&\-]{1,65}?\s+of\s+(?:the\s+Socialist\s+Republic\s+of\s+)?Viet\s*nam"
+    r"|Socialist\s+Republic\s+of\s+Viet\s*nam"
+    r")"
+    r"))"
     r"(?:"
-    r"\(\s*(?P<agency_year>(?:19|20)\d{2}[a-z]?(?:\s*[,–\-/]\s*(?:19|20)\d{2}[a-z]?)*)\s*\)"
-    r"|(?P<agency_year_bare>(?:19|20)\d{2}[a-z]?)"
-    r")?\s*[.,:]+\s*"
+    r"\s*[.,]*\s*\(\s*(?P<agency_year>(?:19|20)\d{2}[a-z]?(?:\s*[,–\-/]\s*(?:19|20)\d{2}[a-z]?)*)\s*\)\s*(?:[.,:]+\s*|\s+)"
+    r"|\s*[.,]*\s*(?P<agency_year_bare>(?:19|20)\d{2}[a-z]?)\s*[.,:]+\s*"
+    r"|\s*[.,:]+\s*"
+    r")"
     r"(?P<doc_rest>.+)$",
     re.IGNORECASE,
 )
 
 _VN_CONSTITUTION_RE = re.compile(
-    r"^Hiến\s+pháp(?:\s+nước\s+Cộng\s+hòa\s+xã\s+hội\s+chủ\s+nghĩa\s+Việt\s+Nam|\s+Việt\s+Nam)?"
+    r"^Hiến\s+pháp(?:\s+nước\s+Cộng\s*h[òo][àa]\s+xã\s*hội\s+chủ\s*nghĩa\s+Việt\s*Nam|\s+Việt\s*Nam)?"
     r"(?:\s+các)?(?:\s+năm)?\s*\(?(?P<years>(?:19|20)\d{2}(?:\s*(?:,|và|-|–)\s*(?:19|20)\d{2})*)\)?(?:\b.*)?$",
+    re.IGNORECASE,
+)
+
+_VN_STATUTE_CODE_IN_TEXT_RE = re.compile(
+    r"(?<!\d)\d{1,4}/(?:19|20)\d{2}/"
+    r"(?:QH\d+|N[ĐD]-CP|TT-[A-ZĐƯ0-9\-]+|TTLT-[A-ZĐƯ0-9\-]+|Q[ĐD]-TTg|"
+    r"NQ-QH\d*|NQ-CP|NQ-UBTVQH\d*|CT-TTg|UBTVQH\d*|VBHN-VPQH|L-CTN|PL-UBTVQH\d*)\b",
+    re.IGNORECASE,
+)
+
+_VN_CONTEXT_SIGNAL_EN_RE = re.compile(
+    r"(?:\bViet\s*nam\b|\bViệt\s*Nam\b|\bHanoi\b|\bHà\s+Nội\b|"
+    r"\bSocialist\s+Republic\s+of\s+Viet\s*nam\b|"
+    r"\b(?:National\s+Assembly|Government|Prime\s+Minister|President|State\s+Bank)\s+of\s+(?:the\s+Socialist\s+Republic\s+of\s+)?Viet\s*nam\b|"
+    r"\bMinistry\s+of\s+[A-Za-z][A-Za-z\s,&\-]{1,65}?\s+of\s+(?:the\s+Socialist\s+Republic\s+of\s+)?Viet\s*nam\b)",
+    re.IGNORECASE,
+)
+
+_EN_VN_ISSUING_AGENCY_IN_TEXT_RE = re.compile(
+    r"\b(?:National\s+Assembly|Government|Prime\s+Minister|President|State\s+Bank|"
+    r"Ministry\s+of\s+[A-Za-z][A-Za-z\s,&\-]{1,65}?|People['\u2019]s\s+Committee|"
+    r"Supreme\s+People['\u2019]s\s+(?:Court|Procuracy))\s+of\s+"
+    r"(?:the\s+Socialist\s+Republic\s+of\s+)?Viet\s*nam\b"
+    r"|\bof\s+the\s+(?:Government|Prime\s+Minister|National\s+Assembly)\b",
+    re.IGNORECASE,
+)
+
+_EN_LAW_SCHOLARLY_SUBTITLE_RE = re.compile(
+    r"(?:\bin\s+Viet\s*nam\s*:"
+    r"|:\s*(?:A|An|The|Comparative|Empirical|Critical|Policy|Legal|Compliance|"
+    r"Challenges|Perspectives|Implications|Analysis|Study|Review|Assessment|Impact|Overview)\b)",
+    re.IGNORECASE,
+)
+
+_EN_VN_CONSTITUTION_RE = re.compile(
+    r"^(?:The\s+)?Constitution(?:\s+of\s+(?:the\s+Socialist\s+Republic\s+of\s+)?Viet\s*nam)?"
+    r"(?:[,.;:]?\s+(?:of|in|dated))?[,.;:]?\s*\(?(?P<years>(?:19|20)\d{2}(?:\s*(?:,|and|-|–)\s*(?:19|20)\d{2})*)\)?(?:\b.*)?$",
+    re.IGNORECASE,
+)
+
+_EN_VN_LAW_RE = re.compile(
+    r"^(?:The\s+)?(?P<doc_type>"
+    r"(?:Civil|Penal|Criminal|Labor|Labour|Maritime|Criminal\s+Procedure|Civil\s+Procedure)\s+Code"
+    r"|(?:Enterprise|Investment|Land|Commercial|Cybersecurity|Intellectual\s+Property|"
+    r"Competition|Housing|Real\s+Estate\s+Business|Credit\s+Institutions|"
+    r"Electronic\s+Transactions|Personal\s+Data\s+Protection)\s+Law"
+    r"|Law|Code|Ordinance"
+    r")\b(?P<rest>.*)$",
+    re.IGNORECASE,
+)
+
+_EN_VN_SUBLAW_RE = re.compile(
+    r"^(?:The\s+)?(?P<doc_type>Joint\s+Circular|Decree|Circular|Resolution|Decision|Directive)\s+"
+    r"(?:"
+    r"(?:No\.?\s*:?\s*)?(?P<doc_code>\d{1,6}(?:\s*[/\-–]\s*[0-9A-ZĐƯa-zđư]{1,24}){1,6})"
+    r"|(?P<on_rest>(?:on|regarding|guiding|detailing|stipulating|regulating|promulgating|approving|amending)\s+.+)"
+    r")",
     re.IGNORECASE,
 )
 
@@ -274,15 +364,40 @@ def _make_corp_author(name: str) -> Author:
     return Author(last_name=low, initials=[], full_first_names=[], normalized=low, raw=clean)
 
 
+def _lookup_sublaw_agency(doc_code: str) -> str | None:
+    """Resolve issuing agency from a VN sublaw code suffix (supports Unicode Đ and ASCII D)."""
+    code_upper = (doc_code or "").upper()
+    code_ascii = code_upper.replace("Đ", "D").replace("Ư", "U")
+    for suffix_key, mapped_agency in _SUBLAW_AGENCY_SUFFIX_MAP.items():
+        if suffix_key in code_upper:
+            return mapped_agency
+        suffix_ascii = suffix_key.replace("Đ", "D").replace("Ư", "U")
+        if suffix_ascii in code_ascii:
+            return mapped_agency
+    return None
+
+
 def parse_vn_legal_reference(text: str) -> Citation | None:
-    """Parse a Vietnamese legal document reference entry per TDTU §2.6.1.
+    """Parse a Vietnamese legal document reference entry per TDTU §2.6.1 (Vietnamese & English).
 
     Supports:
-        1. Hiến pháp: ``Hiến pháp 2013.``
-        2. Đạo luật / Bộ luật: ``Luật Doanh nghiệp (Luật số 68/2014/QH13) ngày 26/12/2014.``
-        3. Văn bản dưới luật: ``Nghị định số 23/2015/NĐ-CP của Chính phủ ngày 16/02/2015 về ...``
-        4. Agency-first legal citations: ``Quốc hội (2020), Luật Doanh nghiệp...``, ``Chính phủ (2024). Nghị định số...``
+        1. Hiến pháp / Constitution of Vietnam: ``Hiến pháp 2013.``
+        2. Đạo luật / Bộ luật / Law on ...: ``Luật Doanh nghiệp (Luật số 68/2014/QH13) ngày 26/12/2014.``,
+           ``National Assembly of the Socialist Republic of Vietnam, Law on Personal Data Protection, Law No. 91/2025/QH15, Hanoi, Vietnam, Jun. 2025.``
+        3. Văn bản dưới luật / Decree / Circular / Decision / Resolution:
+           ``Nghị định số 23/2015/NĐ-CP của Chính phủ ngày 16/02/2015 về ...``,
+           ``Decree No. 13/2023/ND-CP of the Government of Vietnam on Personal Data Protection, 2023.``
+        4. Agency-first legal citations (both Vietnamese and English full agency names).
     """
+    return _parse_vn_legal_reference(text, vn_agency_context=False, default_year=None)
+
+
+def _parse_vn_legal_reference(
+    text: str,
+    *,
+    vn_agency_context: bool = False,
+    default_year: str | None = None,
+) -> Citation | None:
     if not text:
         return None
     normalized_text = re.sub(r"\s+", " ", text.strip())
@@ -292,7 +407,7 @@ def parse_vn_legal_reference(text: str) -> Citation | None:
     cleaned = normalized_text[lead_m.end():].strip() if lead_m else normalized_text
     cleaned = re.sub(r"\s*\[trans\s*:[^\]]*\]?\s*$", "", cleaned, flags=re.IGNORECASE).strip()
     cleaned = re.sub(r"([a-zà-ỹ])(năm\s+(?:19|20)\d{2})\b", r"\1 \2", cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"(\b\d+)\s*/\s*(\d{4})\s*/\s*([A-ZĐ0-9\-]+)", r"\1/\2/\3", cleaned)
+    cleaned = re.sub(r"(?<!\d)(\d+)\s*/\s*(\d{4})\s*/\s*([A-ZĐƯ0-9\-]+)", r"\1/\2/\3", cleaned)
     if not cleaned:
         return None
     if _VN_LEGAL_ACADEMIC_EXCLUSION_RE.search(cleaned):
@@ -300,7 +415,9 @@ def parse_vn_legal_reference(text: str) -> Citation | None:
     clean_title = cleaned.rstrip(".,; ").strip()
     title_norm = re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", clean_title.lower())).strip()
 
-    # 0. Agency-first legal reference: "Quốc hội (2020), Luật Doanh nghiệp...", "Chính phủ (2024). Nghị định số..."
+    # 0. Agency-first legal reference (VN & EN):
+    # "Quốc hội (2020), Luật Doanh nghiệp...", "Quốc hội nước Cộng hòa xã hội chủ nghĩa Việt Nam, Luật...",
+    # "National Assembly of the Socialist Republic of Vietnam, Law on Personal Data Protection, Law No. 91/2025/QH15..."
     agency_m = _VN_AGENCY_FIRST_LEGAL_RE.match(cleaned)
     if agency_m:
         agency_name = re.sub(r"\s+", " ", agency_m.group("agency")).strip().rstrip(".,:")
@@ -310,7 +427,16 @@ def parse_vn_legal_reference(text: str) -> Citation | None:
         # Normalize "Số: 12/VBHN-VPQH ... Luật Thương mại" into "Văn bản hợp nhất số 12/VBHN-VPQH ..."
         if re.match(r"^Số\s*:\s*\d+/", doc_rest, re.IGNORECASE):
             doc_rest = "Văn bản hợp nhất " + re.sub(r"^Số\s*:\s*", "số ", doc_rest, flags=re.IGNORECASE)
-        inner_cit = parse_vn_legal_reference(doc_rest)
+        doc_rest_cand = (
+            re.sub(r'^["\u201c]|["\u201d](?=[,.;\s]|$)', "", doc_rest).strip()
+            if doc_rest.startswith(('"', "\u201c"))
+            else doc_rest
+        )
+        inner_cit = _parse_vn_legal_reference(
+            doc_rest_cand,
+            vn_agency_context=True,
+            default_year=agency_yr_m.group(1) if agency_yr_m else default_year,
+        )
         if inner_cit is not None:
             year = agency_yr_m.group(1) if agency_yr_m else inner_cit.year
             authors: list[Author | str] = [_make_corp_author(agency_name)]
@@ -361,20 +487,21 @@ def parse_vn_legal_reference(text: str) -> Citation | None:
     if law_m and not re.match(r"^(?:Bộ\s+luật|Luật|Pháp\s+lệnh)\s*\(\s*\d{4}\s*\)\.", cleaned, re.IGNORECASE):
         has_legal_marker = bool(
             re.search(
-                r"\((?:Bộ\s+luật|Luật|Pháp\s+lệnh)?\s*(?:số\s*)?\d+[\d/A-ZĐa-z\-–]+\)"
-                r"|\bsố\s*:?\s*\d+[\d/A-ZĐa-z\-–]+"
+                r"\((?:Bộ\s+luật|Luật|Pháp\s+lệnh)?\s*(?:số\s*)?\d+[\d/A-ZĐƯa-zđư\-–]+\)"
+                r"|\bsố\s*:?\s*\d+[\d/A-ZĐƯa-zđư\-–]+"
                 r"|\bngày\s+\d{1,2}\s*(?:[/-]|tháng)\s*\d{1,2}\s*(?:[/-]|năm)\s*(?:19|20)\d{2}"
                 r"|\b(?:các\s+)?năm\s+(?:19|20)\d{2}\b"
                 r"|\b(?:19|20)\d{2}(?:\s*\([^)]*\))?[.,;\s]*$",
                 cleaned,
                 re.IGNORECASE,
             )
+            or (vn_agency_context and default_year)
         )
         if has_legal_marker:
             # Extract short law name before (Luật số ...), số ..., ngày ..., or năm YYYY
             name_m = re.match(
                 r"^(?P<name>(?:Bộ\s+luật|Luật|Pháp\s+lệnh|Sắc\s+lệnh|LDN|BLDS|BLHS|BLLĐ|BLTTDS|BLTTHS|LTM|LSHTT)\s+[^(),.\n]+?)"
-                r"(?=\s*\(|\s*,\s*số\s+\d|\s+số\s+\d|\s+ngày\s+\d|\s+(?:các\s+)?năm\s+(?:19|20)\d{2}|\s+(?:19|20)\d{2}\b|[.,;]|$)",
+                r"(?=\s*\(|\s*,\s*(?:Luật\s+)?số\s*\d|\s+(?:Luật\s+)?số\s*\d|\s+ngày\s+\d|\s+(?:các\s+)?năm\s+(?:19|20)\d{2}|\s+(?:19|20)\d{2}\b|[.,;]|$)",
                 cleaned,
                 re.IGNORECASE,
             )
@@ -391,7 +518,11 @@ def parse_vn_legal_reference(text: str) -> Citation | None:
             year = (
                 date_y.group(1)
                 if date_y
-                else (code_y.group(1) if code_y else (any_years[0] if any_years else None))
+                else (
+                    code_y.group(1)
+                    if code_y
+                    else (any_years[0] if any_years else default_year)
+                )
             )
 
             law_authors: list[Author | str] = [
@@ -399,12 +530,13 @@ def parse_vn_legal_reference(text: str) -> Citation | None:
                 _make_corp_author("Quốc hội"),
             ]
             code_full_m = re.search(
-                r"((?:Bộ\s+luật|Luật|Pháp\s+lệnh|Sắc\s+lệnh)\s+số\s+[\d/A-ZĐa-z\-–]+)",
+                r"((?:Bộ\s+luật|Luật|Pháp\s+lệnh|Sắc\s+lệnh)\s+số\s*[\d/A-ZĐƯa-zđư\-–]+)",
                 cleaned,
                 re.IGNORECASE,
             )
             if code_full_m:
-                law_authors.append(_make_corp_author(code_full_m.group(1)))
+                norm_code = re.sub(r"(số)(\d)", r"\1 \2", code_full_m.group(1), flags=re.IGNORECASE)
+                law_authors.append(_make_corp_author(norm_code))
             colon_law_m = re.search(
                 r":\s*((?:Bộ\s+luật|Luật|Pháp\s+lệnh)\s+[^().\n]+?)(?=\s*,\s*ban\s+hành|\s+ban\s+hành|\s*,\s*ngày\s+\d|\s+ngày\s+\d|\s+năm\s+(?:19|20)\d{2}|[.\n]|$)",
                 cleaned,
@@ -437,12 +569,7 @@ def parse_vn_legal_reference(text: str) -> Citation | None:
 
         # Extract issuing agency after "của ..." and from official code suffix
         agency: str | None = None
-        mapped_suffix_agency: str | None = None
-        code_upper = doc_code.upper()
-        for suffix_key, mapped_agency in _SUBLAW_AGENCY_SUFFIX_MAP.items():
-            if suffix_key in code_upper:
-                mapped_suffix_agency = mapped_agency
-                break
+        mapped_suffix_agency = _lookup_sublaw_agency(doc_code)
 
         agency_m = re.search(
             r"\bcủa\s+(?P<agency>(?:Chính\s+phủ|Thủ\s+tướng(?:\s+Chính\s+phủ)?|Quốc\s+hội"
@@ -526,6 +653,163 @@ def parse_vn_legal_reference(text: str) -> Citation | None:
             authors=[_make_corp_author(short_name)],
             confidence=0.90,
         )
+
+    # 5. English Vietnamese legal documents (requires VN agency context, VN statute code, or Vietnam signal)
+    has_vn_grounding = bool(
+        vn_agency_context
+        or _VN_STATUTE_CODE_IN_TEXT_RE.search(cleaned)
+        or _VN_CONTEXT_SIGNAL_EN_RE.search(cleaned)
+    )
+    if has_vn_grounding:
+        # 5a. English Constitution of Vietnam
+        en_const_m = _EN_VN_CONSTITUTION_RE.match(cleaned)
+        if en_const_m:
+            all_years = re.findall(r"(?:19|20)\d{2}", en_const_m.group("years"))
+            year = all_years[-1] if all_years else default_year
+            return Citation(
+                raw_text=normalized_text,
+                citation_type=CitationType.REFERENCE_LIST,
+                style=CitationStyle.APA,
+                matched_pattern="vn_legal_document",
+                numeric_index=numeric_index,
+                title=clean_title,
+                title_normalized=title_norm,
+                year=year,
+                venue="National Assembly of Vietnam",
+                authors=[
+                    _make_corp_author("Constitution of Vietnam"),
+                    _make_corp_author("Quốc hội"),
+                ],
+                confidence=0.95,
+            )
+
+        # 5b. English Vietnamese Law / Code / Ordinance
+        en_law_m = _EN_VN_LAW_RE.match(cleaned)
+        if en_law_m:
+            doc_type_raw = re.sub(r"\s+", " ", en_law_m.group("doc_type")).strip()
+            doc_type_low = doc_type_raw.lower()
+            rest_raw = (en_law_m.group("rest") or "").lstrip()
+            valid_en_law_syntax = True
+            if doc_type_low == "code":
+                valid_en_law_syntax = bool(re.match(r"^No\.?\s*:?\s*\d", rest_raw, re.IGNORECASE))
+            elif doc_type_low in {"law", "ordinance"}:
+                valid_en_law_syntax = bool(
+                    re.match(
+                        r"^(?:on\s+|No\.?\s*:?\s*\d|of\s+(?:the\s+Socialist\s+Republic\s+of\s+)?Viet\s*nam\b)",
+                        rest_raw,
+                        re.IGNORECASE,
+                    )
+                )
+            has_statute_number = bool(
+                _VN_STATUTE_CODE_IN_TEXT_RE.search(cleaned)
+                or re.search(r"\bNo\.?\s*:?\s*\d[\d/A-ZĐƯa-zđư\-]*", cleaned, re.IGNORECASE)
+            )
+            year_scan_text = _VN_LEGAL_ACCESS_TAIL_RE.sub("", cleaned).strip()
+            any_years = re.findall(r"\b((?:19|20)\d{2})\b", year_scan_text)
+            if not any_years:
+                any_years = re.findall(r"\b((?:19|20)\d{2})\b", cleaned)
+            is_commentary_title = bool(
+                not vn_agency_context
+                and not has_statute_number
+                and _EN_LAW_SCHOLARLY_SUBTITLE_RE.search(cleaned)
+            )
+            has_en_legal_marker = bool(has_statute_number or any_years or default_year)
+            if valid_en_law_syntax and has_en_legal_marker and not is_commentary_title:
+                en_name_m = re.match(
+                    r"^(?:The\s+)?(?P<name>[^(),.\n]+?)"
+                    r"(?=\s*\(|\s*,\s*(?:Law|Code|Ordinance)?\s*No\.?\s*\d|\s+No\.?\s*\d|"
+                    r"\s*,\s*(?:Hanoi|Hà\s+Nội|Viet\s*nam)\b|\s*,\s*(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d|"
+                    r"\s*,\s*(?:19|20)\d{2}\b|[.,;]|$)",
+                    cleaned,
+                    re.IGNORECASE,
+                )
+                en_law_name = en_name_m.group("name").strip().rstrip(",") if en_name_m else clean_title
+                code_y = re.search(r"/((?:19|20)\d{2})/", cleaned)
+                year = (
+                    code_y.group(1)
+                    if code_y
+                    else (any_years[0] if any_years else default_year)
+                )
+                en_law_authors: list[Author | str] = [
+                    _make_corp_author(en_law_name),
+                    _make_corp_author("Quốc hội"),
+                ]
+                en_code_m = re.search(
+                    r"(?:(?:Law|Code|Ordinance)\s+)?No\.?\s*\d[\d/A-ZĐƯa-zđư\-]*",
+                    cleaned,
+                    re.IGNORECASE,
+                )
+                if en_code_m:
+                    en_law_authors.append(_make_corp_author(en_code_m.group(0)))
+                url_m = re.search(r"(https?://[^\s,;)\]]+)", cleaned, re.IGNORECASE)
+                return Citation(
+                    raw_text=normalized_text,
+                    citation_type=CitationType.REFERENCE_LIST,
+                    style=CitationStyle.APA,
+                    matched_pattern="vn_legal_document",
+                    numeric_index=numeric_index,
+                    title=clean_title,
+                    title_normalized=title_norm,
+                    year=year,
+                    venue="National Assembly of Vietnam",
+                    authors=en_law_authors,
+                    url=url_m.group(1).rstrip(".,;") if url_m else None,
+                    confidence=0.95,
+                )
+
+        # 5c. English Vietnamese Sublaw (Decree, Circular, Resolution, Decision, Directive)
+        en_sub_m = _EN_VN_SUBLAW_RE.match(cleaned)
+        if en_sub_m:
+            doc_type = re.sub(r"\s+", " ", en_sub_m.group("doc_type")).strip()
+            raw_doc_code = en_sub_m.group("doc_code")
+            if not raw_doc_code:
+                inline_code_m = _VN_STATUTE_CODE_IN_TEXT_RE.search(cleaned)
+                raw_doc_code = inline_code_m.group(0) if inline_code_m else ""
+            doc_code = re.sub(r"\s+", "", raw_doc_code.strip().rstrip(".,;"))
+            has_sublaw_authority = bool(
+                vn_agency_context
+                or doc_code
+                or _EN_VN_ISSUING_AGENCY_IN_TEXT_RE.search(cleaned)
+            )
+            is_sublaw_commentary = bool(
+                not vn_agency_context
+                and not doc_code
+                and _EN_LAW_SCHOLARLY_SUBTITLE_RE.search(cleaned)
+            )
+            year_scan_text = _VN_LEGAL_ACCESS_TAIL_RE.sub("", cleaned).strip()
+            any_years = re.findall(r"\b((?:19|20)\d{2})\b", year_scan_text)
+            if not any_years:
+                any_years = re.findall(r"\b((?:19|20)\d{2})\b", cleaned)
+            if has_sublaw_authority and not is_sublaw_commentary and (doc_code or any_years or default_year):
+                mapped_suffix_agency = _lookup_sublaw_agency(doc_code) if doc_code else None
+                code_y = re.search(r"/((?:19|20)\d{2})/", doc_code) if doc_code else None
+                year = (
+                    code_y.group(1)
+                    if code_y
+                    else (any_years[0] if any_years else default_year)
+                )
+                en_sub_authors: list[Author | str] = []
+                if mapped_suffix_agency:
+                    en_sub_authors.append(_make_corp_author(mapped_suffix_agency))
+                if doc_code:
+                    en_sub_authors.append(_make_corp_author(f"{doc_type} No. {doc_code}"))
+                else:
+                    en_sub_authors.append(_make_corp_author(doc_type))
+                url_m = re.search(r"(https?://[^\s,;)\]]+)", cleaned, re.IGNORECASE)
+                return Citation(
+                    raw_text=normalized_text,
+                    citation_type=CitationType.REFERENCE_LIST,
+                    style=CitationStyle.APA,
+                    matched_pattern="vn_legal_document",
+                    numeric_index=numeric_index,
+                    title=clean_title,
+                    title_normalized=title_norm,
+                    year=year,
+                    venue=mapped_suffix_agency or doc_type,
+                    authors=en_sub_authors,
+                    url=url_m.group(1).rstrip(".,;") if url_m else None,
+                    confidence=0.95,
+                )
 
     return None
 
