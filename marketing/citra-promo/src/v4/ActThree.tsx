@@ -148,12 +148,15 @@ const Shot17: React.FC<{ t: number }> = ({ t }) => {
 const Shot18: React.FC<{ t: number }> = ({ t }) => {
   const s = shotById(18);
   const resolveAt = s.resolveAt ?? s.end - 1.2;
-  const lockIn = EASE.land(prog(t, s.start, s.start + 0.95));
-  const settle = EASE.drift(prog(t, s.start, resolveAt));
-  const scale = lerp(1.035, 1, settle);
+  const lockIn = EASE.land(prog(t, s.start - 0.12, beat(164)));
+  const p = prog(t, s.start, resolveAt);
+  const settle = 0.65 * p + 0.35 * EASE.drift(p);
+  const scale = lerp(1.1, 1, settle);
+  const vignette = lerp(0.42, 0.085, settle);
+  // Subtle Day grain active through settle and eased to 0 right at resolveAt so the end hold is pixel-static
+  const grain = t < resolveAt ? 0.02 * (1 - prog(t, resolveAt - 0.5, resolveAt)) : 0;
   return (
-    // grain 0: the end hold must be pixel-static (G3 end-hold oracle)
-    <Stage variant="day" grain={0}>
+    <Stage variant="day" grain={grain} vignette={vignette}>
       <AbsoluteFill
         style={{
           flexDirection: 'column',
@@ -176,7 +179,7 @@ const Shot18: React.FC<{ t: number }> = ({ t }) => {
           <KineticType
             lines={[COPY[18][0]]}
             tSec={t}
-            start={s.start}
+            start={s.start - 0.12}
             mode="scaleIn"
             revealDurSec={0.01}
             placement="inline"
@@ -191,7 +194,7 @@ const Shot18: React.FC<{ t: number }> = ({ t }) => {
           tSec={t}
           start={beat(164)}
           mode="lines"
-          revealDurSec={0.6}
+          revealDurSec={0.75}
           placement="inline"
           color="#5A574F"
           fontSize={96}

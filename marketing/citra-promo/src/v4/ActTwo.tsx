@@ -314,7 +314,7 @@ const Shot13: React.FC<{ t: number }> = ({ t }) => {
         <KineticType
           lines={COPY[13]}
           tSec={t}
-          start={s.start + 0.03}
+          start={s.start - 0.08}
           wordStepSec={EIGHTH_SEC}
           color={INK}
           fontSize={128}
