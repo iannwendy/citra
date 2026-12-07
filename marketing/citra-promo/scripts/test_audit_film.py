@@ -116,23 +116,25 @@ def test_evaluate_g0_audio_duration_gate_at_120fps_vs_30fps_skip(monkeypatch: An
 def test_evaluate_g2_120fps_stride_and_pre_hold_cutoff() -> None:
     fps = 120.0
     total_frames = 1200  # 10.0 s @ 120 fps
-    resolve_at_sec = 8.7
+    resolve_at_sec = 7.1  # cutoff = 7.0 s -> 3.0 s static tail (> 2.0 s freeze limit if not excluded)
     # Spatially textured frame stack (checkerboard, std > 1.5) alternating luminance each 30 Hz step until cutoff
     yy, xx = np.indices((8, 8))
     checker = ((yy + xx) % 2).astype(np.float32) * 60.0
     frames = np.empty((total_frames, 8, 8), dtype=np.float32)
-    cutoff_frame = int(round((resolve_at_sec - 0.1) * fps))  # 8.6 s => frame 1032
+    cutoff_frame = int(round((resolve_at_sec - 0.1) * fps))  # 7.0 s => frame 840 (exact 30 Hz step)
     for idx in range(total_frames):
         offset = 20.0 if idx < cutoff_frame and ((idx // 4) % 2 == 0) else 80.0
         frames[idx] = checker + offset
 
-    # Static tail after resolve_at_sec - 0.1 must be ignored by G2 freeze check
+    # Static 3.0 s tail after resolve_at_sec - 0.1 must be excluded by G2 freeze check
     g2_ok, luma_mad, eff_fps = audit_film.evaluate_g2(frames, fps=fps, resolve_at_sec=resolve_at_sec)
     assert g2_ok["temporal_stride"] == 4
     assert eff_fps == 30.0
     assert g2_ok["effective_fps"] == 30.0
-    assert g2_ok["pre_hold_cutoff_sec"] == 8.6
+    assert g2_ok["pre_hold_cutoff_sec"] == 7.0
     assert g2_ok["blank_ok"] is True
+    assert g2_ok["max_freeze_run_frames"] <= 1
+    assert g2_ok["max_freeze_run_sec"] < 0.1
     assert g2_ok["freeze_ok"] is True
     assert g2_ok["pass"] is True
     assert len(luma_mad) == (total_frames // 4) - 1
