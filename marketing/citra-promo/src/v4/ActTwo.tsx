@@ -12,13 +12,12 @@ import {
   beat,
 } from './cues';
 import { V4_COLORS } from './fonts';
+import { PLANS, REPORT_CROP, SHOT11_TYPE_OUT, SHOT13_SLIDE_IN } from './cameraPlan';
 import { Stage } from './primitives/Stage';
 import { KineticType } from './primitives/KineticType';
 import {
   Drift,
-  K,
   MotionBlur,
-  SIDEBAR_W,
   UiWindow,
   envelope,
   prog,
@@ -100,22 +99,14 @@ const Shot6: React.FC<{ t: number }> = ({ t }) => {
 };
 
 // ---------------------------------------------------------------- Shot 7 · New Check
-const UPLOAD_CROP = { left: SIDEBAR_W, right: 120 };
 const Shot7: React.FC<{ t: number }> = ({ t }) => {
   const s = shotById(7);
-  const keys = [
-    K(s.start, 1672, 960, 0.72, { ox: 60, oy: 30, rotY: 11, rotX: 5 }),
-    K(beat(43) - 0.2, 1672, 1100, 0.84, { rotY: 2, rotX: 1, ease: 'keynote' }),
-    K(beat(45) - 0.2, 1620, 1191, 1.12, { ease: 'drift' }),
-    K(beat(47) + 0.02, 1700, 1222, 1.26, { ease: 'drift' }),
-    K(beat(49) - 0.25, 2330, 1751, 1.2, { ox: 360, oy: 400, rotX: -3, ease: 'keynote' }),
-    K(s.end, 2100, 1300, 0.86, { ox: 120, oy: 120, rotY: -5, ease: 'drift' }),
-  ];
+  const { keys, crop } = PLANS.shot7;
   return (
     <Stage variant="day">
       <UiWindow
         capture="uploadDrop"
-        crop={UPLOAD_CROP}
+        crop={crop}
         keys={keys}
         tSec={t}
         seqStartSec={UPLOAD_SEQ.start}
@@ -126,22 +117,16 @@ const Shot7: React.FC<{ t: number }> = ({ t }) => {
 };
 
 // ---------------------------------------------------------------- Shot 8 · Processing
-const PROC_CROP = { left: SIDEBAR_W, right: 120 };
 const Shot8: React.FC<{ t: number }> = ({ t }) => {
   const s = shotById(8);
   const scrolled = PROCESSING_SEQ.start + 62 / 30 / PROCESSING_SEQ.rate; // real scroll to final state
-  const keys = [
-    K(s.start, 1672, 980, 0.66, { ox: 700, oy: 40, rotY: -12, rotX: 3 }),
-    K(scrolled - 0.9, 1672, 1060, 0.75, { ox: 640, oy: 20, rotY: -8, rotX: 2, ease: 'linear' }),
-    K(scrolled + 0.45, 1520, 1110, 1.06, { ox: 120, oy: 0, rotY: -3, ease: 'keynote' }),
-    K(s.end, 1470, 1120, 1.45, { ox: 60, oy: -10, ease: 'drift' }),
-  ];
+  const { keys, crop } = PLANS.shot8;
   const typeOp = envelope(t, s.start, scrolled - 0.55, 0.01, 0.45);
   return (
     <Stage variant="day">
       <UiWindow
         capture="processing"
-        crop={PROC_CROP}
+        crop={crop}
         keys={keys}
         tSec={t}
         seqStartSec={PROCESSING_SEQ.start}
@@ -160,7 +145,7 @@ const Shot8: React.FC<{ t: number }> = ({ t }) => {
           <KineticType
             lines={COPY[8]}
             tSec={t}
-            start={beat(53)}
+            start={s.start + 0.06}
             wordStepSec={EIGHTH_SEC}
             placement="inline"
             align="left"
@@ -175,18 +160,10 @@ const Shot8: React.FC<{ t: number }> = ({ t }) => {
 };
 
 // ---------------------------------------------------------------- Shot 9 · Report (drop)
-const REPORT_CROP = { left: SIDEBAR_W };
 const Shot9: React.FC<{ t: number }> = ({ t }) => {
   const s = shotById(9);
   const R = REPORT_SEQ;
-  const keys = [
-    K(s.start, 760, 330, 1.3, { ox: -140, oy: -40, rotX: 10, rotY: 14 }),
-    K(s.start + 1.75, 1560, 700, 0.8, { ox: 0, oy: 20, ease: 'keynote' }),
-    K(R.snapStart, 1530, 720, 0.86, { ox: 0, oy: 20, ease: 'linear' }),
-    K(R.snapEnd, 1014, 919, 1.42, { ox: -80, oy: 40, ease: 'whip' }),
-    K(beat(76), 1040, 919, 1.48, { ox: -60, oy: 30, rotY: 3, ease: 'drift' }),
-    K(s.end, 1500, 900, 1.0, { ox: -40, oy: 0, rotY: -4, rotX: 2, ease: 'drift' }),
-  ];
+  const { keys } = PLANS.shot9;
   const blur = whipAmount(t, R.snapStart, R.snapEnd, 1);
   let seq: React.ReactNode;
   if (t < R.swapAt) {
@@ -226,7 +203,6 @@ const Shot9: React.FC<{ t: number }> = ({ t }) => {
 };
 
 // ---------------------------------------------------------------- Shot 10 · Not found
-const DETAIL_CROP = { left: SIDEBAR_W };
 const Shot10: React.FC<{ t: number }> = ({ t }) => {
   const s = shotById(10);
   if (t < INTERSTITIAL.end) {
@@ -246,34 +222,23 @@ const Shot10: React.FC<{ t: number }> = ({ t }) => {
       </Stage>
     );
   }
-  const keys = [
-    K(INTERSTITIAL.end, 2141, 650, 1.24, { ox: 130, oy: 10, rotY: 7, rotX: 3 }),
-    K(beat(87), 2141, 700, 1.3, { ox: 120, oy: -10, rotY: 2, rotX: 1, ease: 'drift' }),
-    K(beat(90) + 0.1, 2141, 930, 1.34, { ox: 110, oy: -20, rotY: -2, ease: 'keynote' }),
-    K(s.end, 2141, 1010, 1.38, { ox: 100, oy: -30, rotY: -4, rotX: -1, ease: 'drift' }),
-  ];
+  const { keys, crop } = PLANS.shot10;
   return (
     <Stage variant="day">
-      <UiWindow capture="ref23Detail" crop={DETAIL_CROP} keys={keys} tSec={t} />
+      <UiWindow capture="ref23Detail" crop={crop} keys={keys} tSec={t} />
     </Stage>
   );
 };
 
 // ---------------------------------------------------------------- Shot 11 · Logic trace
-const TRACE_CROP = { left: 1300, right: 0 };
 const Shot11: React.FC<{ t: number }> = ({ t }) => {
   const s = shotById(11);
-  const typeOut = beat(98) + 0.1;
-  const keys = [
-    K(s.start, 2100, 1560, 0.8, { ox: -400, rotY: 10 }),
-    K(typeOut, 2100, 2080, 0.84, { ox: -390, rotY: 8, ease: 'drift' }),
-    K(typeOut + 1.15, 2190, 2470, 1.3, { ease: 'keynote' }),
-    K(s.end, 2190, 2860, 1.36, { ease: 'drift' }),
-  ];
+  const typeOut = SHOT11_TYPE_OUT;
+  const { keys, crop } = PLANS.shot11;
   const typeOp = envelope(t, s.start, typeOut + 0.4, 0.01, 0.4);
   return (
     <Stage variant="day">
-      <UiWindow capture="logicTrace" crop={TRACE_CROP} keys={keys} tSec={t} />
+      <UiWindow capture="logicTrace" crop={crop} keys={keys} tSec={t} />
       <AbsoluteFill
         style={{
           justifyContent: 'center',
@@ -286,7 +251,7 @@ const Shot11: React.FC<{ t: number }> = ({ t }) => {
           <KineticType
             lines={COPY[11]}
             tSec={t}
-            start={beat(95)}
+            start={s.start + 0.06}
             wordStepSec={EIGHTH_SEC}
             placement="inline"
             align="left"
@@ -301,23 +266,15 @@ const Shot11: React.FC<{ t: number }> = ({ t }) => {
 };
 
 // ---------------------------------------------------------------- Shot 12 · Fix & Format
-const FIX_CROP = { left: 380, right: 380, top: 110, bottom: 120 };
 const Shot12: React.FC<{ t: number }> = ({ t }) => {
   const s = shotById(12);
-  const keys = [
-    K(s.start, 1440, 860, 0.9, { oy: 330, rotX: 16 }),
-    K(beat(109) - 0.3, 1440, 860, 0.94, { oy: 320, rotX: 9, ease: 'drift' }),
-    K(beat(111) + 0.1, 920, 900, 1.42, { ox: -40, ease: 'keynote' }),
-    K(beat(112) + 0.3, 960, 900, 1.45, { ox: -40, ease: 'linear' }),
-    K(beat(115) - 0.2, 1959, 900, 1.45, { ox: 40, ease: 'keynote' }),
-    K(s.end, 1700, 1080, 1.2, { oy: 40, rotY: -4, ease: 'drift' }),
-  ];
+  const { keys, crop } = PLANS.shot12;
   const typeOp = envelope(t, s.start, beat(110) - 0.1, 0.01, 0.4);
   return (
     <Stage variant="day">
       <UiWindow
         capture="fixFormat"
-        crop={FIX_CROP}
+        crop={crop}
         keys={keys}
         tSec={t}
         seqStartSec={FIX_SEQ.start}
@@ -327,7 +284,7 @@ const Shot12: React.FC<{ t: number }> = ({ t }) => {
         <KineticType
           lines={COPY[12]}
           tSec={t}
-          start={s.start + EIGHTH_SEC}
+          start={s.start + 0.03}
           wordStepSec={EIGHTH_SEC}
           placement="topLeft"
           align="center"
@@ -341,17 +298,10 @@ const Shot12: React.FC<{ t: number }> = ({ t }) => {
 };
 
 // ---------------------------------------------------------------- Shot 13 · Teacher view
-const TEACHER_CROP = { left: SIDEBAR_W, right: 120 };
 const Shot13: React.FC<{ t: number }> = ({ t }) => {
   const s = shotById(13);
-  const slideIn = beat(119) + 0.05;
-  const keys = [
-    K(s.start, 1500, 600, 0.72, { ox: 2300, rotY: -16 }),
-    K(slideIn, 1500, 600, 0.72, { ox: 2300, rotY: -16 }),
-    K(slideIn + 0.85, 1500, 600, 0.78, { ox: 80, oy: 20, rotY: -4, ease: 'keynote' }),
-    K(beat(123) + 0.3, 2129, 1400, 1.4, { ox: 90, oy: 20, ease: 'keynote' }),
-    K(s.end, 2010, 1420, 1.44, { ox: 60, oy: 10, rotX: 2, ease: 'drift' }),
-  ];
+  const slideIn = SHOT13_SLIDE_IN;
+  const { keys, crop } = PLANS.shot13;
   const typeU = EASE.keynote(prog(t, slideIn, slideIn + 0.55));
   return (
     <Stage variant="day">
@@ -364,13 +314,13 @@ const Shot13: React.FC<{ t: number }> = ({ t }) => {
         <KineticType
           lines={COPY[13]}
           tSec={t}
-          start={s.start + EIGHTH_SEC}
+          start={s.start + 0.03}
           wordStepSec={EIGHTH_SEC}
           color={INK}
           fontSize={128}
         />
       </AbsoluteFill>
-      <UiWindow capture="teacherClass" crop={TEACHER_CROP} keys={keys} tSec={t} />
+      <UiWindow capture="teacherClass" crop={crop} keys={keys} tSec={t} />
     </Stage>
   );
 };

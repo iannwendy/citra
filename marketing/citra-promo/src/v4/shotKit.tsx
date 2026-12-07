@@ -2,7 +2,8 @@ import React from 'react';
 import { AbsoluteFill } from 'remotion';
 import captures from './captures.json';
 import timeline from './timeline.v4.json';
-import { type CameraKey, type EaseName, EASE, clamp01, lerp } from './camera';
+import { type EaseName, EASE, clamp01, lerp } from './camera';
+import { UI_MAX_UPSCALE } from './cameraPlan';
 import { FloatingWindow, type FloatingWindowProps } from './primitives/FloatingWindow';
 import type { CaptureId } from './primitives/FrameSequence';
 
@@ -33,25 +34,8 @@ export const shotAt = (t: number): ShotDef =>
 export const prog = (t: number, a: number, b: number): number =>
   b <= a ? (t >= b ? 1 : 0) : clamp01((t - a) / (b - a));
 
-export type KOpts = { ox?: number; oy?: number; rotX?: number; rotY?: number; ease?: EaseName };
-
-/**
- * Camera key in source-pixel terms: point (sx, sy) of the full capture lands at screen
- * centre + (ox, oy), magnified `mag` comp px per source px (UiWindow maps scale ≡ mag).
- */
-export const K = (t: number, sx: number, sy: number, mag: number, o: KOpts = {}): CameraKey => ({
-  t,
-  focus: `@${Math.round(sx)},${Math.round(sy)}`,
-  scale: mag,
-  x: o.ox ?? 0,
-  y: o.oy ?? 0,
-  rotX: o.rotX ?? 0,
-  rotY: o.rotY ?? 0,
-  ease: o.ease,
-});
-
-/** The dev-only sidebar (and its plan/user footer) is cropped out of most UI shots. */
-export const SIDEBAR_W = 464;
+export { K, type KOpts } from './framing';
+export { SIDEBAR_W } from './cameraPlan';
 
 type CaptureMeta = { width: number; height: number };
 
@@ -62,7 +46,7 @@ export type UiWindowProps = Omit<FloatingWindowProps, 'widthFrac'>;
  * key's `scale` is literally the magnification (comp px per source px). Upscale is capped at
  * 2× the 2560-master pixel parity (≤ 1.5 comp px per source px) for macro readability.
  */
-export const UiWindow: React.FC<UiWindowProps> = ({ capture, crop, maxUpscale = 2, ...rest }) => {
+export const UiWindow: React.FC<UiWindowProps> = ({ capture, crop, maxUpscale = UI_MAX_UPSCALE, ...rest }) => {
   const entry = (captures as Record<string, CaptureMeta>)[capture];
   const croppedW = entry.width - (crop?.left ?? 0) - (crop?.right ?? 0);
   return (

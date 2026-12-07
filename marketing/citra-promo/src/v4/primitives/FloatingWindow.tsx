@@ -1,23 +1,13 @@
 import React from 'react';
 import { AbsoluteFill, Img, staticFile, useVideoConfig } from 'remotion';
 import captures from '../captures.json';
-import {
-  type CameraKey,
-  cameraSegmentAt,
-  clampScale,
-  lerp,
-  maxCrispScale,
-} from '../camera';
+import { type CameraKey } from '../camera';
+import { type CropInsets, resolveCamera } from '../framing';
 import { type CaptureId, FrameSequence } from './FrameSequence';
 
 export { clampScale } from '../camera';
 
-export type CropInsets = {
-  top?: number;
-  right?: number;
-  bottom?: number;
-  left?: number;
-};
+export type { CropInsets };
 
 export type FloatingWindowProps = {
   capture: CaptureId;
@@ -96,41 +86,19 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
   const croppedW = Math.max(1, entry.width - cropLeft - cropRight);
   const croppedH = Math.max(1, entry.height - cropTop - cropBottom);
 
-  const winW = stageW * widthFrac;
-  const winH = winW * (croppedH / croppedW);
-
-  const resolveFocusNorm = (focusName: string | 'full'): { nx: number; ny: number } => {
-    // `@x,y` = an explicit point in full-capture source pixels (for thirds-line framing).
-    if (focusName.startsWith('@')) {
-      const [px, py] = focusName.slice(1).split(',').map(Number);
-      if (Number.isFinite(px) && Number.isFinite(py)) {
-        return { nx: (px - cropLeft) / croppedW, ny: (py - cropTop) / croppedH };
-      }
-    }
-    if (focusName === 'full' || !entry.focus || !entry.focus[focusName]) {
-      return { nx: 0.5, ny: 0.5 };
-    }
-    const rect = entry.focus[focusName];
-    const cx = rect.x + rect.w / 2;
-    const cy = rect.y + rect.h / 2;
-    return {
-      nx: (cx - cropLeft) / croppedW,
-      ny: (cy - cropTop) / croppedH,
-    };
-  };
-
-  const seg = cameraSegmentAt(keys, tSec, ease);
-  const prevNorm = resolveFocusNorm(seg.prev.focus);
-  const nextNorm = resolveFocusNorm(seg.next.focus);
-  const normX = lerp(prevNorm.nx, nextNorm.nx, seg.u);
-  const normY = lerp(prevNorm.ny, nextNorm.ny, seg.u);
-
-  const dx = (normX - 0.5) * winW;
-  const dy = (normY - 0.5) * winH;
-
-  // Enforce source px >= output px at the 2560px master width.
-  const crispMax = maxCrispScale(croppedW, 2560, widthFrac) * Math.max(1, maxUpscale);
-  const safeScale = clampScale(seg.state.scale, crispMax);
+  const cam = resolveCamera({
+    keys,
+    t: tSec,
+    dims: entry,
+    crop,
+    widthFrac,
+    maxUpscale,
+    stageW,
+    ease,
+  });
+  const { winW, winH, dx, dy } = cam;
+  const seg = { state: { rotX: cam.rotX, rotY: cam.rotY, x: cam.x, y: cam.y } };
+  const safeScale = cam.scale;
 
   const hasTilt =
     Math.abs(seg.state.rotX) > 1e-4 || Math.abs(seg.state.rotY) > 1e-4;

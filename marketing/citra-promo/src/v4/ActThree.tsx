@@ -7,7 +7,9 @@ import { V4_COLORS } from './fonts';
 import { Stage } from './primitives/Stage';
 import { KineticType } from './primitives/KineticType';
 import { Counter } from './primitives/Counter';
-import { Drift, K, SIDEBAR_W, UiWindow, prog, shotAt, shotById } from './shotKit';
+import { Drift, UiWindow, prog, shotAt, shotById } from './shotKit';
+import { MONTAGE_PLANS } from './cameraPlan';
+import type { CaptureId } from './primitives/FrameSequence';
 
 /**
  * Act III — Proof & confidence (66.81 – 90 s) · Night → Day · music breakdown, lift, outro.
@@ -112,89 +114,24 @@ const Shot16: React.FC<{ t: number }> = ({ t }) => {
 };
 
 // ---------------------------------------------------------------- Shot 17 · montage
-const APP_CROP = { left: SIDEBAR_W, right: 120 };
-const TRACE_CROP = { left: 1300, right: 0 };
-const FIX_CROP = { left: 380, right: 380, top: 110, bottom: 120 };
+const STILL_FRAME: Record<string, { startFrame: number; endFrame: number } | undefined> = {
+  reportOverview: { startFrame: 3, endFrame: 3 },
+  reportIssues: { startFrame: 0, endFrame: 0 },
+  fixFormat: { startFrame: 146, endFrame: 146 },
+};
 
+/** One beat-locked cut; keys/crops live in cameraPlan.MONTAGE_PLANS (coverage-tested). */
 const MontageCut: React.FC<{ t: number; index: number }> = ({ t, index }) => {
-  const a = MONTAGE[index].start;
-  const b = index + 1 < MONTAGE.length ? MONTAGE[index + 1].start : shotById(17).end;
-  switch (MONTAGE[index].move) {
-    case 'push': // report score ring — push in
-      return (
-        <UiWindow
-          capture="reportOverview"
-          startFrame={3}
-          endFrame={3}
-          tSec={t}
-          keys={[
-            K(a, 902, 330, 0.95, { ox: -260, oy: -240 }),
-            K(b, 902, 330, 1.32, { ox: -200, oy: -230, ease: 'drift' }),
-          ]}
-        />
-      );
-    case 'pull': // verified badges — pull out
-      return (
-        <UiWindow
-          capture="reportIssues"
-          crop={{ left: SIDEBAR_W }}
-          startFrame={0}
-          endFrame={0}
-          tSec={t}
-          keys={[
-            K(a, 1014, 1560, 1.45, { ox: -190, oy: 230 }),
-            K(b, 1100, 1480, 1.0, { ox: -430, oy: 250, ease: 'drift' }),
-          ]}
-        />
-      );
-    case 'tilt': // logic trace — 3D tilt sweep
-      return (
-        <UiWindow
-          capture="logicTrace"
-          crop={TRACE_CROP}
-          tSec={t}
-          keys={[
-            K(a, 2190, 2380, 1.34, { rotY: -9, rotX: 4 }),
-            K(b, 2190, 2440, 1.34, { rotY: 6, rotX: 0, ease: 'drift' }),
-          ]}
-        />
-      );
-    case 'lateral': // fix diff — lateral pan before → after
-      return (
-        <UiWindow
-          capture="fixFormat"
-          crop={FIX_CROP}
-          startFrame={146}
-          endFrame={146}
-          tSec={t}
-          keys={[K(a, 980, 900, 1.3), K(b, 1900, 900, 1.3, { ease: 'drift' })]}
-        />
-      );
-    case 'vertical': // teacher flagged row — vertical pan
-      return (
-        <UiWindow
-          capture="teacherClass"
-          crop={APP_CROP}
-          tSec={t}
-          keys={[
-            K(a, 1900, 1480, 1.18, { oy: 170 }),
-            K(b, 1900, 1000, 1.18, { oy: 40, ease: 'drift' }),
-          ]}
-        />
-      );
-    default: // quick check — the window settles flat
-      return (
-        <UiWindow
-          capture="quickCheck"
-          crop={APP_CROP}
-          tSec={t}
-          keys={[
-            K(a, 1672, 760, 0.95, { oy: 60, rotX: 18 }),
-            K(b, 1672, 820, 1.22, { ease: 'keynote' }),
-          ]}
-        />
-      );
-  }
+  const plan = MONTAGE_PLANS[index];
+  return (
+    <UiWindow
+      capture={plan.capture as CaptureId}
+      crop={plan.crop}
+      keys={plan.keys}
+      tSec={t}
+      {...STILL_FRAME[plan.capture]}
+    />
+  );
 };
 
 const Shot17: React.FC<{ t: number }> = ({ t }) => {
