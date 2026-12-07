@@ -1,92 +1,80 @@
 WEBVTT
 
-00:00.250 --> 00:03.100
-Một danh mục tài liệu khóa luận.
-Thoạt nhìn, mọi trích dẫn đều hợp lệ.
+00:00.250 --> 00:03.550
+Trang tài liệu tham khảo khóa luận.
+Các trích dẫn được trình bày chỉn chu.
 
-00:03.700 --> 00:06.650
-[3] Kowalski (2024) trông như có thật.
-Nhưng công trình này chưa từng tồn tại.
+00:03.700 --> 00:06.200
+47 tài liệu tham khảo.
 
-00:06.850 --> 00:08.500
-CITRA — Xác minh từng trích dẫn.
-Truy nguyên mọi nguồn tài liệu.
+00:06.350 --> 00:09.850
+[23] Smith &amp; Nguyen (2024), DOI 10.9999
+Trích dẫn này trông như có thật.
 
-00:08.750 --> 00:12.850
-Tải lên thesis_2026.pdf: 24 trích dẫn,
-12 chuẩn trích dẫn và Luật Việt Nam.
+00:09.950 --> 00:13.500
+Công trình này chưa từng được công bố.
 
-00:13.050 --> 00:17.350
-Ba trích dẫn chính vào hàng chờ kiểm tra:
-Vaswani (2017), Devlin (2018), Kowalski.
+00:13.650 --> 00:16.650
+Do AI tạo sinh.
+Nhưng được trích dẫn đầy tự tin.
 
-00:17.550 --> 00:19.650
-Tra 15+ thư viện: ACL 128K, Crossref,
-OpenAlex, arXiv, Retraction Watch, Wayback.
+00:16.750 --> 00:20.800
+CITRA.
+Mọi trích dẫn đều được xác minh.
 
-00:19.700 --> 00:21.700
-[1] Vaswani khớp chuẩn. [2] Devlin lệch năm
-(2018 → 2019). [3] bị đánh dấu nghiêm trọng.
+00:20.950 --> 00:27.050
+Tải lên thesis_2026_nguyen_minh_anh.pdf
+và bắt đầu kiểm tra.
 
-00:21.850 --> 00:24.450
-[3] Kowalski (2024): 0 / 15+ thư viện.
-Không có bản ghi nào trên mọi kho lưu trữ.
+00:27.200 --> 00:33.300
+Hơn 15 thư viện học thuật.
+Tra cứu trực tiếp Crossref, OpenAlex, arXiv.
 
-00:25.050 --> 00:30.000
-Kết luận: nguồn bịa đặt từ AI.
-Mở trình đối soát giải thích chi tiết.
+00:33.450 --> 00:37.300
+Báo cáo kiểm tra: lọc theo Vấn đề.
+2 mục cần xem xét trong 47 trích dẫn.
 
-00:30.250 --> 00:35.200
-Quy tắc R-FABRICATED-DOI cảnh báo [3]:
-DOI giả 10.9999, khớp tên và tác giả 0,00.
+00:37.450 --> 00:41.650
+Chọn [23] Smith &amp; Nguyen (2024):
+bị gắn cờ Không tìm thấy nguồn.
 
-00:35.450 --> 00:40.400
-Đối chiếu [2] Devlin: năm 2018 → 2019,
-từ arXiv sang NAACL-HLT 2019 qua Crossref.
+00:41.800 --> 00:43.300
+Không tìm thấy. Ở bất kỳ đâu.
 
-00:40.650 --> 00:45.300
-Đối chiếu tóm tắt bài báo gốc:
-nội dung trích dẫn được chứng thực hợp lệ.
+00:43.350 --> 00:48.950
+Đối chiếu chi tiết nguồn [23]:
+DOI 10.9999/... không có bản ghi công bố.
 
-00:45.550 --> 00:47.900
-Chuỗi 5 bước suy luận Neuro-Symbolic:
-minh bạch từng chứng cứ, không hộp đen.
+00:49.100 --> 00:54.700
+Mọi kết luận đều được giải thích.
+Chuỗi suy luận: DOI chưa đăng ký (NOT FOUND).
 
-00:48.050 --> 00:49.950
-Mọi nguồn xác thực được chuẩn hóa.
-Mọi nguồn bịa đặt bị loại bỏ.
+00:54.850 --> 01:00.950
+Sửa chuẩn chỉ với một cú nhấp.
+[7] Devlin et al. sửa năm 2021 → 2019 (APA).
 
-00:50.100 --> 00:54.250
-Trình tự động sửa lỗi một cú nhấp:
-hỗ trợ APA 7th, IEEE, Harvard · TDTU, BibTeX.
+01:01.100 --> 01:03.650
+Dành cho mọi lớp học.
+Phát hiện trích dẫn bịa đặt lặp lại:
 
-00:54.450 --> 00:59.450
-[2] Devlin sửa trực tiếp về bản 2019;
-[3] Kowalski bị loại bỏ hoàn toàn.
+01:03.750 --> 01:06.700
+Cùng nguồn [23] ở 3 bài: Phạm Huy,
+Trần Linh, Nguyễn Minh Anh.
 
-00:59.650 --> 01:03.350
-Xuất file thesis_2026_healed.docx:
-23 hợp lệ, 1 đã sửa, 1 đã xóa kèm nhật ký.
+01:06.850 --> 01:09.850
+120.000 trích dẫn được kiểm chuẩn.
 
-01:03.600 --> 01:07.850
-Không gian lớp học: 42 sinh viên, 42 bài nộp,
-điểm tin cậy CIS trung bình đạt 91,4.
+01:10.000 --> 01:14.000
+Độ chính xác 99,67%
+trên 18.000 trích dẫn kiểm thử độc lập.
 
-01:08.050 --> 01:12.850
-Radar phát hiện trùng nguồn giả [3] Kowalski
-trên 3 bài nộp: Minh N., Linh T., Huy P.
+01:14.150 --> 01:17.650
+0 trích dẫn thật bị gắn cờ là bịa đặt
+(trên 6.480 trích dẫn kiểm thử).
 
-01:13.050 --> 01:17.350
-Thử nghiệm bài bị rút và URL giả: AI thuần
-tụt còn 57,33%; 68 quy tắc CITRA đạt 99,96%.
+01:17.800 --> 01:23.900
+Từ tải bài, tra cứu, truy vết suy luận
+đến sửa lỗi và kiểm tra toàn lớp học.
 
-01:17.550 --> 01:21.100
-120.000 bài kiểm định · chính xác 99,67%.
-0 gắn cờ nhầm · 128.000 bài · 68 quy tắc.
-
-01:21.300 --> 01:25.800
-Mọi luận điểm đều truy xuất được nguồn.
-Đối chiếu trực tiếp hồ sơ học thuật gốc.
-
-01:26.050 --> 01:28.400
+01:24.100 --> 01:28.500
 CITRA · citra.io.vn

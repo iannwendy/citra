@@ -149,12 +149,23 @@ describe('CitraFilm 90s · 120fps hybrid ladder & landing section', () => {
     }
   });
 
-  it('ships valid, non-overlapping cinema-paced WebVTT subtitle files for both vi and en on disk', () => {
+  it('ships valid, non-overlapping v4 cinema-paced WebVTT subtitle files for both vi and en on disk', () => {
     const publicDir = path.resolve(__dirname, '../../../public');
-    const silentBreaths: Array<[number, number]> = [
-      [3.2, 3.65],
-      [24.5, 25.0],
-    ];
+    const timelinePath = path.resolve(
+      __dirname,
+      '../../../../marketing/citra-promo/src/v4/timeline.v4.json',
+    );
+    let shot18ResolveAt = 88.722752;
+    if (fs.existsSync(timelinePath)) {
+      const timeline = JSON.parse(fs.readFileSync(timelinePath, 'utf8')) as {
+        shots: Array<{ id: number; resolveAt?: number }>;
+      };
+      const shot18 = timeline.shots.find((s) => s.id === 18);
+      if (typeof shot18?.resolveAt === 'number') {
+        shot18ResolveAt = shot18.resolveAt;
+      }
+    }
+
     const parseVttSec = (stamp: string): number => {
       const m = /^(?:(\d{2}):)?(\d{2}):(\d{2}\.\d{3})$/.exec(stamp);
       expect(m, `invalid WebVTT timestamp: "${stamp}"`).not.toBeNull();
@@ -178,7 +189,7 @@ describe('CitraFilm 90s · 120fps hybrid ladder & landing section', () => {
         .trim()
         .split(/\n{2,}/)
         .filter((b) => !b.startsWith('NOTE'));
-      expect(blocks.length).toBeGreaterThanOrEqual(15);
+      expect(blocks.length).toBeGreaterThanOrEqual(12);
 
       let prevEnd = 0;
       for (const block of blocks) {
@@ -191,15 +202,9 @@ describe('CitraFilm 90s · 120fps hybrid ladder & landing section', () => {
         const start = parseVttSec(match![1]);
         const end = parseVttSec(match![2]);
         expect(start).toBeGreaterThanOrEqual(0);
-        expect(end).toBeLessThanOrEqual(88.5);
+        expect(end).toBeLessThanOrEqual(90);
         expect(start).toBeLessThan(end);
         expect(prevEnd).toBeLessThanOrEqual(start);
-        for (const [bStart, bEnd] of silentBreaths) {
-          expect(
-            end <= bStart || start >= bEnd,
-            `cue [${start}, ${end}] overlaps silent breath [${bStart}, ${bEnd}] in ${rel}`,
-          ).toBe(true);
-        }
         prevEnd = end;
 
         const textLines = lines.slice(timingIdx + 1).filter((l) => l.trim().length > 0);
@@ -214,16 +219,37 @@ describe('CitraFilm 90s · 120fps hybrid ladder & landing section', () => {
         }
       }
 
+      expect(prevEnd, `last cue in ${rel} must end at or before shot 18 resolveAt`).toBeLessThanOrEqual(
+        shot18ResolveAt,
+      );
+
+      const cueBody = blocks
+        .flatMap((b) => {
+          const ls = b.split('\n');
+          const idx = ls[0]?.includes('-->') ? 0 : 1;
+          return ls.slice(idx + 1);
+        })
+        .join('\n');
+
+      expect(cueBody).toContain('47');
+      expect(cueBody).toContain('[23]');
+      expect(cueBody).toContain('Smith &amp; Nguyen');
+      expect(cueBody).toContain('10.9999');
+      expect(cueBody).toContain('citra.io.vn');
+      expect(cueBody).not.toMatch(/Kowalski|thesis_2026\.pdf|57[.,]33%|99[.,]96%/);
+
       if (rel.endsWith('subtitles-vi.vtt')) {
-        const viCueBody = blocks
-          .flatMap((b) => {
-            const ls = b.split('\n');
-            const idx = ls[0]?.includes('-->') ? 0 : 1;
-            return ls.slice(idx + 1);
-          })
-          .join('\n');
-        expect(viCueBody).toContain('0,00');
-        expect(viCueBody).not.toMatch(/\b0\.00\b/);
+        expect(cueBody).toContain('99,67%');
+        expect(cueBody).toContain('120.000');
+        expect(cueBody).toContain('18.000');
+        expect(cueBody).toContain('6.480');
+        expect(cueBody).not.toMatch(/\b\d+\.\d+%/);
+        expect(cueBody).not.toMatch(/\b\d{1,3},\d{3}\b/);
+      } else {
+        expect(cueBody).toContain('99.67%');
+        expect(cueBody).toContain('120,000');
+        expect(cueBody).toContain('18,000');
+        expect(cueBody).toContain('6,480');
       }
     }
   });
