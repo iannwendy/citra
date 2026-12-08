@@ -3,9 +3,11 @@ import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import {
+  FILM_ASSET_VERSION,
   FILM_MEDIA_BASE,
   FILM_VARIANTS,
   SolvaFilmSection,
+  TEASER_VARIANTS,
   pickVariant,
 } from './CitraFilm';
 
@@ -17,6 +19,41 @@ describe('CitraFilm 90s · 120fps hybrid ladder & landing section', () => {
     expect(FILM_VARIANTS.some((v) => v.fps === 120 && v.width === 1920)).toBe(true);
     expect(FILM_VARIANTS.some((v) => v.fps === 60 && v.width === 1920)).toBe(true);
     expect(FILM_VARIANTS.some((v) => v.fps === 60 && v.width === 1280)).toBe(true);
+  });
+
+  it('appends ?v=<FILM_ASSET_VERSION> cache-busting queries to variants, fallback stream, posters, and subtitle tracks', () => {
+    const suffix = `?v=${FILM_ASSET_VERSION}`;
+    expect(FILM_ASSET_VERSION).toBe('v4');
+    expect(FILM_VARIANTS.every((v) => v.src.endsWith(suffix))).toBe(true);
+    expect(TEASER_VARIANTS.every((v) => v.src.endsWith(suffix))).toBe(true);
+
+    const playStub = vi
+      .spyOn(HTMLMediaElement.prototype, 'play')
+      .mockImplementation(() => Promise.resolve());
+    try {
+      render(<SolvaFilmSection lang="en" />);
+      fireEvent.click(screen.getByTestId('citra-film-play'));
+      const video = screen.getByLabelText('Watch the CITRA film') as HTMLVideoElement;
+      expect(video.getAttribute('src')).toBe(
+        `${FILM_MEDIA_BASE}/film-1080p.h264.mp4${suffix}`,
+      );
+      for (const track of Array.from(video.querySelectorAll('track'))) {
+        expect(track.getAttribute('src')).toMatch(new RegExp(`\\?v=${FILM_ASSET_VERSION}$`));
+      }
+    } finally {
+      playStub.mockRestore();
+    }
+
+    const citraFilmSource = fs.readFileSync(path.resolve(__dirname, './CitraFilm.tsx'), 'utf8');
+    for (const poster of [
+      'poster-1280.avif',
+      'poster-2560.avif',
+      'poster-1280.webp',
+      'poster-2560.webp',
+      'poster-1280.jpg',
+    ]) {
+      expect(citraFilmSource).toContain(`filmAssetUrl('${poster}')`);
+    }
   });
 
   it('probes MediaCapabilities with actual variant framerate (120 vs 60) and falls back cleanly on 60Hz decoders', async () => {
@@ -54,6 +91,7 @@ describe('CitraFilm 90s · 120fps hybrid ladder & landing section', () => {
       expect(seenFramerates).toContain(60);
       expect(chosen.fps).toBe(60);
       expect(chosen.width).toBe(1920);
+      expect(chosen.src).toBe(`${FILM_MEDIA_BASE}/film-1080p.av1.mp4?v=${FILM_ASSET_VERSION}`);
     } finally {
       createSpy.mockRestore();
       Object.defineProperty(navigator, 'mediaCapabilities', {
@@ -92,8 +130,7 @@ describe('CitraFilm 90s · 120fps hybrid ladder & landing section', () => {
 
     const expectedAssets = [
       ...FILM_VARIANTS.map((v) => v.src),
-      `${FILM_MEDIA_BASE}/teaser-1080p.av1.mp4`,
-      `${FILM_MEDIA_BASE}/teaser-1080p.h264.mp4`,
+      ...TEASER_VARIANTS.map((v) => v.src),
       `${FILM_MEDIA_BASE}/poster-2560.avif`,
       `${FILM_MEDIA_BASE}/poster-2560.webp`,
       `${FILM_MEDIA_BASE}/poster-1280.avif`,
@@ -102,7 +139,8 @@ describe('CitraFilm 90s · 120fps hybrid ladder & landing section', () => {
     ];
 
     for (const rel of expectedAssets) {
-      const abs = path.join(publicDir, rel.replace(/^\//, ''));
+      const cleanRel = rel.split('?')[0].replace(/^\//, '');
+      const abs = path.join(publicDir, cleanRel);
       expect(fs.existsSync(abs), `missing asset: ${abs}`).toBe(true);
       expect(fs.statSync(abs).size, `empty asset: ${abs}`).toBeGreaterThan(10_000);
     }
@@ -122,13 +160,17 @@ describe('CitraFilm 90s · 120fps hybrid ladder & landing section', () => {
       expect(viTrack).toBeTruthy();
       expect(enTrack).toBeTruthy();
 
-      expect(viTrack!.getAttribute('src')).toBe('/media/citra-film-v2/subtitles-vi.vtt');
+      expect(viTrack!.getAttribute('src')).toBe(
+        `/media/citra-film-v2/subtitles-vi.vtt?v=${FILM_ASSET_VERSION}`,
+      );
       expect(viTrack!.getAttribute('kind')).toBe('subtitles');
       expect(viTrack!.getAttribute('label')).toBe('Tiếng Việt');
       expect(viTrack!.hasAttribute('default')).toBe(expectViDefault);
       expect(viTrack!.default).toBe(expectViDefault);
 
-      expect(enTrack!.getAttribute('src')).toBe('/media/citra-film-v2/subtitles-en.vtt');
+      expect(enTrack!.getAttribute('src')).toBe(
+        `/media/citra-film-v2/subtitles-en.vtt?v=${FILM_ASSET_VERSION}`,
+      );
       expect(enTrack!.getAttribute('kind')).toBe('subtitles');
       expect(enTrack!.getAttribute('label')).toBe('English');
       expect(enTrack!.hasAttribute('default')).toBe(false);
@@ -149,12 +191,35 @@ describe('CitraFilm 90s · 120fps hybrid ladder & landing section', () => {
     }
   });
 
-  it('ships valid, non-overlapping cinema-paced WebVTT subtitle files for both vi and en on disk', () => {
+  it('ships valid, non-overlapping v4 cinema-paced WebVTT subtitle files for both vi and en on disk', () => {
     const publicDir = path.resolve(__dirname, '../../../public');
-    const silentBreaths: Array<[number, number]> = [
-      [3.2, 3.65],
-      [24.5, 25.0],
+    const timelinePath = path.resolve(
+      __dirname,
+      '../../../../marketing/citra-promo/src/v4/timeline.v4.json',
+    );
+    // Fallback for isolated web checkouts; must track shot 18's resolveAt in marketing/citra-promo/src/v4/timeline.v4.json.
+    let shot18ResolveAt = 88.722752;
+    let lowerThirdTypeWindows: Array<{ id: number; start: number; end: number }> = [
+      { id: 3, start: 6.28797, end: 9.940143 },
+      { id: 15, start: 69.940143, end: 74.114057 },
+      { id: 16, start: 74.114057, end: 77.76623 },
     ];
+    if (fs.existsSync(timelinePath)) {
+      const timeline = JSON.parse(fs.readFileSync(timelinePath, 'utf8')) as {
+        shots: Array<{ id: number; start: number; end: number; resolveAt?: number }>;
+      };
+      const shot18 = timeline.shots.find((s) => s.id === 18);
+      if (typeof shot18?.resolveAt === 'number') {
+        shot18ResolveAt = shot18.resolveAt;
+      }
+      const tracked = [3, 15, 16]
+        .map((id) => timeline.shots.find((s) => s.id === id))
+        .filter((s): s is { id: number; start: number; end: number } => Boolean(s));
+      if (tracked.length === 3) {
+        lowerThirdTypeWindows = tracked.map(({ id, start, end }) => ({ id, start, end }));
+      }
+    }
+
     const parseVttSec = (stamp: string): number => {
       const m = /^(?:(\d{2}):)?(\d{2}):(\d{2}\.\d{3})$/.exec(stamp);
       expect(m, `invalid WebVTT timestamp: "${stamp}"`).not.toBeNull();
@@ -178,28 +243,27 @@ describe('CitraFilm 90s · 120fps hybrid ladder & landing section', () => {
         .trim()
         .split(/\n{2,}/)
         .filter((b) => !b.startsWith('NOTE'));
-      expect(blocks.length).toBeGreaterThanOrEqual(15);
+      expect(blocks.length).toBeGreaterThanOrEqual(12);
+
+      const decodeVttEntities = (s: string) =>
+        s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 
       let prevEnd = 0;
+      const parsedCues: Array<{ start: number; end: number; settings: string; rendered: string }> = [];
       for (const block of blocks) {
         const lines = block.split('\n').map((l) => l.trimEnd());
         const timingIdx = lines[0]?.includes('-->') ? 0 : 1;
         const timingLine = lines[timingIdx] ?? '';
-        const match = /^(\S+)\s+-->\s+(\S+)(?:\s+.*)?$/.exec(timingLine);
+        const match = /^(\S+)\s+-->\s+(\S+)(?:\s+(.*))?$/.exec(timingLine);
         expect(match, `invalid cue timing line in ${rel}: "${timingLine}"`).not.toBeNull();
 
         const start = parseVttSec(match![1]);
         const end = parseVttSec(match![2]);
+        const settings = (match![3] ?? '').trim();
         expect(start).toBeGreaterThanOrEqual(0);
-        expect(end).toBeLessThanOrEqual(88.5);
+        expect(end).toBeLessThanOrEqual(90);
         expect(start).toBeLessThan(end);
         expect(prevEnd).toBeLessThanOrEqual(start);
-        for (const [bStart, bEnd] of silentBreaths) {
-          expect(
-            end <= bStart || start >= bEnd,
-            `cue [${start}, ${end}] overlaps silent breath [${bStart}, ${bEnd}] in ${rel}`,
-          ).toBe(true);
-        }
         prevEnd = end;
 
         const textLines = lines.slice(timingIdx + 1).filter((l) => l.trim().length > 0);
@@ -212,18 +276,83 @@ describe('CitraFilm 90s · 120fps hybrid ladder & landing section', () => {
             `unescaped ampersand in WebVTT cue in ${rel}: "${textLine}"`,
           ).not.toMatch(/(?<!&amp;|&lt;|&gt;)&(?!amp;|lt;|gt;)/);
         }
+
+        const rendered = textLines.map(decodeVttEntities).join(' ');
+        const cps = rendered.length / (end - start);
+        expect(
+          cps,
+          `cue reading speed ${cps.toFixed(2)} cps exceeds 17 cps in ${rel} [${start}..${end}]: "${rendered}"`,
+        ).toBeLessThanOrEqual(17);
+        parsedCues.push({ start, end, settings, rendered });
       }
 
+      // Cues overlapping burned-in lower-third / bottom-25% type (Shots 3, 15, 16) must lift via top line: setting
+      for (const win of lowerThirdTypeWindows) {
+        const overlapping = parsedCues.filter((c) => c.end > win.start && c.start < win.end);
+        expect(overlapping.length, `expected cue inside shot ${win.id} in ${rel}`).toBeGreaterThanOrEqual(1);
+        for (const cue of overlapping) {
+          const lineMatch = /\bline:(\d+(?:\.\d+)?)%/.exec(cue.settings);
+          expect(
+            lineMatch,
+            `cue in shot ${win.id} [${cue.start}..${cue.end}] in ${rel} missing top line:% setting (got "${cue.settings}")`,
+          ).not.toBeNull();
+          expect(
+            Number(lineMatch![1]),
+            `cue in shot ${win.id} in ${rel} should sit near top (line <= 15%), got ${lineMatch![1]}%`,
+          ).toBeLessThanOrEqual(15);
+        }
+      }
+
+      // Ensure cues describing delayed UI reveals do not appear before those UI panels fade in
+      for (const cue of parsedCues) {
+        if (/Crossref|OpenAlex/i.test(cue.rendered)) {
+          expect(cue.start, `Shot 8 UI cue premature in ${rel}`).toBeGreaterThanOrEqual(28.72);
+        }
+        if (/Filter Issues|Lọc Vấn đề/i.test(cue.rendered)) {
+          expect(cue.start, `Shot 9 Issues cue premature in ${rel}`).toBeGreaterThanOrEqual(36.02);
+        }
+        if (/\bNOT FOUND\b/.test(cue.rendered) || /Logic trace|Chuỗi suy luận/i.test(cue.rendered)) {
+          expect(cue.start, `Shot 11 logicTrace cue premature in ${rel}`).toBeGreaterThanOrEqual(50.63);
+        }
+        if (/Devlin/i.test(cue.rendered)) {
+          expect(cue.start, `Shot 12 fixFormat cue premature in ${rel}`).toBeGreaterThanOrEqual(56.89);
+        }
+        if (/Phạm Huy|Trần Linh|Nguyễn Minh Anh/i.test(cue.rendered)) {
+          expect(cue.start, `Shot 13 teacherClass cue premature in ${rel}`).toBeGreaterThanOrEqual(62.63);
+        }
+      }
+
+      expect(prevEnd, `last cue in ${rel} must end at or before shot 18 resolveAt`).toBeLessThanOrEqual(
+        shot18ResolveAt,
+      );
+
+      const cueBody = blocks
+        .flatMap((b) => {
+          const ls = b.split('\n');
+          const idx = ls[0]?.includes('-->') ? 0 : 1;
+          return ls.slice(idx + 1);
+        })
+        .join('\n');
+
+      expect(cueBody).toContain('47');
+      expect(cueBody).toContain('[23]');
+      expect(cueBody).toContain('Smith &amp; Nguyen');
+      expect(cueBody).toContain('10.9999');
+      expect(cueBody).toContain('citra.io.vn');
+      expect(cueBody).not.toMatch(/Kowalski|thesis_2026\.pdf|57[.,]33%|99[.,]96%/);
+
       if (rel.endsWith('subtitles-vi.vtt')) {
-        const viCueBody = blocks
-          .flatMap((b) => {
-            const ls = b.split('\n');
-            const idx = ls[0]?.includes('-->') ? 0 : 1;
-            return ls.slice(idx + 1);
-          })
-          .join('\n');
-        expect(viCueBody).toContain('0,00');
-        expect(viCueBody).not.toMatch(/\b0\.00\b/);
+        expect(cueBody).toContain('99,67%');
+        expect(cueBody).toContain('120.000');
+        expect(cueBody).toContain('18.000');
+        expect(cueBody).toContain('6.480');
+        expect(cueBody).not.toMatch(/\b\d+\.\d+%/);
+        expect(cueBody).not.toMatch(/\b\d{1,3},\d{3}\b/);
+      } else {
+        expect(cueBody).toContain('99.67%');
+        expect(cueBody).toContain('120,000');
+        expect(cueBody).toContain('18,000');
+        expect(cueBody).toContain('6,480');
       }
     }
   });

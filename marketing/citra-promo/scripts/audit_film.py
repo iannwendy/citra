@@ -28,7 +28,7 @@ TeaserTileH = 360
 PosterW = 1920
 PosterH = 1080
 
-SEAM_SPECS: list[tuple[float, str]] = [
+LEGACY_SEAM_SPECS: list[tuple[float, str]] = [
     (6.8, "6.8s · 1.2->1.3"),
     (8.6, "8.6s · M1->M2"),
     (25.6, "25.6s · M2->M3"),
@@ -37,6 +37,69 @@ SEAM_SPECS: list[tuple[float, str]] = [
     (73.0, "73.0s · 5.2->5.3"),
     (86.0, "86.0s · 5.5->5.6"),
 ]
+
+
+def extract_timeline_segments(timeline_data: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
+    """Return ('shot', shots) for v4 timelines or ('beat', beats) for legacy v3 timelines."""
+    if "shots" in timeline_data and isinstance(timeline_data["shots"], list) and timeline_data["shots"]:
+        return "shot", timeline_data["shots"]
+    if "beats" in timeline_data and isinstance(timeline_data["beats"], list) and timeline_data["beats"]:
+        return "beat", timeline_data["beats"]
+    raise ValueError("Timeline JSON must contain a non-empty 'shots' or 'beats' list")
+
+
+def derive_shot_seams(shots: list[dict[str, Any]]) -> list[tuple[float, str]]:
+    """Derive internal shot boundary seams (prev->next) from v4 shots."""
+    seams: list[tuple[float, str]] = []
+    for prev_shot, next_shot in zip(shots[:-1], shots[1:]):
+        boundary = float(next_shot["start"])
+        seams.append((boundary, f"{boundary:.2f}s · S{prev_shot['id']}->S{next_shot['id']}"))
+    return seams
+
+
+def resolve_seams(seams_arg: str | None, timeline_data: dict[str, Any]) -> list[tuple[float, str]]:
+    """Resolve seam inspection list from --seams override or timeline defaults."""
+    if seams_arg:
+        candidate_path = Path(seams_arg)
+        if candidate_path.exists():
+            data = json.loads(candidate_path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                unit_kind, segments = extract_timeline_segments(data)
+                if unit_kind == "shot":
+                    return derive_shot_seams(segments)
+                return [
+                    (float(nxt["start"]), f"{float(nxt['start']):.2f}s · {prv['id']}->{nxt['id']}")
+                    for prv, nxt in zip(segments[:-1], segments[1:])
+                ]
+            if isinstance(data, list):
+                parsed: list[tuple[float, str]] = []
+                for item in data:
+                    if isinstance(item, (int, float)):
+                        t = float(item)
+                        parsed.append((t, f"{t:.2f}s"))
+                    elif isinstance(item, (list, tuple)) and len(item) >= 2:
+                        parsed.append((float(item[0]), str(item[1])))
+                    elif isinstance(item, dict) and ("t" in item or "time" in item):
+                        t = float(item.get("t", item.get("time")))
+                        parsed.append((t, str(item.get("label", f"{t:.2f}s"))))
+                return parsed
+            raise ValueError(f"Unsupported --seams JSON payload in {candidate_path}")
+
+        parsed_csv: list[tuple[float, str]] = []
+        for token in seams_arg.split(","):
+            tok = token.strip()
+            if not tok:
+                continue
+            t = float(tok)
+            parsed_csv.append((t, f"{t:.2f}s"))
+        if not parsed_csv:
+            raise ValueError(f"Could not parse any seam timestamps from --seams={seams_arg!r}")
+        return parsed_csv
+
+    unit_kind, segments = extract_timeline_segments(timeline_data)
+    if unit_kind == "shot":
+        return derive_shot_seams(segments)
+    return list(LEGACY_SEAM_SPECS)
 
 
 @dataclass
@@ -374,7 +437,11 @@ def evaluate_g2(frames: np.ndarray, fps: float, resolve_at_sec: float) -> tuple[
 
 
 def evaluate_g3(luma_mad: np.ndarray, effective_fps: float, timeline_data: dict[str, Any]) -> dict[str, Any]:
-    """Gate G3: verify intentional resolved end hold and final beat duration <= 10% of film."""
+    """Gate G3: verify intentional resolved end hold and final shot/beat duration <= 10% of film."""
+    unit_kind, segments = extract_timeline_segments(timeline_data)
+    min_hold_sec = 1.2 if unit_kind == "shot" else 0.6
+    max_hold_sec = 1.4
+
     hold_transitions = 0
     for val in reversed(luma_mad):
         if float(val) < 0.15:
@@ -382,26 +449,26 @@ def evaluate_g3(luma_mad: np.ndarray, effective_fps: float, timeline_data: dict[
         else:
             break
     end_hold_sec = round(hold_transitions / effective_fps, 4) if effective_fps > 0 and len(luma_mad) > 0 else 0.0
-    end_hold_ok = 0.6 <= end_hold_sec <= 1.4
+    end_hold_ok = min_hold_sec <= end_hold_sec <= max_hold_sec
 
-    beats = timeline_data["beats"]
-    final_beat = beats[-1]
-    final_beat_duration = round(float(final_beat["end"]) - float(final_beat["start"]), 4)
+    final_segment = segments[-1]
+    final_duration = round(float(final_segment["end"]) - float(final_segment["start"]), 4)
     duration_limit = round(0.10 * float(timeline_data["durationSec"]), 4)
-    final_beat_ok = final_beat_duration <= duration_limit
+    final_ok = final_duration <= duration_limit
 
     return {
-        "pass": bool(end_hold_ok and final_beat_ok),
+        "pass": bool(end_hold_ok and final_ok),
         "effective_fps": round(effective_fps, 4),
         "end_hold_frames": hold_transitions,
         "end_hold_sec": end_hold_sec,
-        "end_hold_range_sec": [0.6, 1.4],
+        "end_hold_range_sec": [min_hold_sec, max_hold_sec],
         "end_hold_ok": end_hold_ok,
-        "final_beat_id": final_beat["id"],
-        "final_beat_duration_sec": final_beat_duration,
+        "timeline_unit": unit_kind,
+        "final_beat_id": final_segment["id"],
+        "final_beat_duration_sec": final_duration,
         "final_beat_limit_sec": duration_limit,
-        "final_beat_ok": final_beat_ok,
-        "resolve_at_sec": final_beat.get("resolveAt", 88.75),
+        "final_beat_ok": final_ok,
+        "resolve_at_sec": final_segment.get("resolveAt", 88.75),
     }
 
 
@@ -593,8 +660,8 @@ def composite_play_pill_overlay(base_img: Image.Image, draw_clearance_ticks: boo
     return out.convert("RGB")
 
 
-def build_summary_tile(report: dict[str, Any]) -> Image.Image:
-    """Create a warm editorial telemetry card for Tile 24 of the contact sheet."""
+def build_summary_tile(report: dict[str, Any], unit_kind: str = "shot") -> Image.Image:
+    """Create a warm editorial telemetry card for the final tile of the contact sheet."""
     tile = Image.new("RGB", (TileW, TileH), (250, 248, 243))
     draw = ImageDraw.Draw(tile)
     draw.rectangle((14, 14, TileW - 15, TileH - 15), outline=(218, 212, 198), width=2)
@@ -608,7 +675,8 @@ def build_summary_tile(report: dict[str, Any]) -> Image.Image:
     tl = report["gates"]["TEASER_LOOP"]
     overall_color = (46, 98, 74) if report["overall_pass"] else (184, 50, 39)
 
-    draw.text((28, 26), "CITRA v3.2 · AUDIT TELEMETRY", font=title_font, fill=(28, 26, 21))
+    header = "CITRA v4 · AUDIT TELEMETRY" if unit_kind == "shot" else "CITRA v3.2 · AUDIT TELEMETRY"
+    draw.text((28, 26), header, font=title_font, fill=(28, 26, 21))
     draw.text(
         (28, 56),
         f"STATUS: {'ALL GATES PASS' if report['overall_pass'] else 'GATE FAILURE'}",
@@ -619,11 +687,12 @@ def build_summary_tile(report: dict[str, Any]) -> Image.Image:
     peak_str = f"{g0['true_peak_dbtp']:.1f}" if g0["true_peak_dbtp"] is not None else "N/A"
     mad_str = f"{tl['frame_0_vs_last_mad']:.3f}" if tl["frame_0_vs_last_mad"] is not None else "N/A"
     std_str = f"{tl['center_band_spatial_std_mean']:.2f}" if tl["center_band_spatial_std_mean"] is not None else "N/A"
+    final_label = f"S{g3['final_beat_id']}" if unit_kind == "shot" else str(g3["final_beat_id"])
 
     lines = [
         f"G0 {'PASS' if g0['pass'] else 'FAIL'}  {g0['duration_sec']:.2f}s  {lufs_str} LUFS  {peak_str} dBTP",
         f"G2 {'PASS' if g2['pass'] else 'FAIL'}  blank={g2['max_blank_run_frames']}f  freeze={g2['max_freeze_run_sec']:.2f}s",
-        f"G3 {'PASS' if g3['pass'] else 'FAIL'}  hold={g3['end_hold_sec']:.2f}s  5.6={g3['final_beat_duration_sec']:.1f}s",
+        f"G3 {'PASS' if g3['pass'] else 'FAIL'}  hold={g3['end_hold_sec']:.2f}s  {final_label}={g3['final_beat_duration_sec']:.1f}s",
         f"LOOP {'PASS' if tl['pass'] else 'FAIL'}  MAD={mad_str}  std={std_str}",
     ]
     y = 96
@@ -633,37 +702,53 @@ def build_summary_tile(report: dict[str, Any]) -> Image.Image:
     return tile
 
 
+def contact_sheet_sample_time(segment: dict[str, Any], unit_kind: str) -> float:
+    """Return the representative sample time (s) for a shot (midpoint) or legacy beat (0.62)."""
+    start = float(segment["start"])
+    end = float(segment["end"])
+    ratio = 0.5 if unit_kind == "shot" else 0.62
+    return start + ratio * (end - start)
+
+
 def generate_contact_sheet(
     captured_tiles: dict[int, Image.Image],
-    beats: list[dict[str, Any]],
+    segments: list[dict[str, Any]],
+    unit_kind: str,
     fps: float,
     total_frames: int,
     report: dict[str, Any],
     out_path: Path,
 ) -> None:
-    """Assemble 4x6 contact sheet of all 22 beat peaks, 89.4s end hold, and telemetry card."""
-    cols, rows = 4, 6
+    """Assemble contact sheet of all shots (4x5 = 18 shots + hold + telemetry) or legacy beats (4x6)."""
+    cols = 4
+    if unit_kind == "shot":
+        rows = max(1, math.ceil((len(segments) + 2) / cols))
+    else:
+        rows = 6
+    max_frame_slots = cols * rows - 1
+
     sheet = Image.new("RGB", (cols * TileW, rows * TileH), (28, 26, 21))
     badge_font = load_font(15, mono=True)
 
     items: list[tuple[int, str]] = []
-    for beat in beats:
-        t_sample = float(beat["start"]) + 0.62 * (float(beat["end"]) - float(beat["start"]))
+    prefix = "Shot" if unit_kind == "shot" else "Beat"
+    for seg in segments:
+        t_sample = contact_sheet_sample_time(seg, unit_kind)
         idx = min(total_frames - 1, max(0, int(round(t_sample * fps))))
-        items.append((idx, f"Beat {beat['id']} · {t_sample:.2f}s"))
+        items.append((idx, f"{prefix} {seg['id']} · {t_sample:.2f}s"))
 
     hold_t = 89.40
     hold_idx = min(total_frames - 1, max(0, int(round(hold_t * fps))))
     items.append((hold_idx, f"End Hold · {hold_t:.2f}s"))
 
-    for slot, (idx, label) in enumerate(items[:23]):
+    for slot, (idx, label) in enumerate(items[:max_frame_slots]):
         tile = captured_tiles[idx].copy()
         draw_badge(tile, (10, 10), label, font=badge_font)
         r, c = divmod(slot, cols)
         sheet.paste(tile, (c * TileW, r * TileH))
 
-    summary_tile = build_summary_tile(report)
-    sheet.paste(summary_tile, (3 * TileW, 5 * TileH))
+    summary_tile = build_summary_tile(report, unit_kind=unit_kind)
+    sheet.paste(summary_tile, ((cols - 1) * TileW, (rows - 1) * TileH))
     sheet.save(out_path, format="JPEG", quality=92, optimize=True)
 
 
@@ -671,15 +756,18 @@ def generate_seam_strips(
     captured_tiles: dict[int, Image.Image],
     fps: float,
     total_frames: int,
+    seams: list[tuple[float, str]],
     out_path: Path,
 ) -> None:
-    """Assemble 4x7 seam continuity verification strips across all 7 major act/beat seams."""
-    cols, rows = 4, len(SEAM_SPECS)
+    """Assemble 4xN seam continuity verification strips across shot/beat boundaries."""
+    if not seams:
+        return
+    cols, rows = 4, len(seams)
     sheet = Image.new("RGB", (cols * TileW, rows * TileH), (28, 26, 21))
     badge_font = load_font(14, mono=True)
     offsets = (-0.15, 0.0, 0.15, 0.30)
 
-    for r, (seam_sec, seam_name) in enumerate(SEAM_SPECS):
+    for r, (seam_sec, seam_name) in enumerate(seams):
         for c, delta in enumerate(offsets):
             t_sample = seam_sec + delta
             idx = min(total_frames - 1, max(0, int(round(t_sample * fps))))
@@ -689,6 +777,29 @@ def generate_seam_strips(
             sheet.paste(tile, (c * TileW, r * TileH))
 
     sheet.save(out_path, format="JPEG", quality=92, optimize=True)
+
+
+def generate_sheet_1s(
+    captured_tiles: dict[int, Image.Image],
+    fps: float,
+    total_frames: int,
+    duration_sec: int,
+    out_path: Path,
+) -> None:
+    """Assemble a 10x9 contact sheet with one frame per second (0s..89s), each tile >= 384x216."""
+    cols, rows = 10, 9
+    sheet = Image.new("RGB", (cols * TileW, rows * TileH), (28, 26, 21))
+    badge_font = load_font(15, mono=True)
+
+    count = min(cols * rows, max(0, duration_sec))
+    for sec in range(count):
+        idx = min(total_frames - 1, max(0, int(round(sec * fps))))
+        tile = captured_tiles[idx].copy()
+        draw_badge(tile, (10, 10), f"{sec:02d}s", font=badge_font)
+        r, c = divmod(sec, cols)
+        sheet.paste(tile, (c * TileW, r * TileH))
+
+    sheet.save(out_path, format="JPEG", quality=90, optimize=True)
 
 
 def generate_teaser_loop_strip(
@@ -729,13 +840,23 @@ def generate_teaser_loop_strip(
 
 def parse_args() -> argparse.Namespace:
     """Parse CLI arguments."""
-    default_timeline = Path(__file__).resolve().parent.parent / "src" / "timeline.json"
+    default_timeline = Path(__file__).resolve().parent.parent / "src" / "v4" / "timeline.v4.json"
     parser = argparse.ArgumentParser(description="Automated CITRA film quality audit (G0-G3 + Teaser Loop)")
     parser.add_argument("--video", required=True, type=Path, help="Rendered video MP4 path")
     parser.add_argument("--poster", required=True, type=Path, help="Rendered poster PNG path")
     parser.add_argument("--teaser", required=True, type=Path, help="Rendered teaser MP4 path")
     parser.add_argument("--out", required=True, type=Path, help="Output QA directory")
-    parser.add_argument("--timeline", default=default_timeline, type=Path, help="Path to src/timeline.json")
+    parser.add_argument(
+        "--timeline",
+        default=default_timeline,
+        type=Path,
+        help="Path to timeline JSON (defaults to src/v4/timeline.v4.json; supports v4 'shots' or legacy 'beats')",
+    )
+    parser.add_argument(
+        "--seams",
+        default=None,
+        help="Optional seams override: path to timeline/seams JSON or comma-separated timestamps in seconds",
+    )
     return parser.parse_args()
 
 
@@ -749,8 +870,10 @@ def main() -> int:
 
     args.out.mkdir(parents=True, exist_ok=True)
     timeline_data = json.loads(args.timeline.read_text(encoding="utf-8"))
-    beats = timeline_data["beats"]
-    resolve_at_sec = float(beats[-1].get("resolveAt", 88.75))
+    unit_kind, segments = extract_timeline_segments(timeline_data)
+    resolve_at_sec = float(segments[-1].get("resolveAt", 88.75))
+    seams = resolve_seams(args.seams, timeline_data)
+    duration_sec_int = max(1, int(round(float(timeline_data.get("durationSec", 90)))))
 
     video_meta = probe_media(args.video)
     teaser_meta = probe_media(args.teaser)
@@ -799,6 +922,7 @@ def main() -> int:
     poster_pill_path = args.out / "poster_with_play_pill.jpg"
     teaser_strip_path = args.out / "teaser_loop_strip.jpg"
     seam_strips_path = args.out / "seam_strips.jpg"
+    sheet_1s_path = args.out / "sheet_1s.jpg"
 
     report: dict[str, Any] = {
         "overall_pass": overall_pass,
@@ -814,26 +938,44 @@ def main() -> int:
         "artifacts": {
             "report_json": str(report_path),
             "contact_sheet_20": str(contact_sheet_path) if video_meta["has_video"] else None,
+            "sheet_1s": str(sheet_1s_path) if video_meta["has_video"] else None,
             "poster_with_play_pill": str(poster_pill_path),
             "teaser_loop_strip": str(teaser_strip_path) if teaser_meta["has_video"] else None,
-            "seam_strips": str(seam_strips_path) if video_meta["has_video"] else None,
+            "seam_strips": str(seam_strips_path) if (video_meta["has_video"] and seams) else None,
         },
     }
 
     if video_meta["has_video"] and total_frames > 0:
-        # Collect exact RGB frame indices needed for contact sheet & seam strips in a single decode pass
+        # Collect exact RGB frame indices needed for contact sheet, sheet_1s & seam strips in one pass
         needed_indices: set[int] = set()
-        for beat in beats:
-            t_sample = float(beat["start"]) + 0.62 * (float(beat["end"]) - float(beat["start"]))
+        for seg in segments:
+            t_sample = contact_sheet_sample_time(seg, unit_kind)
             needed_indices.add(min(total_frames - 1, max(0, int(round(t_sample * fps)))))
         needed_indices.add(min(total_frames - 1, max(0, int(round(89.40 * fps)))))
-        for seam_sec, _ in SEAM_SPECS:
+        for seam_sec, _ in seams:
             for delta in (-0.15, 0.0, 0.15, 0.30):
                 needed_indices.add(min(total_frames - 1, max(0, int(round((seam_sec + delta) * fps)))))
+        for sec in range(min(90, duration_sec_int)):
+            needed_indices.add(min(total_frames - 1, max(0, int(round(sec * fps)))))
 
         captured_tiles = extract_rgb_frames_by_index(args.video, needed_indices, width=TileW, height=TileH)
-        generate_contact_sheet(captured_tiles, beats, fps=fps, total_frames=total_frames, report=report, out_path=contact_sheet_path)
-        generate_seam_strips(captured_tiles, fps=fps, total_frames=total_frames, out_path=seam_strips_path)
+        generate_contact_sheet(
+            captured_tiles,
+            segments,
+            unit_kind=unit_kind,
+            fps=fps,
+            total_frames=total_frames,
+            report=report,
+            out_path=contact_sheet_path,
+        )
+        generate_seam_strips(captured_tiles, fps=fps, total_frames=total_frames, seams=seams, out_path=seam_strips_path)
+        generate_sheet_1s(
+            captured_tiles,
+            fps=fps,
+            total_frames=total_frames,
+            duration_sec=min(90, duration_sec_int),
+            out_path=sheet_1s_path,
+        )
 
     composite_play_pill_overlay(poster_img, draw_clearance_ticks=True).save(
         poster_pill_path, format="JPEG", quality=92, optimize=True
@@ -867,9 +1009,10 @@ def main() -> int:
         f"G2: {'PASS' if g2['pass'] else 'FAIL'} "
         f"(max_blank={g2['max_blank_run_frames']}f, max_freeze={g2['max_freeze_run_sec']:.2f}s)"
     )
+    final_tag = f"shot_{g3['final_beat_id']}" if unit_kind == "shot" else f"beat_{g3['final_beat_id']}"
     print(
         f"G3: {'PASS' if g3['pass'] else 'FAIL'} "
-        f"(end_hold={g3['end_hold_sec']:.2f}s, beat_5.6={g3['final_beat_duration_sec']:.2f}s)"
+        f"(end_hold={g3['end_hold_sec']:.2f}s, {final_tag}={g3['final_beat_duration_sec']:.2f}s)"
     )
     print(
         f"TEASER_LOOP: {'PASS' if teaser_loop['pass'] else 'FAIL'} "

@@ -1,0 +1,424 @@
+{
+  "pdfRefPage": {
+    "kind": "still",
+    "path": "v4/pdfRefPage/page.png",
+    "width": 2481,
+    "height": 3508,
+    "focus": {
+      "ref23": {
+        "x": 379,
+        "y": 2761,
+        "w": 1840,
+        "h": 183
+      },
+      "ref23Doi": {
+        "x": 1583,
+        "y": 2895,
+        "w": 496,
+        "h": 50
+      }
+    },
+    "note": "PDF page 11 rendered with PyMuPDF at 300 dpi"
+  },
+  "upload": {
+    "kind": "still",
+    "path": "v4/upload/still.png",
+    "width": 2880,
+    "height": 1800,
+    "focus": {
+      "dropZone": {
+        "x": 842,
+        "y": 919,
+        "w": 1660,
+        "h": 544
+      },
+      "startCheck": {
+        "x": 2159,
+        "y": 1707,
+        "w": 343,
+        "h": 88
+      },
+      "pageTitle": {
+        "x": 826,
+        "y": 114,
+        "w": 1021,
+        "h": 72
+      }
+    }
+  },
+  "uploadDrop": {
+    "kind": "sequence",
+    "path": "v4/uploadDrop/f%04d.png",
+    "frames": 105,
+    "fps": 30,
+    "width": 2880,
+    "height": 1800,
+    "focus": {
+      "dropZone": {
+        "x": 842,
+        "y": 919,
+        "w": 1660,
+        "h": 544
+      },
+      "startCheck": {
+        "x": 2159,
+        "y": 1707,
+        "w": 343,
+        "h": 88
+      }
+    },
+    "uniqueFps": 30,
+    "markersMs": {
+      "dragenter": 600,
+      "drop": 1526,
+      "start": 3039
+    }
+  },
+  "processing": {
+    "kind": "sequence",
+    "path": "v4/processing/f%04d.png",
+    "frames": 97,
+    "fps": 30,
+    "width": 2880,
+    "height": 1800,
+    "focus": {
+      "libraryList": {
+        "x": 936,
+        "y": 1133,
+        "w": 1556,
+        "h": 47
+      },
+      "stageList": {
+        "x": 826,
+        "y": 263,
+        "w": 1692,
+        "h": 1409
+      },
+      "progress": {
+        "x": 2416,
+        "y": 73,
+        "w": 102,
+        "h": 44
+      },
+      "statusPill": {
+        "x": 2248,
+        "y": 73,
+        "w": 153,
+        "h": 44
+      }
+    },
+    "uniqueFps": 29.8,
+    "essayId": 4,
+    "timelapse": "client UI time runs at 0.15× wall clock during capture; server events keep wall-clock pace (this run's pipeline finished in ~2 s on cached lookups, so pacing is effectively real)",
+    "markersMs": {
+      "scrolled": 8,
+      "report": 3290
+    },
+    "note": "focus rects = last processing-view state before the hand-over to the report"
+  },
+  "reportOverview": {
+    "kind": "sequence",
+    "path": "v4/reportOverview/f%04d.png",
+    "frames": 97,
+    "fps": 30,
+    "width": 2880,
+    "height": 1800,
+    "focus": {
+      "scoreRing": {
+        "x": 586,
+        "y": 283,
+        "w": 80,
+        "h": 80
+      },
+      "scoreSummary": {
+        "x": 586,
+        "y": 282,
+        "w": 632,
+        "h": 82
+      },
+      "ref23Card": {
+        "x": 574,
+        "y": 884,
+        "w": 880,
+        "h": 198
+      },
+      "issuesFilter": {
+        "x": 706,
+        "y": 640,
+        "w": 170,
+        "h": 55
+      },
+      "detailPanel": {
+        "x": 1484,
+        "y": 532,
+        "w": 1314,
+        "h": 1268
+      }
+    },
+    "uniqueFps": 30.1
+  },
+  "reportIssues": {
+    "kind": "sequence",
+    "path": "v4/reportIssues/f%04d.png",
+    "frames": 166,
+    "fps": 30,
+    "width": 2880,
+    "height": 1800,
+    "focus": {
+      "issuesFilter": {
+        "x": 706,
+        "y": 640,
+        "w": 170,
+        "h": 55
+      },
+      "ref23Card": {
+        "x": 574,
+        "y": 820,
+        "w": 880,
+        "h": 198
+      },
+      "ref7Card": {
+        "x": 574,
+        "y": 1035,
+        "w": 880,
+        "h": 198
+      },
+      "detailPanel": {
+        "x": 1484,
+        "y": 532,
+        "w": 1314,
+        "h": 1268
+      },
+      "verdictBadge": {
+        "x": 2466,
+        "y": 580,
+        "w": 284,
+        "h": 52
+      }
+    },
+    "uniqueFps": 30,
+    "markersMs": {
+      "issues": 500,
+      "ref7": 1919,
+      "ref23": 3235
+    }
+  },
+  "ref23Detail": {
+    "kind": "still",
+    "path": "v4/ref23Detail/still.png",
+    "width": 2880,
+    "height": 1800,
+    "focus": {
+      "verdictBadge": {
+        "x": 2466,
+        "y": 580,
+        "w": 284,
+        "h": 52
+      },
+      "summary": {
+        "x": 1618,
+        "y": 836,
+        "w": 1098,
+        "h": 120
+      },
+      "summaryBox": {
+        "x": 1532,
+        "y": 802,
+        "w": 1218,
+        "h": 272
+      },
+      "refTitle": {
+        "x": 1532,
+        "y": 620,
+        "w": 909,
+        "h": 112
+      },
+      "fieldTable": {
+        "x": 1534,
+        "y": 1167,
+        "w": 1214,
+        "h": 633
+      },
+      "ref23Card": {
+        "x": 574,
+        "y": 820,
+        "w": 880,
+        "h": 198
+      }
+    }
+  },
+  "logicTrace": {
+    "kind": "still",
+    "path": "v4/logicTrace/still.png",
+    "width": 2880,
+    "height": 3600,
+    "focus": {
+      "drawer": {
+        "x": 1532,
+        "y": 1340,
+        "w": 1218,
+        "h": 1944
+      },
+      "step1": {
+        "x": 1658,
+        "y": 1616,
+        "w": 1058,
+        "h": 307
+      },
+      "step2": {
+        "x": 1658,
+        "y": 1955,
+        "w": 1058,
+        "h": 151
+      },
+      "step3": {
+        "x": 1658,
+        "y": 2138,
+        "w": 1058,
+        "h": 230
+      },
+      "step4": {
+        "x": 1658,
+        "y": 2400,
+        "w": 1058,
+        "h": 151
+      },
+      "finalResult": {
+        "x": 1658,
+        "y": 2583,
+        "w": 1058,
+        "h": 190
+      },
+      "ruleEvidence": {
+        "x": 1566,
+        "y": 2878,
+        "w": 1150,
+        "h": 130
+      }
+    },
+    "note": "viewport 1440×1800 @2x (taller than 900 so the full trace fits one still for the vertical pan)"
+  },
+  "fixFormat": {
+    "kind": "sequence",
+    "path": "v4/fixFormat/f%04d.png",
+    "frames": 147,
+    "fps": 30,
+    "width": 2880,
+    "height": 1800,
+    "focus": {
+      "modal": {
+        "x": 416,
+        "y": 162,
+        "w": 2048,
+        "h": 1476
+      },
+      "fixDiff": {
+        "x": 466,
+        "y": 644,
+        "w": 1948,
+        "h": 439
+      },
+      "ref7Before": {
+        "x": 500,
+        "y": 750,
+        "w": 841,
+        "h": 299
+      },
+      "ref7After": {
+        "x": 1539,
+        "y": 750,
+        "w": 841,
+        "h": 299
+      },
+      "flaggedRow": {
+        "x": 466,
+        "y": 1115,
+        "w": 1948,
+        "h": 473
+      },
+      "filterChip": {
+        "x": 466,
+        "y": 434,
+        "w": 415,
+        "h": 60
+      }
+    },
+    "uniqueFps": 30,
+    "markersMs": {
+      "open": 400,
+      "filter": 2008
+    },
+    "note": "focus rects = final state (filter \"Needs Source Verification\": [7] 2021→2019 fix + [23] flagged)"
+  },
+  "teacherClass": {
+    "kind": "still",
+    "path": "v4/teacherClass/still.png",
+    "width": 2880,
+    "height": 1800,
+    "focus": {
+      "flaggedRow": {
+        "x": 1542,
+        "y": 1243,
+        "w": 1174,
+        "h": 314
+      },
+      "flaggedPanel": {
+        "x": 1508,
+        "y": 1153,
+        "w": 1250,
+        "h": 647
+      },
+      "breakdown": {
+        "x": 586,
+        "y": 893,
+        "w": 2172,
+        "h": 220
+      },
+      "className": {
+        "x": 594,
+        "y": 210,
+        "w": 1137,
+        "h": 72
+      }
+    }
+  },
+  "quickCheck": {
+    "kind": "still",
+    "path": "v4/quickCheck/still.png",
+    "width": 2880,
+    "height": 1800,
+    "focus": {
+      "input": {
+        "x": 826,
+        "y": 80,
+        "w": 1692,
+        "h": 220
+      },
+      "summaryChips": {
+        "x": 826,
+        "y": 529,
+        "w": 1048,
+        "h": 52
+      },
+      "resultVerified": {
+        "x": 826,
+        "y": 609,
+        "w": 1692,
+        "h": 328
+      },
+      "resultMismatch": {
+        "x": 826,
+        "y": 957,
+        "w": 1692,
+        "h": 396
+      },
+      "resultNotFound": {
+        "x": 826,
+        "y": 1372,
+        "w": 1692,
+        "h": 256
+      }
+    },
+    "note": "input = demo thesis refs [1], [7], [23] pasted as user input"
+  }
+}

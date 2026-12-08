@@ -25,7 +25,7 @@ import { UpgradeModal } from '@/components/UpgradeModal';
 import { CreateClassDialog } from '@/components/CreateClassDialog';
 import { BibliographyRemediationModal } from '@/components/BibliographyRemediationModal';
 import { OverrideControls } from '@/components/OverrideControls';
-import { SolvaFilmSection } from '@/components/landing/CitraFilm';
+import { FILM_ASSET_VERSION, SolvaFilmSection } from '@/components/landing/CitraFilm';
 import { LiveCitationSandbox } from '@/components/LiveCitationSandbox';
 import { PendingReviewsPage } from '@/pages/PendingReviewsPage';
 import { ClassDetailPage } from '@/pages/ClassDetailPage';
@@ -753,7 +753,9 @@ describe('Track 5 Remediation Suite (Wave 1, 2 & 3)', () => {
         fireEvent.click(screen.getByTestId('citra-film-play'));
         const video = screen.getByLabelText('Watch the CITRA film') as HTMLVideoElement;
         const initialPlayingSrc = video.getAttribute('src');
-        expect(initialPlayingSrc).toBe('/media/citra-film-v2/film-1080p.h264.mp4');
+        expect(initialPlayingSrc).toBe(
+          `/media/citra-film-v2/film-1080p.h264.mp4?v=${FILM_ASSET_VERSION}`,
+        );
 
         // Now resolve async MediaCapabilities probe with smooth AV1 support
         await act(async () => {

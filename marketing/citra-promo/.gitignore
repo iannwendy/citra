@@ -1,5 +1,7 @@
 node_modules/
 out/
-# Regenerable: node capture/*.mjs (needs local stack) · python3 audio/make_music.py
+# Regenerable: node capture/*.mjs (needs local stack) · python3 audio/edit_music_v4.py
 public/shots/
 public/audio/
+audio/source/
+public/v4/
