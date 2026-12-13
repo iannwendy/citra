@@ -396,3 +396,59 @@ def test_email_config_defaults_and_ci_cd_smtp_secret_sync():
     assert "SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}" in ci_text
     assert "SMTP_FROM_EMAIL: ${{ vars.SMTP_FROM_EMAIL || 'noreply@citra.io.vn' }}" in ci_text
     assert "/^SMTP_HOST=/d;/^SMTP_PORT=/d;/^SMTP_USER=/d;/^SMTP_PASSWORD=/d;/^SMTP_FROM_EMAIL=/d;/^SMTP_FROM_NAME=/d" in ci_text
+
+
+def test_create_auth_token_and_session_prune_with_loaded_naive_sqlite_rows(tmp_path):
+    """Regression: loading an existing SQLite row (naive DateTime) before pruning with UTC now must not raise TypeError."""
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from integrity_checker.db.models import Base, Session
+    from integrity_checker.db.repository import Repository
+
+    db_file = tmp_path / "auth_prune_regression.db"
+    engine = create_engine(f"sqlite:///{db_file.as_posix()}")
+    Base.metadata.create_all(engine)
+    SessionMaker = sessionmaker(bind=engine)
+
+    with SessionMaker() as db:
+        repo = Repository(db)
+        user = repo.create_user(
+            username="prune_user",
+            email="prune_user@example.com",
+            password_hash="hashed_pw",
+            role="student",
+        )
+        # Seed an already-expired token and session so SQLite persists naive datetimes
+        past = datetime.now(UTC) - timedelta(hours=2)
+        repo.create_auth_token(user.id, "password_reset", past)
+        repo.create_session(user.id, "old-session-token", past)
+        repo.commit()
+        user_id = user.id
+
+    # Fresh session reproduces forgot_password flow: load existing naive row first, then create_auth_token
+    with SessionMaker() as db:
+        repo = Repository(db)
+        loaded_tok = repo.get_latest_auth_token_for_user(user_id, "password_reset")
+        assert loaded_tok is not None
+        old_tok_hash = loaded_tok.token_hash
+        raw_new, new_row = repo.create_auth_token(
+            user_id, "password_reset", datetime.now(UTC) + timedelta(minutes=30)
+        )
+        assert raw_new and new_row.token_hash != old_tok_hash
+        assert db.query(type(new_row)).filter_by(user_id=user_id).count() == 1
+
+        # Same check for sessions: load existing naive Session first, then create_session
+        loaded_sess = db.query(Session).filter(Session.user_id == user_id).first()
+        assert loaded_sess is not None
+        old_sess_token = loaded_sess.token
+        new_sess = repo.create_session(
+            user_id, "fresh-session-token", datetime.now(UTC) + timedelta(hours=24)
+        )
+        assert new_sess.token != old_sess_token
+        assert db.query(Session).filter_by(user_id=user_id).count() == 1
+        repo.commit()
+
+    engine.dispose()

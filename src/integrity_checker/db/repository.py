@@ -1413,8 +1413,11 @@ class Repository:
 
     def create_session(self, user_id: int, token: str, expires_at: datetime) -> Session:
         now = datetime.now(UTC)
+        now_utc_naive = now.replace(tzinfo=None)
         self.session.execute(
-            delete(Session).where(Session.user_id == user_id, Session.expires_at < now)
+            delete(Session)
+            .where(Session.user_id == user_id, Session.expires_at < now_utc_naive)
+            .execution_options(synchronize_session="fetch")
         )
         stored_token = hash_session_token(token)
         session = Session(user_id=user_id, token=stored_token, expires_at=expires_at)
@@ -1466,11 +1469,14 @@ class Repository:
     ) -> tuple[str, AuthToken]:
         """Issue a new one-time token, prune expired rows, and invalidate prior unused tokens."""
         now = datetime.now(UTC)
+        now_utc_naive = now.replace(tzinfo=None)
         self.session.execute(
-            delete(AuthToken).where(
+            delete(AuthToken)
+            .where(
                 AuthToken.user_id == user_id,
-                AuthToken.expires_at < now,
+                AuthToken.expires_at < now_utc_naive,
             )
+            .execution_options(synchronize_session="fetch")
         )
         prior_unused = (
             self.session.query(AuthToken)
