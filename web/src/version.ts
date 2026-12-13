@@ -7,5 +7,5 @@
  *   - fix: / perf: / refactor: -> PATCH (X.Y.Z+1)
  *   - chore: / docs: / test:   -> unchanged
  */
-export const APP_VERSION = '3.99.7';
-export const APP_BUILD_DATE = '2026-12-07';
+export const APP_VERSION = '3.100.0';
+export const APP_BUILD_DATE = '2026-12-13';

@@ -1,6 +1,6 @@
 # =====================================================================
 # config.yaml — runtime configuration
-# Synchronized with config.example.yaml and Pydantic Settings (v3.99.7).
+# Synchronized with config.example.yaml and Pydantic Settings (v3.100.0).
 # =====================================================================
 
 app:
@@ -124,7 +124,7 @@ retrieval:
   singleflight_enabled: true
   negative_cache_ttl_seconds: 21600
   negative_cache_max_entries: 4096
-  contact_email: "noreply@citra.edu.vn"
+  contact_email: "noreply@citra.io.vn"
 
 # --- Matching thresholds & encoders ---
 matching:

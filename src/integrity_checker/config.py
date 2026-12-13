@@ -167,11 +167,11 @@ class AuthConfig(BaseModel):
 class EmailConfig(BaseModel):
     """SMTP configuration for transactional HTML emails (activation, password reset)."""
 
-    smtp_host: str = "smtp.gmail.com"
+    smtp_host: str = "smtp.resend.com"
     smtp_port: int = 465
-    smtp_user: str = "noreply@citra.edu.vn"
+    smtp_user: str = "resend"
     smtp_password: str = ""
-    from_email: str = "noreply@citra.edu.vn"
+    from_email: str = "noreply@citra.io.vn"
     from_name: str = "CITRA"
     frontend_url: str = "http://localhost:5173"
     enabled: bool = True
@@ -423,7 +423,7 @@ class RetrievalConfig(BaseModel):
     parallel: bool = True
     retry: RetryConfig = Field(default_factory=RetryConfig)
     rate_limits: RateLimitsConfig = Field(default_factory=RateLimitsConfig)
-    contact_email: str = "noreply@citra.edu.vn"
+    contact_email: str = "noreply@citra.io.vn"
     # Deadline burst & HTTP 429 protection controls
     max_concurrent_pipelines: int = 3
     max_concurrent_grobid: int = 2
@@ -561,7 +561,7 @@ class Settings(BaseSettings):
     out_of_scope: list[str] = Field(default_factory=lambda: list(_DEFAULT_OUT_OF_SCOPE))
 
     # Env override
-    contact_email: str = "noreply@citra.edu.vn"
+    contact_email: str = "noreply@citra.io.vn"
     serper_api_key: str = ""  # Serper.dev Google Scholar primary fallback key (SERPER_API_KEY)
     serpapi_api_key: str = ""  # SerpApi Google Scholar secondary fallback key (SERPAPI_API_KEY)
     config_file: Path | None = None
@@ -655,7 +655,10 @@ class Settings(BaseSettings):
         if os.getenv("CONTACT_EMAIL"):
             self.contact_email = os.environ["CONTACT_EMAIL"]
             self.retrieval.contact_email = os.environ["CONTACT_EMAIL"]
-        elif self.contact_email and self.contact_email != "noreply@citra.edu.vn":
+        elif self.contact_email and self.contact_email not in (
+            "noreply@citra.edu.vn",
+            "noreply@citra.io.vn",
+        ):
             self.retrieval.contact_email = self.contact_email
         if os.getenv("SERPER_API_KEY"):
             self.serper_api_key = os.environ["SERPER_API_KEY"]
