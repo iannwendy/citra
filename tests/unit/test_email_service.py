@@ -380,3 +380,19 @@ def test_background_tasks_email_dispatch_and_safe_error_handling():
 
     _safe_send_email(failing_sender)
     assert _dispatch_email_task(None, failing_sender) is False
+
+
+def test_email_config_defaults_and_ci_cd_smtp_secret_sync():
+    from pathlib import Path
+
+    cfg = EmailConfig()
+    assert cfg.smtp_host == "smtp.resend.com"
+    assert cfg.smtp_port == 465
+    assert cfg.smtp_user == "resend"
+    assert cfg.from_email == "noreply@citra.io.vn"
+
+    repo_root = Path(__file__).resolve().parents[2]
+    ci_text = (repo_root / ".github" / "workflows" / "ci-cd.yml").read_text(encoding="utf-8")
+    assert "SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}" in ci_text
+    assert "SMTP_FROM_EMAIL: ${{ vars.SMTP_FROM_EMAIL || 'noreply@citra.io.vn' }}" in ci_text
+    assert "/^SMTP_HOST=/d;/^SMTP_PORT=/d;/^SMTP_USER=/d;/^SMTP_PASSWORD=/d;/^SMTP_FROM_EMAIL=/d;/^SMTP_FROM_NAME=/d" in ci_text

@@ -269,6 +269,12 @@ jobs:
           VNPAY_HASH_SECRET: ${{ secrets.VNPAY_HASH_SECRET }}
           VNPAY_PAYMENT_URL: ${{ vars.VNPAY_PAYMENT_URL || 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html' }}
           VNPAY_RETURN_URL: ${{ vars.VNPAY_RETURN_URL || 'https://citra.io.vn/billing/success' }}
+          SMTP_HOST: ${{ vars.SMTP_HOST || 'smtp.resend.com' }}
+          SMTP_PORT: ${{ vars.SMTP_PORT || '465' }}
+          SMTP_USER: ${{ vars.SMTP_USER || 'resend' }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          SMTP_FROM_EMAIL: ${{ vars.SMTP_FROM_EMAIL || 'noreply@citra.io.vn' }}
+          SMTP_FROM_NAME: ${{ vars.SMTP_FROM_NAME || 'CITRA — Academic Source Verification' }}
           GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID || '' }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_ACTOR: ${{ github.actor }}
@@ -358,6 +364,36 @@ jobs:
                   printf "VNPAY_RETURN_URL=%s\n" "$RET_URL_VAL"
                   printf "VNPAY_EXTERNAL_REDIRECT=true\n"
                   printf "ALLOW_VNPAY_SANDBOX_IN_PROD=false\n"
+                } | sudo tee -a /opt/citra/.env >/dev/null
+                sudo chown root:root /opt/citra/.env
+                sudo chmod 600 /opt/citra/.env
+              fi
+            '
+          fi
+          if [ -n "$SMTP_PASSWORD" ]; then
+            printf '%s\n%s\n%s\n%s\n%s\n%s\n' \
+              "$(printf '%s' "$SMTP_HOST" | tr -d '\r\n')" \
+              "$(printf '%s' "$SMTP_PORT" | tr -d '\r\n')" \
+              "$(printf '%s' "$SMTP_USER" | tr -d '\r\n')" \
+              "$(printf '%s' "$SMTP_PASSWORD" | tr -d '\r\n')" \
+              "$(printf '%s' "$SMTP_FROM_EMAIL" | tr -d '\r\n')" \
+              "$(printf '%s' "$SMTP_FROM_NAME" | tr -d '\r\n')" \
+            | ssh "${SSH_OPTS[@]}" "$GCE_USER@$GCE_HOST" '
+              IFS= read -r HOST_VAL
+              IFS= read -r PORT_VAL
+              IFS= read -r USER_VAL
+              IFS= read -r PASS_VAL
+              IFS= read -r FROM_EMAIL_VAL
+              IFS= read -r FROM_NAME_VAL
+              if [ -f /opt/citra/.env ]; then
+                sudo sed -i "/^SMTP_HOST=/d;/^SMTP_PORT=/d;/^SMTP_USER=/d;/^SMTP_PASSWORD=/d;/^SMTP_FROM_EMAIL=/d;/^SMTP_FROM_NAME=/d" /opt/citra/.env
+                {
+                  printf "\nSMTP_HOST=%s\n" "$HOST_VAL"
+                  printf "SMTP_PORT=%s\n" "$PORT_VAL"
+                  printf "SMTP_USER=%s\n" "$USER_VAL"
+                  printf "SMTP_PASSWORD=%s\n" "$PASS_VAL"
+                  printf "SMTP_FROM_EMAIL=%s\n" "$FROM_EMAIL_VAL"
+                  printf "SMTP_FROM_NAME=%s\n" "$FROM_NAME_VAL"
                 } | sudo tee -a /opt/citra/.env >/dev/null
                 sudo chown root:root /opt/citra/.env
                 sudo chmod 600 /opt/citra/.env
