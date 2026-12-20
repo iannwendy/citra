@@ -17,7 +17,7 @@ Following Empirical Software Engineering evaluation practices~\cite{wohlin2012ex
 
 \subsection{Automated Verification Suites and Requirements Traceability}
 
-Automated software verification spans three testing layers summarized in Table~\ref{tab:test-suites}, executing \textbf{3,371} default checks (\textbf{3,380} total including 9 slow/integration tests; zero failures, two backend checks conditionally skipped when optional local model weights are absent). In addition, an offline FTS5 retrieval benchmark over 500 stratified ACL Anthology queries verified $99.80\%$ recall ($499/500$) and $100.0\%$ precision at $87.6\text{\,ms}$ mean latency.
+Automated software verification spans three testing layers summarized in Table~\ref{tab:test-suites}, executing \textbf{3,696} default checks (\textbf{3,705} total including 9 slow/integration tests; zero failures, two backend checks conditionally skipped when optional local model weights are absent). In addition, an offline FTS5 retrieval benchmark over 500 stratified ACL Anthology queries (128,626-record checkpoint) verified $99.80\%$ recall ($499/500$) and $100.0\%$ precision at $87.6\text{\,ms}$ mean latency.
 
 An OWASP Top~10:2025~\cite{owasp2025} audit remediated P0 to~P2 risks across 42 unique findings (2 Critical, 12 High, 18 Medium, 10 Low; remaining P3 operational items are tracked in Section~\ref{sec:limitations}). These fixes are guarded by 91 security regression tests (+66 backend, +25 frontend) alongside CI static and dependency checks (\texttt{ruff} security rules, \texttt{npm audit} with zero production vulnerabilities, \texttt{pip-audit}, and Trivy scans). Table~\ref{tab:rtm} provides the bidirectional Requirements Traceability Matrix (RTM) linking all twenty functional requirements (\texttt{FR-01} to~\texttt{FR-20}) and ten non-functional requirements (\texttt{NFR-01} to~\texttt{NFR-10}) to implementing modules and test evidence.
 
@@ -28,13 +28,13 @@ An OWASP Top~10:2025~\cite{owasp2025} audit remediated P0 to~P2 risks across 42 
 \hline
 \textbf{Verification Layer} & \textbf{Execution Result} & \textbf{Verified Subsystem Scope} \\
 \hline
-\textbf{Backend (\texttt{pytest})} & \textbf{2,548 default} (2,557 total; 0 failed, 2 cond.\ skipped) & Multi-format extraction, 12 citation styles, Vietnamese statutes, 7-method linker, FTS5 + 15+ APIs, pinned-IP SSRF, 68 rules, Platt, CIS, exports, 18 ORM tables \& migrations \texttt{0001} to~\texttt{0014}, +66 OWASP Top~10:2025 tests, +27 live-accuracy/API-resilience regressions, and privacy/locking workflows. \\
+\textbf{Backend (\texttt{pytest})} & \textbf{2,754 default} (2,763 total; 0 failed, 2 cond.\ skipped) & Multi-format extraction, 12 citation styles, Vietnamese statutes, 7-method linker, FTS5 + 15+ APIs, pinned-IP SSRF, 69 rules, Platt, CIS, exports, 18 ORM tables \& migrations \texttt{0001} to~\texttt{0014}, +66 OWASP Top~10:2025 tests, +27 live-accuracy/API-resilience regressions, and privacy/locking workflows. \\
 \hline
-\textbf{Frontend (\texttt{Vitest})} & \textbf{638 passed} (68 suites, 0 failed) & Auth/OAuth flows, plain-language taxonomy guards, 4-tab audit workspace, Tier-3 details drawer, bibliography repair, Classroom/Admin dashboards, +25 OWASP frontend tests (CSP, XSS, share links), and SSE handoff. \\
+\textbf{Frontend (\texttt{Vitest})} & \textbf{757 passed} (76 suites, 0 failed) & Auth/OAuth flows, plain-language taxonomy guards, 4-tab audit workspace, Tier-3 details drawer, bibliography repair, Classroom/Admin dashboards, +25 OWASP frontend tests (CSP, XSS, share links), and SSE handoff. \\
 \hline
 \textbf{Browser E2E (\texttt{Playwright})} & \textbf{21 spec suites} (185 scenarios: 181 E2E + 4 smoke) & Zero horizontal overflow across 5 viewports $\times$ Light/Dark $\times$ EN/VI, SSE upload, 4-tab report layout, split-pane inspection, instructor overrides, production audit regressions, and error recovery. \\
 \hline
-\textbf{Combined Total} & \textbf{3,371 default checks} (3,380 total; 3,186 unit/int.\ + 185 E2E) & Exceeds \texttt{NFR-09} threshold ($\ge 3{,}000$ automated checks, 0 failures, 2 cond.\ skipped). \\
+\textbf{Combined Total} & \textbf{3,696 default checks} (3,511 unit/int.\ + 185 E2E; 3,705 total) & Exceeds \texttt{NFR-09} threshold ($\ge 3{,}000$ automated checks, 0 failures, 2 cond.\ skipped). \\
 \hline
 \end{tabular}
 \end{table}
@@ -79,7 +79,7 @@ An OWASP Top~10:2025~\cite{owasp2025} audit remediated P0 to~P2 risks across 42 
 \hline
 \textbf{\texttt{NFR-05}}, \textbf{\texttt{NFR-06}} & \texttt{logic/calibration.py}, \texttt{retrieval/html\_meta\_verifier.py}, \texttt{retrieval/link\_validator.py} & Controlled Platt ECE $0.0405$ / Brier $0.0067$, pinned-IP SSRF, CSP, \& +91 OWASP checks & \textbf{Pass} ($100\%$) \\
 \hline
-\textbf{\texttt{NFR-07}..\texttt{NFR-10}} & React SPA (\texttt{web/}), Vite build, CPU Docker Compose & WCAG 2.1 AA, entry JS chunk $72.21\text{--}72.38\text{\,kB}$ gzip ($271.26\text{\,kB}$ raw), 3,371 checks, CPU-only Docker boot & \textbf{Pass} ($100\%$) \\
+\textbf{\texttt{NFR-07}..\texttt{NFR-10}} & React SPA (\texttt{web/}), Vite build, CPU Docker Compose & WCAG 2.1 AA, entry JS chunk $72.21\text{--}72.38\text{\,kB}$ gzip ($271.26\text{\,kB}$ raw), 3,696 checks, CPU-only Docker boot & \textbf{Pass} ($100\%$) \\
 \hline
 \end{longtable}
 
@@ -153,7 +153,7 @@ Table~\ref{tab:baselines} and Figure~\ref{fig:ablation} present held-out control
 \hline
 \textbf{\texttt{B5}} (Pure 16D MLR) & 97.70 & 97.58 & 97.69 & 97.63 & 414 & $\chi^2=328.91$, $p_{\text{adj}}=3.32{\times}10^{-73}$ \\
 \hline
-\textbf{\texttt{B6}} (68 Rules, No SBERT) & 98.91 & 99.16 & 98.76 & 98.94 & 196 (5) & $\chi^2=125.82$, $p_{\text{adj}}=3.36{\times}10^{-29}$ \\
+\textbf{\texttt{B6}} (69 Rules, No SBERT) & 98.91 & 99.16 & 98.76 & 98.94 & 196 (5) & $\chi^2=125.82$, $p_{\text{adj}}=3.36{\times}10^{-29}$ \\
 \hline
 \textbf{\texttt{Proposed}} (CITRA + Platt) & \textbf{99.67} & \textbf{99.65} & \textbf{99.64} & \textbf{99.65} & \textbf{59 (4)} & \textbf{Reference (\#1)} \\
 \hline
@@ -198,7 +198,7 @@ Table~\ref{tab:baselines} and Figure~\ref{fig:ablation} present held-out control
 Three engineering conclusions follow from Table~\ref{tab:baselines} and Table~\ref{tab:per-class}:
 \begin{enumerate}
     \item \textbf{Single-signal verifiers hit hard ceilings:} Exact DOI lookup (\texttt{B0}) fails on conference papers lacking DOIs, Crossref-only lookup (\texttt{B1}) misses ACL and arXiv records, and raw embedding similarity (\texttt{B3}) confuses spliced same-domain titles with genuine articles. Combining symbolic rules with neural and statistical evidence eliminates \textbf{85.7\% of residual errors} relative to pure 16-feature logistic regression (\texttt{B5}, $414 \rightarrow 59$; Macro-F1 $95\%$ CI $[99.55\%, 99.74\%]$).
-    \item \textbf{Neural SBERT gain comes from claim-abstract verification:} Stripping SBERT from the 68 symbolic rules (\texttt{B6}) triples residual errors ($59 \rightarrow 196$; restoring SBERT cuts errors by \textbf{69.9\%}). Factorizing the neural pillar clarifies why: removing title-only SBERT (\texttt{B6a}) produces virtually identical controlled accuracy ($99.68\%$, 58 vs.\ 59 errors; $\chi^2 = 0.00, p = 1.000$) because lexical and OCR title edits are already handled by RapidFuzz. In contrast, removing content-alignment SBERT (\texttt{B6b}) drops accuracy to $98.91\%$ (197 errors; $\chi^2 = 130.34, p_{\text{adj}} = 1.04 \times 10^{-29}$), showing that SBERT's controlled benefit stems almost entirely from semantic claim-abstract checking (\texttt{R-CONTENT-MISMATCH}), while title SBERT remains reserved for paraphrased and bilingual \texttt{VI}$\leftrightarrow$\texttt{EN} titles.
+    \item \textbf{Neural SBERT gain comes from claim-abstract verification:} Stripping SBERT from the 69 symbolic rules (\texttt{B6}) triples residual errors ($59 \rightarrow 196$; restoring SBERT cuts errors by \textbf{69.9\%}). Factorizing the neural pillar clarifies why: removing title-only SBERT (\texttt{B6a}) produces virtually identical controlled accuracy ($99.68\%$, 58 vs.\ 59 errors; $\chi^2 = 0.00, p = 1.000$) because lexical and OCR title edits are already handled by RapidFuzz. In contrast, removing content-alignment SBERT (\texttt{B6b}) drops accuracy to $98.91\%$ (197 errors; $\chi^2 = 130.34, p_{\text{adj}} = 1.04 \times 10^{-29}$), showing that SBERT's controlled benefit stems almost entirely from semantic claim-abstract checking (\texttt{R-CONTENT-MISMATCH}), while title SBERT remains reserved for paraphrased and bilingual \texttt{VI}$\leftrightarrow$\texttt{EN} titles.
     \item \textbf{Safe abstention prevents false accusations:} Disabling \texttt{unresolved} imposes an algebraic $88.00\%$ ceiling on ID data, and the main operational effect is \textbf{error-destination asymmetry}. Hard rejection (\texttt{B7-Hard}) inflates false hallucination accusations by \textbf{543.8$\times$} ($4 \rightarrow 2{,}175$). Even the strongest learned non-abstaining fallback (\texttt{B7-MLR}) still routes $40.9\%$ ($884/2{,}160$) of uncertain citations into false hallucination flags ($4 \rightarrow 888$, a \textbf{222$\times$} surge). With safe abstention enabled, \texttt{Proposed} records \textbf{zero verified-to-hallucination inversions} ($0/6{,}480$; $95\%$ Clopper-Pearson upper bound $0.057\%$) and zero fabricated references accepted as verified ($0/5{,}400$; bound $0.068\%$).
 \end{enumerate}
 
@@ -558,7 +558,7 @@ HTTP \texttt{POST /api/essays} & \textbf{50} & \textbf{50 / 50} & 1,530.2 / 1,94
     \label{fig:io-burst}
 \end{figure}
 
-On the production GCE VM (Table~\ref{tab:nfr-grobid-prod}), sizing the GROBID container to $4\text{\,GiB}$ with a $768\text{\,MiB}$ JVM heap eliminates swap thrashing, cuts major page faults by $99.74\%$, accelerates uncached parsing $5.48\times$ ($95.53\text{\,s} \rightarrow 17.44\text{\,s}$), and handles two concurrent 117-page drafts with $885\text{\,MiB}$ RAM headroom. The remaining platform SLAs also hold: WCAG~2.1~AA accessibility with zero horizontal overflow (\texttt{NFR-07}), a code-split React entry JS chunk of $271.26\text{\,kB}$ raw / $72.21\text{--}72.38\text{\,kB}$ gzipped ($\le 300\text{\,kB}$ raw and $\le 80\text{\,kB}$ gzip, \texttt{NFR-08}), 3,371 default automated checks (\texttt{NFR-09}), and GPU-free three-container Docker Compose boot verified within the $60\text{\,s}$ warm / $120\text{\,s}$ cold health-check budget (\texttt{NFR-10}).
+On the production GCE VM (Table~\ref{tab:nfr-grobid-prod}), sizing the GROBID container to $4\text{\,GiB}$ with a $768\text{\,MiB}$ JVM heap eliminates swap thrashing, cuts major page faults by $99.74\%$, accelerates uncached parsing $5.48\times$ ($95.53\text{\,s} \rightarrow 17.44\text{\,s}$), and handles two concurrent 117-page drafts with $885\text{\,MiB}$ RAM headroom. The remaining platform SLAs also hold: WCAG~2.1~AA accessibility with zero horizontal overflow (\texttt{NFR-07}), a code-split React entry JS chunk of $271.26\text{\,kB}$ raw / $72.21\text{--}72.38\text{\,kB}$ gzipped ($\le 300\text{\,kB}$ raw and $\le 80\text{\,kB}$ gzip, \texttt{NFR-08}), 3,696 default automated checks (\texttt{NFR-09}), and GPU-free three-container Docker Compose boot verified within the $60\text{\,s}$ warm / $120\text{\,s}$ cold health-check budget (\texttt{NFR-10}).
 
 \begin{table}[!htbp]
 \centering
@@ -579,7 +579,7 @@ Legacy $3\text{\,GiB}$ ($1{,}280\text{\,MiB}$ heap, 10-worker pool) & 95.53\,s &
 \end{tabular}
 \end{table}
 
-\rqanswer{RQ5}{CITRA verifies a 50-page capstone in $1.33\text{\,s}$ ($P_{90}$ warm) and $12.64\text{\,s}$ median cold WAN ($151.2\times$ retrieval speedup), caps API RSS at $1.03\text{\,GB}$, eliminates GCE GROBID swap ($5.48\times$ speedup, $0\text{\,B}$ swap), passes \texttt{NFR-07} to~\texttt{NFR-10} (3,371 automated checks), and absorbs 50-user bursts with $0$ locks or 5xx errors.}
+\rqanswer{RQ5}{CITRA verifies a 50-page capstone in $1.33\text{\,s}$ ($P_{90}$ warm) and $12.64\text{\,s}$ median cold WAN ($151.2\times$ retrieval speedup), caps API RSS at $1.03\text{\,GB}$, eliminates GCE GROBID swap ($5.48\times$ speedup, $0\text{\,B}$ swap), passes \texttt{NFR-07} to~\texttt{NFR-10} (3,696 automated checks), and absorbs 50-user bursts with $0$ locks or 5xx errors.}
 
 \section{Experimental Transparency and Threats to Validity}
 \label{sec:difficulties}
@@ -592,11 +592,11 @@ The 120,000-item benchmark applies programmatic perturbations to real papers, so
 
 \subsection{External Validity}
 
-Because $98.42\%$ of the default offline index comes from ACL Anthology, non-NLP disciplines rely on live multi-registry queries (achieving $95.24\%$ to $100.00\%$ across all six domains in Table~\ref{tab:e2e-gold}). Legal and surname heuristics specifically target English and Vietnamese manuscripts, and upstream API constraints remain visible in unregistered synthetic DOIs (\texttt{Dev-120} \texttt{E2E-017/037/057}) and OpenAlex's metered daily search quota. For bulk extraction, Table~\ref{tab:pdf-corpora} disables GROBID to speed up batch runs, yielding a PyMuPDF-only lower bound whose widest linking gaps appear in Harvard ($74.4\%$) and Nature ($78.2\%$). Paywalled databases such as Scopus and Web of Science are excluded by zero-cost design.
+Because $98.39\%$ of the default offline index comes from ACL Anthology, non-NLP disciplines rely on live multi-registry queries (achieving $95.24\%$ to $100.00\%$ across all six domains in Table~\ref{tab:e2e-gold}). Legal and surname heuristics specifically target English and Vietnamese manuscripts, and upstream API constraints remain visible in unregistered synthetic DOIs (\texttt{Dev-120} \texttt{E2E-017/037/057}) and OpenAlex's metered daily search quota. For bulk extraction, Table~\ref{tab:pdf-corpora} disables GROBID to speed up batch runs, yielding a PyMuPDF-only lower bound whose widest linking gaps appear in Harvard ($74.4\%$) and Nature ($78.2\%$). Paywalled databases such as Scopus and Web of Science are excluded by zero-cost design.
 
 \subsection{Construct Validity and Independent Annotation Notice}
 
-Paywalls restrict semantic claim verification to titles and open abstracts. In scoring, CIS weights encode institutional grading policy, not fitted human judgments; because omitting DOIs or URLs yields $s_{\text{id}} = 1.00$ and \texttt{unresolved} carries zero metadata penalty, instructors should inspect unresolved counts alongside CIS. Every external identifier in \texttt{Blind-380} and \texttt{Final-Blind-100} was live-verified against primary public APIs at build time (OpenAlex, Crossref, \texttt{doi.org/doiRA}, RFC Editor, PyPI, NPM, GitHub, and Hugging Face). However, \textbf{no independent blinded multi-annotator cross-checking} was conducted on the live suites or the 21-PDF (329-reference) audit, leaving formal inter-annotator agreement (Cohen's $\kappa$) to future institutional trials. Finally, \textbf{RQ1} benchmarks linear MLR (\texttt{B5}) and core-pillar ablations (\texttt{B6}/\texttt{B7}), leaving XGBoost and retrieval-augmented LLM-as-a-Judge~\cite{hu2024refchecker}, \cite{press2024citeme} to future comparisons.
+Paywalls restrict semantic claim verification to titles and open abstracts. In scoring, CIS weights encode institutional grading policy, not fitted human judgments; because omitting DOIs or URLs yields $s_{\text{id}} = 1.00$ and \texttt{unresolved} carries zero metadata penalty, instructors should inspect unresolved counts alongside CIS. Every external identifier in \texttt{Blind-380} and \texttt{Final-Blind-100} was live-verified against primary public APIs at build time (OpenAlex, Crossref, \texttt{doi.org/doiRA}, RFC Editor, PyPI, NPM, GitHub, and Hugging Face). However, \textbf{no independent blinded multi-annotator cross-checking} was conducted on the live suites or the 21-PDF (329-reference) audit, leaving formal inter-annotator agreement (Cohen's $\kappa$) to future institutional trials. Finally, \textbf{RQ1} benchmarks linear MLR (\texttt{B5}) and core-pillar ablations (\texttt{B6}/\texttt{B7}), leaving XGBoost and retrieval-augmented LLM-as-a-Judge~\cite{hu2024refchecker}, \cite{gao2023alce} to future comparisons.
 
 \subsection{Conclusion Validity}
 
@@ -604,4 +604,4 @@ Small sample counts in Table~\ref{tab:nfr-step-latency} ($n = 5$) and Table~\ref
 
 \section{Chapter Summary}
 
-This chapter verified \textbf{CITRA} (\texttt{v3.100.1}) through 3,371 default automated checks (3,380 total), a 20-FR/10-NFR traceability matrix, and five research questions. Controlled ablations (\texttt{B6}/\texttt{B7}), OOD guardrails, and the expanded Pure-Live 15-API runs ($87.00\% \rightarrow 91.20\%$ blind $\rightarrow 98.00\%$ on $N=500$, plus $94.00\%$ on post-freeze \texttt{Final-Blind-100} with zero verified-to-hallucination errors) show that combining provenance rules, content-alignment SBERT, safe abstention, API-concurrency controls, and Platt calibration delivers high accuracy without triggering false misconduct accusations. Chapter~\ref{chap:conclusion} summarizes the project conclusions, operational limitations, and future work grounded in these measurements, disclosed residual errors, stubbed test boundaries, and CPU SLA benchmarks.
+This chapter verified \textbf{CITRA} (\texttt{v3.100.1}) through 3,696 default automated checks (3,705 total), a 20-FR/10-NFR traceability matrix, and five research questions. Controlled ablations (\texttt{B6}/\texttt{B7}), OOD guardrails, and the expanded Pure-Live 15-API runs ($87.00\% \rightarrow 91.20\%$ blind $\rightarrow 98.00\%$ on $N=500$, plus $94.00\%$ on post-freeze \texttt{Final-Blind-100} with zero verified-to-hallucination errors) show that combining provenance rules, content-alignment SBERT, safe abstention, API-concurrency controls, and Platt calibration delivers high accuracy without triggering false misconduct accusations. Chapter~\ref{chap:conclusion} summarizes the project conclusions, operational limitations, and future work grounded in these measurements, disclosed residual errors, stubbed test boundaries, and CPU SLA benchmarks.

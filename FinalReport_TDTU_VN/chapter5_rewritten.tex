@@ -17,7 +17,7 @@ Tuân thủ chuẩn mực Kỹ thuật phần mềm thực nghiệm~\cite{wohlin
 
 \subsection{Các bộ kiểm thử tự động và ma trận truy vết yêu cầu}
 
-Kiểm định phần mềm tự động bao phủ ba tầng tổng hợp tại Bảng~\ref{tab:test-suites}, chạy \textbf{3,371} lượt kiểm tra mặc định (\textbf{3,380} tổng cộng tính cả 9 ca tích hợp chậm; không có lỗi nào, hai ca backend tự bỏ qua có điều kiện khi thiếu trọng số mô hình tùy chọn). Song song đó, phép đo truy hồi FTS5 ngoại tuyến trên 500 truy vấn phân tầng thuộc ACL Anthology (128,626 bản ghi tại thời điểm đo; đóng băng ở mốc 129,137 bản ghi cho đợt đánh giá cuối) đạt độ phủ $99.80\%$ ($499/500$) và độ chuẩn xác $100.0\%$ tại độ trễ trung bình $87.6\text{\,ms}$.
+Kiểm định phần mềm tự động bao phủ ba tầng tổng hợp tại Bảng~\ref{tab:test-suites}, chạy \textbf{3,696} lượt kiểm tra mặc định (\textbf{3,705} tổng cộng tính cả 9 ca tích hợp chậm; không có lỗi nào, hai ca backend tự bỏ qua có điều kiện khi thiếu trọng số mô hình tùy chọn). Song song đó, phép đo truy hồi FTS5 ngoại tuyến trên 500 truy vấn phân tầng thuộc ACL Anthology (128,626 bản ghi tại thời điểm đo; đóng băng ở mốc 129,187 bản ghi cho đợt đánh giá cuối) đạt độ phủ $99.80\%$ ($499/500$) và độ chuẩn xác $100.0\%$ tại độ trễ trung bình $87.6\text{\,ms}$.
 
 Nhằm xác minh các kiểm soát an ninh thiết yếu mà không làm phân tán trọng tâm kiểm chứng trích dẫn, một đợt kiểm toán theo OWASP Top~10:2025~\cite{owasp2025} đã khắc phục các rủi ro P0 đến P2 trên 42 phát hiện riêng biệt (2 Nghiêm trọng, 12 Cao, 18 Trung bình, 10 Thấp; các hạng mục vận hành mức P3 còn lại được theo dõi tại Mục~\ref{sec:limitations}). Các bản vá này được bảo vệ dài hạn bởi 91 kiểm thử hồi quy bảo mật (+66 backend, +25 frontend) cùng các cổng kiểm tra tĩnh và phụ thuộc trong CI (\texttt{ruff}, \texttt{npm audit} đạt 0 lỗ hổng vận hành, \texttt{pip-audit} và quét ảnh Trivy). Bảng~\ref{tab:rtm} trình bày Ma trận truy vết yêu cầu (RTM) ánh xạ trọn vẹn 20 yêu cầu chức năng (\texttt{FR-01} đến \texttt{FR-20}) và 10 yêu cầu phi chức năng (\texttt{NFR-01} đến \texttt{NFR-10}) tới mô-đun hiện thực và bằng chứng kiểm định.
 
@@ -28,13 +28,13 @@ Nhằm xác minh các kiểm soát an ninh thiết yếu mà không làm phân t
 \hline
 \textbf{Tầng kiểm định} & \textbf{Kết quả thực thi} & \textbf{Phạm vi phân hệ kiểm định} \\
 \hline
-\textbf{Backend (\texttt{pytest})} & \textbf{2,548 mặc định} (2,557 tổng; 0 lỗi, 2 bỏ qua có điều kiện) & Trích xuất đa định dạng, 12 chuẩn, luật VN, liên kết 7 phương pháp, FTS5 + 15+ API, SSRF ghim IP, 68 luật, Platt, CIS, xuất báo cáo, 18 bảng ORM \& di trú \texttt{0001} đến \texttt{0014}, +66 ca OWASP Top~10:2025, +27 ca hồi quy độ chính xác trực tuyến/chịu tải API và quy trình quyền riêng tư/khóa bài. \\
+\textbf{Backend (\texttt{pytest})} & \textbf{2,754 mặc định} (2,763 tổng; 0 lỗi, 2 bỏ qua có điều kiện) & Trích xuất đa định dạng, 12 chuẩn, luật VN, liên kết 7 phương pháp, FTS5 + 15+ API, SSRF ghim IP, 69 luật, Platt, CIS, xuất báo cáo, 18 bảng ORM \& di trú \texttt{0001} đến \texttt{0014}, +66 ca OWASP Top~10:2025, +27 ca hồi quy độ chính xác trực tuyến/chịu tải API và quy trình quyền riêng tư/khóa bài. \\
 \hline
-\textbf{Frontend (\texttt{Vitest})} & \textbf{638 đạt} (68 bộ, 0 lỗi) & Luồng Auth/OAuth, hệ nhãn phi quy chụp, không gian báo cáo 4 thẻ, bảng chi tiết tầng 3, sửa lỗi thư mục, bảng điều khiển Lớp/Hệ thống, +25 ca OWASP frontend (CSP, XSS, liên kết chia sẻ) và chuyển giao SSE. \\
+\textbf{Frontend (\texttt{Vitest})} & \textbf{757 đạt} (76 bộ, 0 lỗi) & Luồng Auth/OAuth, hệ nhãn phi quy chụp, không gian báo cáo 4 thẻ, bảng chi tiết tầng 3, sửa lỗi thư mục, bảng điều khiển Lớp/Hệ thống, +25 ca OWASP frontend (CSP, XSS, liên kết chia sẻ) và chuyển giao SSE. \\
 \hline
 \textbf{Trình duyệt E2E (\texttt{Playwright})} & \textbf{21 bộ đặc tả} (185 kịch bản: 181 kịch bản E2E + 4 kiểm thử khói) & Không tràn ngang trên 5 khung nhìn $\times$ Sáng/Tối $\times$ EN/VI, tải tệp SSE, bố cục 4 thẻ, kiểm tra chia đôi, ghi đè giảng viên, hồi quy sản phẩm và phục hồi lỗi. \\
 \hline
-\textbf{Tổng hợp tự động} & \textbf{3,371 kiểm tra mặc định} (3,380 tổng; 3,186 đơn vị + 185 E2E) & Vượt ngưỡng \texttt{NFR-09} ($\ge 3{,}000$ kiểm tra tự động, 0 thất bại, 2 bỏ qua có điều kiện). \\
+\textbf{Tổng hợp tự động} & \textbf{3,696 kiểm tra mặc định} (3,511 đơn vị/tích hợp + 185 E2E; 3,705 tổng) & Vượt ngưỡng \texttt{NFR-09} ($\ge 3{,}000$ kiểm tra tự động, 0 thất bại, 2 bỏ qua có điều kiện). \\
 \hline
 \end{tabular}
 \end{table}
@@ -79,7 +79,7 @@ Nhằm xác minh các kiểm soát an ninh thiết yếu mà không làm phân t
 \hline
 \textbf{\texttt{NFR-05}}, \textbf{\texttt{NFR-06}} & \texttt{logic/calibration.py}, \texttt{retrieval/html\_meta\_verifier.py}, \texttt{retrieval/link\_validator.py} & Platt ECE $0.0405$ (kiểm soát) / Brier $0.0067$, SSRF ghim IP, CSP \& +91 kiểm thử OWASP & \textbf{Đạt} ($100\%$) \\
 \hline
-\textbf{\texttt{NFR-07}..\texttt{NFR-10}} & Giao diện React (\texttt{web/}), Vite, Docker Compose CPU & WCAG 2.1 AA, gói khởi tạo JS $\le 80\text{\,kB}$ gzip ($\le 300\text{\,kB}$ gốc), 3,371 kiểm tra, khởi động CPU & \textbf{Đạt} ($100\%$) \\
+\textbf{\texttt{NFR-07}..\texttt{NFR-10}} & Giao diện React (\texttt{web/}), Vite, Docker Compose CPU & WCAG 2.1 AA, gói khởi tạo JS $72.21\text{--}72.38\text{\,kB}$ gzip ($271.26\text{\,kB}$ thô), 3,696 kiểm tra, khởi động CPU & \textbf{Đạt} ($100\%$) \\
 \hline
 \end{longtable}
 
@@ -153,7 +153,7 @@ Bảng~\ref{tab:baselines} và Hình~\ref{fig:ablation} báo cáo hiệu năng k
 \hline
 \textbf{\texttt{B5}} (MLR 16D thuần) & 97.70 & 97.58 & 97.69 & 97.63 & 414 & $\chi^2=328.91$, $p_{\text{adj}}=3.32{\times}10^{-73}$ \\
 \hline
-\textbf{\texttt{B6}} (68 luật, bỏ SBERT) & 98.91 & 99.16 & 98.76 & 98.94 & 196 (5) & $\chi^2=125.82$, $p_{\text{adj}}=3.36{\times}10^{-29}$ \\
+\textbf{\texttt{B6}} (69 luật, bỏ SBERT) & 98.91 & 99.16 & 98.76 & 98.94 & 196 (5) & $\chi^2=125.82$, $p_{\text{adj}}=3.36{\times}10^{-29}$ \\
 \hline
 \textbf{\texttt{Proposed}} (CITRA + Platt) & \textbf{99.67} & \textbf{99.65} & \textbf{99.64} & \textbf{99.65} & \textbf{59 (4)} & \textbf{Đối chiếu (\#1)} \\
 \hline
@@ -198,7 +198,7 @@ Bảng~\ref{tab:baselines} và Hình~\ref{fig:ablation} báo cáo hiệu năng k
 Ba kết luận kỹ thuật rút ra từ Bảng~\ref{tab:baselines} và Bảng~\ref{tab:per-class}:
 \begin{enumerate}
     \item \textbf{Bộ kiểm chứng đơn tín hiệu sớm chạm trần:} Khớp DOI thuần (\texttt{B0}) thất bại trước bài hội nghị không DOI, đơn nguồn Crossref (\texttt{B1}) bỏ sót bài ACL/arXiv, còn nhúng thuần túy (\texttt{B3}) nhầm tiêu đề ghép chéo cùng lĩnh vực với bài thật. Hợp nhất luật ký hiệu với bằng chứng nơ-ron và thống kê giảm \textbf{85.7\% lỗi tồn dư} so với MLR thuần túy (\texttt{B5}, $414 \rightarrow 59$; Macro-F1 $95\%$ CI $[99.55\%, 99.74\%]$).
-    \item \textbf{Lợi ích SBERT chủ yếu đến từ đối chiếu nội dung giữa câu trích dẫn và tóm tắt:} Bỏ SBERT khỏi 68 luật (\texttt{B6}) làm lỗi tăng gấp ba ($59 \rightarrow 196$; khôi phục SBERT giảm \textbf{69.9\%} số lỗi). Phân rã sâu chỉ rõ: bỏ riêng SBERT tiêu đề (\texttt{B6a}) cho kết quả tương đương hệ thống đầy đủ ($99.68\%$, 58 so với 59 lỗi; $\chi^2 = 0.00, p = 1.000$) vì nhiễu chính tả và OCR trên tiêu đề đã được RapidFuzz xử lý gần như toàn bộ. Trái lại, bỏ SBERT đối chiếu nội dung (\texttt{B6b}) làm tụt độ chính xác xuống $98.91\%$ (197 lỗi; $\chi^2 = 130.34, p_{\text{adj}} = 1.04 \times 10^{-29}$). Kết quả này cho thấy đóng góp chính của SBERT nằm ở kiểm tra ngữ nghĩa giữa câu trích dẫn và tóm tắt (\texttt{R-CONTENT-MISMATCH}), trong khi SBERT tiêu đề phục vụ các tiêu đề diễn giải lại và xuyên ngữ \texttt{VI}$\leftrightarrow$\texttt{EN}.
+    \item \textbf{Lợi ích SBERT chủ yếu đến từ đối chiếu nội dung giữa câu trích dẫn và tóm tắt:} Bỏ SBERT khỏi 69 luật (\texttt{B6}) làm lỗi tăng gấp ba ($59 \rightarrow 196$; khôi phục SBERT giảm \textbf{69.9\%} số lỗi). Phân rã sâu chỉ rõ: bỏ riêng SBERT tiêu đề (\texttt{B6a}) cho kết quả tương đương hệ thống đầy đủ ($99.68\%$, 58 so với 59 lỗi; $\chi^2 = 0.00, p = 1.000$) vì nhiễu chính tả và OCR trên tiêu đề đã được RapidFuzz xử lý gần như toàn bộ. Trái lại, bỏ SBERT đối chiếu nội dung (\texttt{B6b}) làm tụt độ chính xác xuống $98.91\%$ (197 lỗi; $\chi^2 = 130.34, p_{\text{adj}} = 1.04 \times 10^{-29}$). Kết quả này cho thấy đóng góp chính của SBERT nằm ở kiểm tra ngữ nghĩa giữa câu trích dẫn và tóm tắt (\texttt{R-CONTENT-MISMATCH}), trong khi SBERT tiêu đề phục vụ các tiêu đề diễn giải lại và xuyên ngữ \texttt{VI}$\leftrightarrow$\texttt{EN}.
     \item \textbf{Từ chối an toàn giảm mạnh cáo buộc ảo giác sai:} Tắt lớp \texttt{unresolved} tạo trần đại số $88.00\%$ trên tập ID, nhưng hệ quả nghiêm trọng hơn nằm ở \textbf{chiều lệch nhãn bất đối xứng}. Ép từ chối cứng (\texttt{B7-Hard}) đẩy cáo buộc ảo giác sai vọt \textbf{543.8$\times$} ($4 \rightarrow 2{,}175$). Ngay cả dự phòng MLR (\texttt{B7-MLR}) vẫn đẩy $40.9\%$ ($884/2{,}160$) mẫu bất định thành cáo buộc ảo giác sai ($4 \rightarrow 888$, tăng \textbf{222$\times$}). Ngược lại, \texttt{Proposed} chỉ còn 4 ca \texttt{metadata\_error} bị gán nhầm và đạt \textbf{không có bài thật nào bị gán nhầm ảo giác} ($0/6{,}480$; cận trên Clopper-Pearson $95\%$ là $0.057\%$), đồng thời không có bài bịa đặt nào lọt vào lớp hợp lệ ($0/5{,}400$; cận trên $0.068\%$).
 \end{enumerate}
 
@@ -558,7 +558,7 @@ HTTP \texttt{POST /api/essays} & \textbf{50} & \textbf{50 / 50} & 1,530.2 / 1,94
     \label{fig:io-burst}
 \end{figure}
 
-Trên máy ảo vận hành GCE (Bảng~\ref{tab:nfr-grobid-prod}), cấu hình $4\text{\,GiB}$ cho GROBID với heap JVM $768\text{\,MiB}$ loại bỏ hoàn toàn hiện tượng tráo trang bộ nhớ, giảm $99.74\%$ lỗi trang cứng, tăng tốc phân tách không đệm gấp $5.48\times$ ($95.53\text{\,s} \rightarrow 17.44\text{\,s}$) và xử lý song song hai bản thảo 117 trang trong khi còn dư $885\text{\,MiB}$ RAM. Các cam kết nền tảng còn lại đều đạt chuẩn: WCAG~2.1~AA và không tràn ngang (\texttt{NFR-07}), gói khởi tạo React (entry JS chunk) có dung lượng gốc $271.26\text{\,kB}$ ($\le 300\text{\,kB}$) và nén gzip $72.21$ đến $72.38\text{\,kB}$ ($\le 80\text{\,kB}$, \texttt{NFR-08}), 3,371 kiểm tra mặc định đạt (\texttt{NFR-09}), và cụm ba container thuần CPU vượt qua cổng kiểm tra sức khỏe triển khai trong ngưỡng \texttt{NFR-10} ($\le 60\text{\,s}$ khi đã có ảnh, $\le 120\text{\,s}$ khi tải mới cùng chu kỳ nạp GROBID).
+Trên máy ảo vận hành GCE (Bảng~\ref{tab:nfr-grobid-prod}), cấu hình $4\text{\,GiB}$ cho GROBID với heap JVM $768\text{\,MiB}$ loại bỏ hoàn toàn hiện tượng tráo trang bộ nhớ, giảm $99.74\%$ lỗi trang cứng, tăng tốc phân tách không đệm gấp $5.48\times$ ($95.53\text{\,s} \rightarrow 17.44\text{\,s}$) và xử lý song song hai bản thảo 117 trang trong khi còn dư $885\text{\,MiB}$ RAM. Các cam kết nền tảng còn lại đều đạt chuẩn: WCAG~2.1~AA và không tràn ngang (\texttt{NFR-07}), gói khởi tạo React (entry JS chunk) có dung lượng gốc $271.26\text{\,kB}$ ($\le 300\text{\,kB}$) và nén gzip $72.21$ đến $72.38\text{\,kB}$ ($\le 80\text{\,kB}$, \texttt{NFR-08}), 3,696 kiểm tra mặc định đạt (\texttt{NFR-09}), và cụm ba container thuần CPU vượt qua cổng kiểm tra sức khỏe triển khai trong ngưỡng \texttt{NFR-10} ($\le 60\text{\,s}$ khi đã có ảnh, $\le 120\text{\,s}$ khi tải mới cùng chu kỳ nạp GROBID).
 
 \begin{table}[!htbp]
 \centering
@@ -579,7 +579,7 @@ Cũ $3\text{\,GiB}$ (heap $1{,}280\text{\,MiB}$, 10 luồng) & 95.53\,s & 2.19\,
 \end{tabular}
 \end{table}
 
-\rqanswer{RQ5}{CITRA kiểm chứng đồ án 50 trang trong $1.33\text{\,s}$ ($P_{90}$ khi có đệm) và trung vị $12.64\text{\,s}$ ở WAN chưa đệm (tăng tốc truy hồi $151.2\times$), giới hạn RSS API ở $1.03\text{\,GB}$, loại bỏ hoàn toàn tráo trang (swap) GROBID trên GCE ($5.48\times$, $0\text{\,B}$ tráo trang), đáp ứng \texttt{NFR-07} đến \texttt{NFR-10} ($271.26\text{\,kB}$ gốc / $72.21$--$72.38\text{\,kB}$ gzip, 3,371 kiểm tra tự động), đồng thời tiếp nhận và xử lý ổn định tải 50 người dùng với $0$ lỗi khóa hay HTTP 5xx.}
+\rqanswer{RQ5}{CITRA kiểm chứng đồ án 50 trang trong $1.33\text{\,s}$ ($P_{90}$ khi có đệm) và trung vị $12.64\text{\,s}$ ở WAN chưa đệm (tăng tốc truy hồi $151.2\times$), giới hạn RSS API ở $1.03\text{\,GB}$, loại bỏ hoàn toàn tráo trang (swap) GROBID trên GCE ($5.48\times$, $0\text{\,B}$ tráo trang), đáp ứng \texttt{NFR-07} đến \texttt{NFR-10} ($271.26\text{\,kB}$ gốc / $72.21$--$72.38\text{\,kB}$ gzip, 3,696 kiểm tra tự động), đồng thời tiếp nhận và xử lý ổn định tải 50 người dùng với $0$ lỗi khóa hay HTTP 5xx.}
 
 \section{Minh bạch thực nghiệm và các mối đe dọa đến độ giá trị}
 \label{sec:difficulties}
@@ -592,11 +592,11 @@ Tập 120,000 mẫu được tạo bằng cách gây nhiễu có lập trình tr
 
 \subsection{Độ giá trị ngoại tại}
 
-Thứ nhất, $98.42\%$ kho ngoại tuyến đến từ ACL Anthology nên các ngành khác dựa vào 15+ API trực tuyến (từ $95.24\%$ đến $100.00\%$ trên cả sáu lĩnh vực ở Bảng~\ref{tab:e2e-gold}). Thứ hai, luật pháp lý và họ tên hướng tới tiếng Anh và Việt, còn các mã DOI tổng hợp chưa đăng ký trong \texttt{Dev-120} (\texttt{E2E-017/037/057}) và hạn mức tìm kiếm theo ngày của OpenAlex phản ánh ràng buộc API phía nhà cung cấp. Thứ ba, Bảng~\ref{tab:pdf-corpora} tắt GROBID để chạy lô nên là cận dưới thuần PyMuPDF, hụt nhiều nhất ở Harvard ($74.4\%$) và Nature ($78.2\%$). Thứ tư, nguồn thu phí (Scopus, Web of Science) nằm ngoài thiết kế miễn phí.
+Thứ nhất, $98.39\%$ kho ngoại tuyến đến từ ACL Anthology nên các ngành khác dựa vào 15+ API trực tuyến (từ $95.24\%$ đến $100.00\%$ trên cả sáu lĩnh vực ở Bảng~\ref{tab:e2e-gold}). Thứ hai, luật pháp lý và họ tên hướng tới tiếng Anh và Việt, còn các mã DOI tổng hợp chưa đăng ký trong \texttt{Dev-120} (\texttt{E2E-017/037/057}) và hạn mức tìm kiếm theo ngày của OpenAlex phản ánh ràng buộc API phía nhà cung cấp. Thứ ba, Bảng~\ref{tab:pdf-corpora} tắt GROBID để chạy lô nên là cận dưới thuần PyMuPDF, hụt nhiều nhất ở Harvard ($74.4\%$) và Nature ($78.2\%$). Thứ tư, nguồn thu phí (Scopus, Web of Science) nằm ngoài thiết kế miễn phí.
 
 \subsection{Độ giá trị cấu trúc và ghi chú về chấm chéo độc lập}
 
-Bốn giới hạn cấu trúc cần lưu ý. Thứ nhất, tường phí giới hạn đối sánh ngữ nghĩa ở tiêu đề và tóm tắt mở. Thứ hai, trọng số CIS phản ánh chính sách mặc định; việc không có DOI/URL vẫn cho $s_{\text{id}} = 1.00$ và mục \texttt{unresolved} không trừ điểm $s_{\text{meta}}$, nên giảng viên cần đối chiếu số mục chưa xác định ngay cạnh điểm CIS. Thứ ba, mọi định danh ngoài trong \texttt{Blind-380} và \texttt{Final-Blind-100} đều được xác minh trực tiếp qua API công khai gốc tại thời điểm xây dựng (OpenAlex, Crossref, \texttt{doi.org/doiRA}, RFC Editor, PyPI, NPM, GitHub và Hugging Face). Tuy vậy, các bộ trực tuyến và 21 PDF (329 mục) \textbf{chưa trải qua chấm chéo mù giữa nhiều đánh giá viên độc lập}, nên việc đo hệ số đồng thuận (Cohen's $\kappa$) được chuyển sang giai đoạn thử nghiệm cấp trường. Thứ tư, \textbf{RQ1} tập trung đối chiếu MLR (\texttt{B5}) và các biến thể phân tích loại bỏ thành phần (\texttt{B6}/\texttt{B7}), dành việc so sánh với XGBoost và LLM-as-a-Judge có truy hồi~\cite{hu2024refchecker}, \cite{press2024citeme} cho giai đoạn nghiên cứu tiếp theo.
+Bốn giới hạn cấu trúc cần lưu ý. Thứ nhất, tường phí giới hạn đối sánh ngữ nghĩa ở tiêu đề và tóm tắt mở. Thứ hai, trọng số CIS phản ánh chính sách mặc định; việc không có DOI/URL vẫn cho $s_{\text{id}} = 1.00$ và mục \texttt{unresolved} không trừ điểm $s_{\text{meta}}$, nên giảng viên cần đối chiếu số mục chưa xác định ngay cạnh điểm CIS. Thứ ba, mọi định danh ngoài trong \texttt{Blind-380} và \texttt{Final-Blind-100} đều được xác minh trực tiếp qua API công khai gốc tại thời điểm xây dựng (OpenAlex, Crossref, \texttt{doi.org/doiRA}, RFC Editor, PyPI, NPM, GitHub và Hugging Face). Tuy vậy, các bộ trực tuyến và 21 PDF (329 mục) \textbf{chưa trải qua chấm chéo mù giữa nhiều đánh giá viên độc lập}, nên việc đo hệ số đồng thuận (Cohen's $\kappa$) được chuyển sang giai đoạn thử nghiệm cấp trường. Thứ tư, \textbf{RQ1} tập trung đối chiếu MLR (\texttt{B5}) và các biến thể phân tích loại bỏ thành phần (\texttt{B6}/\texttt{B7}), dành việc so sánh với XGBoost và LLM-as-a-Judge có truy hồi~\cite{hu2024refchecker}, \cite{gao2023alce} cho giai đoạn nghiên cứu tiếp theo.
 
 \subsection{Độ giá trị kết luận}
 
@@ -604,4 +604,4 @@ Cỡ mẫu nhỏ ở Bảng~\ref{tab:nfr-step-latency} ($n = 5$) và Bảng~\ref
 
 \section{Tóm tắt chương}
 
-Chương này đã kiểm định \textbf{CITRA} (\texttt{v3.100.1}) qua 3,371 kiểm tra tự động mặc định (3,380 tổng), ma trận 20~FR/10~NFR và năm câu hỏi nghiên cứu. Các phép loại bỏ thành phần (\texttt{B6}/\texttt{B7}) và bộ kiểm thử OOD khẳng định vai trò riêng biệt của luật nguồn gốc, SBERT đối chiếu nội dung và cơ chế từ chối an toàn. Trên bộ chuẩn Trực tuyến thuần túy 15~API mở rộng, độ chính xác tăng từ $87.00\%$ lên $91.20\%$ ở Vòng~1 mù và đạt $98.00\%$ ở Vòng~2 trên $N=500$, đồng thời đạt $94.00\%$ trên \texttt{Final-Blind-100} hậu đóng băng với $0$ bài thật bị gán nhầm ảo giác. Toàn bộ bằng chứng về lỗi tồn dư, phạm vi giả lập và hiệu năng thuần CPU trong chương này được tổng hợp cùng hạn chế và hướng phát triển tại Chương~\ref{chap:conclusion}.
+Chương này đã kiểm định \textbf{CITRA} (\texttt{v3.100.1}) qua 3,696 kiểm tra tự động mặc định (3,705 tổng), ma trận 20~FR/10~NFR và năm câu hỏi nghiên cứu. Các phép loại bỏ thành phần (\texttt{B6}/\texttt{B7}) và bộ kiểm thử OOD khẳng định vai trò riêng biệt của luật nguồn gốc, SBERT đối chiếu nội dung và cơ chế từ chối an toàn. Trên bộ chuẩn Trực tuyến thuần túy 15~API mở rộng, độ chính xác tăng từ $87.00\%$ lên $91.20\%$ ở Vòng~1 mù và đạt $98.00\%$ ở Vòng~2 trên $N=500$, đồng thời đạt $94.00\%$ trên \texttt{Final-Blind-100} hậu đóng băng với $0$ bài thật bị gán nhầm ảo giác. Toàn bộ bằng chứng về lỗi tồn dư, phạm vi giả lập và hiệu năng thuần CPU trong chương này được tổng hợp cùng hạn chế và hướng phát triển tại Chương~\ref{chap:conclusion}.
