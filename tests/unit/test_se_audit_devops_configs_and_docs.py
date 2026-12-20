@@ -512,11 +512,11 @@ class TestOps10ToOps14ConfigsDocsAndThesisParity:
         # OPS-06: Accurate prod compose description
         assert "Production Nginx + TLS + worker deployment stack" not in readme
 
-        # OPS-13: 8 CitationMappingStatus values & 68 R-* rule IDs synced
+        # OPS-13: 8 CitationMappingStatus values & 69 R-* rule IDs synced
         assert "8 link statuses" in readme
         assert "8 link statuses" in claude
         assert "`UNRESOLVED`" in claude
-        assert "68" in readme and "68" in claude
+        assert "69" in readme and "69" in claude
         assert "`43+` Deterministic Symbolic Rules" not in readme
 
     def test_docs_architecture_and_reports_have_zero_machine_specific_paths(self) -> None:
@@ -712,9 +712,9 @@ class TestOps10ToOps14ConfigsDocsAndThesisParity:
             ch1 = (REPO_ROOT / thesis_dir / "chapter1_rewritten.tex").read_text(encoding="utf-8")
             ch5 = (REPO_ROOT / thesis_dir / "chapter5_rewritten.tex").read_text(encoding="utf-8")
             phu = (REPO_ROOT / thesis_dir / "PhuLuc.tex").read_text(encoding="utf-8")
-            assert "2,548" in ch1 and "638" in ch1 and "68" in ch1 and "185" in ch1 and "3,371" in ch1
-            assert "2,548" in ch5 and "638" in ch5 and "68" in ch5 and "185" in ch5 and "3,371" in ch5
-            assert "638" in phu and "68" in phu and "185" in phu
+            assert "2,754" in ch1 and "757" in ch1 and "76" in ch1 and "185" in ch1 and "3,696" in ch1 and "69" in ch1
+            assert "2,754" in ch5 and "757" in ch5 and "76" in ch5 and "185" in ch5 and "3,696" in ch5 and "69" in ch5
+            assert "757" in phu and "76" in phu and "185" in phu and "69" in phu
             assert "grobid-entrypoint.sh" in phu and "-Xmx768m" in phu and "memory: 4G" in phu
             assert "tab:nfr-grobid-prod" in ch5 and "95.53" in ch5 and "17.44" in ch5
             assert "VNPay v2.1.0" in phu

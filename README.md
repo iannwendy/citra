@@ -17,8 +17,8 @@ It parses PDF/DOCX/BibTeX/RIS manuscripts, cross-checks references across 15+ sc
 
 - **Multi-Format Parsing & 12 Citation Styles:** Hybrid GROBID `0.9.1` TEI-XML with PyMuPDF (`fitz`), `pdfplumber`, `python-docx`, and BibTeX/RIS fallbacks. Supports 2-column reading-order reconstruction and 12 citation styles (IEEE, APA 7th, Vancouver, Harvard, MLA 9th, Chicago, ACM, Nature, ACS, AMA, CSE, and Vietnamese legal statutes).
 - **Two-Layer Verification Model:** Strictly separates **Layer 1 (In-Text ↔ Bibliography Linking)** across 8 link statuses (`MATCHED`, `MISSING_REFERENCE`, `UNCITED_REFERENCE`, `IN_TEXT_MISMATCH`, `DUPLICATE_REFERENCE`, `AMBIGUOUS_MAPPING`, `STYLE_INCONSISTENT`, `UNRESOLVED`) from **Layer 2 (Reference Validation)** across 5 verdicts (`VERIFIED`, `METADATA_ERROR`, `RESOURCE`, `SUSPECTED_HALLUCINATION`, `UNRESOLVED`).
-- **Federated Scholarly Retrieval:** Combines a local SQLite FTS5 index (`129,137` records / `82,887` abstracts) with domain-routed queries across Crossref, OpenAlex, DataCite, Global DOI RA, DOAJ, OpenAIRE/HAL, NCBI/bioRxiv, DBLP, arXiv, OpenLibrary, Europe PMC, Hugging Face, IETF RFC/PyPI, and Wikidata/OpenCitations, plus Retraction Watch checks and SSRF-safe HTTP/Wayback link validation.
-- **Neuro-Symbolic Verification & Calibration:** Pairs Sentence-BERT (`all-MiniLM-L6-v2` + multilingual MiniLM ONNX INT8, including VI↔EN cross-lingual bridging, citation intent, and claim stance) with 16D feature matching, **68 deterministic symbolic rules** (16 priority groups), Multinomial Logistic Regression (`HybridMLScorer`), and logit-space Platt scaling (`PlattCalibrator`).
+- **Federated Scholarly Retrieval:** Combines a local SQLite FTS5 index (`129,187` records / `83,116` abstracts) with domain-routed queries across Crossref, OpenAlex, DataCite, Global DOI RA, DOAJ, OpenAIRE/HAL, NCBI/bioRxiv, DBLP, arXiv, OpenLibrary, Europe PMC, Hugging Face, IETF RFC/PyPI, and Wikidata/OpenCitations, plus Retraction Watch checks and SSRF-safe HTTP/Wayback link validation.
+- **Neuro-Symbolic Verification & Calibration:** Pairs Sentence-BERT (`all-MiniLM-L6-v2` + multilingual MiniLM ONNX INT8, including VI↔EN cross-lingual bridging, citation intent, and claim stance) with 16D feature matching, **69 deterministic symbolic rules** (16 priority groups), Multinomial Logistic Regression (`HybridMLScorer`), and logit-space Platt scaling (`PlattCalibrator`).
 - **Remediation & Reporting:** One-click bibliography repair (APA 7th, IEEE, Harvard/TDTU, `.bib`, `.ris`), auto-healed `.docx` export, and full verification reports in JSON, CSV, PDF, DOCX, and class gradebook `.csv`/`.zip` formats.
 - **Role-Based Workspace:** Student/Researcher workspace and live sandbox (`/dashboard`, `/sandbox`), Teacher classroom cohorts with cross-student shared-hallucination detection and human-in-the-loop verdict overrides (`/teacher/*`), and Admin telemetry, RBAC, and immutable audit logs (`/admin/*`).
 
@@ -32,7 +32,7 @@ Manuscript (.pdf / .docx / .bib / .ris)
   ├─► 1. Extraction       GROBID 0.9.1 TEI-XML + PyMuPDF / DOCX fallback + style detection
   ├─► 2. Layer 1 Linker   Bidirectional in-text ↔ bibliography mapping (8 link statuses)
   ├─► 3. Retrieval        Local FTS5 + 15+ federated APIs + Retraction Watch + HTTP/Wayback check
-  ├─► 4. Neuro-Symbolic   Sentence-BERT (VI↔EN, intent, stance) + 16D ML + 68 symbolic rules + Platt scaling
+  ├─► 4. Neuro-Symbolic   Sentence-BERT (VI↔EN, intent, stance) + 16D ML + 69 symbolic rules + Platt scaling
   └─► 5. Verdict & CIS    5 canonical labels + composite Citation Integrity Score (0–100) + remediation
 ```
 
@@ -68,8 +68,8 @@ Full methodology, ablation tables, and statistical significance tests: [`docs/re
 | **Frontend (`web/`)** | React 18.3, TypeScript 5.9, Vite 5, Tailwind CSS 3.4, Radix UI |
 | **Backend (`src/integrity_checker/`)** | Python 3.11+, FastAPI, Uvicorn, Pydantic v2, SQLAlchemy 2.0 (SQLite WAL / PostgreSQL), JWT, Google OAuth2, SSE |
 | **Extraction & NLP** | GROBID 0.9.1 (TEI-XML), PyMuPDF, `pdfplumber`, `python-docx`, `RapidFuzz`, `sentence-transformers`, ONNX Runtime INT8, `scikit-learn`, `scipy` |
-| **Knowledge & Retrieval** | SQLite FTS5 (`129,137` records), Crossref, OpenAlex, DataCite, Global DOI RA, DOAJ, OpenAIRE/HAL, NCBI/bioRxiv, DBLP, arXiv, OpenLibrary, Europe PMC, Hugging Face, IETF RFC/PyPI, Wikidata/OpenCitations |
-| **DevOps & QA** | Docker Compose, Ruff, Mypy, Pytest (`2,548` default tests), Vitest (`638` frontend tests), Playwright (`185` E2E tests) |
+| **Knowledge & Retrieval** | SQLite FTS5 (`129,187` records), Crossref, OpenAlex, DataCite, Global DOI RA, DOAJ, OpenAIRE/HAL, NCBI/bioRxiv, DBLP, arXiv, OpenLibrary, Europe PMC, Hugging Face, IETF RFC/PyPI, Wikidata/OpenCitations |
+| **DevOps & QA** | Docker Compose, Ruff, Mypy, Pytest (`2,754` default tests), Vitest (`757` frontend tests), Playwright (`185` E2E tests) |
 
 ---
 
@@ -170,14 +170,14 @@ essay-integrity-checker/
 │   ├── export/                   # JSON, CSV, PDF, DOCX, Auto-Healed DOCX & class ZIP exporters
 │   ├── extraction/               # GROBID TEI-XML, PyMuPDF, DOCX, BibTeX/RIS & 12 citation style parsers
 │   ├── linking/                  # Bidirectional in-text <-> bibliography CitationLinker (8 link statuses)
-│   ├── logic/                    # NeuroSymbolicChecker, 68 symbolic rules, VNLegalVerifier, HybridMLScorer, PlattCalibrator, CISCalculator
+│   ├── logic/                    # NeuroSymbolicChecker, 69 symbolic rules, VNLegalVerifier, HybridMLScorer, PlattCalibrator, CISCalculator
 │   ├── matching/                 # RapidFuzz, Sentence-BERT + Multilingual ONNX INT8, VI<->EN bridge, AuthorMatcher, VenueNormalizer
 │   ├── pipeline/                 # End-to-end async IntegrityPipeline & SHA-256 report cache
 │   ├── retrieval/                # 15+ federated scholarly/technical clients & SSRF-safe LinkValidator
 │   └── worker.py                 # Background verification queue worker
 ├── web/                          # React 18 + TypeScript + Vite + Tailwind CSS SPA
 ├── scripts/                      # Local DB builders, 120K training/benchmark scripts & utilities
-├── tests/                        # Backend unit & integration tests (2,548 default pytest checks)
+├── tests/                        # Backend unit & integration tests (2,754 default pytest checks)
 └── docs/                         # Architecture specs, citation guides, benchmark reports & UI screenshots
 ```
 
@@ -185,7 +185,7 @@ essay-integrity-checker/
 
 ## Testing & Verification
 
-The test suite contains **3,371 default passing checks (3,380 total)**: `2,548` backend pytest checks (`2,557` total including live/optional suites), `638` frontend Vitest tests across 68 suites, and `185` Playwright E2E tests across 21 suites.
+The test suite contains **3,696 default passing checks (3,705 total)**: `2,754` backend pytest checks (`2,763` total including live/optional suites), `757` frontend Vitest tests across 76 suites, and `185` Playwright E2E tests across 21 suites.
 
 ```bash
 # Backend lint, typecheck, and test suite

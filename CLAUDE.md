@@ -9,7 +9,7 @@ Engineering reference and architectural guide for AI coding assistants and contr
 **CITRA (`SourceLogic`)** is an explainable **Neuro-Symbolic Citation & Source Integrity Verification Platform** for academic manuscripts, theses, and research papers.
 
 - **Version:** v3.100.1 (15+ Scholarly & Technical APIs, Multilingual ONNX INT8, 120K Zero-Shortcut Benchmark, 2.4K OOD Guardrail Proof, Core-Pillar Ablations B6/B7, 18 ORM Tables / Migrations `0001`–`0014`, OWASP Top 10:2025 Hardening — 2026-12-13)
-- **Unit, Integration & E2E Tests:** `3,371 default passing (3,380 total): 2,548 backend pytest (2,557 total, incl. +66 backend OWASP & +27 live-accuracy regressions) · 638 frontend Vitest (68 files, incl. +25 frontend OWASP) · 185 Playwright E2E (21 suites), 0 failed`
+- **Unit, Integration & E2E Tests:** `3,696 default passing (3,705 total): 2,754 backend pytest (2,763 total, incl. +66 backend OWASP & +27 live-accuracy regressions) · 757 frontend Vitest (76 files, incl. +25 frontend OWASP) · 185 Playwright E2E (21 suites), 0 failed`
 - **Role-Based Web Workspace:** Student / Researcher (`Workspace`), Teacher (`Classroom`), Administrator (`Control`)
 - **Decision-Support Principle:** All outputs are strictly decision-support signals for academic reviewers; the system never automatically concludes academic misconduct.
 
@@ -28,19 +28,19 @@ essay-integrity-checker/
 │   ├── extraction/           # Hybrid parsing (GROBID 0.9.1 TEI XML + PyMuPDF + TCVN3/VNI + DOCX/BibTeX/RIS + 12 styles)
 │   ├── linking/              # Bidirectional in-text <-> bibliography CitationLinker (8 link statuses)
 │   ├── logging.py            # Structured application logging configuration
-│   ├── logic/                # NeuroSymbolicChecker, SymbolicRules (68 R-* rules across 16 groups), VNLegalVerifier, HybridMLScorer, PlattCalibrator, CISCalculator
+│   ├── logic/                # NeuroSymbolicChecker, SymbolicRules (69 R-* rules across 16 groups), VNLegalVerifier, HybridMLScorer, PlattCalibrator, CISCalculator
 │   ├── matching/             # RapidFuzz lexical, Sentence-BERT + Multilingual MiniLM ONNX INT8, VI<->EN Bridge, AuthorMatcher, VenueNormalizer
 │   ├── models/               # Pydantic & dataclass domain models
 │   ├── pipeline/             # IntegrityPipeline end-to-end async orchestrator & report cache
 │   ├── retrieval/            # Domain-routed 15+ scholarly/technical APIs + SSRF-safe HTML/Wayback LinkValidator
 │   └── worker.py             # Standalone background verification worker process
-├── web/                      # React 18.3 + TypeScript 5.9 + Vite + Tailwind CSS v3.4 frontend (638 Vitest tests / 68 files, 185 Playwright E2E / 21 suites)
+├── web/                      # React 18.3 + TypeScript 5.9 + Vite + Tailwind CSS v3.4 frontend (757 Vitest tests / 76 files, 185 Playwright E2E / 21 suites)
 ├── scripts/                  # Corpus ingestion, 120K Neuro-Symbolic training, B6/B7 ablations, NFR benchmarks & maintenance utilities
 ├── configs/                  # YAML configurations (config.yaml, config.example.yaml, config.docker.yaml)
 ├── FinalReport_TDTU/         # English TDTU graduation thesis (thesis.tex / thesis.pdf / thesis.docx — follow FinalReport_TDTU/AGENTS.md)
 ├── FinalReport_TDTU_VN/      # Vietnamese TDTU graduation thesis (thesis.tex / thesis.pdf / thesis.docx — follow FinalReport_TDTU_VN/AGENTS.md)
 ├── docs/                     # Categorized docs (architecture/, reference/, reports/, plans/, superpowers/, screenshots/) — see docs/README.md
-└── tests/                    # 2,548 default passing unit & integration tests (2,557-test suite incl. +66 backend OWASP & +27 live-accuracy checks; +25 frontend OWASP = 91 total)
+└── tests/                    # 2,754 default passing unit & integration tests (2,763-test suite incl. +66 backend OWASP & +27 live-accuracy checks; +25 frontend OWASP = 91 total)
 ```
 
 ## Two-Layer Orthogonal Output Model
@@ -67,7 +67,7 @@ essay-integrity-checker/
 ## Smart Multi-Source Retrieval Tiering (15+ Scholarly & Technical APIs)
 
 `RetrievalOrchestrator` routes citations by domain signals and identifier availability across four tiers:
-1. **Pre-Screening & Tier 0 (Instant Local):** `citation_cache` singleflight lookup, bare-URL / Vietnamese Legal Statute (`VNLegalVerifier`) routing, 101-work Seminal Papers Registry, and SQLite FTS5 Local Database (`data/local_papers.db`, `129,137` records / `82,887` abstracts).
+1. **Pre-Screening & Tier 0 (Instant Local):** `citation_cache` singleflight lookup, bare-URL / Vietnamese Legal Statute (`VNLegalVerifier`) routing, 101-work Seminal Papers Registry, and SQLite FTS5 Local Database (`data/local_papers.db`, `129,187` records / `83,116` abstracts).
 2. **Tier 1 (Core Parallel APIs + Domain Promotion):**
    - **Core defaults:** **Crossref REST API** (DOI resolution & Retraction Watch `update-to`/`is-retracted-by`) and **OpenAlex REST API** (broad scholarly graph & inverted-index abstracts).
    - **Domain-promoted into Tier 1 on identifier/domain cues:** **DataCite** (`10.5281/zenodo.*`, Figshare, Dryad, OSF, arXiv DOIs), **arXiv Atom API**, **DBLP**, **Europe PMC**, **DOAJ**, **OpenAIRE/HAL**, **TechStandardClient** (IETF Datatracker RFC, PyPI, NPM, GitHub), and **HuggingFaceClient** (models/datasets/Daily Papers).
@@ -93,10 +93,10 @@ essay-integrity-checker/
 .venv/bin/python -m ruff check src/ tests/ scripts/
 .venv/bin/python -m mypy src/integrity_checker
 
-# Run full backend unit & integration test suite (2,548 default passed / 2,557 total)
+# Run full backend unit & integration test suite (2,754 default passed / 2,763 total)
 .venv/bin/python -m pytest tests/ -q
 
-# Run frontend ESLint, TypeScript check, Vitest suite (638 tests / 68 files), and production build
+# Run frontend ESLint, TypeScript check, Vitest suite (757 tests / 76 files), and production build
 cd web && npm run lint && npx tsc --noEmit && npx tsc -p tsconfig.e2e.json --noEmit && npx vitest run && npm run build
 
 # Run pipeline on a manuscript (.pdf / .docx / .bib / .ris)
