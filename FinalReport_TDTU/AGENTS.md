@@ -1,6 +1,6 @@
 # TDTU Graduation Thesis Formatting & Authoring Specification (English Edition — `FinalReport_TDTU`)
 
-Authoritative specification for writing, editing, formatting, and compiling the English graduation project report (`FinalReport_TDTU/thesis.pdf` and `thesis.docx`), synthesized from **Ton Duc Thang University's Official Thesis Presentation Guidelines** (*Quyết định hướng dẫn trình bày Khóa luận, Đồ án tốt nghiệp — Mục 1–4 & Mẫu 1E–10E*) and the **Faculty of Information Technology (FIT) Table & Caption Typography Rules**, with the project's explicit **IEEE Reference Style Override**.
+Authoritative specification for writing, editing, formatting, and compiling the English graduation project report (`FinalReport_TDTU/thesis.pdf` and `thesis.docx`), synthesized from **Ton Duc Thang University's Official Thesis Presentation Guidelines** (*Quyết định hướng dẫn trình bày Khóa luận, Đồ án tốt nghiệp — Mục 1–4 & Mẫu 1E–10E*) with uniform **13 pt** Times New Roman across body prose, data tables, and captions (§2.1 & §2.3), plus the project's explicit **IEEE Reference Style Override**.
 
 Keep `FinalReport_TDTU/` (English) and `../FinalReport_TDTU_VN/` (Vietnamese) in **1-to-1 structural, quantitative, and version parity** on every edit.
 
@@ -13,25 +13,25 @@ Keep `FinalReport_TDTU/` (English) and `../FinalReport_TDTU_VN/` (Vietnamese) in
 | **Paper & Orientation** | White A4 (`210 x 297 mm`), single-sided portrait | `\documentclass[12pt,a4paper]{report}` |
 | **Margins** | Top **3.5 cm**, Bottom **3.0 cm**, Left **3.5 cm**, Right **2.0 cm** | `\usepackage[left=3.5cm, right=2cm, top=3.5cm, bottom=3cm, headheight=16pt]{geometry}` |
 | **Body Font & Size** | **Times New Roman** (Unicode), **13 pt**, normal character spacing (never condense or expand tracking) | `\setmainfont{Times New Roman}` + `\changefontsizes{13pt}` |
-| **Line Spacing** | **1.5 lines** (`\parskip = 0pt`) | `\linespread{1.5}` / `\setstretch{1.5}` |
+| **Line Spacing** | **1.5 lines** (`\parskip = 0pt`, matching MS Word 13 pt 1.5-line baseline `22.44 bp`) | `\linespread{1.44}` / `\setstretch{1.44}` |
 | **Paragraph Indentation** | First line of every body paragraph indented **1 Word tab (`1.27 cm` / `0.5 in`)** | `\usepackage{indentfirst}` + `\setlength{\parindent}{1.27cm}` |
 | **Page Numbering** | **Centered at the top header** of every numbered page (including chapter-opening `plain` pages) | `\fancyhead[C]{\thepage}` in both `fancy` and `plain` styles |
 | **Landscape Pages** | Avoid whenever possible; if unavoidable, align the top of the wide table/figure to the **left binding margin** | Keep portrait tables within `\textwidth` using proportional `L`/`C`/`R` columns |
 
 ---
 
-## 2. Tables, Captions, Figures & Equations (Section 2.3 + FIT 12 pt Table/Caption Spec)
+## 2. Tables, Captions, Figures & Equations (Sections 2.1 & 2.3 — Uniform 13 pt Spec)
 
-### 2.1 Typography & Alignment Matrix (Mandatory FIT Spec)
+### 2.1 Typography & Alignment Matrix (Uniform TDTU 13 pt Spec)
 
 | Element | Font Size | Style & Emphasis | Alignment & Placement |
 | :--- | :---: | :--- | :--- |
-| **Data Table Content (`Nội dung bảng`)** | **12 pt** | **Normal** (`\mdseries\upshape`) by default; **Bold (`\textbf{...}`)** for column headers, group banners, primary row keys/IDs, the **CITRA / Proposed** row, pass statuses, SLA targets, and winning metrics | **Vertically centered in cells (`Giữa ô`)** via `m{...}` (`L{w}`, `C{w}`, `R{w}`); short IDs/metrics horizontally & vertically centered (`C{w}`) |
-| **Table Caption (`Tên bảng`)** | **12 pt** | **Regular weight, sentence case, italic (`Chữ thường, nghiêng`)** — both `Table X.Y:` label and title are `12 pt` non-bold italic | **Centered, above the table (`Giữa, trên bảng`)** (`position=above, justification=centering`); `longtable` continuation headers also `12 pt` centered italic |
-| **Figure Caption (`Tên hình`)** | **12 pt** | **Regular weight, sentence case, italic (`Chữ thường, nghiêng`)** — both `Figure X.Y:` label and title are `12 pt` non-bold italic | **Centered, below the figure (`Giữa, dưới hình`)** (`position=below, justification=centering`) |
-| **Code Listing Caption** | **12 pt** | **Regular weight, sentence case, italic** | **Centered, above the listing** (`captionpos=t`) |
+| **Data Table Content (`Nội dung bảng`)** | **13 pt** | **Normal** (`\mdseries\upshape`) by default; **Bold (`\textbf{...}`)** for column headers, group banners, primary row keys/IDs, the **CITRA / Proposed** row, pass statuses, SLA targets, and winning metrics | **Vertically centered in cells (`Giữa ô`)** via `m{...}` (`L{w}`, `C{w}`, `R{w}`); short IDs/metrics horizontally & vertically centered (`C{w}`) |
+| **Table Caption (`Tên bảng`)** | **13 pt** | **Regular weight, sentence case, italic (`Chữ thường, nghiêng`)** — both `Table X.Y:` label and title are `13 pt` non-bold italic | **Centered, above the table (`Giữa, trên bảng`)** (`position=above, justification=centering`); `longtable` continuation headers also `13 pt` centered italic |
+| **Figure Caption (`Tên hình`)** | **13 pt** | **Regular weight, sentence case, italic (`Chữ thường, nghiêng`)** — both `Figure X.Y:` label and title are `13 pt` non-bold italic | **Centered, below the figure (`Giữa, dưới hình`)** (`position=below, justification=centering`) |
+| **Code Listing Caption** | **13 pt** | **Regular weight, sentence case, italic** | **Centered, above the listing** (`captionpos=t`) |
 
-> **Scope rule:** `\tdtudatatabletrue` (enabled in `NoiDungChinh.tex`) applies `12 pt` automatically to all **37 data tables** (`35` body tables across Chapters 1–6 plus `2` Appendix E tables; `longtable` / `table` environments). Borderless frontmatter layout tables (signature blocks in `LoiCamOn.tex`, `LoiCamDoan.tex`, `CamKet.tex` and the 2-column `P{0.22}P{0.78}` glossary in `DanhMucTuVietTat.tex`) stay at **13 pt** top-aligned body size.
+> **Scope rule:** `\tdtudatatabletrue` (enabled in `NoiDungChinh.tex`) keeps all **37 data tables** (`35` body tables across Chapters 1–6 plus `2` Appendix E tables; `longtable` / `table` environments) at uniform **13 pt** Times New Roman while applying compact cell spacing (`\setstretch{1.12}`, `\arraystretch=1.12`, `\tabcolsep=3.2pt`). Borderless frontmatter layout tables (signature blocks in `LoiCamOn.tex`, `LoiCamDoan.tex`, `CamKet.tex` and the 2-column `@{}` `Q{0.15}Q{0.85}` glossary in `DanhMucTuVietTat.tex`) also remain at **13 pt** top-aligned body size, as do `citraalgo` pseudocode blocks.
 
 ### 2.2 Numbering, Self-Containment & Placement Rules
 - **Chapter-prefixed numbering:** Number tables, figures, and equations sequentially within each chapter: `Table 3.1`, `Figure 4.2`, `Equation (2.1)`.
@@ -84,7 +84,7 @@ Assemble `thesis.tex` in this exact sequence:
 5. *(Task Assignment Sheet / Phiếu giao nhiệm vụ — inserted physically when required by Faculty at binding time.)*
 6. **Bilingual Abstracts (`TomTatVN.tex` + `TomTat.tex` — Mẫu 5):**
    - Project title + `TÓM TẮT` / `ABSTRACT` (**16 pt Bold Centered**), **13 pt** body text (1–2 pages summarizing problem, approach, methodology, quantitative results, and `Keywords` / `Từ khóa`). Unnumbered.
-7. **Table of Contents (`MucLuc.tex` — Mẫu 6E):** `CONTENTS` (**16 pt Bold Centered**), unnumbered pages, listing `LIST OF FIGURES`, `LIST OF TABLES`, `ABBREVIATIONS`, `CHAPTER 1. ...` through `CHAPTER 6. ...`, `REFERENCES`, and `APPENDICES`.
+7. **Table of Contents (`MucLuc.tex` — Mẫu 6E):** `CONTENTS` (**16 pt Bold Centered**), unnumbered pages, listing `LIST OF FIGURES`, `LIST OF TABLES`, `ABBREVIATIONS`, `CHAPTER 1. ...` through `CHAPTER 6. ...`, `REFERENCES`, and `APPENDIX`.
 8. **List of Figures (`MucLuc.tex` — Mẫu 7E):** `LIST OF FIGURES` (**16 pt Bold Centered**), Roman page numbers (`i, ii, ...`), entries formatted `Figure 1.1: Title ... page`.
 9. **List of Tables (`MucLuc.tex` — Mẫu 8E):** `LIST OF TABLES` (**16 pt Bold Centered**), Roman page numbers, entries formatted `Table 1.1: Title ... page`.
 10. **Abbreviations (`DanhMucTuVietTat.tex` — Mẫu 9E):** `ABBREVIATIONS` (**16 pt Bold Centered**), Roman page numbers, A–Z glossary.
@@ -100,7 +100,7 @@ Assemble `thesis.tex` in this exact sequence:
     - Cite every external paper, dataset, standard, software library, or statutory document used; never leave uncited bibliography entries or unresolved `\cite{...}` keys; avoid citing trivial common knowledge.
     - Format online technical resources with publication year and `Accessed: Mon. D, YYYY. [Online]. Available: \url{...}`.
     - For verbatim quotations exceeding 2–3 lines (rare in SE theses), indent `+2 cm` from the left margin in italics without quotation marks (Section 2.5).
-13. **Appendices (`PhuLuc.tex` — Section 2.7):** `APPENDICES` (**16 pt Bold Centered**). Supporting configurations, verdict taxonomy, module map, and contribution log. Total appendix pages **must strictly remain fewer than main body pages**.
+13. **Appendix (`PhuLuc.tex` — Section 2.7):** `APPENDIX` (**16 pt Bold Centered**). Supporting configurations, verdict taxonomy, module map, and contribution log. Total appendix pages **must strictly remain fewer than main body pages**.
 14. **Binding & Digital Submission Package (Section 4 & Mẫu 10E):** Hard-bound green simili cover with gold-foil lettering after committee sign-off; digital submission folder `MSSV_FullName/` containing `Readme`, `Word/` (`.docx`), `Pdf/` (`.pdf`), `Resource/`, and `Source/`.
 
 ---
@@ -121,4 +121,4 @@ cd FinalReport_TDTU && pandoc thesis_docx.tex -f latex -t docx -o thesis.raw.doc
 .venv/bin/python -m pytest tests/unit/test_se_audit_devops_configs_and_docs.py tests/unit/test_final_report_thesis_eng_vie_regressions.py -q
 ```
 
-Completion requires **zero** undefined references/citations (`??`), **zero** orphan subsections, exact **12 pt** data tables & centered italic captions, exact **13 pt** body text, 1-page Cover 1 (`24 pt / 22 pt`) & 1-page Cover 2 (`22 pt / 20 pt`), and full EN↔VN metric/SemVer parity.
+Completion requires **zero** undefined references/citations (`??`), **zero** orphan subsections, exact **13 pt** uniform body text, data tables, and centered italic captions, 1-page Cover 1 (`24 pt / 22 pt`) & 1-page Cover 2 (`22 pt / 20 pt`), and full EN↔VN metric/SemVer parity.

@@ -16,13 +16,15 @@
 \pagestyle{fancy}
 
 \renewcommand{\listfigurename}{DANH MỤC HÌNH VẼ}
+\phantomsection
 \addcontentsline{toc}{chapter}{\listfigurename}
-\listoffigures
 \label{listfigures}
+{\let\clearpage\relax\listoffigures}
 \clearpage
 
 \renewcommand{\listtablename}{DANH MỤC BẢNG BIỂU}
+\phantomsection
 \addcontentsline{toc}{chapter}{\listtablename}
-\listoftables
 \label{listtables}
+{\let\clearpage\relax\listoftables}
 \clearpage

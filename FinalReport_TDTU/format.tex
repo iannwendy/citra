@@ -221,7 +221,13 @@
 % while prohibiting breaks immediately after ':' (avoiding 'https:' / '//...' splits).
 \PassOptionsToPackage{hyphens}{url}
 % Keep citations and other hyperlinks in plain black text.
-\usepackage[hidelinks]{hyperref}
+\usepackage[hidelinks,unicode,pdfpagelabels]{hyperref}
+\hypersetup{
+  pdftitle={CITRA: A Neuro-Symbolic Platform for Automated Citation Integrity Scoring and Source Hallucination Detection},
+  pdfauthor={Nguyen Bao Minh; Tran Gia Thanh},
+  pdfsubject={Graduation Project -- Major: Software Engineering, Ton Duc Thang University},
+  pdfkeywords={Citation integrity verification, source hallucination detection, neuro-symbolic artificial intelligence, selective abstention, Platt calibration, empirical software engineering}
+}
 \makeatletter
 \def\UrlBigBreaks{\do@url@hyp}
 \g@addto@macro{\UrlNoBreaks}{\do\:}
@@ -231,9 +237,29 @@
 \makeatother
 
 % Line spacing and paragraph indent
-\linespread{1.5}
+% 1.44 x 15.6pt = 22.46pt (~22.38 bp), matching MS Word 13pt 1.5-line baseline (22.44 bp) in TDTU Guideline PDF
+\linespread{1.44}
 \setlength{\parindent}{1.27cm} % one Word tab at the left margin
 \setlength{\parskip}{0pt}
+
+% Pure-LaTeX \needspace (exact pagegoal-pagetotal check; zero external package dependency on TeX Live Basic)
+% plus tight dotted fill and label width register for Mau 4-1/4-1E confirmation lines.
+\newlength{\tdtuadvlabelw}
+\makeatletter
+\providecommand{\needspace}[1]{%
+  \par\penalty-100\begingroup
+  \setlength{\dimen@}{#1}%
+  \ifdim\pagetotal>\z@
+    \dimen@ii\pagegoal \advance\dimen@ii-\pagetotal
+    \ifdim\dimen@ii<\dimen@
+      \ifdim\dimen@ii>\z@\vfil\fi
+      \break
+    \fi
+  \fi
+  \endgroup
+}
+\newcommand{\tdtudotfill}{\leavevmode\leaders\hbox{$\m@th\mkern 1.5mu\hbox{.}\mkern 1.5mu$}\hfill\kern\z@}
+\makeatother
 
 % Global compact list spacing for itemize/enumerate/description (pure LaTeX kernel,
 % zero enumitem dependency, leaves thebibliography/trivlist untouched and avoids
@@ -269,10 +295,10 @@
   {\endlist}
 \makeatother
 
-% Captions (TDTU FIT spec: 12pt, regular weight, italic, centered;
+% Captions (TDTU §2.1 & §2.3 uniform 13pt, regular weight, italic, centered;
 % table caption above table, figure caption below figure)
 \usepackage{caption}
-\DeclareCaptionFont{tdtucaption}{\linespread{1.2}\fontsize{12pt}{15pt}\selectfont\mdseries\itshape}
+\DeclareCaptionFont{tdtucaption}{\linespread{1.2}\fontsize{13pt}{15.6pt}\selectfont\mdseries\itshape}
 \captionsetup{
   font=tdtucaption,
   labelfont=tdtucaption,
@@ -283,18 +309,18 @@
 \numberwithin{figure}{chapter}
 \numberwithin{table}{chapter}
 
-% Data tables (TDTU FIT spec: 12pt Normal text, vertically centered cells "Giua o",
-% bold for headers and emphasized values; frontmatter signature/abbreviation layouts keep 13pt)
+% Data tables (TDTU §2.1 & §2.3 uniform 13pt Normal text, vertically centered cells "Giua o",
+% bold for headers and emphasized values; \iftdtudatatable scopes compact cell spacing to data tables)
 \usepackage{array}
 \newif\iftdtudatatable
 \tdtudatatablefalse
-\AddToHook{env/longtable/begin}{\iftdtudatatable\changefontsizes{12pt}\setstretch{1.15}\renewcommand{\arraystretch}{1.15}\setlength{\tabcolsep}{3.2pt}\fi}
-\AddToHook{env/table/begin}{\iftdtudatatable\changefontsizes{12pt}\setstretch{1.15}\renewcommand{\arraystretch}{1.15}\setlength{\tabcolsep}{3.2pt}\setlength{\intextsep}{10pt plus 2pt minus 2pt}\fi}
+\AddToHook{env/longtable/begin}{\iftdtudatatable\setstretch{1.12}\renewcommand{\arraystretch}{1.12}\setlength{\tabcolsep}{3.2pt}\fi}
+\AddToHook{env/table/begin}{\iftdtudatatable\setstretch{1.12}\renewcommand{\arraystretch}{1.12}\setlength{\tabcolsep}{3.2pt}\setlength{\intextsep}{10pt plus 2pt minus 2pt}\fi}
 \AddToHook{env/lstlisting/begin}{\setstretch{1.05}}
 
 \renewcommand{\arraystretch}{1.15}
 \setlength{\emergencystretch}{3em}
-\hyphenation{Figure Table Corpus Results Ref-Checker Water-marks Abstain}
+\hyphenation{Figure Table Corpus Results Ref-Checker Water-marks Abstain GROBID}
 \setlength{\LTleft}{0pt}
 \setlength{\LTright}{\fill}
 \setlength{\LTpre}{6pt}
@@ -314,6 +340,7 @@
 \newcolumntype{C}[1]{>{\centering\arraybackslash}m{\dimexpr #1\textwidth-2\tabcolsep-1.5\arrayrulewidth\relax}}
 \newcolumntype{R}[1]{>{\raggedleft\arraybackslash}m{\dimexpr #1\textwidth-2\tabcolsep-1.5\arrayrulewidth\relax}}
 \newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{\dimexpr #1\textwidth-2\tabcolsep\relax}}
+\newcolumntype{Q}[1]{>{\raggedright\arraybackslash}p{\dimexpr #1\textwidth-\tabcolsep\relax}}
 
 % Emulate small caps cleanly in Times New Roman (which lacks a native OTF smcp table on macOS)
 \DeclareRobustCommand{\textsc}[1]{{\fontsize{10.5pt}{13pt}\selectfont\MakeUppercase{#1}}}
@@ -333,7 +360,7 @@
     \vskip 1.8pt \@plus \p@
     \setlength\@tempdima{1.5em}%
     \begingroup
-      \parindent \z@ \rightskip 2.8em
+      \parindent \z@ \rightskip 2.8em plus 1fil
       \parfillskip -2.8em
       \leavevmode \bfseries
       \advance\leftskip\@tempdima
@@ -350,7 +377,7 @@
     \vskip 0.4pt \@plus \p@
     \setlength\@tempdima{2.2em}%
     \begingroup
-      \parindent \z@ \rightskip 2.8em
+      \parindent \z@ \rightskip 2.8em plus 1fil
       \parfillskip -2.8em
       \leavevmode
       \advance\leftskip\@tempdima
@@ -366,7 +393,7 @@
     \vskip 0.3pt \@plus \p@
     \setlength\@tempdima{3.2em}%
     \begingroup
-      \parindent \z@ \rightskip 2.8em
+      \parindent \z@ \rightskip 2.8em plus 1fil
       \parfillskip -2.8em
       \leavevmode \itshape
       \advance\leftskip 2.2em\relax
@@ -385,7 +412,7 @@
     \vskip 0.5pt \@plus \p@
     \setlength\@tempdima{4.0em}%
     \begingroup
-      \parindent \z@ \rightskip 2.8em
+      \parindent \z@ \rightskip 2.8em plus 1fil
       \parfillskip -2.8em
       \leavevmode \itshape
       \advance\leftskip 5.4em\relax
@@ -404,9 +431,10 @@
     \vskip 0.5pt \@plus 0.5\p@
     \setlength\@tempdima{5.8em}%
     \begingroup
-      \parindent \z@ \rightskip 3.6em
+      \parindent \z@ \rightskip 3.6em plus 1fil
       \parfillskip -3.6em
       \leavevmode
+      \renewcommand{\texttt}[1]{##1}%
       \advance\leftskip\@tempdima
       \hskip -\leftskip
       \renewcommand{\numberline}[1]{\hb@xt@\@tempdima{Figure~##1:\hfil}}%
@@ -421,9 +449,10 @@
     \vskip 0.5pt \@plus 0.5\p@
     \setlength\@tempdima{5.6em}%
     \begingroup
-      \parindent \z@ \rightskip 3.6em
+      \parindent \z@ \rightskip 3.6em plus 1fil
       \parfillskip -3.6em
       \leavevmode
+      \renewcommand{\texttt}[1]{##1}%
       \advance\leftskip\@tempdima
       \hskip -\leftskip
       \renewcommand{\numberline}[1]{\hb@xt@\@tempdima{Table~##1:\hfil}}%
@@ -434,26 +463,28 @@
   \fi}
 
 % Appendix section macro: proper A..E counter, \label binding, and TOC entry
+% Bind \label{#2} AFTER \section* using \section*'s own top-of-heading hyperref anchor
+% and \protected@edef so deferred shipout writes always record the exact appendix letter & page.
 \newcounter{appsec}
 \renewcommand{\theappsec}{\Alph{appsec}}
 \newcommand{\appsection}[2]{%
-  \refstepcounter{appsec}%
-  \phantomsection
-  \label{#2}%
+  \stepcounter{appsec}%
   \section*{Appendix~\theappsec: #1}%
+  \protected@edef\@currentlabel{\theappsec}%
+  \label{#2}%
   \addcontentsline{toc}{section}{Appendix~\theappsec: #1}%
 }
 
-% Framed academic pseudocode block (IEEE/ACM style, zero external package dependency)
+% Framed academic pseudocode block (TDTU 13pt uniform sizing & centered italic header)
 \newenvironment{citraalgo}[3]{%
   \begin{figure}[!htbp]%
   \centering
-  \begin{minipage}{0.98\textwidth}%
+  \begin{minipage}{\textwidth}%
   \raggedright
-  \setstretch{1.08}\fontsize{11.5pt}{13.5pt}\selectfont
-  \def\@currentlabel{#1}\phantomsection\label{#3}%
+  \setstretch{1.12}\fontsize{13pt}{15.6pt}\selectfont
+  \protected@edef\@currentlabel{#1}\phantomsection\label{#3}%
   \noindent\rule{\textwidth}{1.1pt}\par\vspace{3pt}%
-  \noindent\textbf{Algorithm~#1:} #2\par\vspace{2pt}%
+  {\centering\mdseries\itshape Algorithm~#1: #2\par}\vspace{2pt}%
   \noindent\rule{\textwidth}{0.6pt}\par\vspace{4pt}%
 }{%
   \vspace{2pt}\noindent\rule{\textwidth}{1.1pt}%

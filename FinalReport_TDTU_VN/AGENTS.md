@@ -1,6 +1,6 @@
 # Quy chuẩn Trình bày & Biên soạn Đồ án Tốt nghiệp TDTU (Bản Tiếng Việt — `FinalReport_TDTU_VN`)
 
-Tài liệu đặc tả chuẩn mực bắt buộc khi viết, chỉnh sửa, định dạng và biên dịch báo cáo đồ án tốt nghiệp bản tiếng Việt (`FinalReport_TDTU_VN/thesis.pdf` và `thesis.docx`), tổng hợp đầy đủ từ **Hướng dẫn trình bày Khóa luận, Đồ án tốt nghiệp của Trường Đại học Tôn Đức Thắng** (*Mục 1–4 & Mẫu 1–10*) và **Quy định định dạng Bảng biểu & Chú thích cỡ 12 pt của Khoa Công nghệ Thông tin (CNTT)**, kèm quy ước giữ nguyên **chuẩn trích dẫn IEEE** của đề tài.
+Tài liệu đặc tả chuẩn mực bắt buộc khi viết, chỉnh sửa, định dạng và biên dịch báo cáo đồ án tốt nghiệp bản tiếng Việt (`FinalReport_TDTU_VN/thesis.pdf` và `thesis.docx`), tổng hợp đầy đủ từ **Hướng dẫn trình bày Khóa luận, Đồ án tốt nghiệp của Trường Đại học Tôn Đức Thắng** (*Mục 1–4 & Mẫu 1–10*) với cỡ chữ thống nhất **13 pt** Times New Roman cho toàn bộ văn bản chính, bảng dữ liệu và chú thích bảng/hình (Mục 2.1 & 2.3), kèm quy ước giữ nguyên **chuẩn trích dẫn IEEE** của đề tài.
 
 Mọi chỉnh sửa trong `FinalReport_TDTU_VN/` (Tiếng Việt) và `../FinalReport_TDTU/` (Tiếng Anh) phải luôn **đồng bộ 1–1 về bố cục mục, số liệu thực nghiệm, số bản di trú CSDL và phiên bản SemVer**.
 
@@ -13,25 +13,25 @@ Mọi chỉnh sửa trong `FinalReport_TDTU_VN/` (Tiếng Việt) và `../FinalR
 | **Khổ giấy & Chiều in** | Giấy trắng khổ **A4 (`210 x 297 mm`)**, in một mặt, chiều đứng (portrait) | `\documentclass[12pt,a4paper]{report}` |
 | **Căn lề trang** | Trên **3.5 cm** \| Dưới **3.0 cm** \| Trái **3.5 cm** \| Phải **2.0 cm** | `\usepackage[left=3.5cm, right=2cm, top=3.5cm, bottom=3cm, headheight=16pt]{geometry}` |
 | **Font & Cỡ chữ thân bài** | **Times New Roman** (Unicode), cỡ **13 pt**, mật độ chữ bình thường (không nén hoặc kéo dãn khoảng cách chữ) | `\setmainfont{Times New Roman}` + `\changefontsizes{13pt}` |
-| **Dãn dòng** | **1.5 lines** (`\parskip = 0pt`) | `\linespread{1.5}` / `\setstretch{1.5}` |
+| **Dãn dòng** | **1.5 lines** (`\parskip = 0pt`, khớp chuẩn dãn dòng 1.5 Word 13 pt `22.44 bp` trong hướng dẫn TDTU) | `\linespread{1.44}` / `\setstretch{1.44}` |
 | **Thụt đầu dòng đoạn văn** | Dòng đầu tiên mỗi đoạn văn cách lề trái **1 tab (`1.27 cm` / `0.5 in`)** | `\usepackage{indentfirst}` + `\setlength{\parindent}{1.27cm}` |
 | **Đánh số trang** | **Ở giữa, phía trên đầu mỗi trang giấy** (áp dụng cả trang mở đầu chương `plain`) | `\fancyhead[C]{\thepage}` cho cả `fancy` và `plain` |
 | **Bảng/hình khổ ngang** | Hạn chế tối đa; nếu bắt buộc dùng thì đầu bảng/hình đặt tại lề trái trang | Ưu tiên bảng dọc khổ A4 với cột tỷ lệ `L`/`C`/`R` vừa khít `\textwidth` |
 
 ---
 
-## 2. Bảng biểu, Tên bảng, Tên hình & Phương trình (Mục 2.3 + Quy định Khoa CNTT 12 pt)
+## 2. Bảng biểu, Tên bảng, Tên hình & Phương trình (Mục 2.1 & 2.3 — Đồng nhất 13 pt)
 
-### 2.1 Ma trận Cỡ chữ & Kiểu chữ Bảng/Hình (Bắt buộc theo chuẩn Khoa CNTT)
+### 2.1 Ma trận Cỡ chữ & Kiểu chữ Bảng/Hình (Chuẩn đồng nhất TDTU 13 pt)
 
 | Đối tượng | Cỡ chữ | Kiểu chữ & Nhấn mạnh | Căn chỉnh & Vị trí |
 | :--- | :---: | :--- | :--- |
-| **Nội dung bảng (`table`)** | **12 pt** | **Normal** (`\mdseries\upshape`) mặc định; **In đậm (`\textbf{...}`)** tại dòng tiêu đề cột, dòng phân nhóm, mã định danh/khóa chính ở cột đầu, dòng hệ thống đề xuất (**CITRA / Proposed**), trạng thái Đạt (`Pass`), ngưỡng SLA và các chỉ số tốt nhất | **Căn giữa ô theo chiều dọc (`Giữa ô`)** bằng cột `m{...}` (`L{w}`, `C{w}`, `R{w}`); cột mã/số liệu ngắn căn giữa cả ngang lẫn dọc (`C{w}`) |
-| **Tên bảng (`Caption bảng`)** | **12 pt** | **Chữ thường, nghiêng (`\mdseries\itshape`)** — cả nhãn `Bảng X.Y:` lẫn nội dung tên bảng đều cỡ `12 pt`, không in đậm, in nghiêng | **Giữa, trên bảng** (`position=above, justification=centering`); dòng tiêu đề lặp trang tiếp theo của `longtable` cũng `12 pt` nghiêng căn giữa |
-| **Tên hình (`Caption hình`)** | **12 pt** | **Chữ thường, nghiêng (`\mdseries\itshape`)** — cả nhãn `Hình X.Y:` lẫn nội dung tên hình đều cỡ `12 pt`, không in đậm, in nghiêng | **Giữa, dưới hình** (`position=below, justification=centering`) |
-| **Tên đoạn mã (`Listing`)** | **12 pt** | **Chữ thường, nghiêng** | **Giữa, trên đoạn mã** (`captionpos=t`) |
+| **Nội dung bảng (`table`)** | **13 pt** | **Normal** (`\mdseries\upshape`) mặc định; **In đậm (`\textbf{...}`)** tại dòng tiêu đề cột, dòng phân nhóm, mã định danh/khóa chính ở cột đầu, dòng hệ thống đề xuất (**CITRA / Đề xuất**), trạng thái Đạt (`Pass`), ngưỡng SLA và các chỉ số tốt nhất | **Căn giữa ô theo chiều dọc (`Giữa ô`)** bằng cột `m{...}` (`L{w}`, `C{w}`, `R{w}`); cột mã/số liệu ngắn căn giữa cả ngang lẫn dọc (`C{w}`) |
+| **Tên bảng (`Caption bảng`)** | **13 pt** | **Chữ thường, nghiêng (`\mdseries\itshape`)** — cả nhãn `Bảng X.Y:` lẫn nội dung tên bảng đều cỡ `13 pt`, không in đậm, in nghiêng | **Giữa, trên bảng** (`position=above, justification=centering`); dòng tiêu đề lặp trang tiếp theo của `longtable` cũng `13 pt` nghiêng căn giữa |
+| **Tên hình (`Caption hình`)** | **13 pt** | **Chữ thường, nghiêng (`\mdseries\itshape`)** — cả nhãn `Hình X.Y:` lẫn nội dung tên hình đều cỡ `13 pt`, không in đậm, in nghiêng | **Giữa, dưới hình** (`position=below, justification=centering`) |
+| **Tên đoạn mã (`Listing`)** | **13 pt** | **Chữ thường, nghiêng** | **Giữa, trên đoạn mã** (`captionpos=t`) |
 
-> **Quy tắc phạm vi:** Cờ `\tdtudatatabletrue` (bật tại đầu `NoiDungChinh.tex`) tự động áp cỡ **12 pt** cho toàn bộ **37 bảng dữ liệu** (`35` bảng nội dung chính từ Chương 1 đến Chương 6 và `2` bảng tại Phụ lục E; `longtable` / `table`). Các bảng không viền dùng để căn lề chữ ký phần đầu (`LoiCamOn.tex`, `LoiCamDoan.tex`, `CamKet.tex`) và bảng 2 cột `P{0.22}P{0.78}` trong `DanhMucTuVietTat.tex` giữ nguyên cỡ **13 pt** của văn bản chính.
+> **Quy tắc phạm vi:** Cờ `\tdtudatatabletrue` (bật tại đầu `NoiDungChinh.tex`) giữ nguyên cỡ chữ đồng nhất **13 pt** Times New Roman cho toàn bộ **37 bảng dữ liệu** (`35` bảng nội dung chính từ Chương 1 đến Chương 6 và `2` bảng tại Phụ lục E; `longtable` / `table`) đồng thời áp dụng dãn dòng ô gọn (`\setstretch{1.12}`, `\arraystretch=1.12`, `\tabcolsep=3.2pt`). Các bảng không viền phần đầu (`LoiCamOn.tex`, `LoiCamDoan.tex`, `CamKet.tex`), bảng viết tắt 2 cột `@{}` `Q{0.15}Q{0.85}` (`DanhMucTuVietTat.tex`) và khung mã giả `citraalgo` cũng thống nhất ở cỡ **13 pt**.
 
 ### 2.2 Quy tắc Đánh số, Đầu đề Tự thân & Tham chiếu Nội văn
 - **Đánh số gắn với số chương:** Đánh số theo chương và thứ tự xuất hiện: `Bảng 4.1`, `Hình 3.2`, `Phương trình (2.1)`.
@@ -84,7 +84,7 @@ Các tệp thành phần trong `thesis.tex` phải tuân thủ đúng thứ tự
 5. *(Phiếu giao nhiệm vụ — chèn bản có chữ ký khi đóng quyển nộp Khoa nếu có yêu cầu.)*
 6. **Tóm tắt / Abstract song ngữ (`TomTatVN.tex` + `TomTat.tex` — Mẫu 5):**
    - Tên đề tài + `TÓM TẮT` / `ABSTRACT` (**16 pt In đậm, Căn giữa**), nội dung cỡ **13 pt** trong 1–2 trang (tóm tắt vấn đề, hướng tiếp cận, phương pháp giải quyết, kết quả định lượng nổi bật và `Từ khóa` / `Keywords`). Không đánh số trang.
-7. **Mục lục (`MucLuc.tex` — Mẫu 6):** `MỤC LỤC` (**16 pt In đậm, Căn giữa**), không đánh số trang, liệt kê đầy đủ từ `DANH MỤC HÌNH VẼ`, `DANH MỤC BẢNG BIỂU`, `DANH MỤC CÁC CHỮ VIẾT TẮT`, `CHƯƠNG 1. ...` đến `CHƯƠNG 6. ...`, `TÀI LIỆU THAM KHẢO` và `PHỤ LỤC`.
+7. **Mục lục (`MucLuc.tex` — Mẫu 6):** `MỤC LỤC` (**16 pt In đậm, Căn giữa**), không đánh số trang, liệt kê đầy đủ từ `DANH MỤC HÌNH VẼ`, `DANH MỤC BẢNG BIỂU`, `DANH MỤC CÁC CHỮ VIẾT TẮT`, `CHƯƠNG 1. ...` đến `CHƯƠNG 6. ...`, `DANH MỤC TÀI LIỆU THAM KHẢO` và `PHỤ LỤC`.
 8. **Danh mục hình vẽ (`MucLuc.tex` — Mẫu 7):** `DANH MỤC HÌNH VẼ` (**16 pt In đậm, Căn giữa**), đánh số trang La Mã (`i, ii, ...`), định dạng dòng `Hình 1.1: Tên hình ... trang`.
 9. **Danh mục bảng biểu (`MucLuc.tex` — Mẫu 8):** `DANH MỤC BẢNG BIỂU` (**16 pt In đậm, Căn giữa**), đánh số trang La Mã, định dạng dòng `Bảng 1.1: Tên bảng ... trang`.
 10. **Danh mục các chữ viết tắt (`DanhMucTuVietTat.tex` — Mẫu 9):** `DANH MỤC CÁC CHỮ VIẾT TẮT` (**16 pt In đậm, Căn giữa**), đánh số trang La Mã, xếp theo thứ tự A–Z.
@@ -95,7 +95,7 @@ Các tệp thành phần trong `thesis.tex` phải tuân thủ đúng thứ tự
     - Chương 4: Kiến trúc hệ thống và Hiện thực hóa (8 tầng phần mềm, 69 luật ký hiệu, MLR 16 chiều + Platt, CIS, giao diện React)
     - Chương 5: Kiểm định hệ thống và Kết quả thực nghiệm (RTM, 3,696 kiểm thử tự động mặc định / 3,705 tổng số, 120K ID, 2.4K OOD, 500+100 trực tuyến, 310 PDF, độ trễ/chịu tải, đe dọa độ giá trị)
     - Chương 6: Kết luận và Hướng phát triển (trình bày ngắn gọn các kết quả đạt được theo Mục 1(5), hạn chế hiện tại và hướng nghiên cứu tiếp theo)
-12. **Tài liệu tham khảo (`TaiLieuThamKhao.tex`) — QUY ƯỚC GIỮ NGUYÊN CHUẨN IEEE:**
+12. **Danh mục tài liệu tham khảo (`TaiLieuThamKhao.tex`) — QUY ƯỚC GIỮ NGUYÊN CHUẨN IEEE:**
     - **Bắt buộc giữ nguyên chuẩn đánh số IEEE (`[1]`, `[2]`, ...)** sử dụng `\begin{thebibliography}{99}` và lệnh `\cite{...}` xuyên suốt Chương 1–6 (thay cho phần trình bày APA trong hướng dẫn chung, theo yêu cầu cố định của tác giả và thông lệ đồ án ngành CNTT).
     - Mọi ý kiến, số liệu, công thức, hình vẽ, bộ dữ liệu hoặc chuẩn kỹ thuật không phải của riêng tác giả đều phải trích dẫn đầy đủ và khớp chính xác với danh mục tham khảo; không trích dẫn kiến thức phổ thông.
     - Tên các bài báo, sách, tài liệu bằng tiếng nước ngoài **giữ nguyên văn gốc, không phiên âm, không dịch**; riêng cụm thông tin truy cập trực tuyến trong bản tiếng Việt phải Việt hóa thống nhất: `Truy cập ngày DD/MM/YYYY. [Trực tuyến]. Địa chỉ: \url{...}` (tuyệt đối không để sót `Accessed:` hay `[Online]. Available:` trong `FinalReport_TDTU_VN/TaiLieuThamKhao.tex`).
@@ -121,4 +121,4 @@ cd FinalReport_TDTU_VN && pandoc thesis_docx.tex -f latex -t docx -o thesis.raw.
 .venv/bin/python -m pytest tests/unit/test_se_audit_devops_configs_and_docs.py tests/unit/test_final_report_thesis_eng_vie_regressions.py -q
 ```
 
-Tiêu chí hoàn thành: **0** tham chiếu/trích dẫn lỗi (`??`), **0** tiểu mục mồ côi, đúng cỡ **12 pt** cho toàn bộ nội dung bảng dữ liệu và tên bảng/tên hình (chữ thường nghiêng, căn giữa), đúng cỡ **13 pt** cho văn bản chính, Bìa 1 (`24 pt / 22 pt`) và Bìa 2 (`22 pt / 20 pt`) gói gọn mỗi bìa đúng 1 trang, và đồng bộ hoàn toàn số liệu/phiên bản giữa bản Tiếng Anh và Tiếng Việt.
+Tiêu chí hoàn thành: **0** tham chiếu/trích dẫn lỗi (`??`), **0** tiểu mục mồ côi, đúng cỡ **13 pt** đồng nhất cho văn bản chính, toàn bộ nội dung bảng dữ liệu và tên bảng/tên hình (chữ thường nghiêng, căn giữa), Bìa 1 (`24 pt / 22 pt`) và Bìa 2 (`22 pt / 20 pt`) gói gọn mỗi bìa đúng 1 trang, và đồng bộ hoàn toàn số liệu/phiên bản giữa bản Tiếng Anh và Tiếng Việt.

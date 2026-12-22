@@ -8,7 +8,7 @@
 \let\tdtu@plainbeforetoc\ps@plain
 \let\ps@plain\ps@empty
 \makeatother
-\tableofcontents
+{\setstretch{1.45}\tableofcontents}
 \thispagestyle{empty}
 \clearpage
 
@@ -19,13 +19,15 @@
 \pagestyle{fancy}
 
 \renewcommand{\listfigurename}{LIST OF FIGURES}
+\phantomsection
 \addcontentsline{toc}{chapter}{\listfigurename}
-\listoffigures
 \label{listfigures}
+{\let\clearpage\relax\listoffigures}
 \clearpage
 
 \renewcommand{\listtablename}{LIST OF TABLES}
+\phantomsection
 \addcontentsline{toc}{chapter}{\listtablename}
-\listoftables
 \label{listtables}
+{\let\clearpage\relax\listoftables}
 \clearpage

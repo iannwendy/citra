@@ -222,7 +222,13 @@
 % without splitting immediately after the scheme colon (e.g., https: //...).
 \PassOptionsToPackage{hyphens}{url}
 % Keep citations and other hyperlinks in plain black text.
-\usepackage[hidelinks]{hyperref}
+\usepackage[hidelinks,unicode,pdfpagelabels]{hyperref}
+\hypersetup{
+  pdftitle={CITRA: Nền tảng Nơ-ron/Ký hiệu phục vụ chấm điểm tự động tính toàn vẹn trích dẫn và phát hiện ảo giác nguồn tài liệu},
+  pdfauthor={Nguyễn Bảo Minh; Trần Gia Thành},
+  pdfsubject={Đồ án tốt nghiệp -- Ngành: Kỹ thuật Phần mềm, Trường Đại học Tôn Đức Thắng},
+  pdfkeywords={Kiểm chứng toàn vẹn trích dẫn, phát hiện ảo giác nguồn, trí tuệ nhân tạo Nơ-ron/Ký hiệu, từ chối phán quyết an toàn, hiệu chỉnh Platt, kỹ thuật phần mềm thực nghiệm}
+}
 \makeatletter
 \g@addto@macro{\UrlBreaks}{\do\/\do\-\do\.\do\_}
 \def\UrlBigBreaks{\do\/\do@url@hyp}
@@ -232,9 +238,29 @@
 \makeatother
 
 % Line spacing and paragraph indent
-\linespread{1.5}
+% 1.44 x 15.6pt = 22.46pt (~22.38 bp), khớp chuẩn dãn dòng 1.5 Word 13pt (22.44 bp) của hướng dẫn TDTU
+\linespread{1.44}
 \setlength{\parindent}{1.27cm} % one Word tab at the left margin
 \setlength{\parskip}{0pt}
+
+% Macro \needspace thuần LaTeX (kiểm tra chính xác pagegoal-pagetotal, không cần gói ngoài trên TeX Live Basic)
+% cùng lệnh kẻ dấu chấm liền mạch và thanh ghi độ rộng nhãn cho Mẫu 4-1.
+\newlength{\tdtuadvlabelw}
+\makeatletter
+\providecommand{\needspace}[1]{%
+  \par\penalty-100\begingroup
+  \setlength{\dimen@}{#1}%
+  \ifdim\pagetotal>\z@
+    \dimen@ii\pagegoal \advance\dimen@ii-\pagetotal
+    \ifdim\dimen@ii<\dimen@
+      \ifdim\dimen@ii>\z@\vfil\fi
+      \break
+    \fi
+  \fi
+  \endgroup
+}
+\newcommand{\tdtudotfill}{\leavevmode\leaders\hbox{$\m@th\mkern 1.5mu\hbox{.}\mkern 1.5mu$}\hfill\kern\z@}
+\makeatother
 
 % Global compact list spacing for itemize/enumerate/description (pure LaTeX kernel,
 % zero enumitem dependency, leaves thebibliography/trivlist untouched and avoids
@@ -270,10 +296,10 @@
   {\endlist}
 \makeatother
 
-% Captions (TDTU FIT spec: 12pt, regular weight, italic, centered;
+% Captions (TDTU §2.1 & §2.3 uniform 13pt, regular weight, italic, centered;
 % table caption above table, figure caption below figure)
 \usepackage{caption}
-\DeclareCaptionFont{tdtucaption}{\linespread{1.2}\fontsize{12pt}{15pt}\selectfont\mdseries\itshape}
+\DeclareCaptionFont{tdtucaption}{\linespread{1.2}\fontsize{13pt}{15.6pt}\selectfont\mdseries\itshape}
 \captionsetup{
   font=tdtucaption,
   labelfont=tdtucaption,
@@ -287,17 +313,18 @@
 \numberwithin{figure}{chapter}
 \numberwithin{table}{chapter}
 
-% Data tables (TDTU FIT spec: 12pt Normal text, vertically centered cells "Giua o",
-% bold for headers and emphasized values; frontmatter signature/abbreviation layouts keep 13pt)
+% Data tables (TDTU §2.1 & §2.3 uniform 13pt Normal text, vertically centered cells "Giua o",
+% bold for headers and emphasized values; \iftdtudatatable scopes compact cell spacing to data tables)
 \usepackage{array}
 \newif\iftdtudatatable
 \tdtudatatablefalse
-\AddToHook{env/longtable/begin}{\iftdtudatatable\changefontsizes{12pt}\setstretch{1.15}\renewcommand{\arraystretch}{1.15}\setlength{\tabcolsep}{3.2pt}\fi}
-\AddToHook{env/table/begin}{\iftdtudatatable\changefontsizes{12pt}\setstretch{1.15}\renewcommand{\arraystretch}{1.15}\setlength{\tabcolsep}{3.2pt}\setlength{\intextsep}{10pt plus 2pt minus 2pt}\fi}
+\AddToHook{env/longtable/begin}{\iftdtudatatable\setstretch{1.12}\renewcommand{\arraystretch}{1.12}\setlength{\tabcolsep}{3.2pt}\fi}
+\AddToHook{env/table/begin}{\iftdtudatatable\setstretch{1.12}\renewcommand{\arraystretch}{1.12}\setlength{\tabcolsep}{3.2pt}\setlength{\intextsep}{10pt plus 2pt minus 2pt}\fi}
 \AddToHook{env/lstlisting/begin}{\setstretch{1.05}}
 
 \renewcommand{\arraystretch}{1.15}
 \setlength{\emergencystretch}{3em}
+\hyphenation{GROBID}
 \setlength{\LTleft}{0pt}
 \setlength{\LTright}{\fill}
 \setlength{\LTpre}{6pt}
@@ -317,6 +344,7 @@
 \newcolumntype{C}[1]{>{\centering\arraybackslash}m{\dimexpr #1\textwidth-2\tabcolsep-1.5\arrayrulewidth\relax}}
 \newcolumntype{R}[1]{>{\raggedleft\arraybackslash}m{\dimexpr #1\textwidth-2\tabcolsep-1.5\arrayrulewidth\relax}}
 \newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{\dimexpr #1\textwidth-2\tabcolsep\relax}}
+\newcolumntype{Q}[1]{>{\raggedright\arraybackslash}p{\dimexpr #1\textwidth-\tabcolsep\relax}}
 
 % Emulate small caps cleanly in Times New Roman (which lacks a native OTF smcp table on macOS)
 \DeclareRobustCommand{\textsc}[1]{{\fontsize{10.5pt}{13pt}\selectfont\MakeUppercase{#1}}}
@@ -336,7 +364,7 @@
     \vskip 0.8pt \@plus \p@
     \setlength\@tempdima{1.5em}%
     \begingroup
-      \parindent \z@ \rightskip 2.8em
+      \parindent \z@ \rightskip 2.8em plus 1fil
       \parfillskip -2.8em
       \leavevmode \bfseries
       \advance\leftskip\@tempdima
@@ -353,7 +381,7 @@
     \vskip 0.1pt \@plus \p@
     \setlength\@tempdima{2.2em}%
     \begingroup
-      \parindent \z@ \rightskip 2.8em
+      \parindent \z@ \rightskip 2.8em plus 1fil
       \parfillskip -2.8em
       \leavevmode
       \advance\leftskip\@tempdima
@@ -369,7 +397,7 @@
     \vskip 0.1pt \@plus \p@
     \setlength\@tempdima{3.2em}%
     \begingroup
-      \parindent \z@ \rightskip 2.8em
+      \parindent \z@ \rightskip 2.8em plus 1fil
       \parfillskip -2.8em
       \leavevmode \itshape
       \advance\leftskip 2.2em\relax
@@ -388,7 +416,7 @@
     \vskip 0.2pt \@plus \p@
     \setlength\@tempdima{4.0em}%
     \begingroup
-      \parindent \z@ \rightskip 2.8em
+      \parindent \z@ \rightskip 2.8em plus 1fil
       \parfillskip -2.8em
       \leavevmode \itshape
       \advance\leftskip 5.4em\relax
@@ -407,9 +435,10 @@
     \vskip 0.5pt \@plus 0.5\p@
     \setlength\@tempdima{5.2em}%
     \begingroup
-      \parindent \z@ \rightskip 3.6em
+      \parindent \z@ \rightskip 3.6em plus 1fil
       \parfillskip -3.6em
       \leavevmode
+      \renewcommand{\texttt}[1]{##1}%
       \advance\leftskip\@tempdima
       \hskip -\leftskip
       \renewcommand{\numberline}[1]{\hb@xt@\@tempdima{Hình~##1:\hfil}}%
@@ -424,9 +453,10 @@
     \vskip 0.5pt \@plus 0.5\p@
     \setlength\@tempdima{5.4em}%
     \begingroup
-      \parindent \z@ \rightskip 3.6em
+      \parindent \z@ \rightskip 3.6em plus 1fil
       \parfillskip -3.6em
       \leavevmode
+      \renewcommand{\texttt}[1]{##1}%
       \advance\leftskip\@tempdima
       \hskip -\leftskip
       \renewcommand{\numberline}[1]{\hb@xt@\@tempdima{Bảng~##1:\hfil}}%
@@ -436,27 +466,28 @@
     \endgroup
   \fi}
 
-% Macro mục Phụ lục: đánh số A..E chuẩn, gắn đúng \label và hiển thị trên Mục lục
+% Macro mục Phụ lục: đánh số A..E chuẩn, gắn \label sau \section* theo điểm neo đầu đề mục
+% và dùng \protected@edef để đảm bảo chữ cái phụ lục và số trang luôn khớp tuyệt đối khi xuất PDF.
 \newcounter{appsec}
 \renewcommand{\theappsec}{\Alph{appsec}}
 \newcommand{\appsection}[2]{%
-  \refstepcounter{appsec}%
-  \phantomsection
-  \label{#2}%
+  \stepcounter{appsec}%
   \section*{Phụ lục~\theappsec: #1}%
+  \protected@edef\@currentlabel{\theappsec}%
+  \label{#2}%
   \addcontentsline{toc}{section}{Phụ lục~\theappsec: #1}%
 }
 
-% Khung mã giả học thuật (chuẩn IEEE/ACM, không phụ thuộc gói ngoài)
+% Khung mã giả học thuật (cỡ chữ 13pt đồng nhất theo quy định TDTU §2.1 & §2.3, tiêu đề nghiêng căn giữa)
 \newenvironment{citraalgo}[3]{%
   \begin{figure}[!htbp]%
   \centering
-  \begin{minipage}{0.98\textwidth}%
+  \begin{minipage}{\textwidth}%
   \raggedright
-  \setstretch{1.08}\fontsize{11.5pt}{13.5pt}\selectfont
-  \def\@currentlabel{#1}\phantomsection\label{#3}%
+  \setstretch{1.12}\fontsize{13pt}{15.6pt}\selectfont
+  \protected@edef\@currentlabel{#1}\phantomsection\label{#3}%
   \noindent\rule{\textwidth}{1.1pt}\par\vspace{3pt}%
-  \noindent\textbf{Thuật toán~#1:} #2\par\vspace{2pt}%
+  {\centering\mdseries\itshape Thuật toán~#1: #2\par}\vspace{2pt}%
   \noindent\rule{\textwidth}{0.6pt}\par\vspace{4pt}%
 }{%
   \vspace{2pt}\noindent\rule{\textwidth}{1.1pt}%

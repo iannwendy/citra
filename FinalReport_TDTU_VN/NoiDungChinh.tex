@@ -5,12 +5,14 @@
 % Advisor: M.Sc. Vo Thi Kim Anh
 % ============================================================
 
-\setstretch{1.5}
+\setstretch{1.44}
 \numberwithin{equation}{chapter}
 \tdtudatatabletrue
 
 % IEEE Software Engineering Research Question Answer Summary Box
+% Xả toàn bộ bảng/hình đang chờ TRƯỚC khung kết luận để không đẩy bảng/hình xuống sau Trả lời RQ.
 \providecommand{\rqanswer}[2]{%
+  \FloatBarrier
   \par\medskip\noindent
   {\setlength{\fboxsep}{6pt}%
   \fbox{%
@@ -21,7 +23,6 @@
     \end{minipage}%
   }}%
   \par\medskip
-  \FloatBarrier
 }
 
 \input{chapter1_rewritten}

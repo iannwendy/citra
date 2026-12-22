@@ -5,12 +5,14 @@
 % Advisor: M.Sc. Vo Thi Kim Anh
 % ============================================================
 
-\setstretch{1.5}
+\setstretch{1.44}
 \numberwithin{equation}{chapter}
 \tdtudatatabletrue
 
 % IEEE Software Engineering Research Question Answer Summary Box
+% Flush all pending floats BEFORE the summary box so RQ tables/figures always precede Answer to RQ.
 \providecommand{\rqanswer}[2]{%
+  \FloatBarrier
   \par\medskip\noindent
   {\setlength{\fboxsep}{6pt}%
   \fbox{%
@@ -21,7 +23,6 @@
     \end{minipage}%
   }}%
   \par\medskip
-  \FloatBarrier
 }
 
 \input{chapter1_rewritten}
