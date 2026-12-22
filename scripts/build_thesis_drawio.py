@@ -605,7 +605,7 @@ def build_fig2_1(vn: bool) -> DiagramBuilder:
         222,
         106,
         t("3. Rules + 16D + Platt", "3. Luật + 16D + Platt"),
-        t("68 symbolic rules;<br/>calibrated confidence", "68 mã luật ký hiệu;<br/>độ tin cậy hiệu chỉnh"),
+        t("69 symbolic rules;<br/>calibrated confidence", "69 mã luật ký hiệu;<br/>độ tin cậy hiệu chỉnh"),
         icon_key="platt_clean",
         icon_size=26,
         title_size=14,
@@ -679,7 +679,7 @@ def build_fig2_1(vn: bool) -> DiagramBuilder:
 
 
 def build_fig3_1(vn: bool) -> DiagramBuilder:
-    """True UML 2.5 Use Case Diagram (v3.91.3): Batch Upload on Authenticated User, Aux. Services, 0-slant e_71, clean VI."""
+    """True UML 2.5 Use Case Diagram (v3.100.1): Batch Upload on Authenticated User, Aux. Services, 0-slant e_71, clean VI."""
     d = DiagramBuilder("p31", "fig3_1_roles", 830, 820)
     def t(en: str, vi: str) -> str:
         return vi if vn else en
@@ -691,7 +691,7 @@ def build_fig3_1(vn: bool) -> DiagramBuilder:
         16,
         452,
         28,
-        t("CITRA Verification Platform (v3.91.3)", "Nền tảng kiểm chứng trích dẫn CITRA (v3.91.3)"),
+        t("CITRA Verification Platform (v3.100.1)", "Nền tảng kiểm chứng trích dẫn CITRA (v3.100.1)"),
         font_size=15,
         font_color="#1E3A8A",
         bold=True,
@@ -902,7 +902,7 @@ def build_fig3_2(vn: bool) -> DiagramBuilder:
 
     # Panel (b) UC-03 — 10b. fits 100% inside 150px lane with zero touch on CITRA SPA bar; 13a/13b clean UML return!
     msg(0, 1, 828, t("10a. Submit<br/>override", "10a. Gửi yêu<br/>cầu ghi đè"), stroke="#B45309", oy=-19, bg="#FFFBEB")
-    msg(1, 2, 870, "10b. POST /verdicts/<br/>{vid}/override", stroke="#B45309", oy=-19, bg="#FFFBEB")
+    msg(1, 2, 870, "10b. POST .../verdicts/<br/>{vid}/override", stroke="#B45309", oy=-19, bg="#FFFBEB")
     msg(2, 5, 898, t("11. Update verdict + recalc CIS + audit_logs", "11. Cập nhật nhãn + tính lại CIS + audit_logs"), stroke="#6D28D9", bg="#FFFBEB")
     msg(5, 2, 922, t("12. COMMIT atomic SQLite WAL tx", "12. Xác nhận giao dịch WAL nguyên tử"), dashed=1, stroke="#6D28D9", open_arrow=True, bg="#FFFBEB")
     msg(2, 1, 944, t("13a. HTTP 200<br/>(verdict + CIS)", "13a. HTTP 200<br/>(nhãn + CIS)"), dashed=1, stroke="#047857", open_arrow=True, oy=-19, bg="#FFFBEB")
@@ -1068,7 +1068,7 @@ def build_fig3_3(vn: bool) -> DiagramBuilder:
         924,
         378,
         104,
-        t("<b>local_papers.db</b> (SQLite FTS5 BM25)<br/>129,137 eval snapshot (98.42% ACL)<br/>499/500 recall · 87.6 ms mean", "<b>local_papers.db</b> (SQLite FTS5 BM25)<br/>129,137 bản ghi đánh giá (98.42% ACL)<br/>Độ phủ 499/500 · TB 87.6 ms"),
+        t("<b>local_papers.db</b> (SQLite FTS5 BM25)<br/>129,187 rows (129,137 eval; 98.39% ACL)<br/>499/500 recall · 87.6 ms (at 128,626)", "<b>local_papers.db</b> (SQLite FTS5 BM25)<br/>129,187 bài (129,137 đánh giá; 98.39% ACL)<br/>Độ phủ 499/500 · 87.6 ms (mốc 128,626)"),
         fill="#DCFCE7",
         stroke="#047857",
         size=8,
@@ -1082,7 +1082,7 @@ def build_fig3_3(vn: bool) -> DiagramBuilder:
         374,
         96,
         t("Curated Classics Cache (In-Memory)", "Bộ đệm kinh điển (Trong bộ nhớ)"),
-        t("101 foundational CS / AI / NLP entries · &lt;1 ms<br/>Static read-only lookup (separate from SQLite)", "101 công trình kinh điển CS / AI / NLP · &lt;1 ms<br/>Bảng tra cứu tĩnh chỉ đọc (ngoài SQLite)"),
+        t("102 CS / AI / NLP classics (104 keys) · &lt;1 ms<br/>Static read-only lookup (separate from SQLite)", "102 công trình kinh điển (104 khóa) · &lt;1 ms<br/>Bảng tra cứu tĩnh chỉ đọc (ngoài SQLite)"),
         icon_key="python",
         icon_size=26,
         title_size=14,
@@ -1271,7 +1271,7 @@ def build_fig4_1(vn: bool) -> DiagramBuilder:
     )
 
     # Clean cards + typed contract pills cleanly BELOW card bottoms inside each Phase box (zero corner straddling!)
-    l1 = d.card(26, 134, 174, 148, t("L1. Parsing", "T1. Trích xuất"), t("GROBID TEI +<br/>PyMuPDF/OCR<br/>11+VN (12 formats)<br/>NFC &amp; URL repair", "GROBID TEI +<br/>PyMuPDF/OCR<br/>11+VN (12 chuẩn)<br/>NFC &amp; lọc mục lục"), icon_key="tei", icon_size=24, title_size=14, sub_size=14, fill="#FFFFFF", stroke="#1D4ED8", title_color="#1E3A8A")
+    l1 = d.card(26, 134, 174, 148, t("L1. Parsing", "T1. Trích xuất"), t("GROBID TEI +<br/>PyMuPDF/OCR<br/>11+VN (12 formats)<br/>NFC, TOC &amp; URL", "GROBID TEI +<br/>PyMuPDF/OCR<br/>11+VN (12 chuẩn)<br/>NFC, lọc &amp; URL"), icon_key="tei", icon_size=24, title_size=14, sub_size=14, fill="#FFFFFF", stroke="#1D4ED8", title_color="#1E3A8A")
     l2 = d.card(224, 134, 174, 148, t("L2. Merging", "T2. Hợp nhất"), t("Work-level dedup.,<br/>canonical grouping<br/>&amp; inline citation<br/>union", "Khử trùng lặp công<br/>trình, gom nhóm<br/>&amp; hợp nhất dấu<br/>trích dẫn"), icon_key="merge", icon_size=24, title_size=14, sub_size=14, fill="#FFFFFF", stroke="#1D4ED8", title_color="#1E3A8A")
     l3 = d.card(422, 134, 174, 148, t("L3. Linking", "T3. Liên kết"), t("Bidirectional 7-tier<br/>cascade (tei_link<br/>→ no_keys)<br/>8 mapping states", "Liên kết hai chiều<br/>7 bậc (tei_link<br/>→ no_keys)<br/>8 trạng thái khớp"), icon_key="link", icon_size=24, title_size=14, sub_size=14, fill="#FFFFFF", stroke="#1D4ED8", title_color="#1E3A8A")
     l4 = d.card(620, 134, 174, 148, t("L4. Retrieval", "T4. Truy hồi"), t("Tier 0–3 (15+ APIs)<br/>SSRF Link/Wayback<br/>&amp; Top-3 Abstract<br/>Enrichment", "Tầng 0–3 (15+ API)<br/>SSRF / Wayback &amp;<br/>Bổ sung tóm tắt<br/>top-3 ưu tiên"), icon_key="globe", icon_size=24, title_size=14, sub_size=14, fill="#FFFFFF", stroke="#047857", title_color="#065F46")
@@ -1300,7 +1300,7 @@ def build_fig4_1(vn: bool) -> DiagramBuilder:
     )
 
     l5 = d.card(26, 410, 176, 168, t("L5. Matching", "T5. Đối sánh"), t("RapidFuzz + SBERT<br/>Author 1-1 + Venue<br/>+ Context VI↔EN<br/>→ <b>MatchFeatures</b>", "RapidFuzz + SBERT<br/>Tác giả + Nơi công<br/>bố + Ngữ cảnh VI↔EN<br/>→ <b>MatchFeatures</b>"), icon_key="neural", icon_size=24, title_size=14, sub_size=14, fill="#FFFFFF", stroke="#059669", title_color="#065F46")
-    l6 = d.card(228, 410, 182, 168, t("L6. Verify", "T6. Kiểm chứng"), t("68 Symbolic Rules<br/>+ 16D MLR<br/>α∈{0.72, 0.90}<br/>+ Platt → <b>Verdict</b>", "68 Luật ký hiệu<br/>+ 16D MLR<br/>α∈{0.72, 0.90}<br/>+ Platt → <b>Phán quyết</b>"), icon_key="scale", icon_size=24, title_size=14, sub_size=14, fill="#FFFFFF", stroke="#B45309", title_color="#92400E")
+    l6 = d.card(228, 410, 182, 168, t("L6. Verify", "T6. Kiểm chứng"), t("69 Symbolic Rules<br/>+ 16D MLR<br/>α∈{0.72, 0.90}<br/>+ Platt → <b>Verdict</b>", "69 Luật ký hiệu<br/>+ 16D MLR<br/>α∈{0.72, 0.90}<br/>+ Platt → <b>Phán quyết</b>"), icon_key="scale", icon_size=24, title_size=14, sub_size=14, fill="#FFFFFF", stroke="#B45309", title_color="#92400E")
     l7 = d.card(436, 410, 168, 168, t("L7. CIS &amp; Fix", "T7. CIS &amp; Sửa"), t("5-Component<br/><b>CIS [0–100]</b> +<br/>BibTeX / DOCX<br/>Auto-Repair", "5 thành phần<br/><b>CIS [0–100]</b> +<br/>Tự chuẩn hóa<br/>BibTeX / DOCX"), icon_key="cis_clean", icon_size=24, title_size=14, sub_size=14, fill="#FFFFFF", stroke="#1D4ED8", title_color="#1E3A8A")
     l8 = d.card(630, 410, 164, 168, t("L8. API &amp; UI", "T8. API &amp; UI"), t("FastAPI REST +<br/>ReadableStream<br/>SSE + React 18<br/>(EN / VI)", "FastAPI REST +<br/>ReadableStream<br/>SSE + React 18<br/>(EN / VI)"), icon_key="fastapi", icon_size=24, title_size=14, sub_size=14, fill="#FFFFFF", stroke="#0E7490", title_color="#0E7490")
 
@@ -1336,9 +1336,9 @@ def build_fig4_1(vn: bool) -> DiagramBuilder:
         66,
         t(
             "<b>Graceful Degradation Fallbacks:</b>  <b>L1</b> GROBID unavailable → PyMuPDF + pdfplumber / OCR  ·  "
-            "<b>L4</b> HTTP 429 / outage → Tier-0 FTS5 (129,137) + API_EXHAUSTED  ·  <b>L6</b> insufficient evidence → safe <b>UNRESOLVED</b>",
+            "<b>L4</b> HTTP 429 / outage → Tier-0 FTS5 (129,187) + API_EXHAUSTED  ·  <b>L6</b> insufficient evidence → safe <b>UNRESOLVED</b>",
             "<b>Cơ chế hạ cấp an toàn:</b>  <b>T1</b> GROBID gián đoạn → PyMuPDF + pdfplumber / OCR  ·  "
-            "<b>T4</b> HTTP 429 / lỗi mạng → FTS5 Tầng 0 (129,137) + API_EXHAUSTED  ·  <b>T6</b> thiếu chứng cứ → <b>UNRESOLVED</b> an toàn",
+            "<b>T4</b> HTTP 429 / lỗi mạng → FTS5 Tầng 0 (129,187) + API_EXHAUSTED  ·  <b>T6</b> thiếu chứng cứ → <b>UNRESOLVED</b> an toàn",
         ),
         fill="#FFFBEB",
         stroke="#D97706",
@@ -1473,7 +1473,7 @@ def build_fig4_3(vn: bool) -> DiagramBuilder:
     - 7. no_keys ONLY feeds missing_reference!
     - Steps 1-6 feed Resolved/Neutral (left green rail) & Linked Body Issues (in_text_mismatch, ambiguous_mapping, style_inconsistent)!
     - Steps 8-9 Post-Linking Audit feeds Bib-Side Issues (uncited_reference, duplicate_reference)!
-    - 5. author_year separated from 6. fuzzy (difflib 0.85 vs Jaccard 0.80); 3. arxiv_exact 'Direct'; ZERO micro Z-kinks!
+    - 5. author_year separated from 6. fuzzy (difflib 0.84 vs Jaccard 0.80); 3. arxiv_exact 'Direct'; ZERO micro Z-kinks!
     """
     d = DiagramBuilder("p43", "fig4_3_linking", 812, 748)
     def t(en: str, vi: str) -> str:
@@ -1493,7 +1493,7 @@ def build_fig4_3(vn: bool) -> DiagramBuilder:
         ("2. doi_exact", "0.95", t("Normalized DOI equality match", "Khớp chính xác DOI đã chuẩn hóa"), "#ECFDF5", "#047857"),
         ("3. arxiv_exact", "0.95", t("Direct normalized arXiv identifier match", "Khớp trực tiếp mã arXiv đã chuẩn hóa"), "#ECFDF5", "#047857"),
         ("4. numeric_index", "0.90", t("[1], ranges [1–3], composite [14a, 14b]", "[1], dải [1–3], trích dẫn ghép [14a, 14b]"), "#EFF6FF", "#1D4ED8"),
-        ("5. author_year", "0.90", t("Surname+year+suffix; difflib fallback (τ=0.85)", "Họ+năm+hậu tố; dự phòng difflib (τ=0.85)"), "#EFF6FF", "#1D4ED8"),
+        ("5. author_year", "0.90", t("Surname+year+suffix; difflib fallback (τ=0.84)", "Họ+năm+hậu tố; dự phòng difflib (τ=0.84)"), "#EFF6FF", "#1D4ED8"),
         ("6. fuzzy", "0.65", t("Word-set title Jaccard (τ=0.80, conf=0.65·s)", "Khớp mờ Jaccard tiêu đề (τ=0.80, 0.65·s)"), "#FFFBEB", "#B45309"),
         ("7. no_keys", "0.00", t("No key match → missing_reference only", "Không khớp khóa → chỉ missing_reference"), "#FEF2F2", "#DC2626"),
     ]
@@ -1626,16 +1626,16 @@ def build_fig4_4(vn: bool) -> DiagramBuilder:
 
     # Tier 0: Sub-100 ms Offline Index
     t0 = d.box(14, 98, 554, 112, "", fill="#ECFDF5", stroke="#047857", sw=1.5)
-    d.text(24, 102, 534, 24, t("Tier 0: Sub-100 ms Offline Index (87.6 ms mean · Zero Network)", "Tầng 0: Chỉ mục ngoại tuyến &lt;100 ms (TB 87.6 ms · Không mạng)"), font_size=14, font_color="#065F46", bold=True, align="left")
-    d.card(26, 132, 266, 68, "local_papers.db (FTS5)", t("129,137 records · 98.42% ACL", "129,137 bài · 98.42% ACL"), icon_key="acl", icon_size=26, title_size=14, sub_size=14, fill="#FFFFFF", stroke="#047857", title_color="#065F46")
-    d.card(304, 132, 252, 68, t("Curated Classics (RAM)", "Kinh điển (RAM)"), t("101 classics · &lt;1 ms", "101 bài kinh điển · &lt;1 ms"), icon_key="python", icon_size=26, title_size=14, sub_size=14, fill="#FFFFFF", stroke="#047857", title_color="#065F46")
+    d.text(24, 102, 534, 24, t("Tier 0: Sub-100 ms Offline Index (87.6 ms at 128,626 · Zero Net)", "Tầng 0: Chỉ mục ngoại tuyến &lt;100 ms (87.6 ms/128,626 · 0 mạng)"), font_size=14, font_color="#065F46", bold=True, align="left")
+    d.card(26, 132, 266, 68, "local_papers.db (FTS5)", t("129,187 records · 98.39% ACL", "129,187 bài · 98.39% ACL"), icon_key="acl", icon_size=26, title_size=14, sub_size=14, fill="#FFFFFF", stroke="#047857", title_color="#065F46")
+    d.card(304, 132, 252, 68, t("Curated Classics (RAM)", "Kinh điển (RAM)"), t("102 works (104 keys) · &lt;1 ms", "102 bài (104 khóa) · &lt;1 ms"), icon_key="python", icon_size=26, title_size=14, sub_size=14, fill="#FFFFFF", stroke="#047857", title_color="#065F46")
 
     # Tier 1: Core Parallel APIs + Tier 1 Domain Promotion (PyPI/TechStandard & HF Hub PROMOTED HERE; DOI RA MOVED OUT!)
     t1 = d.box(14, 242, 554, 154, "", fill="#EFF6FF", stroke="#1D4ED8", sw=1.5)
     d.text(24, 246, 534, 24, t("Tier 1: Core Parallel APIs + Domain-Cued Promotion", "Tầng 1: API lõi song song + Ưu tiên theo lĩnh vực"), font_size=14, font_color="#1E3A8A", bold=True, align="left")
     # Row 1a: Default Core APIs (2 wide crisp cards)
-    d.card(26, 274, 262, 50, "Crossref (Core)", t("DOI + Retraction Watch", "DOI + Retraction Watch"), icon_key="crossref", icon_size=26, title_size=14, sub_size=14, fill="#FFFFFF", stroke="#93C5FD", title_color="#1E3A8A")
-    d.card(298, 274, 258, 50, "OpenAlex (Core)", t("Works + Abstracts", "Công trình + Tóm tắt"), icon_key="openalex", icon_size=26, title_size=14, sub_size=14, fill="#FFFFFF", stroke="#93C5FD", title_color="#1E3A8A")
+    d.card(26, 274, 262, 50, t("Crossref (Core)", "Crossref (Lõi)"), t("DOI + Retraction Watch", "DOI + Retraction Watch"), icon_key="crossref", icon_size=26, title_size=14, sub_size=14, fill="#FFFFFF", stroke="#93C5FD", title_color="#1E3A8A")
+    d.card(298, 274, 258, 50, t("OpenAlex (Core)", "OpenAlex (Lõi)"), t("Works + Abstracts", "Công trình + Tóm tắt"), icon_key="openalex", icon_size=26, title_size=14, sub_size=14, fill="#FFFFFF", stroke="#93C5FD", title_color="#1E3A8A")
     # Row 1b: Tier 1 Promotion (DataCite, TechStandard: RFC/PyPI/NPM/GitHub, HF Hub)
     d.card(26, 332, 148, 56, "DataCite", t("Non-CR DOI", "DOI ngoài CR"), icon_key="datacite", icon_size=24, title_size=14, sub_size=14, fill="#FFFFFF", stroke="#60A5FA", title_color="#1E3A8A")
     d.card(182, 332, 232, 56, "TechStandard (PyPI)", "RFC / PyPI / NPM / GitHub", icon_key="pypi", icon_size=24, title_size=14, sub_size=14, fill="#FFFFFF", stroke="#60A5FA", title_color="#1E3A8A")
@@ -1648,7 +1648,7 @@ def build_fig4_4(vn: bool) -> DiagramBuilder:
     # Specialists 2x3 grid (w=172 each, h=46, crisp vector icons!)
     spec_rows = [
         [("dblp", "DBLP", "CS / AI"), ("epmc", "EuroPMC", t("Biomed", "Y sinh")), ("doaj", "DOAJ", t("Open Journals", "Tạp chí mở"))],
-        [("hal", "HAL / OpenAIRE", t("EU Open", "Kho mở EU")), ("ncbi", "NCBI / bioRxiv", t("PubMed/Pre.", "Y sinh/Tiền in")), ("gbooks", "OpenLib / Books", "Google Books")],
+        [("hal", "HAL / OpenAIRE", t("EU Open", "Kho mở EU")), ("ncbi", "NCBI / bioRxiv", t("PubMed/Pre.", "Y sinh/Tiền in")), ("gbooks", t("OpenLib / Books", "OpenLib / Sách"), "Google Books")],
     ]
     for r_i, row_items in enumerate(spec_rows):
         by = 456 + r_i * 54
@@ -1914,19 +1914,19 @@ def build_fig4_5(vn: bool) -> DiagramBuilder:
 
 def build_fig4_6(vn: bool) -> DiagramBuilder:
     """Layer 6 Neuro-Symbolic Verification & Platt Calibration:
-    - Wide 72px clearance around C_sym / P_ML
-    - Leading zeros (0.01, 0.99, 0.05) and explicit δ_style
+    - Wide 64px channels around 16D x / Flags and C_sym / P_ML (zero border/shaft collision!)
+    - Leading zeros (0.01, 0.99, 0.05) and explicit spaced δ_style > 0
     - 'Tương tác' included in VI top-left card
     - Bottom Z-kinks eliminated (straight vertical drops into CitationVerdict)!
     """
-    d = DiagramBuilder("p46", "fig4_6_neurosymbolic", 814, 606)
+    d = DiagramBuilder("p46", "fig4_6_neurosymbolic", 836, 606)
     def t(en: str, vi: str) -> str:
         return vi if vn else en
 
     i_ml = d.card(
         10,
         48,
-        214,
+        208,
         134,
         "MatchFeatures → x",
         t("16D vector x ∈ ℝ¹⁶<br/>Title, Author, Year,<br/>Venue, Context, Inter.", "Véc-tơ 16D x ∈ ℝ¹⁶<br/>Tiêu đề, Tác giả, Năm,<br/>Nơi công bố, Ngữ cảnh,<br/>Tương tác"),
@@ -1937,11 +1937,12 @@ def build_fig4_6(vn: bool) -> DiagramBuilder:
         fill="#EFF6FF",
         stroke="#1D4ED8",
         title_color="#1E3A8A",
+        pad_right=6,
     )
     i_sy = d.card(
         10,
         266,
-        214,
+        208,
         142,
         t("Provenance Flags", "Cờ nguồn gốc rời rạc"),
         t("is_retracted, url_status,<br/>HTTP 429, doi_ra,<br/>VN statutory rules", "is_retracted, url_status,<br/>HTTP 429, doi_ra,<br/>quy tắc pháp luật VN"),
@@ -1952,11 +1953,12 @@ def build_fig4_6(vn: bool) -> DiagramBuilder:
         fill="#FFFBEB",
         stroke="#B45309",
         title_color="#92400E",
+        pad_right=6,
     )
 
-    # Middle column: x=264, w=216 (right=480); Right column: x=548, w=262 (wide 68px channel for P_ML & C_sym + single-line clip formula!)
+    # Gap 1 = 64px (218..282) for '16D x' & 'Flags'; Col 2: x=282, w=216 (right=498); Gap 2 = 64px (498..562); Col 3: x=562, w=264 (right=826)
     ml = d.card(
-        264,
+        282,
         48,
         216,
         134,
@@ -1972,11 +1974,11 @@ def build_fig4_6(vn: bool) -> DiagramBuilder:
         title_color="#1E3A8A",
     )
     sym = d.card(
-        264,
+        282,
         266,
         216,
         142,
-        t("SymbolicRules (68 R-*)", "Luật ký hiệu (68 R-*)"),
+        t("SymbolicRules (69 R-*)", "Luật ký hiệu (69 R-*)"),
         t("Order 0 + Groups 1–16:<br/>Deterministic verdicts<br/>→ <b>y_sym, C_sym, rules</b>", "Bậc 0 + Nhóm 1–16:<br/>Phán quyết tất định<br/>→ <b>y_sym, C_sym, rules</b>"),
         icon_key="scale",
         icon_size=24,
@@ -1990,9 +1992,9 @@ def build_fig4_6(vn: bool) -> DiagramBuilder:
     )
 
     fuse = d.box(
-        548,
+        562,
         118,
-        262,
+        264,
         116,
         t("<b>Monotonic Blend</b><br/>p_blend = α·C_sym + (1−α)·P_ML<br/>(α ∈ {0.72, 0.90} · Label y_sym<br/>never inverted by ML)", "<b>Hòa trộn đơn điệu</b><br/>p_blend = α·C_sym + (1−α)·P_ML<br/>(α ∈ {0.72, 0.90} · Nhãn y_sym<br/>không bị đảo bởi ML)"),
         fill="#F0FDF4",
@@ -2002,12 +2004,12 @@ def build_fig4_6(vn: bool) -> DiagramBuilder:
     )
 
     platt = d.card(
-        548,
+        562,
         278,
-        262,
+        264,
         134,
         "PlattCalibrator",
-        t("z = logit(p_blend)<br/>P_cal = clip(σ(az+b), 0.01, 0.99)<br/>max(0.05, P_cal−δ_style) if δ_style&gt;0", "z = logit(p_blend)<br/>P_cal = clip(σ(az+b), 0.01, 0.99)<br/>max(0.05, P_cal−δ_style) nếu δ_style&gt;0"),
+        t("z = logit(p_blend)<br/>P_cal = clip(σ(az+b), 0.01, 0.99)<br/>max(0.05, P_cal−δ_style) if δ_style &gt; 0", "z = logit(p_blend)<br/>P_cal = clip(σ(az+b), 0.01, 0.99)<br/>max(0.05, P_cal−δ_style) nếu δ_style &gt; 0"),
         icon_key="platt_clean",
         icon_size=24,
         title_size=14,
@@ -2019,11 +2021,11 @@ def build_fig4_6(vn: bool) -> DiagramBuilder:
         pad_right=4,
     )
 
-    # Wide output box (x=72..756, w=684) so BOTH sym (cx=372) and platt (cx=679) drop 100% STRAIGHT VERTICALLY!
+    # Wide output box (x=72..768, w=696) so BOTH sym (cx=390) and platt (cx=694) drop 100% STRAIGHT VERTICALLY!
     out = d.card(
         72,
         472,
-        684,
+        696,
         116,
         t("Layer 6 Output: CitationVerdict", "Đầu ra Tầng 6: CitationVerdict"),
         t("<b>label</b> ∈ {VERIFIED, METADATA_ERROR, SUSPECTED_HALLUCINATION,<br/>UNRESOLVED, RESOURCE} · <b>P_cal</b> ∈ {0} ∪ [0.01, 0.99] · <b>triggered_rules[]</b> → L7 CIS", "<b>nhãn</b> ∈ {VERIFIED, METADATA_ERROR, SUSPECTED_HALLUCINATION,<br/>UNRESOLVED, RESOURCE} · <b>P_cal</b> ∈ {0} ∪ [0.01, 0.99] · <b>vết luật</b> → T7 CIS"),
@@ -2037,108 +2039,116 @@ def build_fig4_6(vn: bool) -> DiagramBuilder:
         title_color="#065F46",
     )
 
-    d.edge(i_ml, ml, "16D x", ex=1, ey=0.5, nx=0, ny=0.5, orth=False, stroke="#1D4ED8", oy=-14)
-    d.edge(i_sy, sym, t("Flags", "Cờ"), ex=1, ey=0.5, nx=0, ny=0.5, orth=False, stroke="#B45309", oy=-14)
-    d.edge(i_ml, sym, "", ex=0.5, ey=1, nx=0.25, ny=0, pts=[(117, 224), (318, 224)], dashed=1, stroke="#64748B")
+    # Wide 64px Gap 1 (218..282): ox=-4, oy=-17 lifts labels cleanly off arrow shafts & well clear of arrowheads/box borders!
+    d.edge(i_ml, ml, "16D x", ex=1, ey=0.5, nx=0, ny=0.5, orth=False, stroke="#1D4ED8", ox=-4, oy=-17, extra="labelBackgroundColor=none;")
+    d.edge(i_sy, sym, t("Flags", "Cờ"), ex=1, ey=0.5, nx=0, ny=0.5, orth=False, stroke="#B45309", ox=-4, oy=-17, extra="labelBackgroundColor=none;")
+    d.edge(i_ml, sym, "", ex=0.5, ey=1, nx=0.25, ny=0, pts=[(114, 224), (336, 224)], dashed=1, stroke="#64748B")
 
-    # Wide 68px channel (x=480..548): vertical shaft at x=514 -> labels P_ML & C_sym cleanly centered with generous margins!
-    d.edge(ml, fuse, "", ex=1, ey=0.5, nx=0, ny=0.35, pts=[(514, 115), (514, 159)], stroke="#1D4ED8", sw=1.5)
-    d.text(484, 86, 60, 22, "<b>P_ML</b>", font_size=14, font_color="#1D4ED8")
-    d.edge(sym, fuse, "", ex=1, ey=0.35, nx=0, ny=0.72, pts=[(514, 316), (514, 202)], stroke="#B45309", sw=1.5)
-    d.text(482, 322, 64, 22, "<b>C_sym</b>", font_size=14, font_color="#B45309")
+    # Wide 64px Gap 2 (498..562): vertical shaft at x=530 -> labels P_ML & C_sym cleanly centered with generous margins!
+    d.edge(ml, fuse, "", ex=1, ey=0.5, nx=0, ny=0.35, pts=[(530, 115), (530, 159)], stroke="#1D4ED8", sw=1.5)
+    d.text(500, 86, 60, 22, "<b>P_ML</b>", font_size=14, font_color="#1D4ED8")
+    d.edge(sym, fuse, "", ex=1, ey=0.35, nx=0, ny=0.72, pts=[(530, 316), (530, 202)], stroke="#B45309", sw=1.5)
+    d.text(498, 322, 64, 22, "<b>C_sym</b>", font_size=14, font_color="#B45309")
 
     d.edge(fuse, platt, "p_blend", ex=0.5, ey=1, nx=0.5, ny=0, orth=False, stroke="#059669", ox=44, bold=True)
 
-    # Pure 0.00-px-jog straight vertical drops into out (x=72, w=684)!
-    # sym cx=372 -> nx=(372-72)/684 = 0.4386; platt cx=679 -> nx=(679-72)/684 = 0.8874
-    d.edge(sym, out, "y_sym, rules[]", ex=0.5, ey=1, nx=0.4386, ny=0, orth=False, stroke="#B45309", ox=-62, bold=True)
-    d.edge(platt, out, t("P_cal", "P_cal"), ex=0.5, ey=1, nx=0.8874, ny=0, orth=False, stroke="#047857", ox=32, bold=True)
+    # Pure 0.00-px-jog straight vertical drops into out (x=72, w=696)!
+    # sym cx=390 -> nx=(390-72)/696 = 0.4569; platt cx=694 -> nx=(694-72)/696 = 0.8937
+    d.edge(sym, out, "y_sym, rules[]", ex=0.5, ey=1, nx=0.4569, ny=0, orth=False, stroke="#B45309", ox=-62, bold=True)
+    d.edge(platt, out, t("P_cal", "P_cal"), ex=0.5, ey=1, nx=0.8937, ny=0, orth=False, stroke="#047857", ox=32, bold=True)
     return d
 
 
 def build_fig4_7(vn: bool) -> DiagramBuilder:
-    """Guarded Symbolic Decision Flow (CRIT-03 + H7 + M3 + L1):
-    - R-RETRACTED-PAPER REMOVED from early Groups 1-4 exit -> placed accurately at Step 8 Post-Calibration Override!
-    - Order 0 fake/dead web URL guard on Diamond 1 right branch; G2 R-FUTURE-YEAR-KNOWN-AUTHOR -> metadata_error on Diamond 2!
-    - EN Diamond 3 down-branch 'Sufficient Evidence' (matching VI 'Đủ chứng cứ')!
-    - Exact 0.00-px horizontal Abstain/Từ chối arrow (center Y = 432.0 == 432.0) + >=10px clear margin on Fabricated/Abstain!
-    - Comfortable padding on SUSPECTED_HALLUC., unbroken R-RETRACTED-PAPER, ZERO narrow Z-jogs!
+    """Guarded Symbolic Decision Flow (CRIT-03 + H7 + M3 + L1 + Pair-5 Localization/Wrap):
+    - R-RETRACTED-PAPER at Step 8 Post-Calibration Override; Order 0 fake/dead URL guard on Diamond 1 right branch.
+    - Pure VN verdict headers matching Hình 2.1 & Hình 5.2; widened o_g32 (w=268) so R-FUTURE-YEAR-KNOWN-AUTHOR stays on ONE unbroken line!
+    - Spaced α ∈ {0.72, 0.90}; exact 0.00-px horizontal/vertical drops; ZERO Z-jogs!
     """
-    d = DiagramBuilder("p47", "fig4_7_decision_flow", 840, 910)
+    d = DiagramBuilder("p47", "fig4_7_decision_flow", 844, 910)
     def t(en: str, vi: str) -> str:
         return vi if vn else en
 
-    # Center X axis = 419!
-    st = d.box(224, 10, 390, 44, t("<b>Input:</b> Citation + SourceResult + MatchFeatures", "<b>Đầu vào:</b> Trích dẫn + Kết quả nguồn + MatchFeatures"), fill="#EFF6FF", stroke="#1E3A8A", sw=1.5, font_size=14)
+    # Center X axis = 440 (x=4..840 -> span=836, w_eff=876, min_print=7.02 pt >= 7.0 pt!)
+    st = d.box(245, 10, 390, 44, t("<b>Input:</b> Citation + SourceResult + MatchFeatures", "<b>Đầu vào:</b> Trích dẫn + Kết quả nguồn + MatchFeatures"), fill="#EFF6FF", stroke="#1E3A8A", sw=1.5, font_size=14)
 
-    # Diamond 1 — Order 0 (center x=419, y=78..178 -> center Y = 128.0 EXACT!)
-    d0 = d.diamond(294, 78, 250, 100, t("Order 0: Resource or\nVN Statutory Check?", "Bậc 0: Tài nguyên hay\nVăn bản Luật VN?"))
+    # Diamond 1 — Order 0 (center x=440, y=78..178 -> center Y = 128.0 EXACT!)
+    d0 = d.diamond(318, 78, 244, 100, t("Order 0: Resource or\nVN Statutory Check?", "Bậc 0: Tài nguyên hay\nVăn bản Luật VN?"))
     d.edge(st, d0, "", ex=0.5, ey=1, nx=0.5, ny=0, orth=False, stroke="#1E3A8A", sw=1.5)
 
-    # Left & Right Order 0 cards: y=82, h=92 -> center Y = 128.0 EXACT!
-    o_res = d.card(6, 82, 224, 92, "RESOURCE", t("Valid web/std/dataset<br/>or valid VN statute", "Web/chuẩn hợp lệ<br/>hoặc Luật VN hợp lệ"), icon_key="resource", icon_size=26, title_size=14, sub_size=14, fill="#E0F2FE", stroke="#0369A1", title_color="#075985")
-    o_vnl = d.card(612, 82, 222, 92, "META / HALLUC.", t("Fake/dead web URL guard;<br/>VNLegalVerifier conflict /<br/>fabricated statute", "Chặn URL web giả/chết;<br/>VNLegalVerifier sai thẩm<br/>quyền / bịa văn bản"), icon_key="scale", icon_size=24, title_size=14, sub_size=14, fill="#FEF3C7", stroke="#B45309", title_color="#92400E", pad_right=4)
+    # Left & Right Order 0 cards: center Y = 128.0 EXACT!
+    o_res = d.card(4, 82, 246, 92, t("RESOURCE", "Tài nguyên"), t("Valid web/std/dataset<br/>or valid VN statute", "Web/chuẩn hợp lệ<br/>hoặc Luật VN hợp lệ"), icon_key="resource", icon_size=26, title_size=14, sub_size=14, fill="#E0F2FE", stroke="#0369A1", title_color="#075985")
+    o_vnl = d.card(610, 78, 230, 100, t("META / HALLUC.", "Lỗi siêu dữ liệu / Ảo giác"), t("Fake/dead web URL guard;<br/>VNLegalVerifier conflict /<br/>fabricated statute", "Chặn URL web giả/chết;<br/>Luật VN sai thẩm quyền /<br/>bịa văn bản"), icon_key="scale", icon_size=22, title_size=14, sub_size=14, fill="#FEF3C7", stroke="#B45309", title_color="#92400E", pad_right=4)
 
     d.edge(d0, o_res, t("Valid", "Hợp lệ"), ex=0, ey=0.5, nx=1, ny=0.5, orth=False, stroke="#0369A1", oy=-15, bold=True)
     d.edge(d0, o_vnl, t("Fault", "Lỗi"), ex=1, ey=0.5, nx=0, ny=0.5, orth=False, stroke="#B45309", oy=-15, bold=True)
 
-    # Diamond 2 — Groups 1-4 (center x=419, y=224..332 -> center Y = 278.0 EXACT; right tip=537, o_hal left=612 -> 75px gap!)
-    d14 = d.diamond(301, 224, 236, 108, t("Groups 1–4: Hard Guardrail\nor Known Paper (G3)?", "Nhóm 1–4: Rào chắn cứng\nhay Bài kinh điển (N3)?"))
+    # Diamond 2 — Groups 1-4 (center x=440, y=222..334 -> w=240, h=112, center Y = 278.0 EXACT; generous inner text clearance!)
+    d14 = d.diamond(320, 222, 240, 112, t("Groups 1–4: Hard Guardrail\nor Known Paper (G3)?", "Nhóm 1–4: Rào chắn cứng\nhay Bài kinh điển (N3)?"))
     d.edge(d0, d14, t("Academic", "Học thuật"), ex=0.5, ey=1, nx=0.5, ny=0, orth=False, stroke="#334155", ox=50, bold=True)
 
-    # Left exit (NO R-RETRACTED-PAPER here! G3 Known Paper + G2 R-FUTURE-YEAR-KNOWN-AUTHOR -> metadata_error!)
-    # y=222, h=112 -> center Y = 278.0 EXACT!
-    o_g32 = d.card(
-        6,
-        222,
-        228,
-        112,
-        "VERIF. / META_ERR",
-        t("G3: R-KNOWN-PAPER<br/>G2: R-FUTURE-YEAR-KNOWN-<br/>AUTHOR → metadata_error", "N3: R-KNOWN-PAPER<br/>N2: R-FUTURE-YEAR-KNOWN-<br/>AUTHOR → metadata_error"),
-        icon_key="scale",
-        icon_size=22,
-        title_size=14,
-        sub_size=14,
+    # Left exit (x=4..266, w=262, h=116, center Y=278.0 EXACT): top-left icon beside header so full 248px width below keeps
+    # R-FUTURE-YEAR-KNOWN-AUTHOR on ONE completely unbroken line in BOTH EN & VN!
+    o_g32_title = t("VERIF. / META_ERR", "Hợp lệ / Lỗi siêu dữ liệu")
+    o_g32_body = t(
+        "G3: R-KNOWN-PAPER<br/>G2 (→ metadata_error):<br/>R-FUTURE-YEAR-KNOWN-AUTHOR",
+        "N3: R-KNOWN-PAPER<br/>N2 (→ Lỗi siêu dữ liệu):<br/>R-FUTURE-YEAR-KNOWN-AUTHOR",
+    )
+    o_g32_html = (
+        f"<div style='padding-left:28px;margin-bottom:4px;'><b><font color='#92400E' style='font-size:14px'>{o_g32_title}</font></b></div>"
+        f"<div style='line-height:1.30;'><font color='#334155' style='font-size:14px'>{o_g32_body}</font></div>"
+    )
+    o_g32 = d.box(
+        4,
+        220,
+        262,
+        116,
+        o_g32_html,
         fill="#FEF3C7",
         stroke="#B45309",
-        title_color="#92400E",
-        pad_right=2,
+        sw=1.4,
+        font_size=14,
+        align="left",
+        valign="middle",
+        extra="spacingLeft=8;spacingRight=6;",
     )
-    # Right exit: x=612..834 (w=222) -> 75px arrow gap; ox=-6, oy=-16 puts 'Fabricated' >=10px clear of red border!
+    d.icon("scale", 12, 236, 20, 20)
+
+    # Right exit: x=630..840 (w=210) -> 70px arrow gap; ox=-6, oy=-16 puts 'Fabricated'/'Bịa đặt' cleanly clear of borders!
     o_hal = d.card(
-        612,
+        630,
         222,
-        222,
+        210,
         112,
-        "SUSPECTED_HALLUC.",
+        t("SUSPECTED_HALLUC.", "Nghi ngờ ảo giác"),
         t("G1–2, G4: Fake URL /<br/>Chimeric DOI / No Record", "N1–2, N4: URL giả /<br/>DOI lai / Không bản ghi"),
         icon_key="alert_red",
-        icon_size=24,
+        icon_size=22,
         title_size=14,
         sub_size=14,
         fill="#FEE2E2",
         stroke="#DC2626",
         title_color="#991B1B",
-        pad_right=10,
+        pad_right=4,
     )
 
-    d.edge(d14, o_g32, t("G3 / G2", "N3 / N2"), ex=0, ey=0.5, nx=1, ny=0.5, orth=False, stroke="#B45309", ox=3, oy=-16, bold=True)
-    d.edge(d14, o_hal, t("Fabricated", "Bịa đặt"), ex=1, ey=0.5, nx=0, ny=0.5, orth=False, stroke="#DC2626", ox=-6 if not vn else -2, oy=-16, bold=True, extra="labelBackgroundColor=none;")
+    d.edge(d14, o_g32, t("G3 / G2", "N3 / N2"), ex=0, ey=0.5, nx=1, ny=0.5, orth=False, stroke="#B45309", ox=3, oy=-16, bold=True, extra="labelBackgroundColor=none;")
+    d.edge(d14, o_hal, t("Fabricated", "Bịa đặt"), ex=1, ey=0.5, nx=0, ny=0.5, orth=False, stroke="#DC2626", ox=-2, oy=-16, bold=True, extra="labelBackgroundColor=none;")
 
-    # Diamond 3 — Group 5 (center x=419, y=380..484 -> center Y = 432.0 EXACT; right tip=545, o_unr left=612 -> 67px gap!)
-    d5 = d.diamond(293, 380, 252, 104, t("Group 5: API Outage /\nRate Limit / No-CSL?", "Nhóm 5: Lỗi API / Cạn\nhạn mức / Thiếu CSL?"))
+    # Diamond 3 — Group 5 (center x=440, y=380..484 -> center Y = 432.0 EXACT; right tip=562, o_unr left=630 -> 68px gap!)
+    d5 = d.diamond(318, 380, 244, 104, t("Group 5: API Outage /\nRate Limit / No-CSL?", "Nhóm 5: Lỗi API / Cạn\nhạn mức / Thiếu CSL?"))
     d.edge(d14, d5, t("Pass", "Qua"), ex=0.5, ey=1, nx=0.5, ny=0, orth=False, stroke="#334155", ox=34, bold=True)
 
-    # Right exit: y=384, h=96 -> center Y = 432.0 EXACT (0.00-px horizontal arrow; ox=-4, oy=-16 >=11px clear of border!)
+    # Right exit: y=384, h=96 -> center Y = 432.0 EXACT (0.00-px horizontal arrow; w=218 keeps VN 'HTTP 429 · DOI thiếu CSL' unbroken!)
     o_unr = d.card(
-        612,
+        622,
         384,
-        222,
+        218,
         96,
-        "UNRESOLVED",
+        t("UNRESOLVED", "Chưa xác định"),
         t("HTTP 429 · No-CSL DOI<br/>Unindexed Book (G5)", "HTTP 429 · DOI thiếu CSL<br/>Sách chưa chỉ mục (N5)"),
         icon_key="teacher",
-        icon_size=24,
+        icon_size=22,
         title_size=14,
         sub_size=14,
         fill="#F1F5F9",
@@ -2148,14 +2158,14 @@ def build_fig4_7(vn: bool) -> DiagramBuilder:
     )
     d.edge(d5, o_unr, t("Abstain", "Từ chối"), ex=1, ey=0.5, nx=0, ny=0.5, orth=False, stroke="#475569", ox=-4, oy=-16, bold=True, extra="labelBackgroundColor=none;")
 
-    # Groups 6-16 Multimodal Evidence + 16D MLR + Platt (center x=419)
+    # Groups 6-16 Multimodal Evidence + 16D MLR + Platt (center x=440)
     g616 = d.card(
-        124,
+        145,
         532,
         590,
         78,
         t("Groups 6–16: Multimodal Evidence + 16D MLR + Platt", "Nhóm 6–16: Luật đa phương thức + 16D MLR + Platt"),
-        t("Title, Author, Year, Venue, Context · α∈{0.72, 0.90} · Platt [0.01, 0.99]", "Tiêu đề, Tác giả, Năm, Nơi công bố, Ngữ cảnh · α∈{0.72, 0.90} · Platt [0.01, 0.99]"),
+        t("Title, Author, Year, Venue, Context · α ∈ {0.72, 0.90} · Platt [0.01, 0.99]", "Tiêu đề, Tác giả, Năm, Nơi công bố, Ngữ cảnh · α ∈ {0.72, 0.90} · Platt [0.01, 0.99]"),
         icon_key="platt_clean",
         icon_size=28,
         title_size=15,
@@ -2165,18 +2175,16 @@ def build_fig4_7(vn: bool) -> DiagramBuilder:
         sw=1.6,
         title_color="#065F46",
     )
-    # EN changed from 'Resolved' -> 'Sufficient Evidence' matching VI 'Đủ chứng cứ'!
     d.edge(d5, g616, t("Sufficient Evidence", "Đủ chứng cứ"), ex=0.5, ey=1, nx=0.5, ny=0, orth=False, stroke="#047857", ox=74 if not vn else 56, bold=True)
 
-    # Step 8 Post-Calibration Override (Alg 4.2 Step 8 & neuro_symbolic_checker.py:1658-1679) — single-line subtitle, unbroken R-RETRACTED-PAPER!
-    # Wide box (x=54..784, w=730, center=419) so all 4 final verdict boxes sit directly beneath with ZERO Z-jogs!
+    # Step 8 Post-Calibration Override (x=48..832, w=784, center=440 -> straight vertical drop from g616 AND into all 4 verdicts!)
     s8 = d.card(
-        54,
+        48,
         640,
-        730,
+        784,
         72,
         t("Step 8 Post-Calibration Override (G1: R-RETRACTED-PAPER)", "Bước 8 Ghi đè hậu hiệu chỉnh (N1: R-RETRACTED-PAPER)"),
-        t("If is_retracted: downgrade VERIFIED / UNRESOLVED → METADATA_ERROR (after G1–G16 &amp; Platt)", "Nếu is_retracted: hạ VERIFIED / UNRESOLVED → METADATA_ERROR (sau N1–N16 &amp; Platt)"),
+        t("If is_retracted: downgrade VERIFIED / UNRESOLVED → METADATA_ERROR (after G1–G16 &amp; Platt)", "Nếu is_retracted: hạ Hợp lệ / Chưa xác định → Lỗi siêu dữ liệu (sau N1–N16 &amp; Platt)"),
         icon_key="scale",
         icon_size=28,
         title_size=14,
@@ -2188,23 +2196,22 @@ def build_fig4_7(vn: bool) -> DiagramBuilder:
     )
     d.edge(g616, s8, "", ex=0.5, ey=1, nx=0.5, ny=0, orth=False, stroke="#B45309", sw=1.6)
 
-    # 4 Final Verdict Boxes (comfortable padding on SUSPECTED_HALLUC.!)
-    # Centers: f1=102, f2=308, f3=522, f4=736 (ALL inside s8 x=54..784 -> 4 pure straight vertical drops, ZERO Z-jogs!)
-    f1 = d.box(8, 754, 188, 52, "<b>VERIFIED</b>", fill="#DCFCE7", stroke="#047857", sw=1.6, font_size=14, font_color="#065F46")
-    f2 = d.box(212, 754, 192, 52, "<b>METADATA_ERROR</b>", fill="#FEF3C7", stroke="#B45309", sw=1.6, font_size=14, font_color="#92400E")
-    f3 = d.box(420, 754, 204, 52, "<b>SUSPECTED_HALLUC.</b>", fill="#FEE2E2", stroke="#DC2626", sw=1.6, font_size=14, font_color="#991B1B")
-    f4 = d.box(640, 754, 192, 52, "<b>UNRESOLVED</b>", fill="#F1F5F9", stroke="#475569", sw=1.6, font_size=14, font_color="#1E293B")
+    # 4 Final Verdict Boxes (x=4..840; centers: f1=101, f2=312, f3=528, f4=743 — ALL inside s8 x=48..832 -> 4 pure straight vertical drops!)
+    f1 = d.box(4, 754, 194, 52, t("<b>VERIFIED</b>", "<b>Hợp lệ</b>"), fill="#DCFCE7", stroke="#047857", sw=1.6, font_size=14, font_color="#065F46")
+    f2 = d.box(214, 754, 196, 52, t("<b>METADATA_ERROR</b>", "<b>Lỗi siêu dữ liệu</b>"), fill="#FEF3C7", stroke="#B45309", sw=1.6, font_size=14, font_color="#92400E")
+    f3 = d.box(426, 754, 204, 52, t("<b>SUSPECTED_HALLUC.</b>", "<b>Nghi ngờ ảo giác</b>"), fill="#FEE2E2", stroke="#DC2626", sw=1.6, font_size=14, font_color="#991B1B")
+    f4 = d.box(646, 754, 194, 52, t("<b>UNRESOLVED</b>", "<b>Chưa xác định</b>"), fill="#F1F5F9", stroke="#475569", sw=1.6, font_size=14, font_color="#1E293B")
 
-    # Exact straight vertical drops from s8 (x=54, w=730)!
-    d.edge(s8, f1, "", ex=(102 - 54) / 730, ey=1, nx=0.5, ny=0, orth=False, stroke="#047857", sw=1.6)
-    d.edge(s8, f2, "", ex=(308 - 54) / 730, ey=1, nx=0.5, ny=0, orth=False, stroke="#B45309", sw=1.6)
-    d.edge(s8, f3, "", ex=(522 - 54) / 730, ey=1, nx=0.5, ny=0, orth=False, stroke="#DC2626", sw=1.6)
-    d.edge(s8, f4, "", ex=(736 - 54) / 730, ey=1, nx=0.5, ny=0, orth=False, stroke="#475569", sw=1.6)
+    # Exact straight vertical drops from s8 (x=48, w=784)!
+    d.edge(s8, f1, "", ex=(101 - 48) / 784, ey=1, nx=0.5, ny=0, orth=False, stroke="#047857", sw=1.6)
+    d.edge(s8, f2, "", ex=(312 - 48) / 784, ey=1, nx=0.5, ny=0, orth=False, stroke="#B45309", sw=1.6)
+    d.edge(s8, f3, "", ex=(528 - 48) / 784, ey=1, nx=0.5, ny=0, orth=False, stroke="#DC2626", sw=1.6)
+    d.edge(s8, f4, "", ex=(743 - 48) / 784, ey=1, nx=0.5, ny=0, orth=False, stroke="#475569", sw=1.6)
 
     d.box(
-        8,
+        4,
         830,
-        824,
+        836,
         64,
         t(
             "<b>Held-Out Safety Audit (N = 18,000):</b> 0 / 6,480 Verified → Hallucination · 0 / 5,400 Hallucination → Verified<br/>4 / 3,960 Severe Metadata Error → Hallucination (0.10%) · 2 / 5,400 Hallucination → Unresolved (0.04%)",

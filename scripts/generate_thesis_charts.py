@@ -167,7 +167,7 @@ def make_fig5_1_ablation(data: dict, abl: dict, lang: str, out_path: Path) -> tu
         ("B7-Hard", "B7-Hard: No Abstain (Hard)" if not is_vn else "B7-Hard: Tắt từ chối, ép ảo", b7_hard["accuracy"] * 100, b7_hard["macro_f1"] * 100),
         ("B7-MLR", "B7-MLR: No Abstain (MLR)" if not is_vn else "B7-MLR: Tắt từ chối (MLR)", b7_mlr["accuracy"] * 100, b7_mlr["macro_f1"] * 100),
         ("B5", "B5: Pure 16D MLR" if not is_vn else "B5: MLR 16D thuần", b["B5"]["accuracy"] * 100, b["B5"]["macro_f1"] * 100),
-        ("B6", "B6: 68 Rules (No SBERT)" if not is_vn else "B6: 68 Luật (bỏ SBERT)", b6["accuracy"] * 100, b6["macro_f1"] * 100),
+        ("B6", "B6: 69 Rules (No SBERT)" if not is_vn else "B6: 69 Luật (bỏ SBERT)", b6["accuracy"] * 100, b6["macro_f1"] * 100),
         ("Prop", "CITRA (Proposed)" if not is_vn else "CITRA (Đề xuất)", prop["accuracy"] * 100, prop["macro_f1"] * 100),
     ]
     accs = [r[2] for r in rows]
@@ -1068,7 +1068,7 @@ def make_fig5_8_io_burst(perf: dict, lang: str, out_path: Path) -> tuple[float, 
     ax2.set_ylim(0, 48)
     ax2.set_yticks([0, 10, 20, 30, 40])
     ax2.tick_params(axis="y", colors=EMERALD_DARK, labelsize=9.3)
-    ax2.set_ylabel("Throughput (essays/s | req/s)" if not is_vn else "Thông lượng (bài/s | req/s)", fontsize=9.8, color=EMERALD_DARK)
+    ax2.set_ylabel("Throughput (essays/s | req/s)" if not is_vn else "Thông lượng (bài/s | yêu cầu/s)", fontsize=9.8, color=EMERALD_DARK)
     ax2.spines["top"].set_visible(False)
     ax2.spines["right"].set_color(EMERALD_DARK)
 
