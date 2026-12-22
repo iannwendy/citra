@@ -3,13 +3,13 @@
 
 \section{Requirements Engineering}
 
-Building on the retrieval and neuro-symbolic design from Chapter~\ref{chap:background}, the Software Requirements Specification (SRS) for \textbf{CITRA} (\texttt{v3.100.1}) follows ISO/IEC/IEEE Std 29148-2018~\cite{ieee29148} for functional clauses and ISO/IEC 25010:2023~\cite{iso25010} for quality attributes.
+The Software Requirements Specification (SRS) for \textbf{CITRA} (\texttt{v3.100.1}) follows ISO/IEC/IEEE Std 29148-2018~\cite{ieee29148} for functional clauses and ISO/IEC 25010:2023~\cite{iso25010} for quality attributes.
 
 \subsection{Functional Requirements}
 
-Table~\ref{tab:fr} defines twenty testable Functional Requirements (FRs) across six subsystems with explicit actors and priorities (\textbf{Must} / Should). The specification centers on multi-format extraction, bidirectional linking, federated provenance retrieval, and neuro-symbolic verification (\texttt{FR-05} to \texttt{FR-12}), alongside supporting access, classroom supervision, and account lifecycle controls.
+Table~\ref{tab:fr} specifies twenty testable Functional Requirements (FRs) across six subsystems with explicit actors and priorities (\textbf{Must} / Should), centering on core extraction, linking, federated retrieval, and neuro-symbolic verification (\texttt{FR-05} to \texttt{FR-12}).
 
-\begin{longtable}{|C{0.09}|L{0.14}|L{0.43}|C{0.10}|L{0.24}|}
+\begin{longtable}{|C{0.09}|L{0.12}|L{0.44}|C{0.10}|L{0.25}|}
 \caption[Functional requirements by subsystem (ISO/IEC/IEEE 29148)]{Functional requirements organized by subsystem (ISO/IEC/IEEE 29148).}\label{tab:fr}\\
 \hline
 \textbf{ID} & \textbf{Actor} & \textbf{Requirement Specification} & \textbf{Prio.} & \textbf{Acceptance Criterion} \\
@@ -26,56 +26,56 @@ Table~\ref{tab:fr} defines twenty testable Functional Requirements (FRs) across 
 \hline
 \endlastfoot
 \multicolumn{5}{|l|}{\textbf{Subsystem 1: Identity, Session Hardening, and Access Control}} \\*\noalign{\nobreak\hrule\nobreak}
-\textbf{\texttt{FR-01}} & Guest / User & Local or Google OAuth2 login, email activation/reset, and SHA-256 hashed session revocation. & \textbf{Must} & Invalid/revoked token $\rightarrow$ \textbf{HTTP 401}. \\
+\textbf{\texttt{FR-01}} & Guest / User & Local or Google OAuth2 login, email activation/reset, and SHA-256 session revocation. & \textbf{Must} & Invalid/revoked token $\rightarrow$ \textbf{HTTP 401}. \\
 \hline
-\textbf{\texttt{FR-02}} & All Roles & Role-based access control (\texttt{user}, \texttt{teacher}, \texttt{admin}), expiring hashed API keys, and ownership guards. & \textbf{Must} & Cross-user access $\rightarrow$ \textbf{HTTP 403} ($0$ IDOR). \\
+\textbf{\texttt{FR-02}} & All Roles & Role-based access control (RBAC: \texttt{user}, \texttt{teacher}, \texttt{admin}), expiring hashed API keys, and ownership guards. & \textbf{Must} & Cross-user access $\rightarrow$ \textbf{HTTP 403} ($0$ IDOR). \\
 \hline
 \multicolumn{5}{|l|}{\textbf{Subsystem 2: Document Ingestion, Parsing, and Bidirectional Linking}} \\*\noalign{\nobreak\hrule\nobreak}
-\textbf{\texttt{FR-03}} & Student / Teacher & Single/batch PDF, DOCX, BibTeX, and RIS upload with magic-byte, OOXML zip-bomb, page, and CAS quota checks. & \textbf{Must} & Corrupt $\rightarrow$ \textbf{HTTP 400}; over-quota $\rightarrow$ \textbf{HTTP 402}. \\
+\textbf{\texttt{FR-03}} & Student / Teacher & Single/batch PDF, DOCX, BibTeX, RIS upload with magic-byte, zip-bomb, page, and CAS quota checks. & \textbf{Must} & Corrupt $\rightarrow$ \textbf{HTTP 400}; over-quota $\rightarrow$ \textbf{HTTP 402}. \\
 \hline
-\textbf{\texttt{FR-04}} & Student / Teacher & Stream eight-stage progress over authenticated Server-Sent Events (SSE) and refund quota on terminal job failure. & \textbf{Must} & SSE emits stages 0 to 7; crash refunds via CAS. \\
+\textbf{\texttt{FR-04}} & Student / Teacher & Stream stages 0 to 7 via authenticated Server-Sent Events (SSE) and refund quota on terminal failure. & \textbf{Must} & SSE emits stages 0..7; crash refunds via CAS. \\
 \hline
-\textbf{\texttt{FR-05}} & System (UC-01) & Segment body prose, contextual in-text markers, and references across 12 styles (incl.\ Vietnamese statutes). & \textbf{Must} & \textbf{$\ge 95\%$} recall across 310 multi-style PDFs. \\
+\textbf{\texttt{FR-05}} & System & Segment body prose, contextual inline markers, and references across 12 styles (incl.\ VN statutes). & \textbf{Must} & \textbf{$\ge 95\%$} recall on 310 multi-style PDFs. \\
 \hline
-\textbf{\texttt{FR-06}} & System (UC-01) & Detect scanned or legacy-encoded Vietnamese PDFs for selective OCR and Unicode NFC normalization. & Should & Scanned pages logged in diagnostics metadata. \\
+\textbf{\texttt{FR-06}} & System & Detect scanned or legacy-encoded VN PDFs for selective OCR and Unicode NFC normalization. & Should & Scanned pages logged in diagnostics. \\
 \hline
-\textbf{\texttt{FR-07}} & System (UC-01) & Bidirectionally link each in-text marker to bibliography entries across eight structural mapping statuses. & \textbf{Must} & \textbf{$100\%$} pass on 7-method suite; orphans isolated. \\
+\textbf{\texttt{FR-07}} & System & Bidirectionally link inline markers to references across eight structural mapping statuses. & \textbf{Must} & \textbf{$100\%$} on 7-method suite; orphans isolated. \\
 \hline
 \multicolumn{5}{|l|}{\textbf{Subsystem 3: Federated Retrieval and Identifier Validation}} \\*\noalign{\nobreak\hrule\nobreak}
-\textbf{\texttt{FR-08}} & System (UC-01) & Query offline FTS5 index and 15+ domain-routed live registries, logging per-source hit/error/429 provenance. & \textbf{Must} & Offline recall \textbf{$\ge 99\%$}; \textbf{HTTP 429} $\ne$ $0$ hits. \\
+\textbf{\texttt{FR-08}} & System & Query offline FTS5 index and 15+ domain-routed live APIs, logging hit/error/429 provenance. & \textbf{Must} & Offline recall \textbf{$\ge 99\%$}; \textbf{HTTP 429} $\ne$ $0$ hits. \\
 \hline
-\textbf{\texttt{FR-09}} & System (UC-01) & Validate URLs and DOIs via pinned-IP SSRF-safe HTTP probes, Retraction Watch, and Wayback snapshots. & \textbf{Must} & Private/loopback IPs blocked; \textbf{$100\%$} retractions flagged. \\
+\textbf{\texttt{FR-09}} & System & Validate URLs/DOIs via pinned-IP SSRF-safe probes, Retraction Watch, and Wayback snapshots. & \textbf{Must} & Private IPs blocked; \textbf{$100\%$} retractions flagged. \\
 \hline
 \multicolumn{5}{|l|}{\textbf{Subsystem 4: Neuro-Symbolic Verification, Scoring, and Remediation}} \\*\noalign{\nobreak\hrule\nobreak}
-\textbf{\texttt{FR-10}} & System (UC-01) & Score lexical, semantic, and cross-lingual (\texttt{VI}$\leftrightarrow$\texttt{EN}) alignment between in-text claims and retrieved abstracts. & \textbf{Must} & Contradictions and \texttt{VI}$\leftrightarrow$\texttt{EN} matches scored in $[0,1]$. \\
+\textbf{\texttt{FR-10}} & System & Score lexical, semantic, and cross-lingual (\texttt{VI}$\leftrightarrow$\texttt{EN}) alignment between claims and abstracts. & \textbf{Must} & Contradictions \& \texttt{VI}$\leftrightarrow$\texttt{EN} scores in $[0,1]$. \\
 \hline
-\textbf{\texttt{FR-11}} & System (UC-01) & Emit five-class verdict, Platt-calibrated probability, and ordered symbolic rule IDs per work-level reference. & \textbf{Must} & Controlled acc.\ \textbf{$\ge 99\%$}, controlled \textbf{$\text{ECE} \le 0.05$}, \textbf{$100\%$} trace. \\
+\textbf{\texttt{FR-11}} & System & Emit five-class verdict, Platt-calibrated probability, and ordered rule IDs per work. & \textbf{Must} & Controlled acc.\ \textbf{$\ge 99\%$}, \textbf{$\text{ECE} \le 0.05$}, \textbf{$100\%$} trace. \\
 \hline
-\textbf{\texttt{FR-12}} & System (UC-01) & Compute five-component Citation Integrity Score (CIS $\in [0,100]$) with deterministic EN/VI explanations. & \textbf{Must} & Weights sum to $1.00$; EN \& VI explanations rendered. \\
+\textbf{\texttt{FR-12}} & System & Compute five-component Citation Integrity Score ($\text{CIS} \in [0,100]$) with EN/VI explanations. & \textbf{Must} & Weights sum to $1.00$; EN \& VI rendered. \\
 \hline
-\textbf{\texttt{FR-13}} & Student / Teacher & Export sanitized reports (JSON/CSV/PDF/DOCX) and repaired bibliographies (APA, IEEE, Harvard/TDTU, BibTeX, RIS, DOCX). & Should & Canonical fields applied; zero spreadsheet formula injection or raw rule IDs. \\
+\textbf{\texttt{FR-13}} & Student / Teacher & Export sanitized reports (JSON/CSV/PDF/DOCX) and repaired bibliographies (5 styles + DOCX). & Should & Canonical fields; zero CSV injection or raw rule IDs. \\
 \hline
-\textbf{\texttt{FR-14}} & Student / Public & Issue revocable, time-limited cryptographic share links with QR verification receipts. & Should & Revoked, expired, or tampered link $\rightarrow$ \textbf{HTTP 403}. \\
+\textbf{\texttt{FR-14}} & Student / Public & Issue revocable, time-limited cryptographic share links with QR verification receipts. & Should & Revoked, expired, or tampered $\rightarrow$ \textbf{HTTP 403}. \\
 \hline
 \multicolumn{5}{|l|}{\textbf{Subsystem 5: Classroom Supervision and Platform Administration}} \\*\noalign{\nobreak\hrule\nobreak}
-\textbf{\texttt{FR-15}} & Teacher & Manage classes via join codes, view cohort analytics/shared hallucinations, and override verdicts when authorized. & \textbf{Must} & Clusters accurate; override updates CIS + audit atomically. \\
+\textbf{\texttt{FR-15}} & Teacher & Manage classes via join codes, inspect cohort/shared-hallucination analytics, and override verdicts. & \textbf{Must} & Clusters exact; override updates CIS + audit atomically. \\
 \hline
-\textbf{\texttt{FR-16}} & Admin & Manage accounts (anti-self-lockout), cache, system telemetry, circuit breakers, and append-only security logs. & \textbf{Must} & Self-lockout blocked; breaker reset/cache purge instant. \\
+\textbf{\texttt{FR-16}} & Admin & Manage accounts (anti-self-lockout), cache, telemetry, circuit breakers, and append-only security logs. & \textbf{Must} & Self-lockout blocked; breaker reset/purge instant. \\
 \hline
 \multicolumn{5}{|l|}{\textbf{Subsystem 6: Auxiliary Account Quota, Privacy, Lifecycle, and Sandbox}} \\*\noalign{\nobreak\hrule\nobreak}
-\textbf{\texttt{FR-17}} & Student / Teacher & Enforce monthly upload quotas with optional tier upgrades via signature-verified checkout callbacks. & Should & Valid upgrade updates quota atomically; forgeries blocked. \\
+\textbf{\texttt{FR-17}} & Student / Teacher & Enforce monthly upload quotas with optional tier upgrades via signed checkout callbacks. & Should & Valid upgrade atomic; forgeries blocked. \\
 \hline
-\textbf{\texttt{FR-18}} & All Roles & Record privacy consent (Law No.\ 91/2025/QH15~\cite{law91-2025}) and execute self-service account erasure while anonymizing reviewed class submissions. & \textbf{Must} & Unreviewed personal data erased; reviewed class records anonymized. \\
+\textbf{\texttt{FR-18}} & All Roles & Record consent (Law 91/2025/QH15~\cite{law91-2025}) and execute self-erasure while anonymizing reviewed class essays. & \textbf{Must} & Unreviewed data erased; reviewed essays anonymized. \\
 \hline
-\textbf{\texttt{FR-19}} & Student / Teacher & Support revision diffs, PDF page previews, and deletion of unreviewed essays while locking instructor-reviewed submissions. & Should & Diff isolates edits; student delete of reviewed essay $\rightarrow$ \textbf{HTTP 403}. \\
+\textbf{\texttt{FR-19}} & Student / Teacher & Support revision diffs, PDF previews, and deletion of unreviewed essays while locking reviewed ones. & Should & Diff isolates edits; delete reviewed $\rightarrow$ \textbf{HTTP 403}. \\
 \hline
-\textbf{\texttt{FR-20}} & Guest & Expose rate-limited public sandbox for unauthenticated sample citation checks. & Should & Executes safely without persisting user accounts. \\
+\textbf{\texttt{FR-20}} & Guest & Expose rate-limited public sandbox for unauthenticated sample citation checks. & Should & Runs safely without persisting accounts. \\
 \hline
 \end{longtable}
 
 \subsection{Non-Functional Requirements}
 
-Ten quantitative Non-Functional Requirements (NFRs) targeting GPU-free university CPU hosts are mapped to ISO/IEC 25010:2023 in Table~\ref{tab:nfr}. Each requirement defines an objective Service-Level Agreement (SLA) verified empirically in Chapter~\ref{chap:results}.
+Table~\ref{tab:nfr} maps ten quantitative Non-Functional Requirements (NFRs) for GPU-free CPU hosts to ISO/IEC 25010:2023, defining Service-Level Agreement (SLA) targets verified empirically in Chapter~\ref{chap:results}.
 
 \begin{longtable}{|C{0.10}|L{0.23}|L{0.42}|L{0.25}|}
 \caption[Non-functional requirements (ISO/IEC 25010:2023)]{Quantitative non-functional requirements mapped to ISO/IEC 25010:2023.}\label{tab:nfr}\\
@@ -93,23 +93,23 @@ Ten quantitative Non-Functional Requirements (NFRs) targeting GPU-free universit
 \endfoot
 \hline
 \endlastfoot
-\textbf{\texttt{NFR-01}} & \textbf{Performance} (Time) & 50-page capstone ($\sim$32 refs) latency on CPU (warm cache vs.\ cold WAN). & Warm \textbf{$P_{90} \le 2.5\text{\,s}$}; cold \textbf{$\le 15\text{\,s}$}. \\
+\textbf{\texttt{NFR-01}} & \textbf{Performance} (Time) & 50-page capstone ($\sim$32 refs) CPU latency (warm cache vs.\ cold WAN). & Warm \textbf{$P_{90} \le 2.5\text{\,s}$}; cold \textbf{$\le 15\text{\,s}$}. \\
 \hline
-\textbf{\texttt{NFR-02}} & \textbf{Performance} (Resources) & Peak Python RSS on 150-page monograph and bounded GROBID container RAM. & API \textbf{$\text{RSS} \le 1.5\text{\,GB}$} ($\Delta \le 25\text{\,MB}$); GROBID container \textbf{$\le 4\text{\,GiB}$}. \\
+\textbf{\texttt{NFR-02}} & \textbf{Performance} (Resources) & Peak Python RSS on 150-page monograph and bounded GROBID RAM. & API \textbf{$\text{RSS} \le 1.5\text{\,GB}$} ($\Delta \le 25\text{\,MB}$); GROBID \textbf{$\le 4\text{\,GiB}$}. \\
 \hline
-\textbf{\texttt{NFR-03}} & \textbf{Performance} (Capacity) & Simultaneous deadline uploads under FIFO queue without SQLite locks or 5xx. & \textbf{$50$ concurrent uploads, $0\%$ HTTP 5xx}. \\
+\textbf{\texttt{NFR-03}} & \textbf{Performance} (Capacity) & Simultaneous deadline uploads under FIFO queue without SQLite locks. & \textbf{$50$ concurrent uploads, $0\%$ HTTP 5xx}. \\
 \hline
-\textbf{\texttt{NFR-04}} & \textbf{Reliability} (Fault Tolerance) & Graceful degradation on GROBID/upstream timeout or HTTP 429 rate limits. & PyMuPDF fallback; \textbf{$100\%$ safe abstention}. \\
+\textbf{\texttt{NFR-04}} & \textbf{Reliability} (Fault Tolerance) & Graceful degradation on GROBID/upstream timeout or HTTP 429 limits. & PyMuPDF fallback; \textbf{$100\%$ safe abstention}. \\
 \hline
-\textbf{\texttt{NFR-05}} & \textbf{Functional Suitability} & Near-zero false hallucination accusations and calibrated confidence probabilities. & Verified$\rightarrow$Hall.\ \textbf{$\le 0.1\%$}, controlled \textbf{$\text{ECE} \le 0.05$}. \\
+\textbf{\texttt{NFR-05}} & \textbf{Functional Suitability} & Near-zero false hallucination accusations and calibrated confidences. & Verified$\rightarrow$Hall.\ \textbf{$\le 0.1\%$}, controlled \textbf{$\text{ECE} \le 0.05$}. \\
 \hline
-\textbf{\texttt{NFR-06}} & \textbf{Security} (OWASP 2025) & Enforce Content Security Policy (CSP) and defenses against SSRF, IDOR, XSS, OOXML zip bombs, CSV injection, and session/webhook replay. & \textbf{Pinned-IP SSRF}; \texttt{bcrypt} + SHA-256 tokens. \\
+\textbf{\texttt{NFR-06}} & \textbf{Security} (OWASP 2025) & Enforce Content Security Policy (CSP) and defenses against SSRF, IDOR, XSS, zip bombs, CSV injection, and replay. & \textbf{Pinned-IP SSRF}; \texttt{bcrypt} + SHA-256 tokens. \\
 \hline
-\textbf{\texttt{NFR-07}} & \textbf{Interaction} (Usability) & Accessible Light/Dark editorial UI with progressive disclosure and EN/VI localization. & \textbf{WCAG 2.1 AA} ($\ge 4.5:1$); $0\text{\,px}$ overflow. \\
+\textbf{\texttt{NFR-07}} & \textbf{Interaction} (Usability) & Accessible Light/Dark editorial UI with progressive disclosure and EN/VI support. & \textbf{WCAG 2.1 AA} ($\ge 4.5:1$); $0\text{\,px}$ overflow. \\
 \hline
 \textbf{\texttt{NFR-08}} & \textbf{Performance} (Client Load) & Code-split SPA entry JS chunk for fast initial campus rendering. & Wire \textbf{$\le 80\text{\,kB}$ gzip} (\textbf{$\le 300\text{\,kB}$} raw). \\
 \hline
-\textbf{\texttt{NFR-09}} & \textbf{Maintainability} (Testing) & Acyclic 8-layer Python design and automated backend/frontend/E2E suites. & \textbf{$\ge 3{,}000$} automated tests, $0$ failures. \\
+\textbf{\texttt{NFR-09}} & \textbf{Maintainability} (Testing) & Modular 8-stage Python pipeline and automated backend/frontend/E2E suites. & \textbf{$\ge 3{,}000$} automated tests, $0$ failures. \\
 \hline
 \textbf{\texttt{NFR-10}} & \textbf{Portability} (Installability) & Reproducible CPU-only container deployment on Linux and macOS. & Warm \textbf{$\le 60\text{\,s}$} (cold \textbf{$\le 120\text{\,s}$}); $0$ GPU. \\
 \hline
@@ -119,9 +119,7 @@ Ten quantitative Non-Functional Requirements (NFRs) targeting GPU-free universit
 
 \subsection{Role-Based Access Control and Capability Gate}
 
-\textbf{CITRA} serves five human actor profiles: unauthenticated \textbf{Guest}, read-only \textbf{Public Verifier}, and three authenticated roles (\textbf{Student}, \textbf{Teacher}, and \textbf{Administrator}) inheriting from \textbf{Authenticated User}, alongside external parsing and scholarly registries (Figure~\ref{fig:roles}). Centralized authorization guards enforce strict role boundaries: separating \textbf{Authenticated User} preserves Liskov substitution because classroom self-enrollment is restricted to students, whereas \textbf{Administrator} specializes \textbf{Teacher}.
-
-Verdict adjudication decouples role membership from override authority through a separate capability flag (\texttt{can\_override\_verdicts}). A department lead can grant a teaching assistant the teacher role to monitor class dashboards while restricting \texttt{suspected\_hallucination} overrides to authorized supervisors. Teachers also inspect only manuscripts explicitly submitted to classes they supervise, keeping students' personal drafts private.
+Figure~\ref{fig:roles} defines \textbf{CITRA}'s five human actors and external parsing/scholarly services under centralized RBAC guards. Factoring out \textbf{Authenticated User} preserves Liskov substitution because classroom self-enrollment applies only to \textbf{Student}, whereas \textbf{Administrator} specializes \textbf{Teacher}. Verdict overrides are decoupled via \texttt{can\_override\_verdicts}, allowing teaching assistants to monitor cohorts without overturning \texttt{suspected\_hallucination} labels, while class-scoped queries keep students' personal drafts private.
 
 \begin{figure}[!htbp]
     \centering
@@ -132,124 +130,113 @@ Verdict adjudication decouples role membership from override authority through a
 
 \subsection{Core Use Case Specifications}
 
-Tables~\ref{tab:uc01} to~\ref{tab:uc05} specify the five primary use cases governing manuscript verification, bibliography repair, lecturer adjudication, classroom supervision, and platform administration. Each table lists the primary actor, preconditions, main flow, and exception handling, keeping core verification workflows separate from auxiliary account tasks such as quota upgrades and Law No.\ 91/2025/QH15~\cite{law91-2025} privacy consent.
+Tables~\ref{tab:uc01} to~\ref{tab:uc05} specify CITRA's five primary use cases---verification, bibliography repair, verdict adjudication, classroom supervision, and platform administration---keeping core workflows separate from auxiliary account and privacy tasks.
 
 \begin{table}[!htbp]
 \centering
-\caption[Use Case Specification UC-01: Upload Manuscript and Stream Verification]{Use Case Specification UC-01: Upload Manuscript and Stream Verification.}\label{tab:uc01}
+\caption[UC-01: Upload Manuscript and Stream Verification]{Use Case Specification UC-01: Upload Manuscript and Stream Verification.}\label{tab:uc01}
 \begin{tabular}{|L{0.24}|L{0.76}|}
 \hline
 \textbf{Field} & \textbf{Specification} \\
 \hline
-\textbf{Use Case ID \& Name} & \textbf{UC-01:} Upload Manuscript and Stream Verification (\texttt{FR-03} to \texttt{FR-12}) \\
+\textbf{UC ID \& Name} & \textbf{UC-01:} Upload Manuscript and Stream Verification (\texttt{FR-03} to \texttt{FR-12}) \\
 \hline
-\textbf{Primary Actor} & Student or Teacher \\
+\textbf{Actor \& Precond.} & Student or Teacher with valid authenticated session and monthly upload quota $\ge 1$. \\
 \hline
-\textbf{Preconditions} & Actor holds a valid authenticated session with remaining monthly upload quota $\ge 1$. \\
+\textbf{Postconditions} & Manuscript, extracted citations, five-class verdicts, calibrated confidences, and CIS are persisted. \\
 \hline
-\textbf{Postconditions} & Manuscript record, extracted citations, five-class verdicts, calibrated confidences, and CIS are persisted. \\
+\textbf{Main Flow} & \textbf{1.} Actor uploads a PDF, DOCX, BibTeX, or RIS file (optionally assigning it to a class). \newline \textbf{2.} Backend verifies magic bytes, PDF/OOXML structure, size/page caps, and decrements quota via CAS. \newline \textbf{3.} System queues the job under the admission controller and returns the manuscript ID. \newline \textbf{4.} Client opens an authenticated SSE stream displaying live progress across stages 0 to 7. \newline \textbf{5.} Worker executes extraction, linking, retrieval, matching, verification, and CIS scoring, marking \texttt{completed}; client opens the interactive report. \\
 \hline
-\textbf{Main Success Scenario} & \textbf{1.} Actor selects a PDF, DOCX, BibTeX, or RIS file (optionally assigning it to an enrolled class). \newline \textbf{2.} Backend validates file magic bytes, PDF/OOXML structure, size/page caps, and decrements quota atomically via CAS. \newline \textbf{3.} System persists a \texttt{queued} job, schedules background execution under the admission controller, and returns the manuscript identifier. \newline \textbf{4.} Client opens an authenticated SSE stream to display real-time progress across stages 0 to 7. \newline \textbf{5.} Worker completes extraction, linking, retrieval, matching, neuro-symbolic verification, and CIS scoring, marking the job \texttt{completed}. \newline \textbf{6.} Client transitions directly to the interactive verification report workspace. \\
-\hline
-\textbf{Alternative / Exception Flows} & \textbf{2a. Corrupt file or zip-bomb violation:} Rejected with \textbf{HTTP 400}; upload quota remains untouched. \newline \textbf{2b. Quota exhausted:} Rejected with \textbf{HTTP 402}. \newline \textbf{5a. GROBID or API timeout:} Pipeline degrades to PyMuPDF fallback or emits safe abstention (\texttt{unresolved}). \newline \textbf{5b. Unrecoverable crash:} Startup recovery marks the job \texttt{failed} and refunds one quota unit via CAS. \\
+\textbf{Exceptions} & \textbf{2a. Corrupt/zip-bomb:} Rejected with \textbf{HTTP 400} (quota untouched). \textbf{2b. Over-quota:} \textbf{HTTP 402}. \newline \textbf{5a. GROBID/API fault:} PyMuPDF fallback or safe abstention (\texttt{unresolved}). \textbf{5b. Crash:} Recovery marks \texttt{failed} and refunds one quota unit via CAS. \\
 \hline
 \end{tabular}
 \end{table}
 
 \begin{table}[!htbp]
 \centering
-\caption[Use Case Specification UC-02: Repair Bibliography and Export Manuscript]{Use Case Specification UC-02: Repair Bibliography and Export Manuscript.}\label{tab:uc02}
+\caption[UC-02: Repair Bibliography and Export Manuscript]{Use Case Specification UC-02: Repair Bibliography and Export Manuscript.}\label{tab:uc02}
 \begin{tabular}{|L{0.24}|L{0.76}|}
 \hline
 \textbf{Field} & \textbf{Specification} \\
 \hline
-\textbf{Use Case ID \& Name} & \textbf{UC-02:} Repair Bibliography and Export Manuscript (\texttt{FR-13}) \\
+\textbf{UC ID \& Name} & \textbf{UC-02:} Repair Bibliography and Export Manuscript (\texttt{FR-13}) \\
 \hline
-\textbf{Primary Actor} & Student or Teacher \\
+\textbf{Actor \& Precond.} & Student or Teacher; manuscript owned by actor (or supervised class) in \texttt{completed} status. \\
 \hline
-\textbf{Preconditions} & Target manuscript belongs to the actor (or a supervised class) and has reached \texttt{completed} status. \\
+\textbf{Postconditions} & Repaired bibliography, updated DOCX, or sanitized plain-language audit report is downloaded. \\
 \hline
-\textbf{Postconditions} & Repaired bibliography entries, updated DOCX file, or sanitized audit report is downloaded cleanly. \\
+\textbf{Main Flow} & \textbf{1.} Actor launches the bibliography repair tool from the verification report header. \newline \textbf{2.} System maps verified and metadata-error citations to canonical registry fields while isolating \texttt{suspected\_hallucination} items for manual deletion. \newline \textbf{3.} Actor selects output style (APA 7th, IEEE, Harvard/TDTU, BibTeX, RIS), inspects diffs, and downloads the repaired DOCX or sanitized report (JSON/CSV/PDF/DOCX). \\
 \hline
-\textbf{Main Success Scenario} & \textbf{1.} Actor opens the bibliography repair tool from the verification report header. \newline \textbf{2.} System maps verified citations and citations with metadata errors to canonical registry metadata while isolating \texttt{suspected\_hallucination} items for manual removal. \newline \textbf{3.} Actor selects an output format (APA 7th, IEEE, Harvard/TDTU, BibTeX, or RIS) and reviews field-level diffs. \newline \textbf{4.} Actor downloads either a repaired DOCX manuscript or a sanitized plain-language audit report (JSON, CSV, PDF, or DOCX). \\
-\hline
-\textbf{Alternative / Exception Flows} & \textbf{2a. Suspected hallucination:} System refuses to fabricate replacement metadata and marks the entry for author deletion. \newline \textbf{4a. Export policy gate:} Accounts without extended export privileges receive \textbf{HTTP 402} on restricted export formats. \\
+\textbf{Exceptions} & \textbf{2a. Suspected hallucination:} Never fabricates replacement metadata; flagged for author removal. \newline \textbf{3a. Export policy gate:} Accounts lacking extended export access receive \textbf{HTTP 402}. \\
 \hline
 \end{tabular}
 \end{table}
 
 \begin{table}[!htbp]
 \centering
-\caption[Use Case Specification UC-03: Adjudicate and Override Citation Verdict]{Use Case Specification UC-03: Adjudicate and Override Citation Verdict.}\label{tab:uc03}
+\caption[UC-03: Adjudicate and Override Citation Verdict]{Use Case Specification UC-03: Adjudicate and Override Citation Verdict.}\label{tab:uc03}
 \begin{tabular}{|L{0.24}|L{0.76}|}
 \hline
 \textbf{Field} & \textbf{Specification} \\
 \hline
-\textbf{Use Case ID \& Name} & \textbf{UC-03:} Adjudicate and Override Citation Verdict (\texttt{FR-15}) \\
+\textbf{UC ID \& Name} & \textbf{UC-03:} Adjudicate and Override Citation Verdict (\texttt{FR-15}) \\
 \hline
-\textbf{Primary Actor} & Teacher or Administrator with \texttt{can\_override\_verdicts = true} \\
+\textbf{Actor \& Precond.} & Teacher supervising the class (or Admin) with \texttt{can\_override\_verdicts = true}. \\
 \hline
-\textbf{Preconditions} & Actor supervises the manuscript's class (or is an administrator) and holds explicit override authorization. \\
+\textbf{Postconditions} & Revised verdict, canonical CIS, and append-only audit log commit atomically; essay locks against student deletion. \\
 \hline
-\textbf{Postconditions} & Verdict label (and optional mapping status), canonical CIS score, and append-only audit trail are committed atomically; the essay locks against student deletion. \\
+\textbf{Main Flow} & \textbf{1.} Actor opens a flagged item or the \textit{Pending Reviews} queue, selects a revised label (optional mapping override), and enters a mandatory justification note. \newline \textbf{2.} Backend verifies role, capability flag, and class ownership. \newline \textbf{3.} Within \textbf{one atomic transaction}, the system updates the verdict, recalculates CIS, and appends an immutable audit record; workspace refreshes CIS and shows the reviewed badge. \\
 \hline
-\textbf{Main Success Scenario} & \textbf{1.} Actor inspects a flagged reference or opens the \textit{Pending Reviews} queue. \newline \textbf{2.} Actor selects a revised verdict class (and optional mapping override) and enters a mandatory justification note. \newline \textbf{3.} Backend validates role, capability flag, and class ownership. \newline \textbf{4.} Inside \textbf{one atomic database transaction}, the system updates the verdict, recalculates the five-component CIS score, and appends an immutable audit log entry. \newline \textbf{5.} Workspace refreshes the CIS ring and displays an instructor-reviewed badge. \\
-\hline
-\textbf{Alternative / Exception Flows} & \textbf{3a. Capability flag disabled:} Transaction aborted with \textbf{HTTP 403 Forbidden}. \newline \textbf{3b. Cross-essay identifier mismatch (IDOR):} Operation blocked with \textbf{HTTP 403/404}. \\
+\textbf{Exceptions} & \textbf{2a. Capability flag disabled:} Aborted with \textbf{HTTP 403}. \newline \textbf{2b. Cross-essay IDOR:} Blocked with \textbf{HTTP 403/404}. \\
 \hline
 \end{tabular}
 \end{table}
 
 \begin{table}[!htbp]
 \centering
-\caption[Use Case Specification UC-04: Supervise Classroom Cohort and Shared Anomalies]{Use Case Specification UC-04: Supervise Classroom Cohort and Shared Anomalies.}\label{tab:uc04}
+\caption[UC-04: Supervise Classroom Cohort and Shared Anomalies]{Use Case Specification UC-04: Supervise Classroom Cohort and Shared Anomalies.}\label{tab:uc04}
 \begin{tabular}{|L{0.24}|L{0.76}|}
 \hline
 \textbf{Field} & \textbf{Specification} \\
 \hline
-\textbf{Use Case ID \& Name} & \textbf{UC-04:} Supervise Classroom Cohort and Shared Anomalies (\texttt{FR-15}) \\
+\textbf{UC ID \& Name} & \textbf{UC-04:} Supervise Classroom Cohort and Shared Anomalies (\texttt{FR-15}) \\
 \hline
-\textbf{Primary Actor} & Teacher or Administrator \\
-\hline
-\textbf{Preconditions} & Actor is authenticated with teacher or administrator privileges. \\
+\textbf{Actor \& Precond.} & Authenticated Teacher or Administrator. \\
 \hline
 \textbf{Postconditions} & Cohort analytics, cross-student shared hallucinations, and sanitized exports are generated. \\
 \hline
-\textbf{Main Success Scenario} & \textbf{1.} Teacher creates a course cohort and distributes its unique join code to students. \newline \textbf{2.} Students enroll with the join code and attach thesis submissions to the class. \newline \textbf{3.} Teacher reviews cohort CIS distributions, five-year reference recency, error-only diagnostics, and identical fabricated citations appearing across multiple students. \newline \textbf{4.} Teacher exports a formula-sanitized CSV summary or bulk ZIP archive of class reports. \\
+\textbf{Main Flow} & \textbf{1.} Teacher creates a course cohort and shares its unique join code; students enroll and submit essays. \newline \textbf{2.} Teacher reviews cohort CIS distributions, five-year recency, error-only diagnostics, and identical fabricated citations shared across students. \newline \textbf{3.} Teacher exports a formula-sanitized CSV summary or bulk ZIP archive of class reports. \\
 \hline
-\textbf{Alternative / Exception Flows} & \textbf{2a. Compromised join code:} Teacher rotates the join code immediately without dropping already-enrolled students. \\
+\textbf{Exceptions} & \textbf{1a. Compromised join code:} Teacher rotates the join code immediately without dropping enrolled students. \\
 \hline
 \end{tabular}
 \end{table}
 
 \begin{table}[!htbp]
 \centering
-\caption[Use Case Specification UC-05: Monitor System Telemetry and Reset Circuit Breakers]{Use Case Specification UC-05: Monitor System Telemetry and Reset Circuit Breakers.}\label{tab:uc05}
+\caption[UC-05: Monitor System Telemetry and Reset Circuit Breakers]{Use Case Specification UC-05: Monitor System Telemetry and Reset Circuit Breakers.}\label{tab:uc05}
 \begin{tabular}{|L{0.24}|L{0.76}|}
 \hline
 \textbf{Field} & \textbf{Specification} \\
 \hline
-\textbf{Use Case ID \& Name} & \textbf{UC-05:} Monitor System Telemetry and Reset Circuit Breakers (\texttt{FR-16}) \\
+\textbf{UC ID \& Name} & \textbf{UC-05:} Monitor System Telemetry and Reset Circuit Breakers (\texttt{FR-16}) \\
 \hline
-\textbf{Primary Actor} & Administrator \\
+\textbf{Actor \& Precond.} & Authenticated Administrator. \\
 \hline
-\textbf{Preconditions} & Actor is authenticated with administrator privileges. \\
+\textbf{Postconditions} & Provider circuit breakers or stale cache entries are reset and live telemetry updates. \\
 \hline
-\textbf{Postconditions} & Upstream provider circuit breakers or stale cache records are reset and live telemetry updates. \\
+\textbf{Main Flow} & \textbf{1.} Administrator opens the health dashboard; backend reports GROBID readiness, SQLite WAL status, offline corpus size, cache reuse, verdict breakdown, and breaker states (\texttt{closed}, \texttt{half\_open}, \texttt{open}) without leaking stack traces. \newline \textbf{2.} After upstream recovery, Administrator resets open breakers or purges stale cache entries to restore live routing immediately. \\
 \hline
-\textbf{Main Success Scenario} & \textbf{1.} Administrator opens the system health dashboard. \newline \textbf{2.} Backend reports GROBID parser readiness, SQLite WAL status, offline corpus size, cache reuse rate, verdict distributions, and per-provider circuit-breaker states (\texttt{closed}, \texttt{half\_open}, \texttt{open}) without exposing internal stack traces. \newline \textbf{3.} Once an upstream outage subsides, Administrator resets open circuit breakers or purges stale cache entries to restore live routing immediately. \\
-\hline
-\textbf{Alternative / Exception Flows} & \textbf{2a. GROBID container unavailable:} Telemetry flags degraded parser status while uploads continue uninterrupted via PyMuPDF fallback. \\
+\textbf{Exceptions} & \textbf{1a. GROBID unavailable:} Dashboard flags degraded parser status while uploads continue via PyMuPDF fallback. \\
 \hline
 \end{tabular}
 \end{table}
-\FloatBarrier
 
 \section{End-to-End Processing and Concurrency Design}
 
 \subsection{Eight-Stage Verification Sequence}
 
-Figure~\ref{fig:workflow} models the six-lifeline UML~2.5 Sequence Diagram using standard \texttt{par}, \texttt{loop}, \texttt{alt}, and \texttt{critical} combined fragments. To avoid blocking web workers during multi-second manuscript parsing, \textbf{CITRA} starts background verification immediately on upload (even if the browser disconnects before subscribing) and tracks eight sequential stages: (0)~parsing, (1)~style detection, (2)~citation extraction, (3)~bidirectional linking, (4)~federated retrieval, (5)~lexical/semantic matching, (6)~neuro-symbolic verification, and (7)~CIS scoring. A thread-safe progress tracker broadcasts stage snapshots over authenticated \texttt{fetch()} \texttt{ReadableStream} SSE using Bearer authorization headers, retaining up to 500 tracked states and evicting completed entries past their 3,600-second time-to-live (or the oldest terminal entries) when capacity is exceeded.
+Figure~\ref{fig:workflow} models the six-lifeline UML~2.5 verification and override sequence. To keep HTTP workers non-blocking during multi-second parsing, \textbf{CITRA} launches background execution immediately on upload (surviving early client disconnects) across eight deterministic stages---from (0)~parsing through (7)~CIS scoring (Chapter~\ref{chap:architecture})---streaming snapshots via Bearer-authenticated \texttt{fetch()} \texttt{ReadableStream} SSE from a thread-safe, bounded time-to-live (TTL) tracker.
 
 \begin{figure}[!htbp]
     \centering
@@ -260,15 +247,15 @@ Figure~\ref{fig:workflow} models the six-lifeline UML~2.5 Sequence Diagram using
 
 \subsection{Admission Control, Worker Modes, and Crash Recovery}
 
-During deadline bursts, unrestricted concurrent Sentence-BERT and GROBID runs would exhaust host memory. \textbf{CITRA} bounds active slots via a thread-locked FIFO admission controller (three slots in development; two in production) that streams queue positions across the four-state lifecycle: \texttt{queued} $\rightarrow$ \texttt{processing} $\rightarrow$ \texttt{completed} or \texttt{failed}.
+To prevent concurrent Sentence-BERT and GROBID runs from exhausting RAM during deadline bursts, a thread-locked FIFO admission controller caps active slots (three in development; two in production) and streams queue positions across the four-state lifecycle: \texttt{queued} $\rightarrow$ \texttt{processing} $\rightarrow$ \texttt{completed} or \texttt{failed}.
 
-Two deployment topologies are supported: an \emph{inline} single-process mode (co-locating FastAPI and workers for low-overhead campus hosting) and a \emph{split} mode separating API nodes from dedicated worker consumers issuing 30-second heartbeats. On startup, orphan-job recovery inspects interrupted \texttt{queued}/\texttt{processing} tasks: jobs below the two-attempt ceiling re-queue automatically, while permanently failed jobs transition to \texttt{failed} and refund one quota unit via CAS.
+\textbf{CITRA} supports both \emph{inline} single-process deployment (co-locating FastAPI and workers for lightweight campus hosting) and \emph{split} mode (decoupling API nodes from dedicated workers issuing 30-second heartbeats). On startup, orphan-job recovery re-queues interrupted \texttt{queued}/\texttt{processing} jobs below the two-attempt ceiling, while permanently failed jobs mark \texttt{failed} and refund one quota unit via CAS.
 
 \section{Persistent Data Model and Storage Architecture}
 
 \subsection{Relational Schema and Tier-0 Offline Stores}
 
-The relational persistence layer comprises \textbf{eighteen SQLAlchemy ORM tables} managed through \textbf{fourteen SHA-256 checksummed migrations (\texttt{0001} to \texttt{0014})}, paired with two read-mostly Tier-0 offline stores: the 129,187-record frozen benchmark snapshot of the SQLite FTS5 scholarly corpus (83,116 abstracts) and the 101-entry seminal papers registry. Figure~\ref{fig:data-model} presents the full Crow's Foot Entity-Relationship Diagram (ERD) across three logical bands, summarized in Table~\ref{tab:schema}.
+The persistence layer comprises \textbf{eighteen SQLAlchemy ORM tables} managed through \textbf{fourteen SHA-256 checksummed migrations (\texttt{0001} to \texttt{0014})}, paired with two read-mostly Tier-0 offline stores: the local SQLite FTS5 corpus (129,187 records; 83,116 abstracts) and the 102-work (104-entry) seminal papers registry. Figure~\ref{fig:data-model} presents the full Crow's Foot Entity-Relationship Diagram (ERD) across three bands, summarized by role and key invariant in Table~\ref{tab:schema}.
 
 \begin{figure}[!htbp]
     \centering
@@ -277,15 +264,15 @@ The relational persistence layer comprises \textbf{eighteen SQLAlchemy ORM table
     \label{fig:data-model}
 \end{figure}
 
-\begin{longtable}{|L{0.25}|L{0.48}|L{0.27}|}
-\caption[18-table SQLAlchemy ORM data dictionary across three bands]{Data dictionary of all 18 SQLAlchemy ORM tables (migrations \texttt{0001} to \texttt{0014}), organized into three functional bands.}\label{tab:schema}\\
+\begin{longtable}{|L{0.24}|L{0.50}|L{0.26}|}
+\caption[18-table SQLAlchemy ORM data dictionary across three bands]{Role and key invariants of all 18 SQLAlchemy ORM tables (migrations \texttt{0001} to \texttt{0014}) across three functional bands.}\label{tab:schema}\\
 \hline
-\textbf{Table Name} & \textbf{Principal Columns and Responsibility} & \textbf{Relationships \& Keys} \\
+\textbf{Table Name} & \textbf{Role and Core Persistence Scope} & \textbf{Relationships \& Keys} \\
 \hline
 \endfirsthead
 \multicolumn{3}{c}{\itshape Table \thetable\ (continued from previous page)}\\
 \hline
-\textbf{Table Name} & \textbf{Principal Columns and Responsibility} & \textbf{Relationships \& Keys} \\
+\textbf{Table Name} & \textbf{Role and Core Persistence Scope} & \textbf{Relationships \& Keys} \\
 \hline
 \endhead
 \hline
@@ -294,55 +281,55 @@ The relational persistence layer comprises \textbf{eighteen SQLAlchemy ORM table
 \hline
 \endlastfoot
 \multicolumn{3}{|l|}{\textbf{Band 1: Core Verification, Audit, and Cache (5 tables)}} \\*\noalign{\nobreak\hrule\nobreak}
-\textbf{\texttt{essays}} & Manuscript metadata, page count, job lifecycle state, retry attempts, heartbeat timestamp, quota flag, style profile, and CIS payload. & \textbf{N:1} \texttt{users}/\texttt{classes}; \textbf{1:N} citations, verdicts, share tokens \\
+\textbf{\texttt{essays}} & Manuscript file, job lifecycle/heartbeat, quota flag, style profile, and CIS payload. & \textbf{N:1} \texttt{users}/\texttt{classes}; \textbf{1:N} children \\
 \hline
-\textbf{\texttt{citations}} & Extracted inline and bibliography strings, parsed bibliographic fields, sentence context, mapping status, link metadata, and sub-item reference indices. & \textbf{N:1} \texttt{essays} (\texttt{ON DELETE CASCADE}) \\
+\textbf{\texttt{citations}} & Extracted inline/bibliography items, parsed fields, context, and link status. & \textbf{N:1} \texttt{essays} (\texttt{CASCADE}) \\
 \hline
-\textbf{\texttt{verdicts}} & Five-class label, Platt-calibrated confidence, triggered rule IDs, mismatched fields, 16D feature snapshot, and override metadata. & \textbf{N:1} \texttt{essays}; \textbf{1:N} \texttt{audit\_logs} \\
+\textbf{\texttt{verdicts}} & Work-level 5-class label, Platt confidence, rule trace, 16D snapshot, and override state. & \textbf{N:1} \texttt{essays}; \textbf{1:N} \texttt{audit\_logs} \\
 \hline
-\textbf{\texttt{audit\_logs}} & Verdict reference, acting reviewer, original and revised labels, justification note, and timestamp. & \textbf{N:1} \texttt{verdicts} (preserved on anonymized reviewed essays) \\
+\textbf{\texttt{audit\_logs}} & Append-only instructor override trail (reviewer, old/new label, mandatory note). & \textbf{N:1} \texttt{verdicts} (kept on erasure) \\
 \hline
-\textbf{\texttt{citation\_cache}} & Normalized lookup key (\texttt{doi:}/\texttt{arxiv:}/\texttt{url:}/title), multi-source candidate payload, hit counter, and last-hit timestamp. & Global cross-essay cache reducing live API latency \\
+\textbf{\texttt{citation\_cache}} & Cross-essay lookup cache (\texttt{doi:}/\texttt{arxiv:}/\texttt{url:}/title) with hit telemetry. & Unique normalized key \\
 \hline
 \multicolumn{3}{|l|}{\textbf{Band 2: Identity, Authentication, and Security Ledger (6 tables)}} \\*\noalign{\nobreak\hrule\nobreak}
-\textbf{\texttt{users}} & Salted \texttt{bcrypt} credentials, OAuth subject ID, role, override capability flag, quota tier, monthly usage, and privacy consent timestamp. & \textbf{1:N} essays, sessions, tokens, API keys, classes, memberships \\
+\textbf{\texttt{users}} & \texttt{bcrypt}/OAuth identity, RBAC role, override flag, quota tier, and privacy consent. & \textbf{1:N} essays, auth, classes \\
 \hline
-\textbf{\texttt{sessions}} & \textbf{SHA-256 hashed} session digest (migration \texttt{0014}), creation and expiry timestamps. & \textbf{N:1} \texttt{users}; revoked on logout or password reset \\
+\textbf{\texttt{sessions}} & \textbf{SHA-256 hashed} session digests (\texttt{0014}) with expiry; revoked on logout/reset. & \textbf{N:1} \texttt{users}; unique digest \\
 \hline
-\textbf{\texttt{auth\_tokens}} & One-time SHA-256 token digest for account activation and password reset, expiry, and consumption timestamp. & \textbf{N:1} \texttt{users}; unique index on token hash \\
+\textbf{\texttt{auth\_tokens}} & One-time SHA-256 activation and password-reset digests with consumption timestamps. & \textbf{N:1} \texttt{users}; unique hash \\
 \hline
-\textbf{\texttt{api\_keys}} & Key label, display prefix, SHA-256 digest, active flag, last-used timestamp, and expiry (\texttt{0014}). & \textbf{N:1} \texttt{users}; scoped programmatic authentication \\
+\textbf{\texttt{api\_keys}} & Scoped programmatic SHA-256 key digests with active flags and expiry (\texttt{0014}). & \textbf{N:1} \texttt{users}; unique hash \\
 \hline
-\textbf{\texttt{security\_audit\_events}} & Actor metadata, security action, target entity, client IP, request correlation ID, JSON details, and timestamp (\texttt{0014}). & Append-only security ledger \textbf{decoupled} from cascade deletes \\
+\textbf{\texttt{security\_audit\_events}} & Append-only forensic security ledger (actor, action, IP, correlation ID; \texttt{0014}). & \textbf{No FK} (survives erasure) \\
 \hline
-\textbf{\texttt{essay\_share\_tokens}} & SHA-256 share token hash, creator, creation, expiry, and revocation timestamps (\texttt{0014}). & \textbf{N:1} \texttt{essays}; DB-backed \textbf{revocable} share receipts \\
+\textbf{\texttt{essay\_share\_tokens}} & DB-backed SHA-256 share receipts supporting expiry and instant revocation (\texttt{0014}). & \textbf{N:1} \texttt{essays}; \textbf{revocable} \\
 \hline
 \multicolumn{3}{|l|}{\textbf{Band 3: Classroom Portal, Auxiliary Quota, and Migrations (7 tables)}} \\*\noalign{\nobreak\hrule\nobreak}
-\textbf{\texttt{classes}} & Cohort name, description, unique join code, and supervising teacher ID. & \textbf{N:1} \texttt{users}; unique \texttt{(teacher\_id, name)} \\
+\textbf{\texttt{classes}} & Course cohorts with unique join codes and supervising instructor ownership. & \textbf{N:1} \texttt{users}; unique \texttt{(teacher, name)} \\
 \hline
-\textbf{\texttt{class\_memberships}} & Student enrollment linking student ID, class ID, and join timestamp. & \textbf{Unique composite} \texttt{(class\_id, student\_id)} \\
+\textbf{\texttt{class\_memberships}} & Student cohort enrollments with join timestamps. & \textbf{Unique} \texttt{(class\_id, student\_id)} \\
 \hline
-\textbf{Auxiliary Quota Tables} (4 tables) & \texttt{billing\_transactions}, \texttt{promo\_codes}, \texttt{promo\_redemptions}, and \texttt{processed\_stripe\_events} (\texttt{0014}): tier upgrades, promo validation, and webhook replay protection. & \textbf{N:1} \texttt{users}; unique webhook event ID \& redemption constraint \\
+\textbf{Auxiliary Quota} (4 tables) & \texttt{billing\_transactions}, \texttt{promo\_codes}, \texttt{promo\_redemptions}, \texttt{processed\_stripe\_events} (\texttt{0014}): tier upgrades and replay guards. & \textbf{N:1} \texttt{users}; unique event/promo keys \\
 \hline
-\textbf{\texttt{schema\_migrations}} & Revision Primary Key (\texttt{0001} to \texttt{0014}), migration name, SHA-256 checksum, runtime, and timestamp. & Startup schema integrity ledger \\
+\textbf{\texttt{schema\_migrations}} & Applied revisions (\texttt{0001} to \texttt{0014}), SHA-256 checksums, and execution metadata. & Startup integrity ledger \\
 \hline
 \end{longtable}
 
 \subsection[Schema Migrations, SQLite WAL, and Design Trade-Offs]{Schema Migrations, SQLite WAL Tuning, and Design Trade-Offs}
 
-Startup initialization executes fourteen SHA-256 checksummed schema migrations (\texttt{0001} to \texttt{0014}) verified against \texttt{schema\_migrations}. Migration~\texttt{0014} upgraded stored credentials and auditability by hashing active session tokens to SHA-256, adding API-key expiry, introducing revocable database-backed share links, and creating a cascade-decoupled security event ledger. Adaptive SQLite initialization enables \texttt{journal\_mode=WAL}, \texttt{synchronous=NORMAL}, and a 30-second busy timeout on local POSIX filesystems while degrading safely to \texttt{DELETE} mode on virtualized or network mounts.
+Startup verifies migrations \texttt{0001} to \texttt{0014} against \texttt{schema\_migrations}, culminating in Migration~\texttt{0014}'s SHA-256 credential hashing, API-key expiry, revocable share tokens, and cascade-decoupled security ledger. Adaptive SQLite initialization enables \texttt{journal\_mode=WAL}, \texttt{synchronous=NORMAL}, and a 30-second busy timeout on local POSIX mounts, degrading safely to \texttt{DELETE} on virtualized or network filesystems.
 
-Two persistence design decisions govern academic accountability and verification semantics:
+Two persistence invariants govern academic accountability and verification semantics:
 \begin{enumerate}
-    \item \textbf{Privacy Erasure vs.\ Grading Integrity:} Self-service erasure (\texttt{FR-18}, Law No.\ 91/2025/QH15~\cite{law91-2025}) removes personal unreviewed drafts and credentials, while \emph{preserving and anonymizing} (\texttt{user\_id = NULL}) manuscripts submitted to a surviving class or holding an instructor override so verdicts and \texttt{audit\_logs} remain intact. Students are likewise blocked from deleting or re-running instructor-reviewed essays (\textbf{HTTP 403}).
-    \item \textbf{Work-Level Verdict Denormalization:} Each \texttt{verdicts} row links directly to \texttt{essays} and stores merged work-level metadata instead of referencing a single \texttt{citations} row, letting repeated inline mentions share one verdict.
+    \item \textbf{Privacy Erasure vs.\ Grading Integrity:} Self-service erasure (\texttt{FR-18}, Law 91/2025/QH15~\cite{law91-2025}) purges unreviewed personal drafts and credentials while anonymizing (\texttt{user\_id = NULL}) class-submitted or instructor-reviewed essays so \texttt{verdicts} and \texttt{audit\_logs} survive intact; students cannot delete or re-run reviewed essays (\textbf{HTTP 403}).
+    \item \textbf{Work-Level Verdict Denormalization:} Each \texttt{verdicts} row links directly to \texttt{essays} with merged work metadata rather than one \texttt{citations} row, uniting repeated inline mentions under one verdict.
 \end{enumerate}
 
 \section{API Contract, Deployment, and Security Design}
 
 \subsection{REST and SSE API Surface}
 
-All backend services mount under \texttt{/api} in FastAPI~\cite{fastapi} (Table~\ref{tab:api}). Synchronous SQLite queries and PDF/DOCX file operations run in bounded worker thread pools so open SSE progress streams never block the asynchronous event loop.
+All backend endpoints mount under \texttt{/api} in FastAPI~\cite{fastapi} (Table~\ref{tab:api}), offloading synchronous SQLite and PDF/DOCX I/O to bounded worker thread pools so active SSE streams never block the async event loop.
 
 \begin{longtable}{|L{0.28}|L{0.72}|}
 \caption[FastAPI REST and SSE endpoint groups under \texttt{/api}]{FastAPI REST and SSE endpoint groups mounted under \texttt{/api}.}\label{tab:api}\\
@@ -360,35 +347,35 @@ All backend services mount under \texttt{/api} in FastAPI~\cite{fastapi} (Table~
 \endfoot
 \hline
 \endlastfoot
-\textbf{\texttt{/api/essays/*}} & Upload, list, stats, job status, authenticated SSE progress stream (\texttt{/\{id\}/events}), report export (\texttt{json|csv|pdf|docx}), bibliography remediation, repaired DOCX download, revision diffs, PDF page previews, revocable share links, and guest sandbox. \\
+\textbf{\texttt{/api/essays/*}} & Upload, list, job status, Bearer SSE stream (\texttt{/\{id\}/events}), report export (\texttt{json|csv|pdf|docx}), bibliography repair/DOCX, diffs, PDF previews, revocable shares, and guest sandbox. \\
 \hline
-\textbf{\texttt{/api/essays/\allowbreak{}\{id\}/\allowbreak{}verdicts/*}} & Capability-gated lecturer verdict override (\texttt{POST /\{vid\}/override}) with atomic CIS recalculation and audit logging. \\
+\textbf{\texttt{/api/essays/\allowbreak{}\{id\}/\allowbreak{}verdicts/*}} & Capability-gated verdict override (\texttt{POST /\{vid\}/override}) with atomic CIS recalculation and audit logging. \\
 \hline
-\textbf{\texttt{/api/auth/*}} & Registration, local and Google OAuth2 login, session logout, account activation, password reset, and current-profile lookup. \\
+\textbf{\texttt{/api/auth/*}} & Registration, local/Google OAuth2 login, logout, activation, password reset, and profile lookup. \\
 \hline
-\textbf{\texttt{/api/teacher/*}} & Classroom dashboard, class creation, student enrollment, join-code rotation, cohort analytics, pending-review queue, and sanitized CSV/ZIP exports. \\
+\textbf{\texttt{/api/teacher/*}} & Classroom dashboard, class creation, enrollment, join-code rotation, cohort analytics, review queue, and sanitized CSV/ZIP exports. \\
 \hline
-\textbf{\texttt{/api/users/*}} & Administrator user management; self-service profile updates, password changes, re-encoded avatar uploads, expiring API keys, and privacy-compliant account erasure. \\
+\textbf{\texttt{/api/users/*}} & Admin user management; self-service profile, password, re-encoded avatar upload, expiring API keys, and Law 91/2025 account erasure. \\
 \hline
-\textbf{\texttt{/api/billing/*}} & Auxiliary quota tier endpoints, signature-verified checkout/webhook callbacks (\texttt{POST /stripe/webhook}, VNPay return and Instant Payment Notification), cancellation, and promo administration. \\
+\textbf{\texttt{/api/billing/*}} & Auxiliary quota tiers, signed checkout/webhook callbacks (\texttt{POST /stripe/webhook}, VNPay), cancellation, and promo admin. \\
 \hline
-\textbf{\texttt{/api/health*}}, \textbf{\texttt{/api/system/*}}, \textbf{\texttt{/api/audit/*}}, \textbf{\texttt{/api/export/*}}, \textbf{\texttt{/api/cache}} & Sanitized public readiness probes (\texttt{/api/health}, \texttt{/api/health/grobid}); admin telemetry (\texttt{/api/system/health}), circuit-breaker reset, cache purge, verdict/security audit logs (\texttt{/api/audit/log}, \texttt{/api/audit/security-events}), and system summary export (\texttt{/api/export/report}). \\
+\textbf{\texttt{/api/\{health*, \allowbreak{}system/*, \allowbreak{}audit/*, \allowbreak{}export/*, \allowbreak{}cache\}}} & Sanitized readiness probes (API/GROBID), admin telemetry, breaker reset, cache purge, verdict/security audit logs, and system summary export. \\
 \hline
 \end{longtable}
 
 \subsection{Container Deployment Topology and Security Boundaries}
 
-Figure~\ref{fig:deployment} depicts the UML~2.5 Deployment Topology across three CPU-only containers: a memory-bounded $4\text{\,GiB}$ GROBID container (\texttt{-Xmx768m} JVM heap), the FastAPI/Uvicorn backend, and an Nginx~1.27 reverse proxy serving the compiled React application with unbuffered SSE proxying, TLS~1.2/1.3, CSP, and request correlation headers.
+Figure~\ref{fig:deployment} shows the three-container CPU-only UML~2.5 deployment coordinating Nginx~1.27 (TLS~1.2/1.3, CSP, unbuffered SSE), FastAPI/Uvicorn, and memory-bounded GROBID ($4\text{\,GiB}$ / \texttt{-Xmx768m}).
 
 \begin{figure}[!htbp]
     \centering
-    \includegraphics[width=\textwidth,keepaspectratio]{picture/figures/fig3_4_deployment.png}
-    \caption[UML 2.5 Deployment topology of the three-container stack]{UML 2.5 Deployment topology coordinating Nginx (\texttt{integrity-web}, CSP + \texttt{X-Request-ID}), read-only FastAPI (\texttt{integrity-api}, loopback-pinned port and internal SSRF egress boundary), and bounded CPU-tuned \texttt{grobid:0.9.1-crf} ($4\text{\,GiB}$ / \texttt{-Xmx768m}) with persistent SQLite volumes.}
+    \includegraphics[width=0.85\textwidth,keepaspectratio]{picture/figures/fig3_4_deployment.png}
+    \caption[UML 2.5 Deployment topology of the three-container stack]{UML 2.5 Deployment topology coordinating Nginx (\texttt{integrity-web}, CSP + \texttt{X-Request-ID}), read-only FastAPI (\texttt{integrity-api}, loopback port and pinned-IP SSRF guard), and \texttt{grobid:0.9.1-crf} ($4\text{\,GiB}$ / \texttt{-Xmx768m}) with SQLite volumes.}
     \label{fig:deployment}
 \end{figure}
 
-Development and production deployments use separate runtime profiles (Appendices~\ref{app:config} and~\ref{app:docker}). Development binds local service ports strictly to host loopback (\texttt{127.0.0.1}) and injects runtime settings via environment files without mounting secrets into container filesystems. Production applies OWASP Top~10:2025~\cite{owasp2025} controls: GROBID runs on an internal-only network with zero outbound internet access, all containers drop Linux capabilities (\texttt{cap\_drop: ALL}) with \texttt{no-new-privileges}, and API/Nginx run on read-only root filesystems backed by \texttt{tmpfs}. SQLite databases enforce owner-only (\texttt{0600}) permissions, uploaded avatars are re-encoded under a sandboxed CSP header, and outbound citation URL checks pass through an internal pinned-IP SSRF guard (Chapter~\ref{chap:architecture}).
+Development and production use separate profiles (Appendices~\ref{app:config} and~\ref{app:docker}), binding development ports to loopback (\texttt{127.0.0.1}) with env-injected secrets. Production enforces OWASP Top~10:2025~\cite{owasp2025}: an internet-isolated GROBID network, \texttt{cap\_drop: ALL} with \texttt{no-new-privileges} (\texttt{web}/Nginx retains only \texttt{NET\_BIND\_SERVICE}, \texttt{CHOWN}, \texttt{SETUID}, and \texttt{SETGID}), read-only API/Nginx root filesystems (\texttt{tmpfs}), \texttt{0600} SQLite permissions, sandboxed avatar re-encoding, and the pinned-IP SSRF guard (Chapter~\ref{chap:architecture}).
 
 \section{Chapter Summary}
 
-This chapter specified CITRA's twenty functional requirements, ten quantitative non-functional SLAs, five UML~2.5 use cases, and the asynchronous eight-stage verification workflow. It also documented the 18-table relational schema across fourteen checksummed migrations (\texttt{0001} to \texttt{0014}), the REST/SSE API surface, and the three-container CPU-only deployment layout. Chapter~\ref{chap:architecture} details the internal eight-layer software architecture, neuro-symbolic verification algorithms, and React audit workspace.
+This chapter specified CITRA's 20 functional requirements, 10 quantitative NFR SLAs, 5 UML~2.5 use cases, asynchronous eight-stage workflow, 18-table relational schema across fourteen checksummed migrations (\texttt{0001} to \texttt{0014}), REST/SSE API surface, and three-container CPU-only deployment. Chapter~\ref{chap:architecture} details the eight-layer implementation, neuro-symbolic algorithms, and React workspace.

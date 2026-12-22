@@ -5,17 +5,17 @@
 
 \subsection{Eight-Layer Pipeline and Graceful Degradation}
 
-\textbf{CITRA} (\texttt{v3.100.1}) organizes manuscript verification into an acyclic sequence of eight software layers, summarized in Table~\ref{tab:layers}, mapped to source packages in Appendix~\ref{app:packages}, and illustrated in Figure~\ref{fig:architecture}. Each layer accepts typed data structures and emits explicit status metadata so individual stages can be unit-tested or replaced independently.
+\textbf{CITRA} (\texttt{v3.100.1}) organizes manuscript verification into a modular sequence of eight logical processing stages, summarized in Table~\ref{tab:layers}, mapped to source packages in Appendix~\ref{app:packages}, and illustrated in Figure~\ref{fig:architecture}. Each stage accepts typed data structures and emits explicit status metadata so individual components can be unit-tested or replaced independently.
 
-\begin{longtable}{|L{0.18}|L{0.34}|L{0.48}|}
+\begin{longtable}{|L{0.18}|L{0.24}|L{0.58}|}
 \caption[Responsibilities and core modules of the eight system layers]{Responsibilities and core Python/TypeScript modules of the eight system layers.}\label{tab:layers}\\
 \hline
-\textbf{Layer} & \textbf{Principal Modules} & \textbf{Core Responsibility} \\
+\textbf{Layer} & \textbf{Principal Packages} & \textbf{Core Responsibility} \\
 \hline
 \endfirsthead
 \multicolumn{3}{c}{\itshape Table \thetable\ (continued from previous page)}\\
 \hline
-\textbf{Layer} & \textbf{Principal Modules} & \textbf{Core Responsibility} \\
+\textbf{Layer} & \textbf{Principal Packages} & \textbf{Core Responsibility} \\
 \hline
 \endhead
 \hline
@@ -23,21 +23,21 @@
 \endfoot
 \hline
 \endlastfoot
-\textbf{1. Extraction} & \texttt{document\_parser}, \texttt{grobid\_parser}, \texttt{grobid\_adapter}, \texttt{docx\_parser}, \texttt{patterns/*}, \texttt{style\_detector} & Parse PDF (GROBID TEI + PyMuPDF/OCR), DOCX, BibTeX, and RIS across \textbf{12 formats}; apply NFC Unicode normalization, TOC filtering, and donor URL repair. \\
+\textbf{1. Extraction} & \texttt{extraction/}, \texttt{patterns/*} & Parse PDF (GROBID TEI + PyMuPDF/OCR), DOCX, BibTeX, and RIS across \textbf{12 formats}; run NFC normalization, TOC filtering, and donor URL repair. \\
 \hline
-\textbf{2. Merging} & \texttt{integrity\_pipeline} (work-level merger) & Deduplicate and group citations from the body, bibliography, and appendices into unique works, retaining every inline occurrence. \\
+\textbf{2. Merging} & \texttt{pipeline/} (work merger) & Deduplicate body, bibliography, and appendix citations into unique canonical works while retaining every inline occurrence. \\
 \hline
-\textbf{3. Linking} & \texttt{citation\_linker}, \texttt{duplicate\_detector}, \texttt{statuses} & Reconstruct the bipartite graph between inline markers and bibliography entries across \textbf{7 automated methods} and \textbf{8 statuses}. \\
+\textbf{3. Linking} & \texttt{linking/} & Reconstruct the bipartite graph between inline markers and bibliography entries across \textbf{7 automated methods} and \textbf{8 statuses}. \\
 \hline
-\textbf{4. Retrieval} & \texttt{retrieval\_orchestrator}, \texttt{local\_db}, \texttt{link\_validator}, \texttt{html\_meta\_verifier}, 15+ clients & Route queries across 4 tiers (offline SQLite FTS5, \textbf{15+ live APIs}, specialist/arXiv enrichment, optional search) plus SSRF-safe HTTP/Wayback/HTML checks. \\
+\textbf{4. Retrieval} & \texttt{retrieval/}, \texttt{database/} & Route queries across 4 tiers (SQLite FTS5, \textbf{15+ live APIs}, specialist/arXiv enrichment, optional search) plus SSRF-safe HTTP/Wayback/HTML checks. \\
 \hline
-\textbf{5. Matching} & \texttt{features}, \texttt{fuzzy}, \texttt{semantic}, \texttt{author\_matcher}, \texttt{venue\_normalizer} & Compute lexical similarity, metadata distances, SBERT sentence-pooled alignment, stance, and ONNX INT8 \texttt{VI}$\leftrightarrow$\texttt{EN} scores. \\
+\textbf{5. Matching} & \texttt{matching/} & Compute lexical/metadata similarity, SBERT sentence-pooled alignment, stance, and ONNX INT8 \texttt{VI}$\leftrightarrow$\texttt{EN} cross-lingual scores. \\
 \hline
-\textbf{6. Verification} & \texttt{neuro\_symbolic\_checker}, \texttt{rules}, \texttt{vn\_legal\_verifier}, \texttt{calibration} & Evaluate Order 0 + 16 symbolic rule groups (\textbf{69 \texttt{R-*} IDs}) blended with 16D Logistic Regression and Platt calibration. \\
+\textbf{6. Verification} & \texttt{logic/} & Evaluate Order~0 + 16 symbolic rule groups (\textbf{69 \texttt{R-*} IDs}) blended with 16D Logistic Regression and Platt calibration. \\
 \hline
-\textbf{7. Scoring \& Export} & \texttt{cis}, \texttt{explanation}, \texttt{bibliography\_formatter}, \texttt{docx\_exporter} & Compute the \textbf{five-component CIS}, render bilingual explanations, and export sanitized reports and repaired \texttt{.docx} files. \\
+\textbf{7. Scoring \& Export} & \texttt{logic/cis}, \texttt{export/} & Compute the \textbf{five-component CIS}, render bilingual explanations, and export sanitized reports and repaired \texttt{.docx} files. \\
 \hline
-\textbf{8. Presentation} & FastAPI \texttt{api/*}, React/TypeScript \texttt{web/src/*} & Stream \texttt{fetch() ReadableStream} SSE progress, render the 4-tab audit workspace (\textit{Citations}, \textit{In Document}, \textit{Link Check}, \textit{Network}) with 3-tier disclosure and atomic lecturer overrides, and serve the multi-role academic portal. \\
+\textbf{8. Presentation} & FastAPI \texttt{api/*}, React \texttt{web/src/*} & Stream authenticated SSE progress, render the 4-tab progressive-disclosure workspace with atomic lecturer overrides, and serve the multi-role portal. \\
 \hline
 \end{longtable}
 
@@ -48,34 +48,41 @@
     \label{fig:architecture}
 \end{figure}
 
-Every layer enforces a strict \emph{graceful degradation contract}. If the GROBID container is unreachable, Layer~1 falls back automatically to two-column PyMuPDF and regex parsing. When live registries return HTTP~429 or time out, Layer~4 queries the 129,187-record offline FTS5 index and flags API exhaustion, while Layer~6 marks incomplete evidence as \texttt{unresolved} instead of issuing an unsupported verdict.
+Every layer enforces a strict \emph{graceful degradation contract} (Figure~\ref{fig:architecture}): GROBID outages fall back to two-column PyMuPDF/OCR parsing, upstream HTTP~429 throttling degrades to the 129,187-record offline FTS5 index with exhaustion flags, and incomplete evidence routes to \texttt{unresolved} rather than issuing an unsupported verdict.
 
 \subsection{Software Design Patterns}
 
 Five classical object-oriented and cloud resilience patterns structure the codebase:
 \begin{itemize}
-    \item \textbf{Strategy and Priority Registry:} Eleven international citation-style parsers implement the \texttt{CitationFormat} protocol in descending integer priority ($100 \rightarrow 70$, higher value tried first), complemented by a dedicated Vietnamese statutory parser and verifier for twelve supported formats.
-    \item \textbf{Adapter:} Heterogeneous external schemas (GROBID TEI-XML, Crossref JATS XML, OpenAlex inverted abstract indices, arXiv Atom XML, and BibTeX) are normalized into uniform internal \texttt{Citation} and \texttt{SourceCandidate} objects.
-    \item \textbf{Chain of Responsibility:} Both the seven-method linker (\texttt{CitationLinker}) and the 16-group symbolic verifier (\texttt{SymbolicRules}) evaluate ordered handlers and short-circuit on the first qualifying match or hard violation.
-    \item \textbf{Circuit Breaker and Rate Limiter:} Each external API client is wrapped in a per-provider state machine (\texttt{closed} $\rightarrow$ \texttt{open} $\rightarrow$ \texttt{half\_open}) and an async rate limiter (token-bucket or event-loop slot reservation) so failing providers are bypassed without stalling concurrent essays.
-    \item \textbf{Singleflight Request Coalescing:} Identical normalized queries arriving concurrently across batch uploads share one in-flight HTTP coroutine before persisting results in \texttt{citation\_cache}.
+    \item \textbf{Strategy and Priority Registry:} Eleven \texttt{CitationFormat} parsers run in descending priority ($100 \rightarrow 70$) alongside a dedicated Vietnamese statutory verifier for twelve total formats.
+    \item \textbf{Adapter:} Heterogeneous external payloads (TEI-XML, JATS, OpenAlex, arXiv, BibTeX) normalize into uniform \texttt{Citation} and \texttt{SourceCandidate} models.
+    \item \textbf{Chain of Responsibility:} \texttt{CitationLinker} and \texttt{SymbolicRules} evaluate ordered handlers and short-circuit on the first qualifying match or hard violation.
+    \item \textbf{Circuit Breaker and Rate Limiter:} Per-provider circuit breakers and async rate limiters bypass failing registries without stalling concurrent essays.
+    \item \textbf{Singleflight Request Coalescing:} Concurrent identical queries across batch uploads share one in-flight HTTP coroutine before populating \texttt{citation\_cache}.
 \end{itemize}
 
 \section{Extraction Layer}
 
 \subsection{Multi-Format Document Parsing}
 
-Manuscript ingestion (\texttt{DocumentParser}) handles four formats: PDF, DOCX, BibTeX, and RIS. For PDFs, the primary \texttt{grobid\_hybrid} path submits the binary stream to GROBID \texttt{0.9.1-crf}~\cite{Lopez2009}, extracting body paragraphs, inline \texttt{<ref type="bibr">} pointers, sentence windows, and \texttt{<biblStruct>} entries. Two deterministic post-processors correct student-report artifacts. First, a \emph{table-of-contents (TOC) and dot-leader filter} discards numbered headings that resemble numbered references. Second, a \emph{hybrid regex donor-enrichment pass} recovers publishers, Vietnamese statutory numbers, and humanities page ranges omitted from TEI-XML tags, and repairs line-wrapped DOIs and URLs split across page breaks using section-bounded regex matches.
+Manuscript ingestion (\texttt{DocumentParser}) accepts PDF, DOCX, BibTeX, and RIS inputs. For PDFs, the primary \texttt{grobid\_hybrid} path submits binary streams to GROBID \texttt{0.9.1-crf}~\cite{Lopez2009} to extract body paragraphs, inline pointers, sentence windows, and structured references. Two deterministic post-processors clean student-report artifacts: a \emph{TOC and dot-leader filter} discards numbered headings resembling references, and a \emph{hybrid regex donor pass} recovers omitted publishers, Vietnamese statutory numbers, and page ranges while repairing line-wrapped DOIs and page-split URLs via section-bounded regex matches.
 
-When GROBID is disabled or encounters non-standard layouts, \texttt{Document\allowbreak Parser} invokes a two-column geometry-aware PyMuPDF~\cite{PyMuPDF2024} and \texttt{pdfplumber}~\cite{Pdfplumber2024} fallback pipeline. Pages with near-zero extractable character density automatically trigger selective Tesseract Vietnamese/English OCR so scanned PDFs remain readable, and legacy Vietnamese encodings (VNI, TCVN3) are normalized to NFC Unicode. Native \texttt{.docx} manuscripts are parsed directly via \texttt{python-docx} paragraph styles and XML numbering properties without intermediate PDF loss.
+When GROBID is unavailable or meets non-standard layouts, \texttt{Document\allowbreak Parser} falls back to a two-column geometry-aware PyMuPDF~\cite{PyMuPDF2024} and \texttt{pdfplumber}~\cite{Pdfplumber2024} pipeline. Near-empty character-density pages trigger selective Vietnamese/English Tesseract OCR, legacy Vietnamese encodings (VNI, TCVN3) normalize to NFC Unicode, and native \texttt{.docx} manuscripts parse directly via \texttt{python-docx} styles and XML numbering.
 
-The native Wapiti CRF models in GROBID \texttt{0.9.1-crf} occupy approximately $3.1\text{\,GiB}$ off-heap. To prevent swap thrashing on constrained production virtual machines (2 vCPU, $5.8\text{\,GiB}$ RAM), the service runs inside a $4\text{\,GiB}$ container with a bounded G1GC JVM heap (\texttt{-Xmx768m}), concurrency capped at two workers with preloaded models, and a $1{,}024\text{\,MiB}$ \texttt{pdfalto} ceiling (Appendix~\ref{app:docker}). On the client path, the parser omits unused bounding-box coordinates by default (keeping them opt-in under separate cache keys), enforces separate connect and read timeouts, fails fast on read or TLS errors, and retries only transient connection or HTTP 502 to 504 faults outside the concurrency semaphore.
+Because GROBID \texttt{0.9.1-crf}'s native Wapiti CRF models occupy roughly $3.1\text{\,GiB}$ off-heap, production hosts (2 vCPU, $5.8\text{\,GiB}$ RAM) run it in a $4\text{\,GiB}$ container with a bounded G1GC heap (\texttt{-Xmx768m}), two preloaded workers, and a $1{,}024\text{\,MiB}$ \texttt{pdfalto} ceiling (Appendix~\ref{app:docker}) to prevent swap thrashing. On the client path, the parser disables unused bounding boxes by default, fails fast on read or TLS errors, and retries only transient connection or HTTP 502 to 504 faults outside the concurrency semaphore.
 
 \subsection{Twelve Citation Formats and Style Detection}
 
-Bibliography entries and inline markers match eleven priority-ordered \texttt{CitationFormat} protocol implementations ($100 \rightarrow 70$) plus the dedicated Vietnamese statutory extractor, listed in Table~\ref{tab:styles} and depicted in Figure~\ref{fig:extraction}. In parallel, \texttt{StyleDetector} computes document-wide structural counts to emit a \texttt{StyleProfile} (\texttt{APA-like}, \texttt{IEEE-like}, \texttt{MIXED}, or \texttt{UNKNOWN}); a document receives a \texttt{MIXED} style-inconsistency flag only when at least two incompatible families each exceed $30\%$ of citations and total markers/entries satisfy $\text{total} \ge 5$.
+Inline markers and bibliography entries match eleven priority-ordered \texttt{CitationFormat} parsers ($100 \rightarrow 70$) plus the Vietnamese statutory helper (Figure~\ref{fig:extraction}, Table~\ref{tab:styles}). In parallel, \texttt{StyleDetector} emits a document \texttt{StyleProfile} (\texttt{APA-like}, \texttt{IEEE-like}, \texttt{MIXED}, or \texttt{UNKNOWN}), flagging \texttt{MIXED} only when at least two incompatible families each exceed $30\%$ and $\text{total} \ge 5$.
 
-\begin{longtable}{|L{0.16}|C{0.13}|L{0.32}|L{0.39}|}
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.90\textwidth,keepaspectratio]{picture/figures/fig4_2_extraction.png}
+    \caption[Multi-format extraction pipeline (PDF, DOCX, BibTeX, RIS)]{Extraction pipeline integrating GROBID \texttt{0.9.1-crf} TEI-XML, TOC filtering, donor DOI/URL repair, NFC normalization, PyMuPDF/OCR fallback, and twelve citation formats.}
+    \label{fig:extraction}
+\end{figure}
+
+\begin{longtable}{|L{0.15}|C{0.11}|L{0.31}|L{0.43}|}
 \caption[Twelve supported citation formats (11 styles plus VN Legal)]{Twelve supported citation formats (11 \texttt{CitationFormat} implementations plus VN Legal).}\label{tab:styles}\\
 \hline
 \textbf{Format} & \textbf{Priority} & \textbf{In-Text Marker Pattern} & \textbf{Bibliography Entry Pattern} \\
@@ -91,7 +98,7 @@ Bibliography entries and inline markers match eleven priority-ordered \texttt{Ci
 \endfoot
 \hline
 \endlastfoot
-\textbf{APA (7th)} & \textbf{100} & \textit{(Author et al., 2020)}, \textit{Author (2020a)} & Author, A. B. (2020). Title of work. \textit{Venue, 12}(3), 45-67. \\
+\textbf{APA (7th)} & \textbf{100} & \textit{(Author et al., 2020)}, \textit{Author (2020a)} & Author, A. (2020). Title. \textit{Venue, 12}(3), 45-67. \\
 \hline
 \textbf{IEEE} & \textbf{90} & \textit{[1]}, \textit{[1, 2]}, \textit{[1]-[3]} & [1] A. Author, ``Title,'' \textit{Venue}, vol.\ 1, pp.\ 1-10, 2020. \\
 \hline
@@ -105,34 +112,27 @@ Bibliography entries and inline markers match eleven priority-ordered \texttt{Ci
 \hline
 \textbf{CSE} & 77 & \textit{(Author 2020)}, superscript & Author AB. 2020. Title. \textit{Venue}. 12(1):10-20. \\
 \hline
-\textbf{ACS} & 76 & \textit{(1)}, superscript & (1) Author, A. B. Title. \textit{J.\ Am.\ Chem.\ Soc.} \textbf{2020}, \textit{142}, 1-5. \\
+\textbf{ACS} & 76 & \textit{(1)}, superscript & (1) Author, A. Title. \textit{J.\ Am.\ Chem.\ Soc.} \textbf{2020}, \textit{142}, 1-5. \\
 \hline
 \textbf{AMA} & 75 & Superscript / \textit{[1]} & 1. Author AB. Title. \textit{JAMA}. 2020;323(1):1-10. \\
 \hline
 \textbf{Chicago} & 70 & \textit{(Author 2020, 45)}, footnote & Author, First. 2020. \textit{Title}. Place: Publisher. \\
 \hline
-\textbf{MLA (9th)} & 70 & \textit{(Author 45)}, \textit{(Author and Coauthor 12)} & Author, First. ``Title.'' \textit{Venue}, vol.\ 1, no.\ 2, 2020, pp.\ 1-15. \\
+\textbf{MLA (9th)} & 70 & \textit{(Author 45)}, \textit{(Author and Co. 12)} & Author, F. ``Title.'' \textit{Venue}, vol.\ 1, 2020, pp.\ 1-15. \\
 \hline
 \textbf{VN Legal} & \textbf{Helper} & \begin{vietnamese}\textit{(Luật số 20/2023/QH15)}\end{vietnamese} & \begin{vietnamese}Quốc hội / Chính phủ. (2023). \textit{Luật / Nghị định / Thông tư}.\end{vietnamese} \\
 \hline
 \end{longtable}
 
-\begin{figure}[!htbp]
-    \centering
-    \includegraphics[width=\textwidth,keepaspectratio]{picture/figures/fig4_2_extraction.png}
-    \caption[Multi-format extraction pipeline (PDF, DOCX, BibTeX, RIS)]{Extraction layer architecture combining GROBID \texttt{0.9.1-crf} TEI-XML, TOC filtering, donor URL/DOI repair, NFC Unicode normalization, two-column PyMuPDF/OCR fallback, and twelve citation formats.}
-    \label{fig:extraction}
-\end{figure}
-
 \section{Merging and Bidirectional Linking}
 
 \subsection{Work-Level Citation Merging}
 
-Extraction produces body in-text markers, bibliography entries, and appendix citations. The merging stage (\textbf{Layer 2}) deduplicates these records and consolidates matching entries across the body, bibliography, and appendices into unique canonical works, attaching every inline occurrence as a contextual observation. Short two-letter Vietnamese family names (\begin{vietnamese}\textit{Lê}, \textit{Võ}, \textit{Đỗ}, \textit{Hồ}, \textit{Lý}\end{vietnamese}) are preserved during surname normalization so they are never discarded as initials. Compound markers such as \texttt{[9, 10]} or \textit{(Vaswani et al., 2017; Devlin et al., 2019)} expand into individual edges, and composite numbered entries (\texttt{[14] a) ... b) ...}) split into sub-indexed records (\texttt{14a}, \texttt{14b}).
+\textbf{Layer 2} deduplicates and merges citations extracted from the body, bibliography, and appendices into unique canonical works, attaching every inline occurrence as contextual evidence. Surname normalization explicitly preserves two-letter Vietnamese family names (\begin{vietnamese}\textit{Lê}, \textit{Võ}, \textit{Đỗ}, \textit{Hồ}, \textit{Lý}\end{vietnamese}) so they are never stripped as initials. Compound markers such as \texttt{[9, 10]} or \textit{(Vaswani et al., 2017; Devlin et al., 2019)} expand into individual edges, and composite numbered entries (\texttt{[14] a) ... b) ...}) split into sub-indexed records (\texttt{14a}, \texttt{14b}).
 
 \subsection{Seven-Method Linker, Formal Algorithm, and Mapping Statuses}
 
-Internal structural integrity requires a coherent bipartite graph between inline claims and the bibliography. As formalized in Algorithm~\ref{alg:linker} and depicted in Figure~\ref{fig:linking}, \texttt{CitationLinker} executes seven ordered automated resolution methods (Table~\ref{tab:mapping-methods}) and classifies each edge into one of eight \texttt{MappingStatus} states (Table~\ref{tab:mapping-statuses}). In the live execution order, \texttt{numeric\_index} precedes \texttt{author\_year}, and \texttt{manual\_review} is recorded upon instructor override. Duplicate bibliography entries are flagged post-linking via exact DOI/arXiv match or $\ge 0.92$ combined title-author-year similarity and excluded from the uncited set to avoid double penalties. Ambiguous matches arise when an inline marker ties across multiple entries, such as two same-author, same-year papers lacking \texttt{a}/\texttt{b} suffixes. In those cases, the linker emits an \texttt{ambiguous\_mapping} edge at $\text{conf} = 0.50$ for each tied candidate (or attaches the first tied candidate at $\text{conf} = 0.65$ on an author-year offset tie), and downstream verification routes the entry to \texttt{unresolved}.
+Structural integrity requires a coherent bipartite graph between inline claims and bibliography entries. As formalized in Algorithm~\ref{alg:linker} and illustrated in Figure~\ref{fig:linking}, \texttt{CitationLinker} runs seven priority-ordered automated resolution methods (Table~\ref{tab:mapping-methods}; \texttt{numeric\_index} precedes \texttt{author\_year}, with \texttt{manual\_review} recorded on lecturer override) to assign one of eight \texttt{MappingStatus} states (Table~\ref{tab:mapping-statuses}). Two post-linking safeguards prevent unfair penalties: detected duplicate bibliography entries are excluded from uncited flags, and tied markers (\texttt{ambiguous\_mapping}) route downstream verification to \texttt{unresolved}.
 
 \begin{citraalgo}{4.1}{\texttt{BidirectionalCitationLink}$(\mathcal{M}, \mathcal{B})$}{alg:linker}
 \textbf{Input:} In-text markers $\mathcal{M} = \{m_1, \dots, m_k\}$, bibliography entries $\mathcal{B} = \{r_1, \dots, r_N\}$.\\
@@ -156,21 +156,20 @@ Internal structural integrity requires a coherent bipartite graph between inline
 
 \begin{figure}[!htbp]
     \centering
-    \includegraphics[width=\textwidth,keepaspectratio]{picture/figures/fig4_3_linking.png}
+    \includegraphics[width=0.88\textwidth,keepaspectratio]{picture/figures/fig4_3_linking.png}
     \caption[Seven-method citation linking and eight mapping statuses]{Bidirectional citation linking waterfall across seven automated resolution methods (exact code order) and the resulting eight structural mapping statuses.}
     \label{fig:linking}
 \end{figure}
-\FloatBarrier
 
-\begin{longtable}{|L{0.25}|C{0.15}|L{0.60}|}
+\begin{longtable}{|L{0.23}|C{0.13}|L{0.64}|}
 \caption[Ordered resolution methods in \texttt{CitationLinker}]{Ordered resolution methods in \texttt{CitationLinker} (matching live execution order).}\label{tab:mapping-methods}\\
 \hline
-\textbf{Method} & \textbf{Default Conf.} & \textbf{Matching Criterion} \\
+\textbf{Method} & \textbf{Conf.} & \textbf{Matching Criterion} \\
 \hline
 \endfirsthead
 \multicolumn{3}{c}{\itshape Table \thetable\ (continued from previous page)}\\
 \hline
-\textbf{Method} & \textbf{Default Conf.} & \textbf{Matching Criterion} \\
+\textbf{Method} & \textbf{Conf.} & \textbf{Matching Criterion} \\
 \hline
 \endhead
 \hline
@@ -178,33 +177,33 @@ Internal structural integrity requires a coherent bipartite graph between inline
 \endfoot
 \hline
 \endlastfoot
-\textbf{\texttt{tei\_link}} & \textbf{0.98} & Direct GROBID TEI-XML \texttt{xml:id} pointer from inline \texttt{<ref>} to \texttt{<biblStruct>}. \\
+\textbf{\texttt{tei\_link}} & \textbf{0.98} & Direct GROBID TEI-XML \texttt{xml:id} pointer (\texttt{<ref>} $\rightarrow$ \texttt{<biblStruct>}). \\
 \hline
-\textbf{\texttt{doi\_exact}} & \textbf{0.95} & Identical normalized DOI present in both inline marker and reference entry. \\
+\textbf{\texttt{doi\_exact}} & \textbf{0.95} & Identical normalized DOI in inline marker and bibliography entry. \\
 \hline
-\textbf{\texttt{arxiv\_exact}} & \textbf{0.95} & Identical canonical \texttt{arXiv} identifier extracted from both inline marker and bibliography entry. \\
+\textbf{\texttt{arxiv\_exact}} & \textbf{0.95} & Identical canonical \texttt{arXiv} ID in both marker and entry. \\
 \hline
-\textbf{\texttt{numeric\_index}} & 0.90 & Bracketed or superscript ordinal (or expanded range \texttt{[1]-[3]}) matches bibliography index. \\
+\textbf{\texttt{numeric\_index}} & 0.90 & Bracketed/superscript ordinal (or range \texttt{[1]-[3]}) matches reference index. \\
 \hline
-\textbf{\texttt{author\_year}} & 0.90 & Normalized surname(s), year, and optional suffix (\texttt{a} to~\texttt{z}) agree (including MLA author-page inference and fuzzy surname / year-offset fallback). \\
+\textbf{\texttt{author\_year}} & 0.90 & Surname(s), year, and suffix (\texttt{a}–\texttt{z}) match (incl.\ MLA \& fuzzy/year-offset fallback). \\
 \hline
-\textbf{\texttt{fuzzy}} & 0.65 & Normalized title word-set Jaccard overlap ($s \ge 0.80$, $\text{conf} = 0.65\,s$) when exact keys are missing (fuzzy surnames are handled inside \texttt{author\_year}). \\
+\textbf{\texttt{fuzzy}} & 0.65 & Title word-set Jaccard overlap ($s \ge 0.80$, $\text{conf} = 0.65\,s$) when exact keys are absent. \\
 \hline
-\textbf{\texttt{no\_keys}} & \textbf{0.00} & Runtime confidence for missing keys (\texttt{missing\_reference}; enum fallback $0.30$ when unoverridden). \\
+\textbf{\texttt{no\_keys}} & \textbf{0.00} & Missing keys (\texttt{missing\_reference}; enum fallback $0.30$ when unoverridden). \\
 \hline
 \textbf{\texttt{manual\_review}} & \textbf{1.00} & Link explicitly overridden by an authorized instructor. \\
 \hline
 \end{longtable}
 
-\begin{longtable}{|L{0.28}|C{0.15}|C{0.14}|L{0.43}|}
+\begin{longtable}{|L{0.27}|C{0.12}|C{0.12}|L{0.49}|}
 \caption[Eight structural mapping statuses and CIS rubric penalties]{Eight structural mapping statuses and their CIS rubric penalties.}\label{tab:mapping-statuses}\\
 \hline
-\textbf{Mapping Status} & \textbf{Integrity Issue} & \textbf{CIS Penalty} & \textbf{Structural Meaning} \\
+\textbf{Mapping Status} & \textbf{Issue} & \textbf{Penalty} & \textbf{Structural Meaning} \\
 \hline
 \endfirsthead
 \multicolumn{4}{c}{\itshape Table \thetable\ (continued from previous page)}\\
 \hline
-\textbf{Mapping Status} & \textbf{Integrity Issue} & \textbf{CIS Penalty} & \textbf{Structural Meaning} \\
+\textbf{Mapping Status} & \textbf{Issue} & \textbf{Penalty} & \textbf{Structural Meaning} \\
 \hline
 \endhead
 \hline
@@ -214,17 +213,17 @@ Internal structural integrity requires a coherent bipartite graph between inline
 \endlastfoot
 \textbf{\texttt{matched}} & No & 0.00 & Unique one-to-one link with consistent author/year metadata. \\
 \hline
-\textbf{\texttt{missing\_reference}} & \textbf{Yes} & \textbf{0.20} & Inline marker cites a source absent from the bibliography (orphan citation). \\
+\textbf{\texttt{missing\_reference}} & \textbf{Yes} & \textbf{0.20} & Inline marker cites a source absent from the bibliography (orphan). \\
 \hline
-\textbf{\texttt{in\_text\_mismatch}} & \textbf{Yes} & \textbf{0.15} & Linked pair matches on author surname yet disagrees on publication year ($1 \le |\Delta y| \le 9$). \\
+\textbf{\texttt{in\_text\_mismatch}} & \textbf{Yes} & \textbf{0.15} & Linked pair matches on surname yet disagrees on year ($1 \le |\Delta y| \le 9$). \\
 \hline
-\textbf{\texttt{uncited\_reference}} & \textbf{Yes} & \textbf{0.10} & Bibliography entry is never cited anywhere in the manuscript body. \\
+\textbf{\texttt{uncited\_reference}} & \textbf{Yes} & \textbf{0.10} & Bibliography entry is never cited in the manuscript body. \\
 \hline
-\textbf{\texttt{duplicate\_reference}} & \textbf{Yes} & \textbf{0.10} & Two or more bibliography entries refer to the same publication. \\
+\textbf{\texttt{duplicate\_reference}} & \textbf{Yes} & \textbf{0.10} & Two or more bibliography entries refer to the same work. \\
 \hline
-\textbf{\texttt{ambiguous\_mapping}} & \textbf{Yes} & 0.05 & Inline marker collides equally with multiple bibliography entries. \\
+\textbf{\texttt{ambiguous\_mapping}} & \textbf{Yes} & 0.05 & Inline marker collides equally across multiple bibliography entries. \\
 \hline
-\textbf{\texttt{style\_inconsistent}} & \textbf{Yes} & 0.02 & Entry or marker deviates from the manuscript's dominant style profile. \\
+\textbf{\texttt{style\_inconsistent}} & \textbf{Yes} & 0.02 & Entry or marker deviates from the dominant document style profile. \\
 \hline
 \textbf{\texttt{unresolved}} & No & 0.00 & Insufficient structural tokens to classify link state. \\
 \hline
@@ -234,36 +233,36 @@ Internal structural integrity requires a coherent bipartite graph between inline
 
 \subsection{Domain-Aware Four-Tier Orchestration}
 
-To avoid broadcasting every reference to all external APIs, \texttt{Retrieval\allowbreak Orchestrator} uses the source coverage and access policies cataloged in Table~\ref{tab:sources} to route queries across the cached four-tier architecture depicted in Figure~\ref{fig:retrieval}:
+Using the registry coverage and access policies in Table~\ref{tab:sources}, \texttt{Retrieval\allowbreak Orchestrator} routes queries across the cached four-tier architecture in Figure~\ref{fig:retrieval} to avoid broadcasting every reference to all APIs:
 \begin{enumerate}
-    \item \textbf{Pre-Screening \& SQLite Cache (\texttt{citation\_cache}):} The orchestrator queries the local cache first using normalized keys (\texttt{doi:}, \texttt{arxiv:}, \texttt{url:}, and titles) under singleflight request coalescing, so sub-$5\text{\,ms}$ hits bypass WAN entirely. Bare web URLs and Vietnamese legal statutes bypass scholarly title search and route directly to dedicated URL and statutory verifiers.
-    \item \textbf{Tier 0 (Offline Sub-100\,ms Lookup):} Queries check the in-memory 101-work seminal papers registry ($< 1\text{\,ms}$) and the local SQLite FTS5 scholarly corpus (129,187 records; 83,116 abstracts; $87.6\text{\,ms}$ mean, zero network) via Okapi BM25~\cite{robertson2009bm25}.
-    \item \textbf{Tier 1 (Core Registries \& Domain Promotion):} On Tier~0 misses or low similarity, concurrent queries dispatch to the two default core registries, \textbf{Crossref} (with Retraction Watch) and \textbf{OpenAlex}. Domain routing also promotes \textbf{DataCite}, \textbf{arXiv}, \textbf{DBLP}, \textbf{Europe PMC}, \textbf{DOAJ/OpenAIRE}, \textbf{TechStandard} (IETF RFC, PyPI, NPM, GitHub), or \textbf{Hugging Face} into Tier~1 whenever explicit identifier or technical cues appear. Each provider is guarded by a per-source circuit breaker (\texttt{closed} $\rightarrow$ \texttt{open} $\rightarrow$ \texttt{half\_open}) and async rate limiter honoring Table~\ref{tab:sources}.
-    \item \textbf{Tier 2 (Domain Specialists, Global DOI RA, Stage 2.5 arXiv, Wikidata \& Enrichment):} Domain-routed fallback consults \textbf{DBLP}, \textbf{Europe PMC}, \textbf{DOAJ}, \textbf{OpenAIRE/HAL}, \textbf{OpenLibrary / Google Books}, and \textbf{NCBI/bioRxiv}. Post-tier fallback then runs three ordered checks: \textbf{Global DOI RA} resolution, serialized Stage~2.5 \textbf{arXiv API} lookup, and \textbf{Wikidata / OpenCitations}. Global DOI RA triggers whenever a cited DOI lacks an exact-DOI candidate after Tiers~1 and~2 (even if noisy title candidates exist), distinguishing valid non-CSL regional DOIs from unregistered prefixes. Whenever the winning candidate lacks an abstract, parallel enrichment queries up to three prioritized adapters from the nine-source enrichment pool so Layer~5 receives abstracts with bounded tail latency.
-    \item \textbf{Tier 3 (Optional Commercial Web Fallback):} Disabled by default; zero-hit queries consult the \textbf{Serper / SerpAPI} router only when an operator configures API credentials.
+    \item \textbf{Pre-Screening \& SQLite Cache (\texttt{citation\_cache}):} Normalized keys (\texttt{doi:}, \texttt{arxiv:}, \texttt{url:}, title) check local cache under singleflight coalescing, letting sub-$5\text{\,ms}$ hits bypass WAN. Bare web URLs and Vietnamese statutes route directly to dedicated URL and statutory verifiers.
+    \item \textbf{Tier 0 (Offline Sub-100\,ms Lookup):} Queries probe the in-memory 102-work (104-entry) seminal registry ($< 1\text{\,ms}$) and the 129,187-record offline SQLite FTS5 corpus ($87.6\text{\,ms}$ mean via Okapi BM25~\cite{robertson2009bm25}, zero network; Table~\ref{tab:sources}).
+    \item \textbf{Tier 1 (Core Registries \& Domain Promotion):} On misses or weak matches, concurrent requests query \textbf{Crossref} (with Retraction Watch) and \textbf{OpenAlex}, while domain cues promote \textbf{DataCite}, \textbf{arXiv}, \textbf{DBLP}, \textbf{Europe PMC}, \textbf{DOAJ/OpenAIRE}, \textbf{TechStandard} (IETF RFC, PyPI, NPM, GitHub), or \textbf{Hugging Face} into Tier~1 under per-source circuit breakers and rate limiters (Table~\ref{tab:sources}).
+    \item \textbf{Tier 2 (Specialists, Global DOI RA, Stage 2.5 arXiv, Wikidata \& Enrichment):} Domain-routed fallback consults remaining scholarly and book registries (Table~\ref{tab:sources}), followed by three ordered checks: \textbf{Global DOI RA} resolution (triggered whenever a cited DOI lacks an exact-DOI match after Tiers~1--2, separating valid regional non-CSL DOIs from unregistered prefixes), serialized Stage~2.5 \textbf{arXiv API} lookup, and \textbf{Wikidata / OpenCitations}. When the winning candidate lacks an abstract, parallel enrichment queries up to three prioritized adapters from a nine-source pool to cap tail latency.
+    \item \textbf{Tier 3 (Optional Commercial Search):} Disabled by default; zero-hit queries call \textbf{Serper / SerpAPI} only when operator credentials are configured.
 \end{enumerate}
 
 \begin{figure}[!htbp]
     \centering
     \includegraphics[width=\textwidth,keepaspectratio]{picture/figures/fig4_4_retrieval.png}
-    \caption[Four-tier federated retrieval and SSRF-safe URL checks]{Domain-aware four-tier retrieval orchestration across \texttt{citation\_cache}, Tier~0 (SQLite FTS5 + 101 seminal papers), Tier~1 (Crossref \& OpenAlex core plus domain-promoted scholarly and technical APIs), Tier~2 (specialists, Global DOI RA, Stage~2.5 arXiv, and Wikidata/OpenCitations fallback), Tier~3 (optional search), and the parallel pinned-IP SSRF egress rail with top-3 abstract enrichment.}
+    \caption[Four-tier federated retrieval and SSRF-safe URL checks]{Domain-aware four-tier retrieval across \texttt{citation\_cache}, Tier~0 (FTS5 + seminal works), Tiers~1--3 (core, specialist, DOI RA, arXiv, optional search), and the parallel pinned-IP SSRF egress rail with top-3 abstract enrichment.}
     \label{fig:retrieval}
 \end{figure}
 
 \subsection{Consensus, Pinned-IP SSRF Guard, and SafeHtmlMetaVerifier}
 \label{sec:consensus}
 
-Returned candidates are deduplicated and scored for multi-source consensus (\texttt{title\_sim\_max} $\ge 0.90$, \texttt{author\_jaccard} $\ge 0.50$, $|\Delta y| \le 1$), inheriting abstracts across agreeing registries. Along the parallel egress rail in Figure~\ref{fig:retrieval}, \texttt{LinkValidator} probes cited URLs and falls back to Internet Archive Wayback CDX snapshots~\cite{wayback-cdx} on dead HTTP 404/410 targets. Each probed URL receives one of \textbf{six \texttt{LinkStatus} states}: \texttt{alive} (HTTP 200 to 399), \texttt{restricted\_alive} (HTTP 401/403/405/429 anti-bot/paywall), \texttt{archived\_alive} (recovered in Wayback), \texttt{dead\_link} (HTTP 404/410 or NXDOMAIN), \texttt{fake\_domain} (RFC 2606~\cite{rfc2606} reserved/placeholder domains), or \texttt{unchecked}. For reachable web resources, \texttt{SafeHtmlMetaVerifier} streams up to $128\text{\,kB}$ of page head markup to extract Highwire Press, Dublin Core, OpenGraph, and JSON-LD metadata, and flags English/Vietnamese ``Soft-404'' pages served under HTTP 200.
+Returned candidates are deduplicated, scored for multi-source consensus (\texttt{title\_sim\_max} $\ge 0.90$, \texttt{author\_jaccard} $\ge 0.50$, $|\Delta y| \le 1$), and share abstracts across agreeing registries. Along the parallel egress rail (Figure~\ref{fig:retrieval}), \texttt{LinkValidator} probes cited URLs, falls back to Wayback CDX snapshots~\cite{wayback-cdx} on HTTP~404/410 targets, and classifies each URL into six \texttt{LinkStatus} states (Table~\ref{tab:features}): reachable (\texttt{alive}, HTTP 200--399), bot/paywall-restricted (\texttt{restricted\_alive}, HTTP 401/403/405/429), Wayback-recovered (\texttt{archived\_alive}), dead (\texttt{dead\_link}, 404/410 or NXDOMAIN), RFC~2606~\cite{rfc2606} placeholder (\texttt{fake\_domain}), or \texttt{unchecked}. For reachable pages, \texttt{SafeHtmlMetaVerifier} streams up to $128\text{\,kB}$ of head markup to extract Highwire Press, Dublin Core, OpenGraph, and JSON-LD metadata and detect EN/VN HTTP~200 ``Soft-404'' pages.
 
-To prevent DNS rebinding and internal network probing, all outbound URL fetches pass through a shared SSRF-safe async network transport (\texttt{SSRFSafe\allowbreak{}Async\allowbreak{}Network\allowbreak{}Backend}). Before opening any socket, the transport resolves all A/AAAA DNS records, restricts ports to $\{80, 443\}$, and rejects the request if \emph{any} resolved address falls inside loopback, link-local, RFC 1918 private, IPv6-mapped IPv4 (\texttt{::ffff:127.0.0.1}), or cloud-metadata (\texttt{169.254.169.254}) blocks. At connection time, it dials the validated literal IP address directly and sends the original hostname via TLS Server Name Indication (SNI) and HTTP \texttt{Host} headers so X.509 certificate verification remains intact. Full DNS and IP validation repeats on every HTTP 3xx redirect hop.
+To prevent DNS rebinding and internal network probing, all outbound URL fetches traverse a shared SSRF-safe transport (\texttt{SSRFSafe\allowbreak{}Async\allowbreak{}Network\allowbreak{}Backend}). Before opening any socket, it resolves all A/AAAA records, limits ports to $\{80, 443\}$, and rejects requests if \emph{any} IP hits loopback, link-local, RFC~1918 private, IPv6-mapped IPv4 (\texttt{::ffff:127.0.0.1}), or cloud-metadata (\texttt{169.254.169.254}) ranges. It then dials the validated literal IP directly while preserving the original hostname in TLS Server Name Indication (SNI) and HTTP \texttt{Host} headers for X.509 validation, re-checking DNS and IP rules on every HTTP~3xx redirect hop.
 
 \section{Lexical, Neural, and Cross-Lingual Matching}
 
 \subsection{Lexical and Bibliographic Field Matching}
 
-Given the winning \texttt{SourceCandidate}, \texttt{FeatureCalculator} computes the structured \texttt{MatchFeatures} signals summarized in Table~\ref{tab:features}. Four domain normalizers prevent false metadata errors on valid citations. Colon-delimited subtitle and edition stripping assigns $0.95$ title similarity to clean main-title prefixes. \emph{1-to-1 Author Reconciliation} (\texttt{author\_matcher}) performs greedy bipartite surname matching after ASCII diacritic folding, preserving two-letter Vietnamese surnames (Table~\ref{tab:features}), European nobiliary particles (\textit{Van}/\textit{De}/\textit{Du}), and \textit{et al.} truncation. For preprints, arXiv-to-proceedings reconciliation sets \texttt{year\_distance} to the minimum $|\Delta y|$ across preprint and published versions ($\pm 1\text{\,yr}$ grace). Finally, \texttt{VenueNormalizer} expands conference and journal aliases (\texttt{NeurIPS} $\leftrightarrow$ \texttt{Advances in Neural Information Processing Systems}).
+Given the winning \texttt{SourceCandidate}, \texttt{FeatureCalculator} computes the structured \texttt{MatchFeatures} signals in Table~\ref{tab:features}. Four domain normalizers prevent false metadata errors on valid citations: colon-delimited subtitle/edition stripping, 1-to-1 greedy bipartite author reconciliation (\texttt{author\_matcher}) handling diacritics and short surnames, arXiv preprint-to-proceedings year reconciliation ($\pm 1\text{\,yr}$ grace), and \texttt{VenueNormalizer} conference/journal alias expansion (e.g., \texttt{NeurIPS} $\leftrightarrow$ \texttt{Advances in Neural Information Processing Systems}).
 
-\begin{longtable}{|L{0.28}|C{0.12}|L{0.60}|}
+\begin{longtable}{|L{0.27}|C{0.11}|L{0.62}|}
 \caption[Primary matching features and verification signals]{Primary matching features computed by \texttt{FeatureCalculator} and \texttt{LinkValidator}.}\label{tab:features}\\
 \hline
 \textbf{Feature Name} & \textbf{Type} & \textbf{Computation} \\
@@ -279,40 +278,40 @@ Given the winning \texttt{SourceCandidate}, \texttt{FeatureCalculator} computes 
 \endfoot
 \hline
 \endlastfoot
-\textbf{\texttt{title\_sim\_fuzzy}} ($t_{\text{fuzz}}$) & \texttt{float} & Max of normalized exact match, subtitle-prefix match ($0.95$), guarded substring ($0.90$), and RapidFuzz \texttt{token\_set\_ratio}. \\
+\textbf{\texttt{title\_sim\_fuzzy}} ($t_{\text{fuzz}}$) & \texttt{float} & Max of exact match, subtitle-prefix ($0.95$), guarded substring ($0.90$), and RapidFuzz \texttt{token\_set\_ratio}. \\
 \hline
 \textbf{\texttt{title\_sim\_semantic}} ($t_{\text{sem}}$) & \texttt{float} & Cosine similarity between \texttt{all-MiniLM-L6-v2} embeddings of cited and candidate titles. \\
 \hline
-\textbf{\texttt{title\_sim\_max}} ($t_{\max}$) & \texttt{float} & Maximum of \texttt{title\_sim\_fuzzy} and \texttt{title\_sim\_semantic}: $t_{\max} = \max(t_{\text{fuzz}}, t_{\text{sem}})$. \\
+\textbf{\texttt{title\_sim\_max}} ($t_{\max}$) & \texttt{float} & Maximum of lexical and semantic title similarity: $t_{\max} = \max(t_{\text{fuzz}}, t_{\text{sem}})$. \\
 \hline
-\textbf{\texttt{author\_jaccard}} ($a_J$) & \texttt{float} & 1-to-1 greedy bipartite surname overlap after ASCII diacritic folding, preserving short Vietnamese surnames (\begin{vietnamese}\textit{Lê}, \textit{Võ}, \textit{Đỗ}, \textit{Hồ}, \textit{Lý}\end{vietnamese}), particles (\textit{Van}/\textit{De}/\textit{Du}), and \textit{et al.} \\
+\textbf{\texttt{author\_jaccard}} ($a_J$) & \texttt{float} & 1-to-1 greedy bipartite surname overlap after ASCII folding, preserving 2-letter VN surnames, particles (\textit{Van}/\textit{De}/\textit{Du}), and \textit{et al.} \\
 \hline
-\textbf{\texttt{year\_distance}} ($|\Delta y|$) & \texttt{int} & Minimum $|\Delta y| = |y_{\text{cited}} - y_{\text{cand}}|$ across matching preprint/edition records ($999$ if missing). \\
+\textbf{\texttt{year\_distance}} ($|\Delta y|$) & \texttt{int} & Min $|\Delta y| = |y_{\text{cited}} - y_{\text{cand}}|$ across preprint/edition records ($999$ if missing). \\
 \hline
-\textbf{\texttt{venue\_sim}} ($v_{\text{sim}}$) & \texttt{float} & Alias-expanded venue token similarity in $[0, 1]$ from \texttt{VenueNormalizer}. \\
+\textbf{\texttt{venue\_sim}} ($v_{\text{sim}}$) & \texttt{float} & Alias-expanded venue token similarity in $[0, 1]$ via \texttt{VenueNormalizer}. \\
 \hline
-\textbf{\texttt{doi\_exact\_match}} ($d_{\text{ok}}$) & \texttt{bool} & Exact normalized DOI match or canonical arXiv-to-publisher DOI equivalence ($d_{\text{ok}} \in \{0, 1\}$). \\
+\textbf{\texttt{doi\_exact\_match}} ($d_{\text{ok}}$) & \texttt{bool} & Exact normalized DOI or canonical arXiv-to-publisher DOI equivalence ($\{0, 1\}$). \\
 \hline
-\textbf{\texttt{source\_consensus}} ($c_{\text{src}}$) & \texttt{int} & Count of independent registries returning a corroborating candidate record. \\
+\textbf{\texttt{source\_consensus}} ($c_{\text{src}}$) & \texttt{int} & Count of independent registries returning a corroborating candidate. \\
 \hline
-\textbf{\texttt{content\_alignment\_score}} ($s_{\text{content}}$) & \texttt{float} & Weighted neural alignment combining title ($0.30$), sentence-pooled abstract ($0.50$, capped at $m \le 25$ sentences via Equation~\eqref{eq:abs-pooling}), and full-text snippet ($0.20$, renormalized when full text is absent), paired with alignment flag $a_{\text{align}} \in \{0, 1\}$. \\
+\textbf{\texttt{content\_alignment\_score}} ($s_{\text{content}}$) & \texttt{float} & Weighted neural alignment: title ($0.30$), sentence-pooled abstract ($0.50$, $m \le 25$, Equation~\eqref{eq:abs-pooling}), full text ($0.20$, renormalized if absent), plus flag $a_{\text{align}} \in \{0, 1\}$. \\
 \hline
-\textbf{\texttt{stance\_label}} & \texttt{str} & Claim support state (\texttt{supported}, \texttt{partially\_supported}, \texttt{neutral}, \texttt{contradiction\_risk}; indicator $r_{\text{contra}} = \mathbb{I}[\texttt{contradiction\_risk}]$). \\
+\textbf{\texttt{stance\_label}} & \texttt{str} & Support state (\texttt{supported}, \texttt{partially\_supported}, \texttt{neutral}, \texttt{contradiction\_risk}; $r_{\text{contra}} = \mathbb{I}[\texttt{contradiction\_risk}]$). \\
 \hline
-\textbf{\texttt{url\_status}} & \texttt{enum} & Six-state URL liveness (\texttt{alive}, \texttt{restricted\_alive}, \texttt{archived\_alive}, \texttt{dead\_link}, \texttt{fake\_domain}, \texttt{unchecked}). \\
+\textbf{\texttt{url\_status}} & \texttt{enum} & Six-state liveness: \texttt{alive}, \texttt{restricted\_alive}, \texttt{archived\_alive}, \texttt{dead\_link}, \texttt{fake\_domain}, \texttt{unchecked}. \\
 \hline
 \end{longtable}
 
 \subsection{Dual-Encoder Semantic Alignment and Stance Analysis}
 
-Figure~\ref{fig:matching} illustrates the four-branch matching architecture and dual-encoder pipeline in \texttt{SemanticMatcher}. Monolingual English claims and abstracts are encoded with Sentence-BERT (\texttt{all-\allowbreak{}MiniLM-\allowbreak{}L6-\allowbreak{}v2}, 384D)~\cite{reimers2019sbert} and hierarchically sentence-pooled over at most $m \le 25$ extracted abstract sentences via Equation~\eqref{eq:abs-pooling}: $\max\bigl(s_{\text{doc}},\; 0.65\,\max_i s_i + 0.35\,s_{\text{doc}}\bigr)$, where $s_{\text{doc}}$ denotes the whole-abstract cosine baseline and $\max_i s_i$ is the highest-scoring abstract sentence. \texttt{SemanticMatcher} then combines title similarity ($0.30$), pooled abstract similarity ($0.50$), and sampled full-text snippet similarity ($0.20$, renormalizing active weights whenever full text or abstract is absent), while aggregating up to eight inline occurrences per work across both batch and single-sentence fallback paths.
+Figure~\ref{fig:matching} depicts the four-branch dual-encoder pipeline in \texttt{SemanticMatcher}. Monolingual English claims and abstracts use Sentence-BERT (\texttt{all-\allowbreak{}MiniLM-\allowbreak{}L6-\allowbreak{}v2}, 384D)~\cite{reimers2019sbert} with hierarchical sentence pooling over $m \le 25$ abstract sentences (Equation~\eqref{eq:abs-pooling}) and the $0.30/0.50/0.20$ title--abstract--full-text weights in Table~\ref{tab:features}. When full text is unavailable, active weights renormalize to $0.375/0.625$, aggregating up to eight inline occurrences per work.
 
-Whenever bilingual Vietnamese-English text is detected in either direction (\texttt{VI}$\leftrightarrow$\texttt{EN}), \texttt{SemanticMatcher} activates the quantized ONNX INT8 multilingual encoder (\texttt{paraphrase-\allowbreak{}multilingual-\allowbreak{}MiniLM-\allowbreak{}L12-\allowbreak{}v2})~\cite{reimers2020multilingual}, augments similarity with a Vietnamese-English academic glossary bridge, and adds a fixed $+0.08$ cross-lingual offset (clipped to $[0, 1]$) to compensate for multilingual cosine compression. Other language pairs use the multilingual encoder without this fixed offset. Stance and citation intent (\texttt{background}, \texttt{methodology}, \texttt{result\_comparison}) filter content-word specificity independently of reporting verbs to isolate contradicted factual claims.
+When bilingual Vietnamese--English text appears in either direction (\texttt{VI}$\leftrightarrow$\texttt{EN}), \texttt{SemanticMatcher} activates the quantized ONNX INT8 multilingual encoder (\texttt{paraphrase-\allowbreak{}multilingual-\allowbreak{}MiniLM-\allowbreak{}L12-\allowbreak{}v2})~\cite{reimers2020multilingual}, augments similarity with a VI--EN academic glossary bridge, and adds a $+0.08$ offset (clipped to $[0, 1]$) for multilingual cosine compression; other language pairs omit this offset. Stance and citation intent (\texttt{background}, \texttt{methodology}, \texttt{result\_comparison}) filter content-word specificity independently of reporting verbs to isolate contradicted claims.
 
 \begin{figure}[!htbp]
     \centering
     \includegraphics[width=0.95\textwidth,keepaspectratio]{picture/figures/fig4_5_matching.png}
-    \caption[Dual-encoder lexical, semantic, and cross-lingual matching]{Matching layer architecture combining dual title fidelity, 1-to-1 author reconciliation, year/venue/DOI signals, Sentence-BERT hierarchical sentence-pooled alignment ($\max(s_{\mathrm{doc}},\, 0.65\,\max_i s_i + 0.35\,s_{\mathrm{doc}})$), stance gating, and ONNX INT8 \texttt{VI}$\leftrightarrow$\texttt{EN} cross-lingual bridging ($+0.08$).}
+    \caption[Dual-encoder lexical, semantic, and cross-lingual matching]{Matching architecture combining dual title fidelity, 1-to-1 author reconciliation, year/venue/DOI signals, SBERT sentence-pooled alignment, stance gating, and ONNX INT8 \texttt{VI}$\leftrightarrow$\texttt{EN} bridging ($+0.08$).}
     \label{fig:matching}
 \end{figure}
 
@@ -320,23 +319,23 @@ Whenever bilingual Vietnamese-English text is detected in either direction (\tex
 
 \subsection[Neuro-Symbolic Division of Labor and Rule Tree]{Neuro-Symbolic Division of Labor and Priority-Ordered Rule Tree}
 
-Pure neural classifiers tend to produce overconfident, opaque errors on provenance checks, whereas static rule heuristics are brittle to paraphrasing and emit uncalibrated scores. \texttt{NeuroSymbolicChecker} separates these concerns across a \textbf{three-layer division of labor}, illustrated in Figure~\ref{fig:neurosymbolic}:
+Pure neural classifiers yield overconfident, opaque errors on provenance checks, whereas static rules remain brittle to paraphrasing and produce uncalibrated scores. \texttt{NeuroSymbolicChecker} separates these concerns into three layers (Figure~\ref{fig:neurosymbolic}):
 \begin{enumerate}
-    \item \textbf{Neural Semantic Layer (Sentence-BERT \texttt{all-\allowbreak{}MiniLM-\allowbreak{}L6-\allowbreak{}v2} \& ONNX INT8):} Supplies dense semantic title similarity ($t_{\text{sem}}$) and sentence-pooled claim-abstract alignment ($s_{\text{content}}$, driving \texttt{R-\allowbreak{}CONTENT-\allowbreak{}ALIGNMENT} and \texttt{R-\allowbreak{}CONTENT-\allowbreak{}MISMATCH}), handling paraphrased titles and bilingual \texttt{VI}$\leftrightarrow$\texttt{EN} citations where lexical matching fails.
-    \item \textbf{Deterministic Symbolic Layer (69 \texttt{R-*} rules across Order~0 and Groups~1 to~16):} Retains strict label authority ($y^* = y_{\text{sym}}$) to enforce hard academic provenance guardrails (retracted papers, chimeric or fabricated DOIs, fake placeholder authors or URLs, and Vietnamese legal statutes), summarized in Table~\ref{tab:rules}. In parallel, it applies \textbf{safe abstention gates (\texttt{unresolved})} whenever upstream registries hit rate limits, regional DOIs lack public CSL metadata, unindexed domestic works lack catalog coverage, linking is ambiguous, or title similarity sits in $[0.40, 0.60]$, preventing unsupported misconduct accusations under uncertainty.
-    \item \textbf{Statistical Scoring \& Calibration Layer (16D Multinomial Logistic Regression, $C = 0.25$, + Logit-Space Platt Calibration):} Converts discrete symbolic scores into continuous, calibrated correctness probabilities via $\operatorname{clip}\bigl(\sigma(a_{\text{cal}} z + b_{\text{cal}}), 0.01, 0.99\bigr)$---applying the $0.05$ floor $\max\bigl(0.05,\, P_{\text{cal}} - \delta_{\text{style}}\bigr)$ only when $\delta_{\text{style}} > 0$ (matching Equation~\eqref{eq:platt-calib} and Algorithm~\ref{alg:verify})---for triage prioritization without inverting a deterministic safety verdict.
+    \item \textbf{Neural Semantic Layer (SBERT \texttt{all-\allowbreak{}MiniLM-\allowbreak{}L6-\allowbreak{}v2} \& ONNX INT8):} Supplies semantic title similarity ($t_{\text{sem}}$) and claim-abstract alignment ($s_{\text{content}}$, driving \texttt{R-\allowbreak{}CONTENT-\allowbreak{}ALIGNMENT} and \texttt{R-\allowbreak{}CONTENT-\allowbreak{}MISMATCH}) for paraphrased and \texttt{VI}$\leftrightarrow$\texttt{EN} citations.
+    \item \textbf{Deterministic Symbolic Layer (69 \texttt{R-*} rules across Order~0 and Groups~1 to~16):} Retains strict label authority ($y^* = y_{\text{sym}}$) for hard provenance guardrails (retractions, fabricated/chimeric DOIs, placeholder authors/URLs, Vietnamese statutes) and \textbf{safe abstention gates (\texttt{unresolved})} under rate limits, non-CSL regional DOIs, unindexed domestic sources, ambiguous links, or $[0.40, 0.60]$ title similarity (Table~\ref{tab:rules}).
+    \item \textbf{Statistical Scoring \& Calibration Layer (16D Multinomial Logistic Regression, $C = 0.25$, + Logit-Space Platt):} Converts discrete symbolic scores into calibrated triage probabilities (Equation~\eqref{eq:platt-calib}, Algorithm~\ref{alg:verify}) without ever inverting a deterministic safety verdict.
 \end{enumerate}
 
-The rule engine comprises \textbf{69 distinct runtime \texttt{R-*} IDs}: 66 static provenance and metadata rules plus 3 dynamic provenance modifiers (\texttt{R-LOCAL\_DB}, \texttt{R-API\_EXHAUSTED}, and \texttt{R-LOCAL\_DB\_ONLY}; full taxonomy in Appendix~\ref{app:taxonomy}). These groups are cataloged in Table~\ref{tab:rules}, and Figure~\ref{fig:decision-flow} traces the guarded end-to-end decision flow. After Order~0 pre-screening and Group~1 fake-URL/DOI guardrails, a fast-path lookup in \texttt{NeuroSymbolicChecker} (Group~3 in Table~\ref{tab:rules}) verifies the 101 canonical seminal works with static symbolic confidence and still checks year, author, and claim stance. General scholarly citations proceed through Groups~1, 2, and~4 to~16 before ML blending and Platt calibration.
+The rule engine contains \textbf{69 distinct runtime \texttt{R-*} IDs}: 66 static provenance/metadata rules plus 3 dynamic provenance modifiers (\texttt{R-LOCAL\_DB}, \texttt{R-API\_EXHAUSTED}, \texttt{R-LOCAL\_DB\_ONLY}; Appendix~\ref{app:taxonomy}). Table~\ref{tab:rules} catalogs all evaluation groups in execution order and Figure~\ref{fig:decision-flow} traces the guarded decision flow. After Order~0 and Group~1 URL/DOI guards, the Group~3 fast path verifies the 102 canonical seminal works (104 keyed entries) while still auditing year, author, and stance; general citations proceed through Groups~1, 2, and~4 to~16 before ML blending and Platt calibration.
 
 \begin{figure}[!htbp]
     \centering
-    \includegraphics[width=\textwidth,keepaspectratio]{picture/figures/fig4_6_neurosymbolic.png}
+    \includegraphics[width=0.92\textwidth,keepaspectratio]{picture/figures/fig4_6_neurosymbolic.png}
     \caption[Neuro-symbolic engine and logit-space Platt calibration]{Neuro-symbolic verification architecture combining the 16-group symbolic rule engine (69 \texttt{R-*} IDs) with the 16-feature Multinomial Logistic Regression scorer and logit-space Platt calibrator.}
     \label{fig:neurosymbolic}
 \end{figure}
 
-\begin{longtable}{|C{0.11}|L{0.33}|L{0.56}|}
+\begin{longtable}{|C{0.10}|L{0.31}|L{0.59}|}
 \caption[Symbolic pre-screening and 16 rule groups (69 \texttt{R-*} IDs)]{Evaluation order of symbolic pre-screening and the 16 verification rule groups (69 \texttt{R-*} IDs).}\label{tab:rules}\\
 \hline
 \textbf{Group} & \textbf{Representative Rule ID(s)} & \textbf{Trigger Condition and Verdict Outcome} \\
@@ -352,50 +351,50 @@ The rule engine comprises \textbf{69 distinct runtime \texttt{R-*} IDs}: 66 stat
 \endfoot
 \hline
 \endlastfoot
-\textbf{Pre-0} & \texttt{R-URL-RESOURCE}, \texttt{R-WEB-RESOURCE}, \texttt{R-VN-LEGAL-VERIFIED}, \texttt{R-VN-LEGAL-\allowbreak MISMATCH} & Pure web documentation, software/RFC/HF artifact, or Vietnamese statute checked by \texttt{VNLegalVerifier} $\rightarrow$ \textbf{\texttt{resource}} (or \texttt{metadata\_error} / \texttt{suspected\_hallucination} if statutory authority or code conflicts). \\
+\textbf{Pre-0} & \texttt{R-URL-RESOURCE}, \texttt{R-WEB-RESOURCE}, \texttt{R-VN-LEGAL-VERIFIED}, \texttt{R-VN-LEGAL-\allowbreak MISMATCH} & Web docs, software/RFC/HF artifacts, or VN statutes (\texttt{VNLegalVerifier}) $\rightarrow$ \textbf{\texttt{resource}} (or \texttt{metadata\_error}/\texttt{suspected\_hallucination} on statutory conflict). \\
 \hline
-\textbf{1} & \texttt{R-FAKE-URL}, \texttt{R-FAKE-AUTHOR}, \texttt{R-FABRICATED-DOI}, \texttt{R-CHIMERIC-DOI-\allowbreak MISMATCH}, \texttt{R-RETRACTED-PAPER} & Pre-flight RFC~2606 fake URL, synthetic placeholder author, or unregistered DOI prefix $\rightarrow$ \textbf{\texttt{suspected\_hallucination}}; chimeric DOI mismatch evaluated after candidate lookup $\rightarrow$ \textbf{\texttt{suspected\_hallucination}}; post-override Retraction Watch flag (\texttt{is\_retracted}) $\rightarrow$ \textbf{\texttt{metadata\_error}}. \\
+\textbf{1} & \texttt{R-FAKE-URL}, \texttt{R-FAKE-AUTHOR}, \texttt{R-FABRICATED-DOI}, \texttt{R-CHIMERIC-DOI-\allowbreak MISMATCH}, \texttt{R-RETRACTED-PAPER} & RFC~2606 fake URL, placeholder author, unregistered DOI prefix, or post-lookup chimeric DOI splice $\rightarrow$ \textbf{\texttt{suspected\_hallucination}}; Retraction Watch override (\texttt{is\_retracted}) $\rightarrow$ \textbf{\texttt{metadata\_error}}. \\
 \hline
-\textbf{2} & \texttt{R-FUTURE-YEAR}, \texttt{R-FUTURE-YEAR-\allowbreak{}KNOWN-AUTHOR} & Cited year exceeds current calendar year $+ 1$: unknown work $\rightarrow$ \textbf{\texttt{suspected\_hallucination}}; known work/author $\rightarrow$ \textbf{\texttt{metadata\_error}}. \\
+\textbf{2} & \texttt{R-FUTURE-YEAR}, \texttt{R-FUTURE-YEAR-\allowbreak{}KNOWN-AUTHOR} & Cited year exceeds current year $+ 1$: unknown work $\rightarrow$ \textbf{\texttt{suspected\_hallucination}}; known work/author $\rightarrow$ \textbf{\texttt{metadata\_error}}. \\
 \hline
-\textbf{3} & \texttt{R-KNOWN-PAPER}, \texttt{R-TITLE-MISMATCH} & Fast-path in \texttt{NeuroSymbolicChecker} after Group~1 URL/DOI guards (101-paper whitelist, bypassing ML/Platt blending): full metadata \& stance agreement $\rightarrow$ \textbf{\texttt{verified}}; altered year/author/claim $\rightarrow$ \textbf{\texttt{metadata\_error}}. \\
+\textbf{3} & \texttt{R-KNOWN-PAPER}, \texttt{R-TITLE-MISMATCH} & Seminal fast path after Group~1 (102 works / 104 entries; bypasses ML/Platt): metadata \& stance match $\rightarrow$ \textbf{\texttt{verified}}; year/author/claim drift $\rightarrow$ \textbf{\texttt{metadata\_error}}. \\
 \hline
-\textbf{4} & \texttt{R-DEAD-URL}, \texttt{R-NONEXISTENT-DOI}, \texttt{R-NO-SCHOLARLY-\allowbreak RECORD} & Zero candidates while $\ge 2$ live registries returned clean HTTP 200 responses (or confirmed unarchived dead URL) $\rightarrow$ \textbf{\texttt{suspected\_hallucination}} (pure absence capped at $\le 0.88$). \\
+\textbf{4} & \texttt{R-DEAD-URL}, \texttt{R-NONEXISTENT-DOI}, \texttt{R-NO-SCHOLARLY-\allowbreak RECORD} & Zero candidates with $\ge 2$ clean HTTP~200 live registries (or confirmed unarchived dead URL) $\rightarrow$ \textbf{\texttt{suspected\_hallucination}} (pure absence capped $\le 0.88$). \\
 \hline
-\textbf{5} & \texttt{R-FAIL-ALL}, \texttt{R-RATE-LIMITED-\allowbreak{}ABSTAIN}, \texttt{R-DOI-RA-\allowbreak{}NO-CSL}, \texttt{R-UNINDEXED-\allowbreak{}BOOK-OR-SOURCE} & Zero candidates caused by HTTP 429 exhaustion (\texttt{R-NO-\allowbreak{}CANDIDATE}), network outage, valid regional DOI lacking public CSL metadata, or an unindexed book, thesis, or domestic periodical $\rightarrow$ \textbf{\texttt{unresolved}}. \\
+\textbf{5} & \texttt{R-FAIL-ALL}, \texttt{R-RATE-LIMITED-\allowbreak{}ABSTAIN}, \texttt{R-DOI-RA-\allowbreak{}NO-CSL}, \texttt{R-UNINDEXED-\allowbreak{}BOOK-OR-SOURCE} & Zero candidates from HTTP~429 exhaustion (\texttt{R-NO-\allowbreak{}CANDIDATE}), outage, valid non-CSL regional DOI, or unindexed book/thesis/domestic venue $\rightarrow$ \textbf{\texttt{unresolved}}. \\
 \hline
-\textbf{6} & \texttt{R-DOI-TITLE-AUTHOR} & Exact live DOI match with $\texttt{title\_sim\_max} \ge 0.90$ and $\texttt{author\_jaccard} \ge 0.50$ $\rightarrow$ \textbf{\texttt{verified}}. \\
+\textbf{6} & \texttt{R-DOI-TITLE-AUTHOR} & Exact live DOI match with $t_{\max} \ge 0.90$ and $a_J \ge 0.50$ $\rightarrow$ \textbf{\texttt{verified}}. \\
 \hline
-\textbf{7} & \texttt{R-LOCAL\_DB\_VERIFIED}, \texttt{R-LOCAL\_DB\_GOOD\_MATCH} & Offline FTS5 match ($\texttt{title\_sim\_fuzzy} \ge 0.90$, $\texttt{title\_sim\_max} \ge 0.95$, $|\Delta y| \le 1$, no DOI conflict): $\texttt{author\_jaccard} \ge 0.80$ (\texttt{VERIFIED}) or $\ge 0.50$ (down to $\ge 0.35$ with exact DOI/arXiv or $\texttt{title\_sim\_fuzzy} \ge 0.98$, \texttt{GOOD\_MATCH}) $\rightarrow$ \textbf{\texttt{verified}}. \\
+\textbf{7} & \texttt{R-LOCAL\_DB\_VERIFIED}, \texttt{R-LOCAL\_DB\_GOOD\_MATCH} & Offline FTS5 match ($t_{\text{fuzz}} \ge 0.90$, $t_{\max} \ge 0.95$, $|\Delta y| \le 1$, no DOI conflict) with $a_J \ge 0.80$ (\texttt{VERIFIED}) or $a_J \ge 0.50$ (\texttt{GOOD\_MATCH}; Appendix~\ref{app:taxonomy}) $\rightarrow$ \textbf{\texttt{verified}}. \\
 \hline
-\textbf{8} & \texttt{R-WELL-LINKED}, \texttt{R-WELL-LINKED-\allowbreak MODERATE} & Linked citation (\texttt{matched}) with strong title/author/year agreement and zero identifier contradiction $\rightarrow$ \textbf{\texttt{verified}}. \\
+\textbf{8} & \texttt{R-WELL-LINKED}, \texttt{R-WELL-LINKED-\allowbreak MODERATE} & Linked citation (\texttt{matched}) with strong title/author/year agreement and zero identifier conflict $\rightarrow$ \textbf{\texttt{verified}}. \\
 \hline
 \textbf{9} & \texttt{R-DOI-TITLE-\allowbreak MISMATCH} & Live DOI resolves, but title similarity falls in $[0.60, 0.90)$ $\rightarrow$ \textbf{\texttt{metadata\_error}} with mismatched fields isolated. \\
 \hline
-\textbf{10} & \texttt{R-CONSENSUS-FULL}, \texttt{R-CONSENSUS-\allowbreak PARTIAL}, \texttt{R-DOI-CONFLICT} & $\ge 2$ registries agree on title ($\ge 0.90$): matching author/year with no DOI conflict $\rightarrow$ \textbf{\texttt{verified}} (\texttt{FULL}); drifted author/year or non-chimeric DOI conflict $\rightarrow$ \textbf{\texttt{metadata\_error}} (\texttt{PARTIAL} + \texttt{R-DOI-CONFLICT}). \\
+\textbf{10} & \texttt{R-CONSENSUS-FULL}, \texttt{R-CONSENSUS-\allowbreak PARTIAL}, \texttt{R-DOI-CONFLICT} & $\ge 2$ registries agree on title ($\ge 0.90$): matching author/year $\rightarrow$ \textbf{\texttt{verified}} (\texttt{FULL}); field drift or non-chimeric DOI conflict $\rightarrow$ \textbf{\texttt{metadata\_error}} (\texttt{PARTIAL} + \texttt{R-DOI-CONFLICT}). \\
 \hline
-\textbf{11} & \texttt{R-SINGLE-SOURCE-\allowbreak VERIFIED}, \texttt{R-BOOK-EDITION-\allowbreak VERIFIED}, \texttt{R-SINGLE-SOURCE-\allowbreak PARTIAL} & Single live registry match ($\ge 0.90$ title, $\ge 0.80$ author, $|\Delta y| \le 1$) or OpenLibrary book edition without DOI ($\texttt{title\_sim\_fuzzy} \ge 0.95$, $\texttt{author\_jaccard} \ge 0.90$, $1 < |\Delta y| \le 15$) $\rightarrow$ \textbf{\texttt{verified}}; field drift $\rightarrow$ \textbf{\texttt{metadata\_error}}. \\
+\textbf{11} & \texttt{R-SINGLE-SOURCE-\allowbreak VERIFIED}, \texttt{R-BOOK-EDITION-\allowbreak VERIFIED}, \texttt{R-SINGLE-SOURCE-\allowbreak PARTIAL} & Single live match ($t_{\max} \ge 0.90$, $a_J \ge 0.80$, $|\Delta y| \le 1$) or OpenLibrary multi-edition book ($t_{\text{fuzz}} \ge 0.95$, $a_J \ge 0.90$; Appendix~\ref{app:taxonomy}) $\rightarrow$ \textbf{\texttt{verified}}; drift $\rightarrow$ \textbf{\texttt{metadata\_error}}. \\
 \hline
-\textbf{12} & \texttt{R-AMBIGUOUS-\allowbreak MAPPING} & Bipartite linker flagged \texttt{ambiguous\_mapping} $\rightarrow$ \textbf{\texttt{unresolved}} with confidence capped at $0.50$. \\
+\textbf{12} & \texttt{R-AMBIGUOUS-\allowbreak MAPPING} & Bipartite linker flagged \texttt{ambiguous\_mapping} $\rightarrow$ \textbf{\texttt{unresolved}} (confidence capped at $0.50$). \\
 \hline
-\textbf{13} & \texttt{R-CONTENT-\allowbreak ALIGNMENT}, \texttt{R-CONTENT-MISMATCH} & Strong context-to-abstract alignment rescues abbreviated titles ($\rightarrow$ \textbf{\texttt{verified}}); contradicted body claim on matched paper $\rightarrow$ \textbf{\texttt{metadata\_error}} (escalating to \textbf{\texttt{suspected\_hallucination}} when $0.75 \le t_{\text{fuzz}} < 0.85$ lacks stronger live corroboration). \\
+\textbf{13} & \texttt{R-CONTENT-\allowbreak ALIGNMENT}, \texttt{R-CONTENT-MISMATCH} & High context-to-abstract alignment rescues abbreviated titles ($\rightarrow$ \textbf{\texttt{verified}}); contradicted body claim $\rightarrow$ \textbf{\texttt{metadata\_error}} (escalates on weak uncorroborated lexical match; Appendix~\ref{app:taxonomy}). \\
 \hline
-\textbf{14} & \texttt{R-KNOWN-AUTHOR-\allowbreak TITLE-MISMATCH} & Verified source candidate with known scholar ($\texttt{author\_jaccard} \ge 0.50$) and mismatched title in $[0.30, 0.90)$ $\rightarrow$ \textbf{\texttt{metadata\_error}}. \\
+\textbf{14} & \texttt{R-KNOWN-AUTHOR-\allowbreak TITLE-MISMATCH} & Verified candidate with known scholar ($a_J \ge 0.50$) and mismatched title in $[0.30, 0.90)$ $\rightarrow$ \textbf{\texttt{metadata\_error}}. \\
 \hline
-\textbf{15} & \texttt{R-ABSTENTION-\allowbreak BORDER}, \texttt{R-DOMAIN-EXCEPTION}, \texttt{R-BROKEN-LINK} & Dead URL accompanied by a title mismatch triggers \textbf{\texttt{metadata\_error}} + \texttt{R-DOMAIN-EXCEPTION} ahead of abstention; borderline title similarity in $[0.40, 0.60]$ $\rightarrow$ \textbf{\texttt{unresolved}}; post-processing on a verified paper with a dead external URL retains \textbf{\texttt{verified}} and attaches \texttt{domain\_exception = true}, \texttt{R-DOMAIN-EXCEPTION}, and \texttt{R-BROKEN-LINK}. \\
+\textbf{15} & \texttt{R-ABSTENTION-\allowbreak BORDER}, \texttt{R-DOMAIN-EXCEPTION}, \texttt{R-BROKEN-LINK} & Dead URL + title mismatch $\rightarrow$ \textbf{\texttt{metadata\_error}} + \texttt{R-DOMAIN-EXCEPTION}; borderline title $[0.40, 0.60]$ $\rightarrow$ \textbf{\texttt{unresolved}}; verified paper with dead URL retains \textbf{\texttt{verified}} + \texttt{domain\_exception = true}, \texttt{R-DOMAIN-EXCEPTION}, \texttt{R-BROKEN-LINK}. \\
 \hline
-\textbf{16} & \texttt{R-WEAK-EVIDENCE}, \texttt{R-HALLUCINATED-\allowbreak SOURCE} & Terminal fallback ($\texttt{title\_sim\_max} < 0.40$): $\ge 1$ live registry succeeded with low title/author overlap $\rightarrow$ \textbf{\texttt{suspected\_hallucination}}; otherwise $\rightarrow$ \textbf{\texttt{unresolved}}. \\
+\textbf{16} & \texttt{R-WEAK-EVIDENCE}, \texttt{R-HALLUCINATED-\allowbreak SOURCE} & Terminal fallback ($t_{\max} < 0.40$): $\ge 1$ clean live registry with low title/author overlap $\rightarrow$ \textbf{\texttt{suspected\_hallucination}}; else $\rightarrow$ \textbf{\texttt{unresolved}}. \\
 \hline
 \end{longtable}
 
 \begin{figure}[!htbp]
     \centering
-    \includegraphics[width=\textwidth,keepaspectratio]{picture/figures/fig4_7_decision_flow.png}
+    \includegraphics[width=0.85\textwidth,keepaspectratio]{picture/figures/fig4_7_decision_flow.png}
     \caption[Guarded verification flow across Order 0 and Groups 1 to 16]{End-to-end guarded decision flow tracing how CITRA routes incoming citations through Order~0 pre-screening, high-priority symbolic guardrails (Groups~1 to~5), evidence scoring (Groups~6 to~16), and logit-space Platt calibration.}
     \label{fig:decision-flow}
 \end{figure}
 
-Two provenance safeguards prevent overconfident false accusations. First, Group 4 (\texttt{R-NO-SCHOLARLY-RECORD}) fires only when $\ge 2$ live registries return clean HTTP 200 empty results; otherwise Group 5 enforces \texttt{unresolved}. Second, any hallucination flag triggered solely by registry absence, without a positive contradiction, is capped at $\le 0.88$ post-calibration confidence.
+Together, Groups~4 and~5 enforce two anti-false-accusation safeguards: pure absence triggers \texttt{suspected\_hallucination} only when $\ge 2$ live registries return clean HTTP~200 empty results (capped at $\le 0.88$ post-calibration confidence), and otherwise abstains as \texttt{unresolved}.
 
 \subsection{16-Feature Logistic Regression, Formal Algorithm, and Platt Calibration}
 
@@ -409,7 +408,7 @@ x_7 &= \min(c_{\text{src}}, 4)/4, & x_8 &= v_{\text{sim}}, \\
 x_9 &= s_{\text{signed}}, & x_{10} &= h_{\text{cand}} \in \{0, 1\},
 \end{aligned}
 \end{equation}
-where $t_{\text{fuzz}}$ is fuzzy title similarity, $t_{\text{sem}}$ is semantic title cosine similarity, $a_J$ is author surname Jaccard overlap, $y_m = 0$ if $|\Delta y| \ge 50$ else $\exp(-0.5\min(|\Delta y|, 10))$, $d_{\text{ok}}$ indicates exact DOI/arXiv-DOI match, $c_{\text{src}}$ is the corroborating registry count, $v_{\text{sim}}$ is alias-normalized venue similarity, and $h_{\text{cand}}$ indicates whether at least one candidate was retrieved (Table~\ref{tab:features}). Using the alignment flag $a_{\text{align}} \in \{0, 1\}$ and contradiction flag $r_{\text{contra}} = \mathbb{I}[\texttt{stance\_label} = \texttt{contradiction\_risk}]$, the signed claim-alignment term $x_9 = s_{\text{signed}}$ is defined piecewise over disjoint branches: $s_{\text{signed}} = s_{\text{content}}$ if $a_{\text{align}} = 1 \land r_{\text{contra}} = 0 \land s_{\text{content}} \ge 0.45$; $s_{\text{signed}} = -0.6$ if $a_{\text{align}} = 0 \land (r_{\text{contra}} = 1 \lor 0 < s_{\text{content}} < 0.46)$; and $0$ otherwise. Six non-linear interaction terms capture joint evidence patterns:
+where $t_{\text{fuzz}}, t_{\text{sem}}, a_J, d_{\text{ok}}, c_{\text{src}}, v_{\text{sim}}, s_{\text{content}}, a_{\text{align}}$, and $r_{\text{contra}}$ follow Table~\ref{tab:features}, $h_{\text{cand}} \in \{0, 1\}$ indicates candidate retrieval, and $y_m = 0$ if $|\Delta y| \ge 50$ else $\exp(-0.5\min(|\Delta y|, 10))$. The signed claim-alignment term $x_9 = s_{\text{signed}}$ equals $s_{\text{content}}$ when $a_{\text{align}} = 1 \land r_{\text{contra}} = 0 \land s_{\text{content}} \ge 0.45$; $-0.6$ when $a_{\text{align}} = 0 \land (r_{\text{contra}} = 1 \lor 0 < s_{\text{content}} < 0.46)$; and $0$ otherwise. Six non-linear interaction terms capture joint evidence patterns:
 \begin{equation}\label{eq:ml-interactions}
 \begin{aligned}
 x_{11} &= t_{\max}\, a_J, & x_{12} &= t_{\max}\, y_m, \\
@@ -417,7 +416,7 @@ x_{13} &= t_{\max}(1 - a_J)\,\mathbb{I}[t_{\max} \ge 0.60], & x_{14} &= t_{\max}
 x_{15} &= d_{\text{ok}}(1 - t_{\max}), & x_{16} &= \mathbb{I}[\text{abstention zone}],
 \end{aligned}
 \end{equation}
-where $x_{16} = 1$ whenever either (i)~$h_{\text{cand}} = 0$ under API exhaustion or regional non-CSL DOI registration, or (ii)~$d_{\text{ok}} = 0 \land h_{\text{cand}} = 1$ inside the borderline title band ($0.40 \le t_{\max} < 0.60 \land (a_J > 0 \lor c_{\text{src}} > 1)$; note that the symbolic \texttt{R-ABSTENTION-BORDER} gate uses the closed interval $[0.40, 0.60]$ whereas $x_{16}$ uses the half-open interval $[0.40, 0.60)$ because $t_{\max} = 0.60$ activates $x_{13}$ and $x_{14}$) or partial-author grey band ($0.25 \le t_{\max} < 0.60 \land a_J \ge 0.18 \land |\Delta y| \le 3$). Algorithm~\ref{alg:verify} then formalizes how \texttt{NeuroSymbolicChecker} combines the symbolic tree, this 16-feature scorer, and logit-space Platt calibration end-to-end.
+where $x_{16} = 1$ whenever either (i)~$h_{\text{cand}} = 0$ under API exhaustion or non-CSL regional DOI registration, or (ii)~$d_{\text{ok}} = 0 \land h_{\text{cand}} = 1$ inside the borderline title band ($0.40 \le t_{\max} < 0.60 \land (a_J > 0 \lor c_{\text{src}} > 1)$) or partial-author grey band ($0.25 \le t_{\max} < 0.60 \land a_J \ge 0.18 \land |\Delta y| \le 3$). Algorithm~\ref{alg:verify} formalizes how \texttt{NeuroSymbolicChecker} combines the symbolic tree, this 16-feature scorer, and logit-space Platt calibration end-to-end.
 
 \begin{citraalgo}{4.2}{\texttt{NeuroSymbolicVerifyAndCalibrate}$(r, \mathcal{S}, \mathbf{f}, \delta_{\text{style}})$}{alg:verify}
 \textbf{Input:} Reference $r$, retrieved source result $\mathcal{S}$, match features $\mathbf{f}$, document style penalty $\delta_{\text{style}} \in [0, 0.15]$.\\
@@ -425,7 +424,7 @@ where $x_{16} = 1$ whenever either (i)~$h_{\text{cand}} = 0$ under API exhaustio
 {\setlength{\leftmargini}{1.6em}
 \begin{enumerate}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}
 \item \textbf{Order 0:} If $r$ is a validated web/software/RFC or Vietnamese statute (\texttt{VNLegalVerifier}), check fake/dead URLs first; return corresponding \texttt{resource} (or \texttt{metadata\_error}/\texttt{suspected\_hallucination}) verdict.
-\item \textbf{Group 1 Guards \& Known-Paper Fast Path:} Check Group~1 fake-URL, fabricated-DOI, and chimeric-DOI guards first; if $r$ matches the 101-work seminal registry without Group~1 violations, check year/author/stance consistency and return static symbolic \texttt{verified} or \texttt{metadata\_error} with \texttt{R-KNOWN-PAPER} (bypassing ML/Platt blending).
+\item \textbf{Group 1 Guards \& Known-Paper Fast Path:} Check Group~1 fake-URL, fabricated-DOI, and chimeric-DOI guards first; if $r$ matches the 102-work (104-entry) seminal registry without Group~1 violations, check year/author/stance consistency and return static symbolic \texttt{verified} or \texttt{metadata\_error} with \texttt{R-KNOWN-PAPER} (bypassing ML/Platt blending).
 \item \textbf{Symbolic Tree:} Evaluate symbolic Groups~1, 2, and~4 to~16 in \texttt{SymbolicRules.apply}$(r, \mathcal{S}, \mathbf{f}, \delta_{\text{style}})$ $\rightarrow (y_{\text{sym}}, C_{\text{sym}}, \mathcal{R}_{\text{rules}})$, applying provenance warnings (\texttt{LOCAL\_DB}: $-0.05$, \texttt{API\_EXHAUSTED}: $-0.10$, \texttt{LOCAL\_DB\_ONLY}: $-0.15$, emitted with \texttt{R-} prefix) and $\delta_{\text{style}}$.
 \item \textbf{ML Scoring:} Extract $\mathbf{x} \in \mathbb{R}^{16}$ (Equations~\eqref{eq:ml-base} and~\eqref{eq:ml-interactions}) and compute $P_{\text{ML}}(y \mid \mathbf{x}) = \operatorname{softmax}(W\mathbf{x} + \mathbf{b})_y$.
 \item \textbf{Adaptive Blending:} If $C_{\text{sym}} \le 0$, set $P_{\text{cal}} \leftarrow 0.0$ and proceed directly to Step~7; else extend Equation~\eqref{eq:platt-blend} by temporarily reversing $\delta_{\text{style}}$ to recover $C_{\text{base}} = \min(0.99, C_{\text{sym}} + \delta_{\text{style}})$, set $\alpha \leftarrow 0.90$ if $C_{\text{base}} \ge 0.85 \land |C_{\text{base}} - P_{\text{ML}}(y_{\text{sym}} \mid \mathbf{x})| > 0.45$ else $0.72$, and compute $p_{\text{blend}} = \alpha C_{\text{base}} + (1 - \alpha) P_{\text{ML}}(y_{\text{sym}} \mid \mathbf{x})$.
@@ -435,24 +434,24 @@ where $x_{16} = 1$ whenever either (i)~$h_{\text{cand}} = 0$ under API exhaustio
 \end{enumerate}}
 \end{citraalgo}
 
-Algorithm~\ref{alg:verify} formalizes the exact step-by-step execution of Figure~\ref{fig:neurosymbolic}, including adaptive $\alpha \in \{0.72, 0.90\}$ blending, the conditional $\delta_{\text{style}} > 0$ floor $\max(0.05, \cdot)$, post-calibration confidence clamps, and the Step~8 retraction override. During post-processing, a verified paper with a dead external URL retains \texttt{verified} and records \texttt{domain\_exception = true}, \texttt{R-\allowbreak{}DOMAIN-\allowbreak{}EXCEPTION}, and \texttt{R-\allowbreak{}BROKEN-\allowbreak{}LINK}; a dead URL paired with a title mismatch resolves earlier to \texttt{metadata\_\allowbreak{}error} and \texttt{R-\allowbreak{}DOMAIN-\allowbreak{}EXCEPTION} before abstention. The Multinomial Logistic Regression model ($W \in \mathbb{R}^{4 \times 16}, \mathbf{b} \in \mathbb{R}^4$, $C = 0.25$, balanced class weights on 84,000 paper-disjoint training records) supplies continuous probability estimates without overriding symbolic labels. Because $b_{\text{cal}} = +1.138599$ reflects high overall held-out correctness ($99.67\%$), neutral \texttt{unresolved} abstentions around $p_{\text{blend}} = 0.50$ calibrate to $0.7574$ (signaling confidence in the \emph{abstention decision itself}), whereas \texttt{R-\allowbreak{}AMBIGUOUS-\allowbreak{}MAPPING} clamps output confidence to $0.50$. Under partial live-network throttling where a zero-candidate fallback triggers \texttt{R-\allowbreak{}NO-\allowbreak{}CANDIDATE} + \texttt{R-\allowbreak{}RATE-\allowbreak{}LIMITED-\allowbreak{}ABSTAIN} ($C_{\text{sym}} = 0.50$) while peer registries still return clean misses ($x_{16} = 0$, $P_{\text{ML}}(\texttt{unresolved} \mid \mathbf{x}) = 0.0029$), the $\alpha = 0.72$ blend drops to $p_{\text{blend}} = 0.3608$ and maps through Platt scaling to $0.5143$. This separates transient rate-limit abstentions at the bottom of the confidence ranking from candidate-bearing \texttt{API\_EXHAUSTED} $-0.10$ provenance penalties and higher-confidence unindexed abstentions.
+The Multinomial Logistic Regression scorer ($W \in \mathbb{R}^{4 \times 16}, \mathbf{b} \in \mathbb{R}^4$, $C = 0.25$, balanced weights trained on 84,000 paper-disjoint records) supplies continuous probabilities without overriding symbolic labels (Figure~\ref{fig:neurosymbolic}). Because $b_{\text{cal}} = +1.138599$ reflects high held-out correctness ($99.67\%$), neutral \texttt{unresolved} abstentions near $p_{\text{blend}} = 0.50$ calibrate to $0.7574$ (signaling confidence in the \emph{abstention decision itself}), whereas \texttt{R-\allowbreak{}AMBIGUOUS-\allowbreak{}MAPPING} clamps output confidence to $0.50$ and transient rate-limited zero-candidate abstentions fall near $0.51$ at the bottom of the review queue.
 
 \section{Integrity Scoring and Bilingual Explanations}
 
 \subsection{Five-Component Citation Integrity Score}
 
-\texttt{CISCalculator} aggregates document-wide verification evidence into $[0, 100]$, returning $\text{CIS} = 0.00$ for empty bibliographies ($N = 0$). Non-scholarly \texttt{resource} citations are excluded from the academic denominator $N_{\text{acad}}$ so official manuals and laws never penalize scholarly verification ratios. In the edge case of a resource-only bibliography ($N \ge 1, N_{\text{acad}} = 0$), identifier validity $s_{\text{id}}$ is computed across all resource URLs and DOIs. When $N \ge 3$ with linking metadata present, $s_{\text{ver}} = s_{\text{meta}} = (0.5 + 0.5\,\rho_{\text{cited}})\,s_{\text{id}}$, where $\rho_{\text{cited}} \in [0, 1]$ is the fraction of resource entries linked in-text, preventing uncited web bibliographies from obtaining inflated scores; otherwise $s_{\text{ver}} = s_{\text{meta}} = s_{\text{id}}$.
+\texttt{CISCalculator} aggregates verification evidence into $[0, 100]$, returning $0.00$ for empty bibliographies ($N = 0$) and excluding non-scholarly \texttt{resource} entries from the academic denominator $N_{\text{acad}}$. For resource-only bibliographies ($N \ge 1, N_{\text{acad}} = 0$), identifier validity $s_{\text{id}}$ spans all resource URLs/DOIs; when $N \ge 3$ with linking metadata present, $s_{\text{ver}} = s_{\text{meta}} = (0.5 + 0.5\,\rho_{\text{cited}})\,s_{\text{id}}$ (where $\rho_{\text{cited}}$ is the cited share) prevents uncited web lists from inflating scores, otherwise $s_{\text{ver}} = s_{\text{meta}} = s_{\text{id}}$.
 
-For manuscripts with $N_{\text{acad}} \ge 1$, the five components in Table~\ref{tab:cis} are formally defined in Equations~\eqref{eq:cis-ver} to~\eqref{eq:cis-total}:
+For manuscripts with $N_{\text{acad}} \ge 1$, the five components in Table~\ref{tab:cis} are defined by Equations~\eqref{eq:cis-ver} to~\eqref{eq:cis-total}:
 \begin{align}
 s_{\text{ver}} &= \frac{N_{\text{verified}}}{N_{\text{acad}}}, \label{eq:cis-ver}\\
 s_{\text{meta}} &= \max\!\left(0,\; 1 - \frac{0.50\,N_{\text{meta\_std}} + 0.75\,N_{\text{meta\_incomp}} + 1.00\,N_{\text{hall}}}{N_{\text{acad}}}\right), \label{eq:cis-meta}\\
 s_{\text{link}} &= \max\!\left(0,\; 1 - \frac{\sum_{e \in \mathcal{L}} \pi(e) + 0.10\,N_{\text{uncited}} + 0.10\,N_{\text{dup}}}{|\mathcal{L}| + N_{\text{uncited}} + N_{\text{dup}}}\right), \label{eq:cis-link}\\
 \text{CIS} &= 100 \times \bigl(0.35\,s_{\text{ver}} + 0.25\,s_{\text{meta}} + 0.25\,s_{\text{link}} + 0.10\,s_{\text{fmt}} + 0.05\,s_{\text{id}}\bigr), \label{eq:cis-total}
 \end{align}
-where $N_{\text{verified}}$ is the count of verified academic references; $N_{\text{meta\_std}}$ and $N_{\text{meta\_incomp}}$ count \texttt{metadata\_\allowbreak{}error} academic references without and with \texttt{R-\allowbreak{}INCOMPLETE-\allowbreak{}METADATA}, respectively; $N_{\text{hall}}$ is the count of \texttt{suspected\_\allowbreak{}hallucination} academic references; $\pi(e)$ is the per-edge mapping penalty from Table~\ref{tab:mapping-statuses}; and $N_{\text{uncited}} = |\mathcal{U}|$ and $N_{\text{dup}} = |\mathcal{D}_{\text{non-canon}}|$ come from Algorithm~\ref{alg:linker}. When $|\mathcal{L}| + N_{\text{uncited}} + N_{\text{dup}} = 0$ (such as bibliography-only uploads lacking inline markers), Equation~\eqref{eq:cis-link} falls back to verdict-level mapping statuses or $1.00$; conversely, $s_{\text{link}}$ is capped at $\le 0.50$ whenever $100\%$ of bibliography entries are uncited and zero inline markers match. Formatting ($s_{\text{fmt}}$) and identifier validity ($s_{\text{id}}$) follow the exact piecewise rules in Table~\ref{tab:cis}.
+where $N_{\text{verified}}$ and $N_{\text{hall}}$ count verified and hallucinated academic references; $N_{\text{meta\_std}}$ and $N_{\text{meta\_incomp}}$ split \texttt{metadata\_\allowbreak{}error} entries without and with \texttt{R-\allowbreak{}INCOMPLETE-\allowbreak{}METADATA}; $\pi(e)$ is the edge penalty from Table~\ref{tab:mapping-statuses}; and $N_{\text{uncited}} = |\mathcal{U}|$, $N_{\text{dup}} = |\mathcal{D}_{\text{non-canon}}|$ come from Algorithm~\ref{alg:linker}. When $|\mathcal{L}| + N_{\text{uncited}} + N_{\text{dup}} = 0$ (e.g., bibliography-only uploads), Equation~\eqref{eq:cis-link} falls back to verdict-level mapping statuses or $1.00$; the $0\%$-cited cap, $s_{\text{fmt}}$, and $s_{\text{id}}$ follow Table~\ref{tab:cis}.
 
-The default rubric allocates $60\%$ weight to factual provenance, $25\%$ to structural citation discipline, and $15\%$ to formatting and identifier hygiene (Table~\ref{tab:cis}); rank stability under weight perturbations is verified in Chapter~\ref{chap:results}. Two boundary properties require clear instructor guidance. First, omitting DOIs or URLs yields $s_{\text{id}} = 1.00$ so print-only citations are not penalized. Second, \texttt{unresolved} entries receive zero credit in $s_{\text{ver}}$ and zero penalty in $s_{\text{meta}}$ to preserve the presumption of innocence. For this reason, the workspace Tier-1 banner displays actionable bucket counts (\textit{verified}, \textit{need review}---folding \texttt{unresolved} items into the review queue with a conditional filter chip---and \textit{web / legal}) beside the scalar CIS ring, while public verification receipts (\texttt{SharedReportPage}) and exported reports present the full five-component breakdown and dedicated unresolved count.
+The default rubric allocates $60\%$ weight to factual provenance, $25\%$ to structural linking, and $15\%$ to formatting and identifier hygiene (weight-perturbation stability is verified in Chapter~\ref{chap:results}). Two boundary properties prevent unfair penalties: omitting DOIs/URLs yields $s_{\text{id}} = 1.00$ for print-only references, and \texttt{unresolved} entries receive zero credit in $s_{\text{ver}}$ yet zero penalty in $s_{\text{meta}}$ to preserve the presumption of innocence; Section~\ref{sec:presentation} details how the workspace banner and share receipts surface these counts alongside the scalar ring.
 
 \begin{table}[!htbp]
 \centering
@@ -476,27 +475,28 @@ The default rubric allocates $60\%$ weight to factual provenance, $25\%$ to stru
 
 \subsection{Bilingual Verdict Explanations, Plain-Language Taxonomy, and Bibliography Repair}
 
-Every verdict includes deterministic English and Vietnamese explanations detailing the matched registry, field-level diffs, and semantic alignment score. The backend retains its five canonical enum keys (\texttt{verified}, \texttt{metadata\_error}, \texttt{suspected\_hallucination}, \texttt{unresolved}, \texttt{resource}) for API contracts and statistical auditing, whereas the presentation layer maps them to plain-language academic labels (\textit{Verified}, \textit{Details Mismatch}, \textit{Source Not Found}, \textit{Unverified}, and \textit{Web / Legal Source}). Student-facing summaries and exported DOCX/PDF reports strip raw internal rule codes and neural telemetry strings, rendering \texttt{unresolved} as \textit{Needs Manual Check}. For verified citations and entries with metadata errors, the remediation exporter synthesizes clean APA 7th, IEEE, Harvard/TDTU, BibTeX, and RIS entries from canonical registry fields, produces repaired \texttt{.docx} manuscripts, and isolates \texttt{suspected\_hallucination} entries for manual removal.
+Every verdict generates deterministic English and Vietnamese explanations citing the matched registry, field diffs, and semantic alignment score. While backend APIs preserve the five canonical enum keys (Appendix~\ref{app:taxonomy}), the UI translates them into neutral academic labels (\textit{Verified}, \textit{Details Mismatch}, \textit{Source Not Found}, \textit{Unverified}, and \textit{Web / Legal Source}), stripping raw rule codes and rendering \texttt{unresolved} as \textit{Needs Manual Check} in DOCX/PDF exports. For verified and metadata-error citations, the remediation exporter formats clean APA~7th, IEEE, Harvard/TDTU, BibTeX, and RIS entries, writes repaired \texttt{.docx} manuscripts, and isolates \texttt{suspected\_hallucination} entries for manual removal.
 
 \section{Web Presentation Layer and Academic Portal (CITRA)}
+\label{sec:presentation}
 
 \subsection[Citation Audit Workspace UX, SSE, and Build Telemetry]{Citation Audit Workspace UX, SSE Streaming, and Build Telemetry}
 
-The web client (\textbf{CITRA}) is built with React 18.3, TypeScript 5.9, Vite, TanStack React Query, Tailwind CSS v3.4, and \texttt{react-router-dom v7.18.7}. Its typography pairs a self-hosted display typeface (\textit{Sentient}) with CSP-allowlisted Vietnamese-capable editorial and monospace fonts (\textit{Source Serif 4}, \textit{Inter}, \textit{Onest}, and \textit{JetBrains Mono}) across Light (\texttt{\#FBFAF6}) and Dark (\texttt{\#141310}) WCAG 2.1 AA themes. External theme bootstrapping eliminates \texttt{'unsafe-inline'} scripts under strict CSP, while cross-tab session synchronization clears active state uniformly across open browser tabs upon logout.
+The web client (\textbf{CITRA}) uses React~18.3, TypeScript~5.9, Vite, TanStack React Query, and Tailwind CSS with WCAG~2.1~AA light/dark themes and Vietnamese-capable editorial typography. External theme bootstrapping avoids \texttt{'unsafe-inline'} under strict CSP, and cross-tab logout clears active session state uniformly across open tabs.
 
-To eliminate fragmented navigation and technical jargon, all manuscript inspection views are consolidated into a persistent \textbf{four-tab audit workspace}: (1)~\textit{Citations} (default split-pane triage and field diff), (2)~\textit{In Document} (inline manuscript context stream), (3)~\textit{Link Check} (bidirectional orphan and uncited reference audit), and (4)~\textit{Network} (interactive citation dependency graph). The workspace enforces \emph{three-tier progressive disclosure} (demonstrated on real manuscripts in Chapter~\ref{chap:results}):
+All manuscript inspection views consolidate into a persistent \textbf{four-tab audit workspace}---\textit{Citations} (split-pane triage), \textit{In Document} (inline context stream), \textit{Link Check} (orphan/uncited audit), and \textit{Network} (citation graph)---with \emph{three-tier progressive disclosure} (illustrated in Chapter~\ref{chap:results}):
 \begin{enumerate}
-    \item \textbf{Tier 1 (Summary CIS Banner \& Plain-Language Verdicts):} Displays the standardized \texttt{XX.X / 100} CIS ring, qualitative status pill, actionable bucket counts (\textit{verified}, \textit{need review}---which folds in \texttt{unresolved} items alongside a conditional filter chip---and \textit{web / legal}), and plain-language labels, while public share receipts (\texttt{SharedReportPage}) and exported reports surface the five-component breakdown and dedicated unresolved count; automated anti-jargon tests confirm raw rule IDs and ML parameters never leak into primary cards.
-    \item \textbf{Tier 2 (Split-Pane Bibliographic Diff \& Rule Trace):} Shows cited text beside canonical registry metadata with field-level diff highlights and a concise verification trace.
-    \item \textbf{Tier 3 (Cross-Lingual Alignment \& Lecturer Override Drawer):} Places full technical provenance inside a collapsible \textit{Verification Details} drawer (\textit{Checked Sources}, \textit{Verification Checks}, \textit{Content Match} showing \texttt{VI}$\leftrightarrow$\texttt{EN} cross-lingual passage alignment, and \textit{Decision Flow}), paired with the lecturer override drawer backed by atomic audit logging.
+    \item \textbf{Tier 1 (Summary Banner \& Plain Labels):} Displays the \texttt{XX.X / 100} CIS ring, actionable buckets (\textit{verified}, \textit{need review}---folding \texttt{unresolved} with a conditional filter chip---and \textit{web / legal}), and plain-language verdicts; public share receipts (\texttt{SharedReportPage}) and exports show the five-component breakdown and dedicated unresolved count, while unit tests block raw rule-ID leaks.
+    \item \textbf{Tier 2 (Split-Pane Diff \& Rule Trace):} Compares cited text beside canonical registry metadata with field-level diff highlights and a concise trace.
+    \item \textbf{Tier 3 (Verification Details \& Override Drawer):} Houses full technical provenance (checked sources, checks, \texttt{VI}$\leftrightarrow$\texttt{EN} passage alignment, decision flow) inside a collapsible drawer alongside the atomic-audited lecturer override drawer.
 \end{enumerate}
 
-During long-document parsing, the backend streams monotonic bilingual progress callbacks over SSE, which the client reads via \texttt{fetch() ReadableStream} with Bearer authorization headers. This design avoids exposing tokens in query strings (unlike browser \texttt{EventSource}), falls back to HTTP polling behind buffering proxies, and preserves active streams across route transitions. Rollup code-splitting defers the heavy report-workspace bundle until navigation, keeping the initial entry JS chunk within \texttt{NFR-08}'s $\le 80\text{\,kB}$ gzipped ($\le 300\text{\,kB}$ raw) transfer budget (verified in Chapter~\ref{chap:results}; module inventory in Appendix~\ref{app:packages}).
+Long-document parsing streams bilingual SSE progress via \texttt{fetch() ReadableStream} with Bearer authorization headers---avoiding token exposure in \texttt{EventSource} query strings, degrading to HTTP polling behind buffering proxies, and persisting across routes. Rollup code-splitting defers the workspace bundle until navigation, keeping the entry JS chunk within \texttt{NFR-08}'s $\le 80\text{\,kB}$ gzipped ($\le 300\text{\,kB}$ raw) budget (Chapter~\ref{chap:results}; Appendix~\ref{app:packages}).
 
 \subsection{Supporting Multi-Role Academic Portal}
 
-For institutional deployments, the web portal organizes operations across three role-scoped views. Students use a workspace with concurrent multi-format batch upload (\texttt{.pdf}, \texttt{.docx}, \texttt{.bib}, \texttt{.ris}), and lecturers use a classroom dashboard aggregating cohort submissions, ranked citation errors, and verdict overrides. Administrators monitor the 129,187-record local index, cache reuse, GROBID readiness, and circuit-breaker states across the 14 default circuit-protected scholarly and technical APIs (15 with optional web search, alongside direct HTTP/Wayback and Global DOI RA validators forming the 15+ external endpoints). The portal also provides revocable cryptographic share links for read-only verification receipts and an auxiliary quota-tier module.
+Complementing the audit workspace, the portal serves three role-scoped views matching the RBAC and use-case design: a student batch-upload workspace, a lecturer classroom dashboard for cohort error analytics and overrides, and an administrator panel monitoring the 129,187-record local index, cache reuse, GROBID readiness, and circuit breakers across 14 default (15 with optional web search) scholarly and technical APIs. Revocable share links provide read-only verification receipts alongside an auxiliary quota-tier module.
 
 \section{Chapter Summary}
 
-This chapter presented the eight-layer architecture and formal algorithms of \textbf{CITRA} (\texttt{v3.100.1}). The upstream layers integrate twelve-format extraction over memory-tuned GROBID \texttt{0.9.1-crf} ($4\text{\,GiB}$ / \texttt{-Xmx768m}) and PyMuPDF/OCR, work-level merging, seven-method bidirectional linking (Algorithm~\ref{alg:linker}), and circuit-protected four-tier retrieval with prioritized abstract enrichment and pinned-IP SSRF protection. The downstream layers combine dual-encoder \texttt{VI}$\leftrightarrow$\texttt{EN} matching, a three-layer neuro-symbolic verifier with 69 symbolic rules, safe abstention gates, and Platt calibration (Algorithm~\ref{alg:verify}), five-component CIS scoring, and the code-split React 18.3 audit workspace. Chapter~\ref{chap:results} evaluates these components empirically across five research questions.
+This chapter detailed the eight-layer architecture and formal algorithms of \textbf{CITRA} (\texttt{v3.100.1}), linking memory-tuned GROBID \texttt{0.9.1-crf} / PyMuPDF extraction, work-level merging, seven-method linking (Algorithm~\ref{alg:linker}), and pinned-IP SSRF four-tier retrieval with dual-encoder \texttt{VI}$\leftrightarrow$\texttt{EN} matching, the 69-rule neuro-symbolic Platt verifier (Algorithm~\ref{alg:verify}), five-component CIS scoring, and the code-split React~18.3 workspace. Chapter~\ref{chap:results} evaluates these components empirically across five research questions.
