@@ -452,3 +452,55 @@ def test_create_auth_token_and_session_prune_with_loaded_naive_sqlite_rows(tmp_p
         repo.commit()
 
     engine.dispose()
+
+
+def test_smtp_user_resend_does_not_override_default_from_email(monkeypatch):
+    """Non-email SMTP_USER (e.g. 'resend') must not clobber default from_email when SMTP_FROM_EMAIL is unset."""
+    from integrity_checker.config import Settings
+
+    monkeypatch.setenv("SMTP_USER", "resend")
+    monkeypatch.delenv("SMTP_FROM_EMAIL", raising=False)
+    settings_resend = Settings()
+    assert settings_resend.email.smtp_user == "resend"
+    assert settings_resend.email.from_email == "noreply@citra.io.vn"
+
+    monkeypatch.setenv("SMTP_USER", "sender@custom.edu.vn")
+    settings_email_user = Settings()
+    assert settings_email_user.email.from_email == "sender@custom.edu.vn"
+
+
+def test_smtp_response_exception_logs_code_without_leaking_secrets(caplog):
+    import smtplib
+
+    svc = EmailService()
+    with patch("integrity_checker.api.services.email_service.smtplib.SMTP_SSL") as mock_ssl:
+        mock_server = MagicMock()
+        mock_server.sendmail.side_effect = smtplib.SMTPDataError(550, b"Sender rejected")
+        mock_ssl.return_value.__enter__.return_value = mock_server
+
+        with patch("integrity_checker.api.services.email_service.get_settings") as mock_settings:
+            settings_obj = MagicMock()
+            settings_obj.email.enabled = True
+            settings_obj.email.smtp_host = "smtp.resend.com"
+            settings_obj.email.smtp_port = 465
+            settings_obj.email.smtp_user = "resend"
+            settings_obj.email.normalized_password = "re_secret_key_should_not_leak"
+            settings_obj.email.from_email = "noreply@citra.io.vn"
+            settings_obj.email.from_name = "CITRA"
+            settings_obj.email.frontend_url = "https://citra.io.vn"
+            mock_settings.return_value = settings_obj
+
+            with caplog.at_level("ERROR"), pytest.raises(smtplib.SMTPDataError):
+                svc.send_raw_email(
+                    to_email="alice@gmail.com",
+                    subject="Test",
+                    html_body="<p>Hi</p>",
+                    text_body="Hi",
+                    template_type="activation",
+                    force_smtp=True,
+                )
+
+    assert "SMTPDataError(code=550)" in caplog.text
+    assert "a***@gmail.com" in caplog.text
+    assert "alice@gmail.com" not in caplog.text
+    assert "re_secret_key_should_not_leak" not in caplog.text

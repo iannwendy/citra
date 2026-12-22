@@ -178,7 +178,7 @@ class EmailConfig(BaseModel):
 
     @property
     def normalized_password(self) -> str:
-        """Return Google App Password with quotes and spaces stripped."""
+        """Return SMTP password or Resend API key with surrounding quotes and spaces stripped."""
         return (self.smtp_password or "").strip().strip('"').strip("'").replace(" ", "").strip()
 
 
@@ -619,8 +619,8 @@ class Settings(BaseSettings):
             self.email.smtp_password = os.environ["SMTP_PASSWORD"]
         if os.getenv("SMTP_FROM_EMAIL"):
             self.email.from_email = os.environ["SMTP_FROM_EMAIL"]
-        elif os.getenv("SMTP_USER"):
-            self.email.from_email = os.environ["SMTP_USER"]
+        elif (smtp_user_env := (os.getenv("SMTP_USER") or "").strip()) and "@" in smtp_user_env:
+            self.email.from_email = smtp_user_env
         if os.getenv("SMTP_FROM_NAME"):
             self.email.from_name = os.environ["SMTP_FROM_NAME"]
         if os.getenv("FRONTEND_URL"):

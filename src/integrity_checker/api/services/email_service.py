@@ -5,7 +5,7 @@ Aligned with CITRA's live Solva Warm Editorial Monochrome design system:
 - Responsive table-based HTML (max-width 560px), 100% inline styles + mobile & dark-mode CSS
 - Hidden preheader with zero-width padding, bulletproof MSO-safe CTA, auto-link prevention
 - Multipart/alternative MIME messages (Plain-text + HTML)
-- Supports Gmail App Password over SMTP_SSL (port 465) and STARTTLS (port 587)
+- Supports Resend SMTP (and generic SMTP) over SMTP_SSL (port 465) and STARTTLS (port 587)
 - Records sent messages in an in-memory outbox during explicit dev/test runtimes
 """
 
@@ -587,7 +587,7 @@ class EmailService:
         token: str | None = None,
         force_smtp: bool = False,
     ) -> SentEmailMessage:
-        """Send a multipart (text + HTML) email via Gmail SMTP and record in outbox."""
+        """Send a multipart (text + HTML) email via configured SMTP (Resend) and record in outbox."""
         settings = get_settings()
         safe_to = _reject_header_injection("To", to_email.strip())
         safe_subject = _reject_header_injection("Subject", subject)
@@ -684,11 +684,16 @@ class EmailService:
             record.delivered_via_smtp = True
             logger.info("Sent %s HTML email via SMTP to %s", template_type, masked_to)
         except Exception as exc:
+            err_detail = (
+                f"{type(exc).__name__}(code={exc.smtp_code})"
+                if isinstance(exc, smtplib.SMTPResponseException)
+                else type(exc).__name__
+            )
             logger.error(
                 "Failed to send %s email to %s via SMTP: %s",
                 template_type,
                 masked_to,
-                type(exc).__name__,
+                err_detail,
             )
             raise
 
