@@ -845,3 +845,204 @@ def test_round3_human_surnames_containing_std_substrings_and_framework_2024_deco
     kerned_vn = "linking/ CitationLinker hai chiều thực hiện tách tham chiếu con tổhợp ([14a, 14b])."
     assert extractor.extract_from_text(kerned_vn, page_num=142) == []
 
+
+# =============================================================================
+# Pair 4 Thesis PDF-Only Audit Regressions (PDF-H3, PDF-H6, PDF-M10, Verifier Sync)
+# =============================================================================
+
+
+def _load_verify_thesis_pdf_module():
+    import importlib.util
+
+    repo_root = Path(__file__).resolve().parents[2]
+    script_path = repo_root / "scripts" / "verify_thesis_pdf.py"
+    spec = importlib.util.spec_from_file_location("verify_thesis_pdf", script_path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_thesis_verify_pdf_scripts_are_byte_identical_and_use_dynamic_repo_root() -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    root_script = (repo_root / "scripts" / "verify_thesis_pdf.py").read_text(encoding="utf-8")
+    skill_script = (
+        repo_root
+        / ".agents"
+        / "skills"
+        / "tdtu-thesis-report"
+        / "scripts"
+        / "verify_thesis_pdf.py"
+    ).read_text(encoding="utf-8")
+    assert root_script == skill_script, "scripts/verify_thesis_pdf.py and skill copy drifted"
+    assert 'if (p / "FinalReport_TDTU").is_dir()' in root_script
+    assert "DANH MỤC TÀI LIỆU THAM KHẢO" in root_script
+    assert "check_13pt_format_config" in root_script
+    assert "is_forbidden_sub13_tnr_span" in root_script
+    assert "table_12pt_spans" not in root_script
+
+
+def test_thesis_bibliographies_en_vn_parity_ieee_hygiene_and_law91_fixes() -> None:
+    import re
+
+    repo_root = Path(__file__).resolve().parents[2]
+    vmod = _load_verify_thesis_pdf_module()
+
+    en_bib = (repo_root / "FinalReport_TDTU" / "TaiLieuThamKhao.tex").read_text(encoding="utf-8")
+    vn_bib = (repo_root / "FinalReport_TDTU_VN" / "TaiLieuThamKhao.tex").read_text(encoding="utf-8")
+
+    # 1. Exact 62-key EN <-> VN parity & OC-01 flat IEEE bibliography
+    en_keys = re.findall(r"\\bibitem\{([^}]+)\}", en_bib)
+    vn_keys = re.findall(r"\\bibitem\{([^}]+)\}", vn_bib)
+    assert len(en_keys) == 62
+    assert en_keys == vn_keys
+
+    # 2. Zero bibliography hygiene errors in BOTH EN & VN
+    assert vmod.check_bibliography_hygiene(en_bib, is_vn=False, folder_name="FinalReport_TDTU") == []
+    assert vmod.check_bibliography_hygiene(vn_bib, is_vn=True, folder_name="FinalReport_TDTU_VN") == []
+
+    # 3. Typography & river-prevention guards (PDF-M10 & LOW)
+    assert r"\renewcommand\bibname{DANH MỤC TÀI LIỆU THAM KHẢO}" in vn_bib
+    assert r"\begin{otherlanguage*}{english}" in vn_bib
+    assert r"\end{otherlanguage*}" in vn_bib
+    # \frenchspacing must appear AFTER \begin{otherlanguage*}{english} in VN
+    assert vn_bib.index(r"\begin{otherlanguage*}{english}") < vn_bib.rindex(r"\frenchspacing")
+    assert r"\frenchspacing" in en_bib
+    assert r"\interlinepenalty=10000" in en_bib and r"\interlinepenalty=10000" in vn_bib
+    assert "D.~Schuurmans" in en_bib and "D.~Schuurmans" in vn_bib
+
+    # 4. Zero bare breakable \url{...} on the 4 previously-split URLs & path-bearing URLs use \biburl
+    for txt in (en_bib, vn_bib):
+        assert r"\biburl{https://owasp.org/}{Top10/}" in txt
+        assert r"\biburl{https://openreview.net/}{forum?id=OOgsAZdFOt}" in txt
+        assert r"\mbox{\url{https://fastapi.tiangolo.com/}}" in txt
+        assert r"\mbox{\url{https://pymupdf.readthedocs.io/}}" in txt
+        assert r"\mbox{\url{https://vbpl.vn/}}" in txt
+
+    # 5. EN [39] & [61] preserve original Vietnamese titles wrapped in \textvietnamese
+    assert r"\textvietnamese{Cơ sở dữ liệu Quốc gia về Văn bản Pháp luật}" in en_bib
+    assert r"\textvietnamese{Luật Bảo vệ dữ liệu cá nhân}" in en_bib
+    # VN [39] & [61] wrapped cleanly without double-nested \textvietnamese; [39] URL outside \textvietnamese
+    assert r"\textvietnamese{Bộ Tư pháp Việt Nam" in vn_bib
+    assert r"Địa chỉ:} \mbox{\url{https://vbpl.vn/}}" in vn_bib
+    assert r"\textvietnamese{Quốc hội nước Cộng hòa xã hội chủ nghĩa Việt Nam" in vn_bib
+    assert "ngày 26/06/2025." in vn_bib
+
+
+def test_thesis_verify_pdf_new_checks_catch_regressions_without_false_positives() -> None:
+    vmod = _load_verify_thesis_pdf_module()
+
+    # (a) Balanced .aux parser catches duplicate hyperref destinations (LINK-04) & handles nested braces
+    sample_aux = (
+        r"\newlabel{fig:demo}{{2.1}{10}{Demo {\languagename } caption}{figure.caption.7}{}}"
+        "\n"
+        r"\newlabel{app:env}{{A.1}{100}{Env}{lstlisting.6.1}{}}"
+        "\n"
+        r"\newlabel{app:compose-listing}{{B.1}{101}{Compose}{lstlisting.6.1}{}}"
+    )
+    parsed_labels = vmod._parse_aux_newlabels(sample_aux)
+    assert [(k, d) for k, _, _, _, d in parsed_labels] == [
+        ("fig:demo", "figure.caption.7"),
+        ("app:env", "lstlisting.6.1"),
+        ("app:compose-listing", "lstlisting.6.1"),
+    ]
+
+    # (b) Dead 0-use glossary check catches JVM while permitting RQ1, OBJ-1, Macro-F1, P_{90}/\textsubscript{90}
+    abbr = "F1 & F1 Score \\\\\nJVM & Java Virtual Machine \\\\\nOBJ & Objective \\\\\nP90 & 90th Percentile \\\\\nRQ & Research Question \\\\\n"
+    corpus = [
+        r"Evaluating Macro-F1 on RQ1..RQ5 against OBJ-1 with latency \textit{P}\textsubscript{90} and $P_{90}$."
+    ]
+    dead_errs = vmod.check_glossary_usage(abbr, corpus, "TestEd")
+    assert len(dead_errs) == 1 and "JVM" in dead_errs[0]
+    for alive in ("F1", "OBJ", "P90", "RQ"):
+        assert alive not in dead_errs[0]
+
+    # (c) IEEE citation order catches [43]->[40], uncited keys, optional-arg \cite[p.~5]{...}, and descending [22],[21]
+    mini_bib = "\\bibitem{a}\nA.\n\\bibitem{b}\nB.\n\\bibitem{c}\nC.\n"
+    bad_body = [("ch2.tex", r"First~\cite{b}, then~\cite[p.~5]{a}. Later~\cite{b}, \cite[Sec.~2]{a}.")]
+    order_errs = vmod.check_ieee_citation_order(mini_bib, bad_body, [], "TestEd")
+    assert any("Uncited" in e for e in order_errs)
+    assert any("first-appearance" in e for e in order_errs)
+    assert any("descending" in e for e in order_errs)
+
+    good_body = [("ch2.tex", r"First~\cite{a}, then~\cite[p.~3]{b}, then~\cite{c}. Pair~\cite{a}, \cite[p.~4]{b}.")]
+    assert vmod.check_ieee_citation_order(mini_bib, good_body, [], "TestEd") == []
+
+    # (d) CamKet statutory fraud check
+    assert vmod.check_camket_fraud(r"\textbf{We take full responsibility for any academic dishonesty.}", False, "EN")
+    assert vmod.check_camket_fraud(r"\textbf{We will take full responsibility for any fraud detected.}", False, "EN") == []
+    assert vmod.check_camket_fraud("gian lận ... (Ký và ghi rõ họ tên)", True, "VN")
+    assert vmod.check_camket_fraud("gian lận ... (Ký tên và ghi rõ họ tên)", True, "VN") == []
+
+    # (e) VN localization hygiene catches Proposed / 75,1 / /works/doi:. / caption et al.,
+    #     while preserving cleared English APA/parser syntax examples
+    cleared_vn = [
+        (
+            "ch4.tex",
+            "Ký hiệu như (Vaswani et al., 2017) hoặc (Author et al., 2020) và "
+            "(Vaswani et al., 2017; Devlin et al., 2019), chuẩn hóa \\textit{et al.}.",
+        )
+    ]
+    assert vmod.check_vn_localization_hygiene(cleared_vn, [], [], "VN") == []
+
+    buggy_vn = [
+        (
+            "ch5.tex",
+            "Mô hình Proposed đạt 75{,}1 tại \\texttt{/works/doi:}. "
+            "Theo Wohlin \\textit{et al.}~\\cite{wohlin2012experimentation} và Jumper \\textit{et al.}, 2021. "
+            "\\caption{So sánh Jumper et al., 2021 và Devlin et al., 2019.}",
+        )
+    ]
+    vn_errs = vmod.check_vn_localization_hygiene(buggy_vn, [(97, "CIS = 75,1 /works/doi:.")], [(97, "Hình 5.6: Jumper et al.")], "VN")
+    assert any("Proposed" in e for e in vn_errs)
+    assert any("75,1" in e for e in vn_errs)
+    assert any("/works/doi:." in e for e in vn_errs)
+    assert any("narrative 'et al." in e for e in vn_errs)
+    assert any("VN demo text" in e for e in vn_errs)
+    assert any("inside VN caption" in e for e in vn_errs)
+
+
+def test_thesis_verify_pdf_13pt_enforcement_catches_12pt_and_10pt_leaks() -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    vmod = _load_verify_thesis_pdf_module()
+
+    # 1. Span guard catches leftover 12pt, 11.5pt, 11pt, 10.8pt (\footnotesize), and 10pt TNR spans
+    for leak_bp, label in (
+        (11.96, "12pt table cell"),
+        (11.46, "11.5pt algo header"),
+        (10.96, "11pt note"),
+        (10.76, "10.8pt footnotesize"),
+        (10.46, "10.5pt mixed-case prose"),
+        (10.46, "12345"),
+        (9.96, "10pt table footnote"),
+    ):
+        assert vmod.is_forbidden_sub13_tnr_span(leak_bp, label, is_post_ref=False) is True
+
+    # 2. Span guard permits legitimate 13pt, 16pt, subscripts, \textsc all-caps, & post-ref listing digits
+    assert vmod.is_forbidden_sub13_tnr_span(12.95, "13pt table cell", is_post_ref=False) is False
+    assert vmod.is_forbidden_sub13_tnr_span(15.94, "CHAPTER 1.", is_post_ref=False) is False
+    assert vmod.is_forbidden_sub13_tnr_span(9.07, "cal", is_post_ref=False) is False
+    assert vmod.is_forbidden_sub13_tnr_span(7.97, "*", is_post_ref=False) is False
+    assert vmod.is_forbidden_sub13_tnr_span(10.46, "REFCHECKER", is_post_ref=False) is False
+    assert vmod.is_forbidden_sub13_tnr_span(9.76, "42", is_post_ref=True) is False
+    assert vmod.is_forbidden_sub13_tnr_span(9.96, "42", is_post_ref=True) is False
+    # Non-digit 10pt text on post-ref pages is still caught
+    assert vmod.is_forbidden_sub13_tnr_span(9.96, "Note:", is_post_ref=True) is True
+
+    # 3. format.tex static config guard catches 12pt regressions and passes live EN & VN format.tex
+    bad_fmt = (
+        r"\DeclareCaptionFont{tdtucaption}{\linespread{1.2}\fontsize{12pt}{15pt}\selectfont\mdseries\itshape}"
+        "\n"
+        r"\AddToHook{env/table/begin}{\iftdtudatatable\changefontsizes{12pt}\fi}"
+        "\n"
+        r"\newenvironment{citraalgo}[3]{\setstretch{1.12}\fontsize{12pt}{14.2pt}\selectfont}{}"
+    )
+    fmt_errs = vmod.check_13pt_format_config(bad_fmt, "BadFmt")
+    assert len(fmt_errs) == 4
+
+    for folder_name in ("FinalReport_TDTU", "FinalReport_TDTU_VN"):
+        live_fmt = (repo_root / folder_name / "format.tex").read_text(encoding="utf-8")
+        assert vmod.check_13pt_format_config(live_fmt, folder_name) == []
+
+
+
