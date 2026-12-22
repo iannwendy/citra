@@ -8,7 +8,7 @@
 \appsection{Cấu hình môi trường thực thi cốt lõi}{app:config}
 \setcounter{lstlisting}{0}
 
-Đoạn mã~\ref{app:env} trích dẫn các biến môi trường chính (đã ẩn khóa bí mật, lấy từ tệp mẫu \texttt{.env.example}), được nạp cùng \texttt{configs/config.yaml} khi khởi động. Khóa bí mật và thông tin xác thực dịch vụ ngoài chỉ nạp ở bước triển khai, không lưu trong kho mã nguồn. Trong cấu hình container vận hành (\texttt{docker-compose.prod.yml}), hệ thống đặt cố định \texttt{APP\_ENV=production}, \texttt{APP\_DEBUG=false}, bật Nginx TLS kèm chính sách CSP và tắt API xem hộp thư thử nghiệm dành cho môi trường phát triển. Riêng biến \texttt{DEMO\_USERS\_ENABLED} giữ giá trị mặc định \texttt{\$\{DEMO\_USERS\_ENABLED:-true\}} để phục vụ hội đồng kiểm thử và được ghi đè thành \texttt{false} khi triển khai chính thức tại cơ sở đào tạo.
+Đoạn mã~\ref{app:env} trích dẫn các biến môi trường chính đã ẩn khóa bí mật (\texttt{.env.example}) nạp cùng \texttt{configs/config.yaml}. Môi trường vận hành (\texttt{docker-compose.prod.yml}) áp đặt \texttt{APP\_ENV=production}, \texttt{APP\_DEBUG=false}, TLS/CSP và nạp khóa bí mật lúc triển khai (\texttt{DEMO\_USERS\_ENABLED} mặc định \texttt{true} khi đánh giá và đặt \texttt{false} khi triển khai thực tế).
 
 \begin{lstlisting}[language=dotenv, captionpos=t, caption={Trích dẫn cấu hình môi trường thực thi cốt lõi đã ẩn khóa bí mật (\texttt{.env.example}).}, label={app:env}]
 # === App, OWASP Security & CORS ===
@@ -47,11 +47,10 @@ STRIPE_SECRET_KEY=
 VNPAY_HASH_SECRET=change-me-in-production-vnpay-hmac-sha512-secret
 \end{lstlisting}
 
-\clearpage
 \appsection{Cấu trúc triển khai container phát triển}{app:docker}
 \setcounter{lstlisting}{0}
 
-Đoạn mã~\ref{app:compose-listing} trích lược cấu hình Docker Compose gồm ba dịch vụ đã tăng cường bảo mật (\texttt{docker-compose.yml}, phiên bản \texttt{v3.100.1}). Toàn bộ cổng host chỉ mở trên giao diện cục bộ \texttt{127.0.0.1}; khóa bí mật được nạp qua \texttt{env\_file} và không gắn tệp \texttt{.env} vào hệ thống tệp container. Riêng container \texttt{grobid/grobid:0.9.1-crf} chạy dưới giới hạn bộ nhớ \texttt{4G} cùng cờ \texttt{-Xmx768m} thông qua kịch bản \texttt{grobid-entrypoint.sh}.
+Đoạn mã~\ref{app:compose-listing} trích lược cấu trúc Docker Compose ba dịch vụ đã tăng cường bảo mật (\texttt{docker-compose.yml}, \texttt{v3.100.1}): cổng host chỉ mở trên \texttt{127.0.0.1}, khóa bí mật nạp qua \texttt{env\_file}, và \texttt{grobid/grobid:0.9.1-crf} chạy dưới giới hạn \texttt{4G} cùng \texttt{-Xmx768m} qua \texttt{grobid-entrypoint.sh}.
 
 \begin{lstlisting}[language=yaml, captionpos=t, caption={Trích lược cấu trúc đa container phát triển đã tăng cường bảo mật (\texttt{docker-compose.yml}).}, label={app:compose-listing}]
 services:
@@ -61,7 +60,7 @@ services:
     ports: ["127.0.0.1:8070:8070"]
     entrypoint: ["/bin/sh", "/opt/grobid/citra-grobid-entrypoint.sh"]
     environment:
-      - JAVA_OPTS=-Xms256m -Xmx768m -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError
+      - JAVA_OPTS=-Xms256m -Xmx768m -XX:+UseG1GC -XX:MaxGCPauseMillis=200 -XX:G1PeriodicGCInterval=60000 -XX:G1PeriodicGCSystemLoadThreshold=0.5 -XX:MaxHeapFreeRatio=30 -XX:MinHeapFreeRatio=15 -XX:+ExitOnOutOfMemoryError
       - GROBID_CONCURRENCY=2
       - GROBID_PDFALTO_MEMORY_MB=1024
       - GROBID_MODEL_PRELOAD=true
@@ -119,12 +118,14 @@ volumes:
 \textbf{CITRA} gán nhãn kiểm chứng cho từng mục tài liệu tham khảo độc lập, không đưa ra kết luận chung về việc toàn bộ bài nộp do con người hay AI biên soạn. Năm nhãn phân loại loại trừ lẫn nhau được định nghĩa như sau:
 
 \begin{description}\setlength{\itemsep}{1pt}\setlength{\parsep}{0pt}\setlength{\topsep}{2pt}
-    \item[\texttt{verified}] Công trình tồn tại trong ít nhất một cơ sở dữ liệu học thuật uy tín (Kho FTS5 cục bộ, Crossref, OpenAlex, DataCite, DOAJ, OpenAIRE/HAL, NCBI/bioRxiv, DBLP, arXiv, OpenLibrary, Europe PMC hoặc ACL Anthology). Tiêu đề chuẩn hóa khớp sát, họ tác giả thống nhất không có đồng tác giả bịa đặt, năm xuất bản lệch tối đa một năm (hoặc khớp chuyển tiếp từ arXiv sang kỷ yếu hội nghị), bài báo không bị rút lại và mọi mã DOI đi kèm phân giải về đúng công trình đó. Nếu công trình đã xác thực hoàn toàn nhưng URL ngoài bị chết, hệ thống gắn cờ khuyến nghị \texttt{R-DOMAIN-EXCEPTION} (\texttt{domain\_exception = true}) mà \emph{không làm thay đổi} nhãn \texttt{verified}.
+    \item[\texttt{verified}] Công trình tồn tại trong ít nhất một cơ sở dữ liệu học thuật uy tín (Kho FTS5 cục bộ hoặc 15+ nguồn liên hợp ở Bảng~\ref{tab:sources}). Tiêu đề chuẩn hóa khớp sát, họ tác giả thống nhất không có đồng tác giả bịa đặt, năm xuất bản lệch tối đa một năm (hoặc khớp chuyển tiếp từ arXiv sang kỷ yếu hội nghị), bài báo không bị rút lại và mọi mã DOI đi kèm phân giải về đúng công trình đó. Nếu công trình đã xác thực hoàn toàn nhưng URL ngoài bị chết, hệ thống gắn cờ khuyến nghị \texttt{R-DOMAIN-EXCEPTION} (\texttt{domain\_exception = true}) mà \emph{không làm thay đổi} nhãn \texttt{verified}.
     \item[\texttt{metadata\_error}] Công trình học thuật gốc có thật nhưng một hoặc nhiều thuộc tính thư mục hay ngữ cảnh bị sai lệch: lệch năm từ hai năm trở lên, tiêu đề cắt cụt hoặc biến đổi, thiếu hoặc ghép sai đồng tác giả, sai nơi công bố, bài báo bị rút lại (\texttt{R-RETRACTED-PAPER}), nhận định mâu thuẫn nội dung gốc (\texttt{R-CONTENT-MISMATCH}), sai thẩm quyền văn bản pháp luật (\texttt{R-VN-LEGAL-MISMATCH}), hoặc ngoại lệ \texttt{R-DOMAIN-EXCEPTION} \emph{chỉ khi đi kèm sai lệch tiêu đề}.
     \item[\texttt{suspected\_hallucination}] Không tìm thấy bản ghi khớp khi các API trực tuyến trả về HTTP~200 hợp lệ không lỗi mạng, hoặc mục trích dẫn chứa tiền tố DOI chưa đăng ký, DOI lai ghép từ công trình khác vào tiêu đề bịa đặt (\texttt{R-CHIMERIC-\allowbreak DOI-\allowbreak MISMATCH}), tên miền giữ chỗ RFC~2606/không tồn tại, hoặc năm xuất bản ở tương lai phi thực tế.
-    \item[\texttt{unresolved}] Bằng chứng chưa đủ để xác nhận hay bác bỏ, chẳng hạn khi API chạm giới hạn tần suất HTTP~429 (\texttt{R-RATE-\allowbreak LIMITED-\allowbreak ABSTAIN} hoặc \texttt{R-API\_EXHAUSTED}), cơ quan DOI khu vực ghi nhận định danh nhưng không công khai CSL (\texttt{R-DOI-RA-NO-CSL}), hoặc độ tương đồng tiêu đề nằm trong khoảng chuyển tiếp $[0.40, 0.60]$ (\texttt{R-ABSTENTION-\allowbreak BORDER}).
+    \item[\texttt{unresolved}] Bằng chứng chưa đủ để xác nhận hay bác bỏ, chẳng hạn khi API chạm giới hạn tần suất HTTP~429 (\texttt{R-RATE-\allowbreak LIMITED-\allowbreak ABSTAIN}), cơ quan DOI khu vực ghi nhận định danh nhưng không công khai CSL (\texttt{R-DOI-RA-NO-CSL}), hoặc độ tương đồng tiêu đề nằm trong khoảng chuyển tiếp $[0.40, 0.60]$ (\texttt{R-ABSTENTION-\allowbreak BORDER}). (Tách riêng, \texttt{R-API\_EXHAUSTED} là mã điều chỉnh nguồn gốc động $-0.10$ có thể đính kèm trên mọi nhãn phán quyết khi nguồn ngoài chạm giới hạn.)
     \item[\texttt{resource}] Mục tham chiếu tới trang web thông tin chung, kho mã nguồn mở (GitHub), thẻ mô hình/tập dữ liệu Hugging Face, đặc tả IETF RFC hoặc gói PyPI/NPM, tài liệu hướng dẫn kỹ thuật chính thức, hoặc văn bản quy phạm pháp luật Việt Nam (\textit{Luật}, \textit{Nghị định}, \textit{Thông tư}, \textit{Quyết định}).
 \end{description}
+
+Các tiểu ngưỡng bổ trợ dẫn từ Bảng~\ref{tab:rules}: \texttt{R-LOCAL\_DB\_GOOD\_MATCH} (Nhóm~7) nới ngưỡng chồng lấn tác giả xuống $a_J \ge 0.35$ khi khớp chính xác DOI/arXiv hoặc $t_{\text{fuzz}} \ge 0.98$; \texttt{R-BOOK-EDITION-VERIFIED} (Nhóm~11) chấp nhận ấn bản sách OpenLibrary không DOI trong khoảng $1 < |\Delta y| \le 15$; và \texttt{R-CONTENT-MISMATCH} (Nhóm~13) nâng lên \texttt{suspected\_hallucination} khi $0.75 \le t_{\text{fuzz}} < 0.85$ thiếu đối chứng trực tuyến mạnh hơn.
 
 \appsection{Kiểm kê mã nguồn và hướng dẫn tái lập thực nghiệm}{app:packages}
 
@@ -136,21 +137,20 @@ Phiên bản \textbf{CITRA} \texttt{v3.100.1} tổ chức nền tảng kiểm ch
     \item \textbf{Lệnh tái lập thực nghiệm (trong môi trường ảo Python của dự án):}
     \begin{enumerate}\setlength{\itemsep}{0pt}\setlength{\parsep}{0pt}
         \item Bộ chuẩn có kiểm soát, tập OOD, hiệu chỉnh Platt và CIS: \texttt{python scripts/train\_neuro\_symbolic\_model.py}
-        \item Đánh giá 15~API trực tuyến ($N=500$ + Blind-100) và tổng hợp loại bỏ thành phần cốt lõi (\texttt{B6}/\texttt{B7}): \texttt{python scripts/evaluation/run\_ground\_truth\_evaluation.py} và \texttt{python scripts/run\_core\_pillar\_ablations.py}
+        \item Đánh giá 15~API trực tuyến ($N=500$ + Blind-100) và tổng hợp loại bỏ thành phần cốt lõi (\texttt{B6}/\texttt{B7}): \texttt{python scripts/evaluation/run\_ground\_truth\_evaluation.py --mode live --no-local-db --no-cache --no-serpapi --dataset data/essays/end\_to\_end\_live\_500\_benchmark.json} (và \texttt{end\_to\_end\_live\_100\_final\_blind.json}), tiếp nối bởi \texttt{python scripts/run\_core\_pillar\_ablations.py}
         \item Toàn bộ kiểm thử: \texttt{pytest -q}, \texttt{cd web \&\& npm test -- --run} và \texttt{npx playwright test}.
     \end{enumerate}
 \end{itemize}
 
-\clearpage
 \appsection{Nhật ký thực hiện đồ án và phân công đóng góp}{app:log}
 \renewcommand{\thetable}{\theappsec.\arabic{table}}
 \setcounter{table}{0}
 
-Đồ án được triển khai trong mười tám tuần (cuối tháng 7 đến 30/11/2026) dưới sự hướng dẫn của ThS.\ Võ Thị Kim Anh với đóng góp đồng đều ($50\% / 50\%$) giữa hai tác giả (Bảng~\ref{tab:project-log} và~\ref{tab:author-contrib}).
+Đồ án được triển khai trong hai mươi mốt tuần (cuối tháng 7 đến 20/12/2026) dưới sự hướng dẫn của ThS.\ Võ Thị Kim Anh với đóng góp đồng đều ($50\% / 50\%$) giữa hai tác giả phủ trọn toàn bộ phân hệ backend, frontend, thực nghiệm và báo cáo (Bảng~\ref{tab:project-log} và~\ref{tab:author-contrib}).
 
 \begin{table}[!htbp]
 \centering
-\caption[Tiến độ thực hiện đồ án 18 tuần và các mốc kiểm định]{Tiến độ thực hiện đồ án 18 tuần và các mốc kiểm định (Tháng 7 đến 11/2026).}\label{tab:project-log}
+\caption[Tiến độ thực hiện đồ án 21 tuần và các mốc kiểm định]{Tiến độ thực hiện đồ án 21 tuần và các mốc kiểm định (Tháng 7 đến 20/12/2026).}\label{tab:project-log}
 \begin{tabular}{|C{0.14}|L{0.25}|L{0.61}|}
 \hline
 \textbf{Tuần} & \textbf{Giai đoạn} & \textbf{Sản phẩm bàn giao \& Mốc kiểm định} \\
@@ -161,21 +161,23 @@ Phiên bản \textbf{CITRA} \texttt{v3.100.1} tổ chức nền tảng kiểm ch
 \hline
 \textbf{10 đến 14} & Nơ-ron/Ký hiệu \& Web & Đối sánh SBERT/ONNX, 69 luật, MLR 16D \& Platt, API FastAPI phân quyền/SSE và SPA React 4 thẻ. \\
 \hline
-\textbf{15 đến 18} & Thực nghiệm \& Bảo mật & Đánh giá kiểm soát, OOD, 15~API mở rộng ($N=500$ + Blind-100) và PDF; GROBID không tráo bộ nhớ trên GCE; OWASP (18 bảng, \texttt{0001} đến \texttt{0014}, 3,696 kiểm thử); loại bỏ thành phần cốt lõi \texttt{B6}/\texttt{B7} (\texttt{v3.100.1}); báo cáo song ngữ. \\
+\textbf{15 đến 18} & Chốt thực nghiệm (\texttt{v3.91.3}) & Đánh giá kiểm soát 120K, OOD 2.4K, 15~API mở rộng ($N=500$ + Blind-100) và 310 PDF; GROBID 0-swap trên GCE; loại bỏ \texttt{B6}/\texttt{B7} (chốt 30/11/2026). \\
+\hline
+\textbf{19 đến 21} & Bảo mật \& Hoàn thiện (\texttt{v3.100.1}) & Tăng cường OWASP Top~10:2025 (18 bảng, \texttt{0001} đến \texttt{0014}, 3,696 kiểm thử), đồng bộ UX/UI, kiểm toán đối chiếu song ngữ và chốt bản nộp ngày 20/12/2026. \\
 \hline
 \end{tabular}
 \end{table}
 
 \begin{table}[!htbp]
 \centering
-\caption[Ma trận phân công trách nhiệm nhóm tác giả (50\% / 50\%)]{Ma trận phân công trách nhiệm nhóm tác giả theo phân hệ và chương báo cáo ($50\% / 50\%$).}\label{tab:author-contrib}
+\caption[Ma trận phân công trách nhiệm nhóm tác giả (50\% / 50\%)]{Ma trận phân công trách nhiệm nhóm tác giả phủ trọn các phân hệ mã nguồn và chương báo cáo ($50\% / 50\%$).}\label{tab:author-contrib}
 \begin{tabular}{|L{0.28}|L{0.42}|L{0.30}|}
 \hline
 \textbf{Tác giả (MSSV)} & \textbf{Phụ trách kỹ thuật chính} & \textbf{Chương phụ trách} \\
 \hline
-\textbf{Nguyễn Bảo Minh} (\texttt{523H0054}) & Trích xuất, liên kết, truy hồi liên hợp \& SSRF, pipeline/mô hình, sửa DOCX, Docker Compose và tối ưu GROBID GCE. & Chương 1, 3, 4 (4.1 đến 4.4); Phụ lục A, B, E; đồng rà soát. \\
+\textbf{Nguyễn Bảo Minh} (\texttt{523H0054}) & Trích xuất, liên kết, truy hồi liên hợp \& SSRF, pipeline/mô hình, xuất báo cáo \& sửa DOCX, Docker Compose và tối ưu GROBID GCE. & Chương 1, 3, 4 (4.1 đến 4.4); Phụ lục A, B, E; đồng rà soát. \\
 \hline
-\textbf{Trần Gia Thành} (\texttt{523H0096}) & Đối sánh song ngữ, 68 luật, MLR, Platt \& CIS, di trú \texttt{0001} đến \texttt{0014} \& bảo mật OWASP, SPA React và thực nghiệm \texttt{B6}/\texttt{B7}. & Chương 2, 4 (4.5 đến 4.9), 5, 6; Phụ lục C, D; đồng rà soát. \\
+\textbf{Trần Gia Thành} (\texttt{523H0096}) & Đối sánh song ngữ, 69 luật, MLR, Platt \& CIS, API/CSDL/gói dịch vụ FastAPI (\texttt{0001} đến \texttt{0014}) \& bảo mật OWASP, SPA React và đánh giá/\texttt{B6}/\texttt{B7}. & Chương 2, 4 (4.5 đến 4.9), 5, 6; Phụ lục C, D; đồng rà soát. \\
 \hline
 \end{tabular}
 \end{table}

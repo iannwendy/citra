@@ -8,10 +8,6 @@
 
 \usepackage{graphicx,float}
 \usepackage[section]{placeins}
-% Relax float-page thresholds so mid-sized tables share pages cleanly with prose
-\renewcommand{\topfraction}{0.88}
-\renewcommand{\textfraction}{0.10}
-\renewcommand{\floatpagefraction}{0.78}
 \usepackage{longtable}
 \usepackage{rotating}
 \usepackage{pdflscape}
@@ -67,11 +63,13 @@
   morestring=[b]"
 }
 \lstset{
-  basicstyle=\ttfamily\footnotesize,
+  basicstyle=\linespread{1.05}\fontsize{9.5pt}{11.2pt}\selectfont\ttfamily,
   columns=fullflexible,
   xleftmargin=26pt,
   xrightmargin=4pt,
   framesep=2.5pt,
+  aboveskip=8pt,
+  belowskip=8pt,
   numbers=left,
   stepnumber=1,
   frame=single,
@@ -110,6 +108,28 @@
 % options, so changefontsizes is used to make the effective normal text
 % exactly 13pt (including lists, captions and other standard size commands).
 \changefontsizes{13pt}
+
+% Float placement fractions and vertical spacing (MUST run AFTER \changefontsizes{13pt},
+% because scrextend resets \textfloatsep, \floatsep, \intextsep, \@fptop, \@fpsep, \@fpbot)
+\renewcommand{\topfraction}{0.88}
+\renewcommand{\bottomfraction}{0.65}
+\renewcommand{\textfraction}{0.10}
+\renewcommand{\floatpagefraction}{0.80}
+\setcounter{topnumber}{3}
+\setcounter{bottomnumber}{2}
+\setcounter{totalnumber}{4}
+\makeatletter
+\newcommand{\tdtu@floatspacing}{%
+  \setlength{\textfloatsep}{11pt plus 2pt minus 2pt}%
+  \setlength{\floatsep}{9pt plus 2pt minus 2pt}%
+  \setlength{\intextsep}{10pt plus 2pt minus 2pt}%
+  \setlength{\@fptop}{0pt}%
+  \setlength{\@fpsep}{12pt}%
+  \setlength{\@fpbot}{0pt plus 1fil}%
+}
+\tdtu@floatspacing
+\AtBeginDocument{\tdtu@floatspacing}
+\makeatother
 
 % TOC chapter formatting
 % Add "CHAPTER" prefix to chapter entries in the Table of Contents.
@@ -208,13 +228,47 @@
 \def\UrlBigBreaks{\do\/\do@url@hyp}
 \g@addto@macro{\UrlNoBreaks}{\do\:}
 \def\UrlBreakPenalty{100}
-\def\UrlBigBreakPenalty{50}
+\def\UrlBigBreakPenalty{100}
 \makeatother
 
 % Line spacing and paragraph indent
 \linespread{1.5}
 \setlength{\parindent}{1.27cm} % one Word tab at the left margin
 \setlength{\parskip}{0pt}
+
+% Global compact list spacing for itemize/enumerate/description (pure LaTeX kernel,
+% zero enumitem dependency, leaves thebibliography/trivlist untouched and avoids
+% inline [itemsep=...] options that leak into Pandoc DOCX builds)
+\makeatletter
+\def\tdtu@listspacing{%
+  \setlength{\itemsep}{2pt}%
+  \setlength{\parsep}{0pt}%
+  \setlength{\topsep}{4pt}%
+  \setlength{\partopsep}{0pt}%
+}
+\def\enumerate{%
+  \ifnum \@enumdepth >\thr@@\@toodeep\else
+    \advance\@enumdepth\@ne
+    \edef\@enumctr{enum\romannumeral\the\@enumdepth}%
+      \expandafter
+      \list
+        \csname label\@enumctr\endcsname
+        {\usecounter\@enumctr\def\makelabel##1{\hss\llap{##1}}\tdtu@listspacing}%
+  \fi}
+\def\itemize{%
+  \ifnum \@itemdepth >\thr@@\@toodeep\else
+    \advance\@itemdepth\@ne
+    \edef\@itemitem{labelitem\romannumeral\the\@itemdepth}%
+    \expandafter
+    \list
+      \csname\@itemitem\endcsname
+      {\def\makelabel##1{\hss\llap{##1}}\tdtu@listspacing}%
+  \fi}
+\renewenvironment{description}
+  {\list{}{\labelwidth\z@ \itemindent-\leftmargin
+           \let\makelabel\descriptionlabel\tdtu@listspacing}}
+  {\endlist}
+\makeatother
 
 % Captions (TDTU FIT spec: 12pt, regular weight, italic, centered;
 % table caption above table, figure caption below figure)
@@ -239,15 +293,15 @@
 \newif\iftdtudatatable
 \tdtudatatablefalse
 \AddToHook{env/longtable/begin}{\iftdtudatatable\changefontsizes{12pt}\setstretch{1.15}\renewcommand{\arraystretch}{1.15}\setlength{\tabcolsep}{3.2pt}\fi}
-\AddToHook{env/table/begin}{\iftdtudatatable\changefontsizes{12pt}\setstretch{1.15}\renewcommand{\arraystretch}{1.15}\setlength{\tabcolsep}{3.2pt}\fi}
+\AddToHook{env/table/begin}{\iftdtudatatable\changefontsizes{12pt}\setstretch{1.15}\renewcommand{\arraystretch}{1.15}\setlength{\tabcolsep}{3.2pt}\setlength{\intextsep}{10pt plus 2pt minus 2pt}\fi}
 \AddToHook{env/lstlisting/begin}{\setstretch{1.05}}
 
 \renewcommand{\arraystretch}{1.15}
 \setlength{\emergencystretch}{3em}
 \setlength{\LTleft}{0pt}
 \setlength{\LTright}{\fill}
-\setlength{\LTpre}{10pt}
-\setlength{\LTpost}{10pt}
+\setlength{\LTpre}{6pt}
+\setlength{\LTpost}{6pt}
 \setlength{\LTcapwidth}{\textwidth}
 \captionsetup[table]{width=\textwidth,position=above,skip=6pt,justification=centering}
 \captionsetup[longtable]{width=\textwidth,position=above,skip=6pt,justification=centering}
@@ -350,7 +404,7 @@
 \renewcommand{\l@figure}[2]{%
   \ifnum \c@tocdepth >\m@ne
     \addpenalty{-\@highpenalty}%
-    \vskip 1pt \@plus \p@
+    \vskip 0.5pt \@plus 0.5\p@
     \setlength\@tempdima{5.2em}%
     \begingroup
       \parindent \z@ \rightskip 3.6em
@@ -367,7 +421,7 @@
 \renewcommand{\l@table}[2]{%
   \ifnum \c@tocdepth >\m@ne
     \addpenalty{-\@highpenalty}%
-    \vskip 1pt \@plus \p@
+    \vskip 0.5pt \@plus 0.5\p@
     \setlength\@tempdima{5.4em}%
     \begingroup
       \parindent \z@ \rightskip 3.6em
@@ -399,7 +453,7 @@
   \centering
   \begin{minipage}{0.98\textwidth}%
   \raggedright
-  \setstretch{1.15}\fontsize{11.5pt}{14pt}\selectfont
+  \setstretch{1.08}\fontsize{11.5pt}{13.5pt}\selectfont
   \def\@currentlabel{#1}\phantomsection\label{#3}%
   \noindent\rule{\textwidth}{1.1pt}\par\vspace{3pt}%
   \noindent\textbf{Thuật toán~#1:} #2\par\vspace{2pt}%
