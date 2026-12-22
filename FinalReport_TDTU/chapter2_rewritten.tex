@@ -7,21 +7,21 @@ Automated citation verification draws on three software engineering and NLP area
 
 \subsection{Document Parsing and Reference Extraction}
 
-The standard open-source engine for scientific PDF segmentation is GROBID~\cite{Lopez2009}, which applies linear-chain Conditional Random Fields (CRFs) to convert raw PDF layouts into TEI-XML containing body paragraphs, inline pointers, and structured references. While GROBID performs well on typeset journal articles, student reports exported from word processors often exhibit multi-line tables of contents, irregular hanging indents, and Vietnamese legal statutes that pure CRF models truncate or misclassify.
+The standard open-source engine for scientific PDF segmentation is \mbox{GROBID}~\cite{Lopez2009}, which applies linear-chain Conditional Random Fields (CRFs) to convert raw PDF layouts into TEI-XML containing body paragraphs, inline pointers, and structured references. While \mbox{GROBID} performs well on typeset journal articles, student reports exported from word processors often exhibit multi-line tables of contents, irregular hanging indents, and Vietnamese legal statutes that pure CRF models truncate or misclassify.
 
-When structural tags are absent or degraded, layout-aware extractors supply a vital fallback: PyMuPDF~\cite{PyMuPDF2024} recovers text blocks rapidly via compiled C bindings, whereas \texttt{pdfplumber}~\cite{Pdfplumber2024} exposes character-level bounding coordinates needed to reconstruct two-column reading order and hanging indents. \textbf{CITRA} pairs GROBID with deterministic table-of-contents filtering, regex enrichment, PyMuPDF/\texttt{pdfplumber} fallback, and native \texttt{python-docx} parsing to tolerate noisy student layouts.
+When structural tags are absent or degraded, layout-aware extractors supply a vital fallback: PyMuPDF~\cite{PyMuPDF2024} recovers text blocks rapidly via compiled C bindings, whereas \texttt{pdfplumber}~\cite{Pdfplumber2024} exposes character-level bounding coordinates needed to reconstruct two-column reading order and hanging indents. \textbf{CITRA} pairs \mbox{GROBID} with deterministic table-of-contents (TOC) filtering, regex enrichment, PyMuPDF/\texttt{pdfplumber} fallback, and native \texttt{python-docx} parsing to tolerate noisy student layouts.
 
 \subsection{Bibliographic Record Linkage}
 
 Bibliographic record linkage determines whether two noisy metadata records denote the same publication. Fellegi and Sunter~\cite{Fellegi1969} established the probabilistic entity-resolution framework, showing that combining independent field comparisons (title, surname, year, and venue) sharply lowers error compared with single-string matching. Negative evidence is also asymmetric: a direct contradiction between populated fields strongly refutes a match, whereas an omitted venue only reduces confidence. This asymmetry shapes \textbf{CITRA}'s priority-ordered symbolic rule tree, which checks identifier contradictions and retractions before scoring partial metadata similarity.
 
-\subsection{Hallucinated Citation Detection versus AI-Text Attribution}
+\subsection{Hallucinated Citation Detection Versus AI-Text Attribution}
 
 Figure~\ref{fig:verification-paradigm} contrasts Paradigm~2 against Paradigm~3 from Chapter~\ref{chap:introduction}. Paradigm~2 (\emph{stylometric attribution}) inspects token distributions via curvature detectors such as DetectGPT~\cite{mitchell2023detectgpt} or lexical watermarks~\cite{kirchenbauer2023watermark}. However, light paraphrasing drives detector accuracy toward chance~\cite{Sadasivan2023}, and discourse-level paraphrasing defeats both statistical detectors and watermarks while retrieval over a provider's private generation log retains accuracy~\cite{krishna2023paraphrasing}---motivating \textbf{CITRA}'s shift to publicly auditable external scholarly registries. Moreover, stylometric detectors cannot verify whether a cited work exists, and cohort class imbalance amplifies false-positive accusation rates~\cite{Chawla2009}.
 
 \begin{figure}[!htbp]
     \centering
-    \includegraphics[width=\textwidth,keepaspectratio]{picture/figures/fig2_1_verification_paradigm.png}
+    \includegraphics[width=0.90\textwidth,keepaspectratio]{picture/figures/fig2_1_verification_paradigm.png}
     \caption[Stylometric attribution vs.\ external bibliographic verification]{Comparison between stylometric attribution of machine-generated text and external bibliographic verification with provenance-aware abstention.}
     \label{fig:verification-paradigm}
 \end{figure}
@@ -30,20 +30,21 @@ By contrast, Paradigm~3 (\emph{external bibliographic and claim verification}) a
 
 \subsection{Comparison with Existing Systems}
 
-Existing tools cover complementary facets of academic auditing without uniting multi-style manuscript parsing, federated provenance verification, calibrated abstention, and statutory checks (Table~\ref{tab:related-work}). Proprietary text-overlap platforms such as Turnitin and iThenticate excel at closed-archive plagiarism checking but cannot flag fabricated references with zero lexical overlap. Smart citation and reference tools fill distinct niches: \texttt{scite.ai}~\cite{nicholson2021scite} indexes publisher full-text citation contexts (supporting vs.\ contrasting), ReciteWorks checks APA/Harvard inline consistency, GROBID~\cite{Lopez2009} extracts TEI-XML references with optional Crossref/biblio-glutton consolidation, and Zotero offers desktop reference management, non-DOI lookup (ISBN/PMID/arXiv), and Retraction Watch alerts---yet none provides classroom-scale bipartite auditing across 15+ open registries with Platt-calibrated abstention and Vietnamese statutory checks. Conversely, Natural Language Inference (NLI) benchmarks such as SciFact~\cite{wadden2020scifact} and RefChecker~\cite{hu2024refchecker} advance fine-grained claim verification beyond bi-encoder matching but omit PDF extraction, bipartite linking, and multi-registry provenance.
+Existing tools cover complementary facets of academic auditing without uniting multi-style manuscript parsing, federated provenance verification, calibrated abstention, and statutory checks (Table~\ref{tab:related-work}). Proprietary text-overlap platforms such as Turnitin and iThenticate excel at closed-archive plagiarism checking but cannot flag fabricated references with zero lexical overlap. Smart citation and reference tools fill distinct niches: \texttt{scite.ai}~\cite{nicholson2021scite} indexes publisher full-text citation contexts (supporting vs.\ contrasting), ReciteWorks checks APA/Harvard inline consistency, GROBID~\cite{Lopez2009} extracts TEI-XML references with optional Crossref/biblio-glutton consolidation, and Zotero offers desktop reference management, non-DOI lookup via International Standard Book Number (ISBN), PubMed Identifier (PMID), and arXiv, and Retraction Watch alerts---yet none provides classroom-scale bipartite auditing across 15+ open registries with Platt-calibrated abstention and Vietnamese statutory checks. Conversely, Natural Language Inference (NLI) benchmarks such as SciFact~\cite{wadden2020scifact} and RefChecker~\cite{hu2024refchecker} advance fine-grained claim verification beyond bi-encoder matching but omit PDF extraction, bipartite linking, and multi-registry provenance.
 
 \begin{table}[!htbp]
 \centering
+\setlength{\tabcolsep}{2.0pt}
 \caption[Capability comparison of existing verification tools and CITRA (\texttt{v3.100.1})]{Capability comparison between existing verification tools and CITRA (\texttt{v3.100.1}).}\label{tab:related-work}
-\begin{tabular}{|L{0.181}|C{0.095}|C{0.095}|C{0.123}|C{0.095}|C{0.115}|C{0.106}|C{0.095}|C{0.095}|}
+\begin{tabular}{|L{0.184}|C{0.098}|C{0.093}|C{0.126}|C{0.093}|C{0.116}|C{0.111}|C{0.090}|C{0.089}|}
 \hline
 \textbf{System / Tool} & \textbf{Closed Arch.} & \textbf{Multi-Style} & \textbf{Bipartite Link} & \textbf{Multi-Reg.} & \textbf{Claim Align.} & \textbf{Safe \mbox{Abstain}} & \textbf{Calib.\ Prob.} & \textbf{Stat.\ / Non-DOI} \\
 \hline
 Turnitin / iThenticate & \textbf{Yes} & Partial & No & No & No & No & No & No \\
 \hline
-GPTZero / Water\-marks~\cite{kirchenbauer2023watermark} & No & No & No & No & No & No & Partial & No \\
+GPTZero / Watermarks~\cite{kirchenbauer2023watermark} & No & No & No & No & No & No & Partial & No \\
 \hline
-Prompt-Only LLMs & No & Partial & No & No & Partial & No & No & No \\
+Prompt-Only LLMs~\cite{walters2023fabrication}, \cite{agrawal2024hallucinating} & No & Partial & No & No & Partial & No & No & No \\
 \hline
 \texttt{scite.ai}~\cite{nicholson2021scite} & \textbf{Yes} & Partial & No & Partial & Yes (EN) & No & No & No \\
 \hline
@@ -53,11 +54,10 @@ GROBID~\cite{Lopez2009} & No & Yes & Partial & Partial & No & No & No & No \\
 \hline
 Zotero & No & No & No & Partial & No & No & No & Partial \\
 \hline
-SciFact~\cite{wadden2020scifact} / Ref\-Checker~\cite{hu2024refchecker} & No & No & No & No & Yes (NLI) & Partial & No & No \\
+SciFact~\cite{wadden2020scifact} / RefChecker~\cite{hu2024refchecker} & No & No & No & No & Yes (NLI) & Partial & No & No \\
 \hline
-\textbf{CITRA (\texttt{v3.100.1})} & No & \textbf{Yes (12)} & \textbf{Yes (8)} & \textbf{Yes (15+)} & \textbf{VI$\leftrightarrow$EN} & \textbf{Yes} & \textbf{Platt} & \textbf{Yes}\textsuperscript{*} \\
+\textbf{CITRA (\texttt{v3.100.1})} & No & \textbf{Yes (12)} & \textbf{Yes (8)} & \textbf{Yes (15+)} & \textbf{VI$\leftrightarrow$EN} & \textbf{Yes} & \textbf{Platt} & \textbf{Yes} \\
 \hline
-\multicolumn{9}{p{\dimexpr\textwidth-2\tabcolsep\relax}}{\footnotesize\textsuperscript{*}CITRA: (12) = 11 international styles + VN legal statutes; (8) = structural mapping states; (15+) = public scholarly, technical, and archival registries; Stat./Non-DOI covers VN statutes, IETF RFCs, PyPI, NPM, GitHub, and Hugging Face. Closed Arch.\ denotes proprietary publisher or student-submission archives.}
 \end{tabular}
 \end{table}
 
@@ -65,9 +65,9 @@ SciFact~\cite{wadden2020scifact} / Ref\-Checker~\cite{hu2024refchecker} & No & N
 
 \subsection{Federated Bibliographic Sources}
 
-Because bibliometric coverage varies widely across disciplines~\cite{visser2021bibliographic} and single-API pipelines throttle during submission deadlines, \textbf{CITRA} pairs a local SQLite FTS5 Okapi BM25 index~\cite{robertson2009bm25} with complementary open scholarly, technical, and archival registries (Table~\ref{tab:sources}; tier orchestration and circuit breakers are detailed in Chapter~\ref{chap:architecture}). Licensed databases (Scopus, Web of Science) are excluded to preserve zero-cost academic self-hosting, Semantic Scholar is omitted from default synchronous routing due to tight unauthenticated rate limits, and arXiv requests follow serialized API pacing~\cite{arxiv-api}.
+Because bibliometric coverage varies widely across disciplines~\cite{visser2021bibliographic} and single-API pipelines throttle during submission deadlines, \textbf{CITRA} pairs a local SQLite FTS5 Okapi Best Matching 25 (BM25) index~\cite{robertson2009bm25} to avoid Wide Area Network (WAN) bottlenecks with complementary open scholarly, technical, and archival registries accessed via Representational State Transfer (REST) interfaces, summarized in Table~\ref{tab:sources} (tier orchestration and circuit breakers are detailed in Chapter~\ref{chap:architecture}). Licensed databases (Scopus, Web of Science) are excluded to preserve zero-cost academic self-hosting, Semantic Scholar is omitted from default synchronous routing due to tight unauthenticated rate limits, and arXiv requests follow serialized API pacing~\cite{arxiv-api}.
 
-\begin{longtable}{|L{0.23}|L{0.31}|L{0.19}|L{0.27}|}
+\begin{longtable}{|L{0.25}|L{0.29}|L{0.19}|L{0.27}|}
 \caption[Coverage, access policies, and identifier roles of CITRA registries]{Bibliographic coverage, access policies, and identifier mechanics of registries integrated into CITRA.}\label{tab:sources}\\
 \hline
 \textbf{Source / Validator} & \textbf{Primary Coverage} & \textbf{Access Policy} & \textbf{Identifier \& Metadata Role} \\
@@ -81,37 +81,36 @@ Because bibliometric coverage varies widely across disciplines~\cite{visser2021b
 \hline
 \multicolumn{4}{r}{\itshape Continued on next page}\\
 \endfoot
-\hline
 \endlastfoot
 \textbf{Offline Scholarly Corpus} & \textbf{129,187 records} (83,116 abstracts; $98.39\%$ ACL Anthology~\cite{acl-anthology}; 129,137 in 120K split) & Local disk; zero WAN quota & Sub-100\,ms SQLite FTS5 BM25~\cite{robertson2009bm25} lookup \\
 \hline
 \textbf{Seminal Papers Registry} & \textbf{102} foundational CS/AI/NLP works (\textbf{104} entries; 101 unique titles) & In-memory table; zero WAN & Instant canonical lookup for classic works \\
 \hline
-\textbf{Crossref}~\cite{crossref-tdm} \& \textbf{Retraction Watch}~\cite{crossref-rw2023} & Journals, proceedings, chapters, and retraction notices & Polite pool (\texttt{mailto}) & DOI resolution, JATS abstracts, \texttt{update-to} flags \\
+\textbf{Crossref}~\cite{crossref-tdm} \& \textbf{Retraction Watch}~\cite{crossref-rw2023} & Journals, proceedings, chapters, and retraction notices & Polite pool (\texttt{mailto}) & DOI resolution, Journal Article Tag Suite (JATS) abstracts, \texttt{update-to} flags \\
 \hline
 \textbf{OpenAlex}~\cite{openalex} & Open scholarly graph (journals, preprints, repos) & Public REST (\texttt{mailto}) & Broad metadata matching \& inverted abstracts \\
 \hline
-\textbf{DataCite}~\cite{datacite} \& \textbf{Global DOI RA}~\cite{doi-handbook} & Zenodo/\allowbreak Figshare/\allowbreak OSF \& regional RAs (JaLC, CNKI, KISTI, mEDRA) & Public REST APIs & Non-Crossref DOI \& non-CSL regional RA checks \\
+\textbf{DataCite}~\cite{datacite} \& \textbf{Global DOI Registration Agency (RA)}~\cite{doi-handbook} & Zenodo/\allowbreak Figshare/\allowbreak Open Science Framework \& regional RAs: Japan Link Center (JaLC), China National Knowledge Infrastructure (CNKI), Korea Institute of Science and Technology Information (KISTI), Multilingual European DOI Registration Agency & Public REST APIs & Non-Crossref DOI \& non-CSL regional RA checks \\
 \hline
-\textbf{DOAJ}~\cite{doaj} \& \textbf{OpenAIRE / HAL} & Open-access journals (incl.\ Asia) \& institutional repos & Public REST APIs & OA journal and repository verification \\
+\textbf{Directory of Open Access Journals (DOAJ)}~\cite{doaj} \& \textbf{OpenAIRE / Hyper Articles en Ligne} & Open-access journals (incl.\ Asia) \& institutional repos & Public REST APIs & Open-access journal and repository verification \\
 \hline
-\textbf{DBLP}~\cite{dblp} \& \textbf{arXiv API}~\cite{arxiv-api} & CS venues/workshops and STEM preprints & Public APIs (paced) & arXiv ID lookup, CS venues, abstract enrichment \\
+\textbf{DBLP}~\cite{dblp} \& \textbf{arXiv API}~\cite{arxiv-api} & CS venues/workshops and STEM preprints & Public APIs (paced) & arXiv identifier lookup, CS venues, abstract enrichment \\
 \hline
-\textbf{Europe PMC}~\cite{europepmc} \& \textbf{NCBI / bioRxiv} & PubMed/\allowbreak MEDLINE biomedical and life sciences & Public REST APIs & PMID/PMCID resolution \& biomedical abstracts \\
+\textbf{Europe PMC}~\cite{europepmc} \& \textbf{National Center for Biotechnology Information / bioRxiv} & PubMed/\allowbreak MEDLINE biomedical and life sciences & Public REST APIs & PMID / PubMed Central Identifier resolution \& biomedical abstracts \\
 \hline
 \textbf{OpenLibrary}~\cite{openlibrary} \& \textbf{Google Books} & Textbooks, monographs, ISBNs, multi-edition books & Public REST (opt.\ key) & ISBN lookup \& cross-edition year tolerance \\
 \hline
-\textbf{Tech \& Open Graph} (HF, RFC, PyPI/NPM, GitHub, Wikidata, OpenCitations) & ML models/datasets, RFCs, packages, repos, structured entities, open citations & Public JSON/REST & Software, technical standard, and citation verification \\
+\textbf{Tech \& Open Graph} (HF, RFC, PyPI/NPM, GitHub, Wikidata, OpenCitations) & Machine Learning (ML) models/datasets, RFCs, packages, repos, structured entities, open citations & Public JavaScript Object Notation (JSON)/REST & Software, technical standard, and citation verification \\
 \hline
 \textbf{Serper / SerpAPI} & Academic web index fallback & Paid key (off default) & Fallback search when scholarly APIs return empty \\
 \hline
-\textbf{HTTP + Wayback}~\cite{wayback-cdx} & Live HTTP/HTTPS targets \& Internet Archive CDX & Pinned-IP SSRF guard & URL liveness, Soft-404 check, RFC 2606~\cite{rfc2606} filter \\
+\textbf{HTTP + Wayback}~\cite{wayback-cdx} & Live HTTP/HTTPS targets \& Internet Archive Capture Index (CDX) & Pinned-IP SSRF guard & URL liveness, Soft-404 check, RFC 2606~\cite{rfc2606} filter \\
 \hline
 \end{longtable}
 
-\subsection[DOI Resolution, Retraction, and Statutory Provenance]{DOI Resolution, Retraction Screening, and Statutory Provenance}
+\subsection{DOI Resolution, Retraction Screening, and Statutory Provenance}
 
-Although a DOI provides a persistent handle~\cite{doi-handbook}, syntactic validity alone does not confirm existence: LLMs frequently invent unregistered suffixes under real publisher prefixes or splice genuine DOIs onto fabricated titles. Conversely, legitimate journals registered through regional agencies (Table~\ref{tab:sources}) resolve via the Global DOI Registration Agency (RA) service without exposing CSL metadata in Crossref. Querying Global DOI RA lets \textbf{CITRA} abstain safely on valid regional DOIs while flagging unregistered or chimeric identifiers.
+Although a DOI provides a persistent handle~\cite{doi-handbook}, syntactic validity alone does not confirm existence: LLMs frequently invent unregistered suffixes under real publisher prefixes or splice genuine DOIs onto fabricated titles. Conversely, legitimate journals registered through regional agencies (Table~\ref{tab:sources}) resolve via the Global DOI RA service without exposing CSL metadata in Crossref. Querying Global DOI RA lets \textbf{CITRA} abstain safely on valid regional DOIs while flagging unregistered or chimeric identifiers.
 
 Following Crossref's open release of Retraction Watch~\cite{crossref-rw2023}, inspecting Crossref \texttt{update-to} relations alongside local retraction records prevents retracted papers from passing as verified sources. For Vietnamese national legislation, \textbf{CITRA} bypasses international DOI registries and validates structural and issuing-authority rules against Vietnam's official legal normative taxonomy~\cite{vbpl-vn}.
 
@@ -121,7 +120,7 @@ Following Crossref's open release of Retraction Watch~\cite{crossref-rw2023}, in
 
 Because bibliographic titles vary across citation styles in subtitles, punctuation, and edition markers, \textbf{CITRA} combines lexical and dense neural similarity. Lexically, RapidFuzz computes token-set ratios (order-invariant), normalized Levenshtein ratios (typo-sensitive), and guarded prefix ratios (tolerant of truncated subtitles).
 
-Semantically, text strings $\mathcal{T}$ map into L2-normalized unit vectors $\mathbf{e}: \mathcal{T} \to \mathbb{S}^{383} \subset \mathbb{R}^{384}$ via Siamese Sentence-BERT (\texttt{all-MiniLM-L6-v2})~\cite{reimers2019sbert}, built on MiniLM-distilled~\cite{wang2020minilm} BERT/Transformer encoders~\cite{vaswani2017}, \cite{bert}. For bidirectional \texttt{VI}$\leftrightarrow$\texttt{EN} alignment, \textbf{CITRA} activates a quantized ONNX INT8 multilingual encoder (\texttt{paraphrase-multilingual-MiniLM-L12-v2})~\cite{reimers2020multilingual}.
+Semantically, text strings $\mathcal{T}$ map into L2-normalized unit vectors $\mathbf{e}: \mathcal{T} \to \mathbb{S}^{383} \subset \mathbb{R}^{384}$ by compressing Transformer and Bidirectional Encoder Representations from Transformers (BERT) encoders~\cite{vaswani2017}, \cite{bert} via MiniLM distillation~\cite{wang2020minilm} into Siamese Sentence-BERT (\texttt{all-MiniLM-L6-v2})~\cite{reimers2019sbert}. For bidirectional \texttt{VI}$\leftrightarrow$\texttt{EN} alignment, \textbf{CITRA} activates a quantized ONNX INT8 multilingual encoder (\texttt{paraphrase-multilingual-MiniLM-L12-v2})~\cite{reimers2020multilingual}.
 
 \subsection{Multi-Sentence Context Alignment}
 
@@ -132,6 +131,7 @@ s_{\text{doc}}, & m = 0, \\[3pt]
 \max\bigl(s_{\text{doc}},\; 0.65\, s_{\max} + 0.35\, s_{\text{doc}}\bigr), & m \ge 1.
 \end{cases}
 \end{equation}
+
 Equation~\eqref{eq:abs-pooling} preserves high similarity for single-result citations while retaining whole-abstract context for study summaries; composite title, abstract, and snippet weights are detailed in Chapter~\ref{chap:architecture}.
 
 \subsection{Selective Classification and Logit-Space Platt Calibration}
@@ -141,23 +141,23 @@ Verification errors carry asymmetric costs: falsely flagging a genuine citation 
 \hat{\phi}(g) = \frac{1}{n}\sum_{i=1}^{n} g(\mathbf{x}_i), \qquad
 \hat{R}(f, g) = \frac{\sum_{i=1}^{n} \mathbb{I}\bigl[f(\mathbf{x}_i) \neq y_i\bigr]\, g(\mathbf{x}_i)}{\sum_{i=1}^{n} g(\mathbf{x}_i)}.
 \end{equation}
+
 Scalar confidence thresholding alone fails under OOD infrastructure disruptions (such as API throttling or non-CSL regional DOIs) because statistical matchers cannot distinguish missing external evidence from fabrication. \textbf{CITRA} therefore couples a deterministic provenance-aware gate $g_{\text{sym}}(\mathbf{x}) = \mathbb{I}[y_{\text{sym}} \neq \texttt{unresolved}]$---deferring incomplete retrieval or ambiguous title similarity in $[0.40, 0.60]$---with logit-space Platt calibration~\cite{niculescu2005}, \cite{guo2017}. Chapter~\ref{chap:results} also evaluates confidence-thresholded selective risk $g_\tau(\mathbf{x}) = \mathbb{I}[P_{\text{cal}}(\mathbf{x}) \ge \tau]$ across cutoffs $\tau$.
 
+{\setlength{\abovedisplayskip}{5pt}\setlength{\belowdisplayskip}{5pt}%
 Because static symbolic confidences cluster at poorly calibrated constants, \textbf{CITRA} blends symbolic confidence $C_{\text{sym}}$ with the 16-feature MLR probability $P_{\text{ML}}(y_{\text{sym}} \mid \mathbf{x})$ via an adaptive weight $\alpha \in \{0.72, 0.90\}$ (formalized in Algorithm~\ref{alg:verify}, Chapter~\ref{chap:architecture}), then calibrates top-label binary correctness in logit space via Equations~\eqref{eq:platt-blend} and~\eqref{eq:platt-calib}:
-\begin{equation}\label{eq:platt-blend}
-p_{\text{blend}} = \alpha C_{\text{sym}} + (1 - \alpha) P_{\text{ML}}(y_{\text{sym}} \mid \mathbf{x}),
-\end{equation}
-\begin{equation}\label{eq:platt-calib}
+\begin{gather}
+p_{\text{blend}} = \alpha C_{\text{sym}} + (1 - \alpha) P_{\text{ML}}(y_{\text{sym}} \mid \mathbf{x}), \label{eq:platt-blend}\\[3pt]
 P_{\text{cal}} = \begin{cases}
 0, & p_{\text{blend}} \le 0,\\
 \operatorname{clip}\!\left(\sigma\!\left(a_{\text{cal}} \ln\dfrac{\tilde{p}}{1 - \tilde{p}} + b_{\text{cal}}\right),\, 0.01,\, 0.99\right), & p_{\text{blend}} > 0,
-\end{cases}
-\end{equation}
-where $\tilde{p} = \operatorname{clip}(p_{\text{blend}}, 10^{-4}, 1 - 10^{-4})$ and $\sigma(u) = (1 + e^{-u})^{-1}$. Platt parameters $(a_{\text{cal}}, b_{\text{cal}})$~\cite{platt1999} minimize regularized binary negative log-likelihood ($\mathrm{NLL}$) and Brier loss~\cite{brier1950} on $n_{\text{val}}$ validation samples (Equation~\eqref{eq:platt-obj}):
+\end{cases} \label{eq:platt-calib}
+\end{gather}
+where $\tilde{p} = \operatorname{clip}(p_{\text{blend}}, 10^{-4}, 1 - 10^{-4})$ and $\sigma(u) = (1 + e^{-u})^{-1}$. Platt parameters $(a_{\text{cal}}, b_{\text{cal}})$~\cite{platt1999} minimize regularized binary negative log-likelihood ($\text{NLL}$) and Brier loss~\cite{brier1950} on $n_{\text{val}}$ validation samples (Equation~\eqref{eq:platt-obj}):
 \begin{equation}\label{eq:platt-obj}
-\mathcal{L}(a_{\text{cal}}, b_{\text{cal}}) = 0.7\,\mathrm{NLL} + 0.3\,\mathrm{Brier} + 0.01\bigl((a_{\text{cal}} - 1)^2 + b_{\text{cal}}^2\bigr),
+\mathcal{L}(a_{\text{cal}}, b_{\text{cal}}) = 0.7\,\text{NLL} + 0.3\,\text{Brier} + 0.01\bigl((a_{\text{cal}} - 1)^2 + b_{\text{cal}}^2\bigr),
 \end{equation}
-over validation correctness $z_i = \mathbb{I}[y_{\text{sym},i} = y_i]$ and calibrated probabilities $\hat{p}_i = \sigma\bigl(a_{\text{cal}}\ln(\tilde{p}_i / (1 - \tilde{p}_i)) + b_{\text{cal}}\bigr)$ ($i = 1, \dots, n_{\text{val}}$).
+where $\text{NLL} = -\frac{1}{n_{\text{val}}}\sum_{i=1}^{n_{\text{val}}}\bigl[z_i\ln\hat{p}_i + (1 - z_i)\ln(1 - \hat{p}_i)\bigr]$ and $\text{Brier} = \frac{1}{n_{\text{val}}}\sum_{i=1}^{n_{\text{val}}}(\hat{p}_i - z_i)^2$, evaluated over validation correctness $z_i = \mathbb{I}[y_{\text{sym},i} = y_i]$ and calibrated probabilities $\hat{p}_i = \sigma\bigl(a_{\text{cal}}\ln(\tilde{p}_i / (1 - \tilde{p}_i)) + b_{\text{cal}}\bigr)$ ($i = 1, \dots, n_{\text{val}}$).\par}
 
 \subsection{Paper-Disjoint Evaluation Design}
 

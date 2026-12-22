@@ -5,7 +5,7 @@
 
 Tài liệu Đặc tả yêu cầu phần mềm (SRS) cho \textbf{CITRA} (\texttt{v3.100.1}) tuân thủ ISO/IEC/IEEE Std 29148-2018~\cite{ieee29148} cho yêu cầu chức năng và ISO/IEC 25010:2023~\cite{iso25010} cho thuộc tính chất lượng.
 
-\subsection{Yêu cầu chức năng (FR)}
+\subsection{Yêu cầu chức năng}
 
 Bảng~\ref{tab:fr} đặc tả hai mươi Yêu cầu chức năng (FR) kiểm thử được trên sáu phân hệ kèm tác nhân và mức ưu tiên (\textbf{Bắt buộc} / Nên có), tập trung vào lõi trích xuất, liên kết, truy hồi liên hợp và kiểm chứng lai (\texttt{FR-05} đến \texttt{FR-12}).
 
@@ -28,23 +28,23 @@ Bảng~\ref{tab:fr} đặc tả hai mươi Yêu cầu chức năng (FR) kiểm t
 \multicolumn{5}{|l|}{\textbf{Phân hệ 1: Định danh, bảo vệ phiên đăng nhập và kiểm soát truy cập}} \\*\noalign{\nobreak\hrule\nobreak}
 \textbf{\texttt{FR-01}} & Khách / Người dùng & Đăng nhập nội bộ hoặc Google OAuth2, kích hoạt/đặt lại email và thu hồi phiên SHA-256. & \textbf{Bắt buộc} & Token sai/thu hồi $\rightarrow$ \textbf{HTTP 401}. \\
 \hline
-\textbf{\texttt{FR-02}} & Mọi vai trò & Kiểm soát truy cập theo vai trò (RBAC: \texttt{user}, \texttt{teacher}, \texttt{admin}), khóa API băm có hạn và kiểm tra sở hữu. & \textbf{Bắt buộc} & Truy cập chéo $\rightarrow$ \textbf{HTTP 403} ($0$ IDOR). \\
+\textbf{\texttt{FR-02}} & Mọi vai trò & Kiểm soát truy cập theo vai trò (RBAC: \texttt{user}, \texttt{teacher}, \texttt{admin}), khóa API băm có hạn và kiểm tra sở hữu chống tham chiếu đối tượng trực tiếp không an toàn (IDOR). & \textbf{Bắt buộc} & Truy cập chéo $\rightarrow$ \textbf{HTTP 403} ($0$ IDOR). \\
 \hline
 \multicolumn{5}{|l|}{\textbf{Phân hệ 2: Tiếp nhận tài liệu, phân tích cú pháp và liên kết hai chiều}} \\*\noalign{\nobreak\hrule\nobreak}
-\textbf{\texttt{FR-03}} & Sinh viên / Giảng viên & Tải lên PDF, DOCX, BibTeX, RIS sau kiểm tra magic-byte, bom nén OOXML, số trang và hạn mức CAS. & \textbf{Bắt buộc} & Hỏng $\rightarrow$ \textbf{HTTP 400}; quá hạn mức $\rightarrow$ \textbf{HTTP 402}. \\
+\textbf{\texttt{FR-03}} & Sinh viên / Giảng viên & Tải lên PDF, DOCX, BibTeX, RIS sau kiểm tra magic-byte, bom nén OOXML, số trang và hạn mức so sánh-hoán đổi nguyên tử (CAS). & \textbf{Bắt buộc} & Hỏng $\rightarrow$ \textbf{HTTP 400}; quá hạn mức $\rightarrow$ \textbf{HTTP 402}. \\
 \hline
-\textbf{\texttt{FR-04}} & Sinh viên / Giảng viên & Phát tiến độ bước 0 đến 7 qua Sự kiện máy chủ gửi một chiều (SSE) xác thực và hoàn hạn mức khi lỗi vĩnh viễn. & \textbf{Bắt buộc} & SSE phát 0..7; lỗi hoàn hạn mức CAS. \\
+\textbf{\texttt{FR-04}} & Sinh viên / Giảng viên & Phát tiến độ bước 0 đến 7 qua Sự kiện máy chủ gửi một chiều (SSE) xác thực và hoàn hạn mức khi lỗi vĩnh viễn. & \textbf{Bắt buộc} & SSE phát 0--7; lỗi hoàn hạn mức CAS. \\
 \hline
 \textbf{\texttt{FR-05}} & Hệ thống & Tách thân bài, trích dẫn nội văn kèm ngữ cảnh và thư mục trên 12 chuẩn (gồm luật VN). & \textbf{Bắt buộc} & Độ phủ \textbf{$\ge 95\%$} trên 310 PDF đa chuẩn. \\
 \hline
-\textbf{\texttt{FR-06}} & Hệ thống & Phát hiện PDF bản quét hoặc mã tiếng Việt cũ để chạy OCR chọn lọc và chuẩn hóa NFC. & Nên có & Trang quét ghi trong chẩn đoán. \\
+\textbf{\texttt{FR-06}} & Hệ thống & Phát hiện PDF bản quét hoặc mã tiếng Việt cũ để chạy Nhận dạng ký tự quang học (OCR) chọn lọc và chuẩn hóa dựng sẵn Unicode (NFC). & Nên có & Trang quét ghi trong chẩn đoán. \\
 \hline
 \textbf{\texttt{FR-07}} & Hệ thống & Liên kết hai chiều trích dẫn nội văn với thư mục qua tám trạng thái ánh xạ cấu trúc. & \textbf{Bắt buộc} & \textbf{$100\%$} bộ 7 phương pháp; cô lập mồ côi. \\
 \hline
 \multicolumn{5}{|l|}{\textbf{Phân hệ 3: Truy hồi liên hợp và xác thực định danh}} \\*\noalign{\nobreak\hrule\nobreak}
 \textbf{\texttt{FR-08}} & Hệ thống & Truy vấn kho FTS5 ngoại tuyến và 15+ API theo lĩnh vực, ghi nguồn gốc trúng/lỗi/429. & \textbf{Bắt buộc} & Độ phủ ngoại tuyến \textbf{$\ge 99\%$}; \textbf{HTTP 429} $\ne$ $0$ khớp. \\
 \hline
-\textbf{\texttt{FR-09}} & Hệ thống & Xác thực URL/DOI qua HTTP ghim IP chống SSRF, Retraction Watch và Wayback. & \textbf{Bắt buộc} & Chặn IP nội bộ; gắn cờ \textbf{$100\%$} bài rút lại. \\
+\textbf{\texttt{FR-09}} & Hệ thống & Xác thực URL/DOI qua HTTP ghim địa chỉ Giao thức Internet (IP) chống SSRF, Retraction Watch và Wayback. & \textbf{Bắt buộc} & Chặn IP nội bộ; gắn cờ \textbf{$100\%$} bài rút lại. \\
 \hline
 \multicolumn{5}{|l|}{\textbf{Phân hệ 4: Kiểm chứng lai Nơ-ron/Ký hiệu, chấm điểm và chuẩn hóa}} \\*\noalign{\nobreak\hrule\nobreak}
 \textbf{\texttt{FR-10}} & Hệ thống & Chấm tương đồng từ vựng, ngữ nghĩa và xuyên ngữ (\texttt{VI}$\leftrightarrow$\texttt{EN}) giữa nhận định và tóm tắt. & \textbf{Bắt buộc} & Mâu thuẫn \& khớp \texttt{VI}$\leftrightarrow$\texttt{EN} trong $[0,1]$. \\
@@ -53,9 +53,9 @@ Bảng~\ref{tab:fr} đặc tả hai mươi Yêu cầu chức năng (FR) kiểm t
 \hline
 \textbf{\texttt{FR-12}} & Hệ thống & Tính Điểm toàn vẹn trích dẫn ($\text{CIS} \in [0,100]$) năm thành phần và giải thích EN/VI. & \textbf{Bắt buộc} & Tổng trọng số $1.00$; đủ EN \& VI. \\
 \hline
-\textbf{\texttt{FR-13}} & Sinh viên / Giảng viên & Xuất báo cáo (JSON/CSV/PDF/DOCX) và thư mục chuẩn hóa (5 chuẩn + DOCX). & Nên có & Trường chuẩn; không chèn CSV hay mã luật thô. \\
+\textbf{\texttt{FR-13}} & Sinh viên / Giảng viên & Xuất báo cáo dạng JSON, Giá trị phân tách bằng dấu phẩy (CSV), PDF, DOCX và thư mục chuẩn hóa (5 chuẩn + DOCX). & Nên có & Trường chuẩn; không chèn CSV hay mã luật thô. \\
 \hline
-\textbf{\texttt{FR-14}} & Sinh viên / Công khai & Cấp liên kết chia sẻ mật mã có hạn và thu hồi được kèm mã QR kiểm chứng chỉ đọc. & Nên có & Thu hồi/hết hạn/giả $\rightarrow$ \textbf{HTTP 403}. \\
+\textbf{\texttt{FR-14}} & Sinh viên / Công khai & Cấp liên kết chia sẻ mật mã có hạn và thu hồi được kèm mã phản hồi nhanh kiểm chứng chỉ đọc. & Nên có & Thu hồi/hết hạn/giả $\rightarrow$ \textbf{HTTP 403}. \\
 \hline
 \multicolumn{5}{|l|}{\textbf{Phân hệ 5: Giám sát lớp học phần và quản trị nền tảng}} \\*\noalign{\nobreak\hrule\nobreak}
 \textbf{\texttt{FR-15}} & Giảng viên & Quản lý lớp qua mã tham gia, xem phân tích lớp/ảo giác chung và ghi đè kết luận. & \textbf{Bắt buộc} & Cụm khớp; ghi đè cập nhật CIS + nhật ký nguyên tử. \\
@@ -73,11 +73,11 @@ Bảng~\ref{tab:fr} đặc tả hai mươi Yêu cầu chức năng (FR) kiểm t
 \hline
 \end{longtable}
 
-\subsection{Yêu cầu phi chức năng (NFR)}
+\subsection{Yêu cầu phi chức năng}
 
 Bảng~\ref{tab:nfr} ánh xạ mười Yêu cầu phi chức năng (NFR) định lượng cho máy chủ CPU không GPU theo ISO/IEC 25010:2023, xác lập các ngưỡng Cam kết mức chất lượng dịch vụ (SLA) kiểm chứng ở Chương~\ref{chap:results}.
 
-\begin{longtable}{|C{0.10}|L{0.23}|L{0.42}|L{0.25}|}
+\begin{longtable}{|C{0.115}|L{0.225}|L{0.410}|L{0.250}|}
 \caption[Các yêu cầu phi chức năng định lượng (ISO/IEC 25010:2023)]{Các yêu cầu phi chức năng định lượng ánh xạ theo chuẩn ISO/IEC 25010:2023.}\label{tab:nfr}\\
 \hline
 \textbf{Mã} & \textbf{Thuộc tính ISO/IEC 25010} & \textbf{Yêu cầu chất lượng} & \textbf{Chỉ số mục tiêu / SLA} \\
@@ -95,21 +95,21 @@ Bảng~\ref{tab:nfr} ánh xạ mười Yêu cầu phi chức năng (NFR) định
 \endlastfoot
 \textbf{\texttt{NFR-01}} & \textbf{Hiệu năng} (Thời gian) & Độ trễ đồ án 50 trang ($\sim$32 mục) trên CPU (có đệm so với WAN chưa đệm). & Có đệm \textbf{$P_{90} \le 2.5\text{\,s}$}; chưa đệm \textbf{$\le 15\text{\,s}$}. \\
 \hline
-\textbf{\texttt{NFR-02}} & \textbf{Hiệu năng} (Tài nguyên) & RSS cực đại của Python trên chuyên khảo 150 trang và trần RAM GROBID. & API \textbf{$\text{RSS} \le 1.5\text{\,GB}$} ($\Delta \le 25\text{\,MB}$); GROBID \textbf{$\le 4\text{\,GiB}$}. \\
+\textbf{\texttt{NFR-02}} & \textbf{Hiệu năng} (Tài nguyên) & Bộ nhớ vật lý thường trú (RSS) cực đại của Python trên chuyên khảo 150 trang và trần Bộ nhớ truy cập ngẫu nhiên (RAM) GROBID. & API \textbf{$\text{RSS} \le 1.5\text{\,GiB}$} ($\Delta \le 25\text{\,MiB}$); GROBID \textbf{$\le 4\text{\,GiB}$}. \\
 \hline
-\textbf{\texttt{NFR-03}} & \textbf{Hiệu năng} (Dung lượng) & Tải đột biến cuối kỳ dưới hàng đợi FIFO không lỗi khóa SQLite. & \textbf{$50$ lượt đồng thời, $0\%$ HTTP 5xx}. \\
+\textbf{\texttt{NFR-03}} & \textbf{Hiệu năng} (Dung lượng) & Tải đột biến cuối kỳ dưới hàng đợi vào trước, ra trước (FIFO) không lỗi khóa SQLite. & \textbf{$50$ lượt đồng thời, $0\%$ HTTP 5xx}. \\
 \hline
 \textbf{\texttt{NFR-04}} & \textbf{Độ tin cậy} (Chịu lỗi) & Chuyển dự phòng an toàn khi GROBID/API quá hạn hay trả HTTP 429. & Dự phòng PyMuPDF; \textbf{$100\%$ từ chối an toàn}. \\
 \hline
 \textbf{\texttt{NFR-05}} & \textbf{Phù hợp chức năng} & Tỷ lệ gán nhầm hợp lệ sang ảo giác gần $0$ và xác suất hiệu chỉnh tốt. & Hợp lệ$\rightarrow$Ảo giác \textbf{$\le 0.1\%$}, \textbf{$\text{ECE} \le 0.05$} (kiểm soát). \\
 \hline
-\textbf{\texttt{NFR-06}} & \textbf{Bảo mật} (OWASP 2025) & Phòng vệ Chính sách bảo mật nội dung (CSP), SSRF, IDOR, XSS, bom nén OOXML, chèn CSV và phát lại. & \textbf{Chặn SSRF ghim IP}; \texttt{bcrypt} + SHA-256. \\
+\textbf{\texttt{NFR-06}} & \textbf{Bảo mật} (OWASP 2025) & Phòng vệ Chính sách bảo mật nội dung (CSP), SSRF, IDOR, chèn mã kịch bản liên trang (XSS), bom nén OOXML, chèn CSV và phát lại. & \textbf{Chặn SSRF ghim IP}; \texttt{bcrypt} + SHA-256. \\
 \hline
-\textbf{\texttt{NFR-07}} & \textbf{Tương tác} (Khả dụng) & Giao diện Sáng/Tối dễ tiếp cận, hiển thị theo cấp độ và song ngữ EN/VI. & \textbf{WCAG 2.1 AA} ($\ge 4.5:1$); $0\text{\,px}$ tràn lề. \\
+\textbf{\texttt{NFR-07}} & \textbf{Tương tác} (Khả dụng) & Giao diện người dùng (UI) Sáng/Tối dễ tiếp cận, hiển thị theo cấp độ và song ngữ EN/VI. & \textbf{Nguyên tắc tiếp cận nội dung web (WCAG) 2.1 AA} ($\ge 4.5:1$); $0\text{\,px}$ tràn lề. \\
 \hline
-\textbf{\texttt{NFR-08}} & \textbf{Hiệu năng} (Tải trình khách) & Phân tách gói khởi tạo JS của SPA tối ưu tốc độ tải trên mạng trường. & Gói khởi tạo \textbf{$\le 80\text{\,kB}$ gzip} (\textbf{$\le 300\text{\,kB}$} gốc). \\
+\textbf{\texttt{NFR-08}} & \textbf{Hiệu năng} (Tải trình khách) & Phân tách gói khởi tạo JS của ứng dụng web trang đơn (SPA) tối ưu tốc độ tải trên mạng trường. & Gói khởi tạo \textbf{$\le 80\text{\,kB}$ gzip} (\textbf{$\le 300\text{\,kB}$} gốc). \\
 \hline
-\textbf{\texttt{NFR-09}} & \textbf{Bảo trì} (Kiểm thử) & Đường ống Python 8 tầng theo mô-đun cùng bộ kiểm thử tự động đa tầng. & \textbf{$\ge 3{,}000$} ca kiểm thử tự động, $0$ lỗi. \\
+\textbf{\texttt{NFR-09}} & \textbf{Bảo trì} (Kiểm thử) & Đường ống Python 8 tầng theo mô-đun cùng bộ kiểm thử tự động backend/frontend/toàn trình (E2E). & \textbf{$\ge 3{,}000$} ca kiểm thử tự động, $0$ lỗi. \\
 \hline
 \textbf{\texttt{NFR-10}} & \textbf{Khả chuyển} (Cài đặt) & Triển khai container thuần CPU tái lập trên Linux và macOS. & Đã có ảnh \textbf{$\le 60\text{\,s}$} (tải mới \textbf{$\le 120\text{\,s}$}); $0$ GPU. \\
 \hline
@@ -123,14 +123,15 @@ Hình~\ref{fig:roles} xác định năm tác nhân con người và các dịch 
 
 \begin{figure}[!htbp]
     \centering
-    \includegraphics[width=\textwidth,keepaspectratio]{picture/figures/fig3_1_roles.png}
+    \includegraphics[width=0.76\textwidth,keepaspectratio]{picture/figures/fig3_1_roles.png}
     \caption[Biểu đồ Ca sử dụng UML 2.5 và cổng quyền hạn RBAC]{Biểu đồ Ca sử dụng chuẩn UML 2.5 cho các tác nhân Khách, Người kiểm chứng công khai, Sinh viên, Giảng viên và Quản trị viên, làm nổi bật chốt kiểm tra quyền \mbox{\texttt{\{can\_override\_verdicts = true\}}}.}
     \label{fig:roles}
 \end{figure}
 
+\FloatBarrier
 \subsection{Đặc tả các ca sử dụng cốt lõi}
 
-Từ Bảng~\ref{tab:uc01} đến Bảng~\ref{tab:uc05} đặc tả năm ca sử dụng cốt lõi---kiểm chứng bản thảo, chuẩn hóa thư mục, ghi đè phán quyết, giám sát lớp học và quản trị nền tảng---tách biệt với các luồng tài khoản và quyền riêng tư phụ trợ.
+Từ Bảng~\ref{tab:uc01} đến Bảng~\ref{tab:uc05} đặc tả năm Ca sử dụng (UC) cốt lõi---kiểm chứng bản thảo, chuẩn hóa thư mục, ghi đè phán quyết, giám sát lớp học và quản trị nền tảng---tách biệt với các luồng tài khoản và quyền riêng tư phụ trợ.
 
 \begin{table}[!htbp]
 \centering
@@ -165,7 +166,7 @@ Từ Bảng~\ref{tab:uc01} đến Bảng~\ref{tab:uc05} đặc tả năm ca sử
 \hline
 \textbf{Hậu điều kiện} & Thư mục chuẩn hóa, tệp DOCX đã sửa hoặc báo cáo kiểm toán đã khử mã kỹ thuật được tải về. \\
 \hline
-\textbf{Luồng chính} & \textbf{1.} Tác nhân mở công cụ chuẩn hóa thư mục từ đầu trang báo cáo kiểm chứng. \newline \textbf{2.} Hệ thống ánh xạ mục hợp lệ và sai siêu dữ liệu sang trường chuẩn, đồng thời cô lập \texttt{suspected\_hallucination} để tác giả tự xóa. \newline \textbf{3.} Tác nhân chọn chuẩn xuất (APA 7th, IEEE, Harvard/TDTU, BibTeX, RIS), rà soát sai khác và tải DOCX đã sửa hoặc báo cáo (JSON/CSV/PDF/DOCX). \\
+\textbf{Luồng chính} & \textbf{1.} Tác nhân mở công cụ chuẩn hóa thư mục từ đầu trang báo cáo kiểm chứng. \newline \textbf{2.} Hệ thống ánh xạ mục hợp lệ và sai siêu dữ liệu sang trường chuẩn, đồng thời cô lập \texttt{suspected\_hallucination} để tác giả tự xóa. \newline \textbf{3.} Tác nhân chọn chuẩn xuất (APA ấn bản 7, IEEE, Harvard/TDTU, BibTeX, RIS), rà soát sai khác và tải DOCX đã sửa hoặc báo cáo (JSON/CSV/PDF/DOCX). \\
 \hline
 \textbf{Ngoại lệ} & \textbf{2a. Nghi vấn ảo giác:} Không bịa siêu dữ liệu thay thế; gắn cờ để tác giả xóa thủ công. \newline \textbf{3a. Chính sách định dạng:} Tài khoản ngoài phạm vi định dạng mở rộng nhận \textbf{HTTP 402}. \\
 \hline
@@ -225,7 +226,7 @@ Từ Bảng~\ref{tab:uc01} đến Bảng~\ref{tab:uc05} đặc tả năm ca sử
 \hline
 \textbf{Hậu điều kiện} & Bộ ngắt mạch hoặc mục đệm cũ được đặt lại an toàn và thông số vận hành cập nhật. \\
 \hline
-\textbf{Luồng chính} & \textbf{1.} Quản trị viên mở bảng điều khiển trạng thái; máy chủ báo độ sẵn sàng GROBID, SQLite WAL, quy mô kho ngoại tuyến, tỷ lệ trúng đệm, phân bố nhãn và trạng thái ngắt mạch (\texttt{closed}, \texttt{half\_open}, \texttt{open}) không lộ vết lỗi nội bộ. \newline \textbf{2.} Khi nguồn ngoài phục hồi, Quản trị viên đặt lại bộ ngắt mạch hoặc xóa đệm cũ để nối lại truy vấn tức thì. \\
+\textbf{Luồng chính} & \textbf{1.} Quản trị viên mở bảng điều khiển trạng thái; máy chủ báo độ sẵn sàng GROBID, cơ chế ghi nhật ký trước (WAL) của SQLite, quy mô kho ngoại tuyến, tỷ lệ trúng đệm, phân bố nhãn và trạng thái ngắt mạch (\texttt{closed}, \texttt{half\_open}, \texttt{open}) không lộ vết lỗi nội bộ. \newline \textbf{2.} Khi nguồn ngoài phục hồi, Quản trị viên đặt lại bộ ngắt mạch hoặc xóa đệm cũ để nối lại truy vấn tức thì. \\
 \hline
 \textbf{Ngoại lệ} & \textbf{1a. GROBID ngừng phản hồi:} Báo trạng thái suy giảm trong khi bài nộp tiếp tục qua dự phòng PyMuPDF. \\
 \hline
@@ -236,11 +237,11 @@ Từ Bảng~\ref{tab:uc01} đến Bảng~\ref{tab:uc05} đặc tả năm ca sử
 
 \subsection{Trình tự kiểm chứng tám giai đoạn}
 
-Hình~\ref{fig:workflow} mô tả biểu đồ tuần tự UML~2.5 trên sáu tuyến đối tượng cho quy trình kiểm chứng và ghi đè. Để không nghẽn tiến trình HTTP khi phân tách đồ án dài, \textbf{CITRA} kích hoạt xử lý nền ngay khi tiếp nhận tệp (kể cả khi trình duyệt ngắt sớm) qua tám giai đoạn tất định---từ (0)~phân tách đến (7)~chấm điểm CIS (Chương~\ref{chap:architecture})---phát bản chụp qua \texttt{fetch()} \texttt{ReadableStream} SSE xác thực Bearer từ bộ theo dõi an toàn luồng có giới hạn dung lượng và thời gian sống (TTL).
+Hình~\ref{fig:workflow} mô tả biểu đồ tuần tự UML~2.5 trên sáu tuyến đối tượng cho quy trình kiểm chứng và ghi đè. Để không nghẽn tiến trình HTTP khi phân tách đồ án dài, \textbf{CITRA} kích hoạt xử lý nền ngay khi tiếp nhận tệp (kể cả khi trình duyệt ngắt sớm) qua tám giai đoạn tất định---từ (0)~phân tách đến (7)~chấm điểm CIS (Chương~\ref{chap:architecture})---phát bản chụp qua \texttt{fetch()} \texttt{ReadableStream} SSE xác thực Bearer từ bộ theo dõi an toàn luồng có giới hạn dung lượng và thời gian sống.
 
 \begin{figure}[!htbp]
     \centering
-    \includegraphics[width=\textwidth,keepaspectratio]{picture/figures/fig3_2_workflow.png}
+    \includegraphics[width=0.88\textwidth,keepaspectratio]{picture/figures/fig3_2_workflow.png}
     \caption[Biểu đồ tuần tự UML 2.5 cho kiểm chứng và ghi đè]{Biểu đồ tuần tự chuẩn UML 2.5 trên sáu tuyến đối tượng (lifeline) minh họa (a)~kiểm chứng bất đồng bộ tám giai đoạn qua SSE với các khung \texttt{par}/\texttt{loop}/\texttt{alt} xử lý lỗi và (b)~giao dịch ghi đè phán quyết của giảng viên trong khối \texttt{critical}.}
     \label{fig:workflow}
 \end{figure}
@@ -249,7 +250,7 @@ Hình~\ref{fig:workflow} mô tả biểu đồ tuần tự UML~2.5 trên sáu tu
 
 Để ngăn Sentence-BERT và GROBID làm cạn RAM trong cao điểm nộp bài, bộ điều phối tiếp nhận FIFO khóa luồng giới hạn số khe chạy đồng thời (ba khe phát triển; hai khe vận hành) và phát vị trí chờ qua vòng đời bốn trạng thái: \texttt{queued} $\rightarrow$ \texttt{processing} $\rightarrow$ \texttt{completed} hoặc \texttt{failed}.
 
-\textbf{CITRA} hỗ trợ hai cấu trúc: chế độ \emph{nội tuyến} (gộp FastAPI và worker trên một tiến trình cho triển khai gọn tại trường) và chế độ \emph{tách rời} (tách nút API khỏi worker chuyên trách gửi \textit{heartbeat} mỗi 30 giây). Khi khởi động lại, bộ phục hồi tự xếp hàng lại các tác vụ \texttt{queued}/\texttt{processing} bị gián đoạn dưới trần hai lần thử, còn lỗi vĩnh viễn chuyển \texttt{failed} và hoàn một lượt hạn mức qua CAS.
+\textbf{CITRA} hỗ trợ hai cấu trúc: chế độ \emph{nội tuyến} (gộp FastAPI và worker trên một tiến trình cho triển khai gọn tại trường) và chế độ \emph{tách rời} (tách nút API khỏi worker chuyên trách gửi \textit{heartbeat} mỗi $30\text{\,s}$). Khi khởi động lại, bộ phục hồi tự xếp hàng lại các tác vụ \texttt{queued}/\texttt{processing} bị gián đoạn dưới trần hai lần thử, còn lỗi vĩnh viễn chuyển \texttt{failed} và hoàn một lượt hạn mức qua CAS.
 
 \section{Mô hình dữ liệu bền vững và kiến trúc lưu trữ}
 
@@ -259,11 +260,12 @@ Tầng lưu trữ gồm \textbf{mười tám bảng SQLAlchemy ORM} quản lý q
 
 \begin{figure}[!htbp]
     \centering
-    \includegraphics[width=\textwidth,keepaspectratio]{picture/figures/fig3_3_data_model.png}
+    \includegraphics[width=0.85\textwidth,keepaspectratio]{picture/figures/fig3_3_data_model.png}
     \caption[Sơ đồ ERD 18 bảng ORM và kho ngoại tuyến Tầng 0]{Sơ đồ Thực thể liên kết (ERD) ký hiệu chân chim của toàn bộ 18 bảng SQLAlchemy ORM (các bản di trú \texttt{0001} đến \texttt{0014}) chia thành Kiểm chứng cốt lõi (5), Định danh \& Sổ cái bảo mật (6) và Lớp học/Hạn mức/Di trú (7), cùng kho ngoại tuyến Tầng 0.}
     \label{fig:data-model}
 \end{figure}
 
+\FloatBarrier
 \begin{longtable}{|L{0.24}|L{0.50}|L{0.26}|}
 \caption[Từ điển dữ liệu 18 bảng SQLAlchemy ORM theo ba phân vùng]{Vai trò và bất biến chính của 18 bảng SQLAlchemy ORM (bản di trú \texttt{0001} đến \texttt{0014}) theo ba phân vùng chức năng.}\label{tab:schema}\\
 \hline
@@ -300,7 +302,7 @@ Tầng lưu trữ gồm \textbf{mười tám bảng SQLAlchemy ORM} quản lý q
 \hline
 \textbf{\texttt{api\_keys}} & Mã băm SHA-256 khóa lập trình có phạm vi kèm cờ kích hoạt và hạn dùng (\texttt{0014}). & \textbf{N:1} \texttt{users}; mã băm duy nhất \\
 \hline
-\textbf{\texttt{security\_audit\_events}} & Sổ cái bảo mật chỉ bổ sung (tác nhân, hành động, IP, mã tương quan; \texttt{0014}). & \textbf{Không FK} (bảo toàn khi xóa) \\
+\textbf{\texttt{security\_audit\_events}} & Sổ cái bảo mật chỉ bổ sung (tác nhân, hành động, IP, mã tương quan; \texttt{0014}). & \textbf{Không khóa ngoại} (bảo toàn khi xóa) \\
 \hline
 \textbf{\texttt{essay\_share\_tokens}} & Biên nhận chia sẻ SHA-256 lưu cơ sở dữ liệu hỗ trợ hết hạn và thu hồi tức thì (\texttt{0014}). & \textbf{N:1} \texttt{essays}; \textbf{thu hồi được} \\
 \hline
@@ -315,13 +317,13 @@ Tầng lưu trữ gồm \textbf{mười tám bảng SQLAlchemy ORM} quản lý q
 \hline
 \end{longtable}
 
-\subsection[Di trú lược đồ, SQLite WAL và quyết định thiết kế]{Di trú lược đồ, tinh chỉnh SQLite WAL và các quyết định thiết kế}
+\subsection{Di trú lược đồ, tinh chỉnh SQLite WAL và các quyết định thiết kế}
 
-Khi khởi động, hệ thống xác thực các bản di trú \texttt{0001} đến \texttt{0014} qua \texttt{schema\_migrations}, với mốc \texttt{0014} bổ sung băm SHA-256 phiên/khóa, hạn dùng khóa API, liên kết chia sẻ thu hồi và sổ cái bảo mật tách khỏi xóa dây chuyền. SQLite thích ứng bật \texttt{journal\_mode=WAL}, \texttt{synchronous=NORMAL} và chờ khóa 30 giây trên ổ POSIX cục bộ, tự hạ về \texttt{DELETE} trên ổ ảo hóa hoặc ổ mạng.
+Khi khởi động, hệ thống xác thực các bản di trú \texttt{0001} đến \texttt{0014} qua \texttt{schema\_migrations}, với mốc \texttt{0014} bổ sung băm SHA-256 phiên/khóa, hạn dùng khóa API, liên kết chia sẻ thu hồi và sổ cái bảo mật tách khỏi xóa dây chuyền. SQLite thích ứng bật \texttt{journal\_mode=WAL}, \texttt{synchronous=NORMAL} và chờ khóa $30\text{\,s}$ trên ổ đĩa chuẩn Giao diện hệ điều hành khả chuyển cục bộ, tự hạ về \texttt{DELETE} trên ổ ảo hóa hoặc ổ mạng.
 
 Hai bất biến lưu trữ bảo vệ trách nhiệm học thuật và ngữ nghĩa kiểm chứng:
 \begin{enumerate}
-    \item \textbf{Xóa dữ liệu cá nhân vs.\ Toàn vẹn chấm điểm:} Tự xóa tài khoản (\texttt{FR-18}, Luật 91/2025/QH15~\cite{law91-2025}) xóa bản thảo cá nhân chưa chấm và danh tính nhưng ẩn danh hóa (\texttt{user\_id = NULL}) bài nộp vào lớp hoặc đã thẩm định để giữ nguyên \texttt{verdicts} và \texttt{audit\_logs}; sinh viên không được xóa hay chạy lại bài đã chấm (\textbf{HTTP 403}).
+    \item \textbf{Xóa dữ liệu cá nhân so với toàn vẹn chấm điểm:} Tự xóa tài khoản (\texttt{FR-18}, Luật 91/2025/QH15~\cite{law91-2025}) xóa bản thảo cá nhân chưa chấm và danh tính nhưng ẩn danh hóa (\texttt{user\_id = NULL}) bài nộp vào lớp hoặc đã thẩm định để giữ nguyên \texttt{verdicts} và \texttt{audit\_logs}; sinh viên không được xóa hay chạy lại bài đã chấm (\textbf{HTTP 403}).
     \item \textbf{Phi chuẩn hóa kết luận mức công trình:} Mỗi dòng \texttt{verdicts} liên kết trực tiếp tới \texttt{essays} với siêu dữ liệu hợp nhất thay vì một dòng \texttt{citations}, giúp nhiều lần trích cùng bài báo hội tụ về một kết luận.
 \end{enumerate}
 
@@ -365,11 +367,11 @@ Toàn bộ điểm cuối backend gắn dưới tiền tố \texttt{/api} trong 
 
 \subsection{Cấu trúc triển khai container và ranh giới bảo mật}
 
-Hình~\ref{fig:deployment} minh họa cấu trúc triển khai UML~2.5 gồm ba container thuần CPU phối hợp Nginx~1.27 (TLS~1.2/1.3, CSP, SSE không đệm), FastAPI/Uvicorn và GROBID giới hạn bộ nhớ ($4\text{\,GiB}$ / \texttt{-Xmx768m}).
+Hình~\ref{fig:deployment} minh họa cấu trúc triển khai UML~2.5 gồm ba container thuần CPU phối hợp Nginx~1.27 với Bảo mật tầng giao vận (TLS~1.2/1.3), CSP và SSE không đệm, FastAPI/Uvicorn và GROBID giới hạn bộ nhớ ($4\text{\,GiB}$ / \texttt{-Xmx768m}).
 
 \begin{figure}[!htbp]
     \centering
-    \includegraphics[width=0.85\textwidth,keepaspectratio]{picture/figures/fig3_4_deployment.png}
+    \includegraphics[width=0.78\textwidth,keepaspectratio]{picture/figures/fig3_4_deployment.png}
     \caption[Biểu đồ triển khai UML 2.5 của nền tảng ba container]{Cấu trúc triển khai chuẩn UML 2.5 phối hợp Nginx (\texttt{integrity-web}, CSP + \texttt{X-Request-ID}), FastAPI chỉ đọc (\texttt{integrity-api}, cổng loopback và lớp chặn SSRF ghim IP) và \texttt{grobid:0.9.1-crf} ($4\text{\,GiB}$ / \texttt{-Xmx768m}) cùng phân vùng SQLite.}
     \label{fig:deployment}
 \end{figure}

@@ -23,13 +23,13 @@
 \endfoot
 \hline
 \endlastfoot
-\textbf{1. Trích xuất} & \texttt{extraction/}, \texttt{patterns/*} & Phân tích PDF (GROBID TEI + PyMuPDF/OCR), DOCX, BibTeX và RIS trên \textbf{12 định dạng}; chuẩn hóa NFC, lọc mục lục và khôi phục URL phụ. \\
+\textbf{1. Trích xuất} & \texttt{extraction/}, \texttt{patterns/*} & Phân tích PDF (GROBID TEI + PyMuPDF/OCR), DOCX, BibTeX và RIS trên \textbf{12 định dạng}; chuẩn hóa NFC, lọc TOC và khôi phục URL phụ. \\
 \hline
 \textbf{2. Hợp nhất} & \texttt{pipeline/} (hợp nhất) & Khử trùng lặp và hợp nhất trích dẫn nội văn, danh mục và phụ lục về công trình chuẩn nhưng bảo toàn mọi vị trí xuất hiện. \\
 \hline
 \textbf{3. Liên kết} & \texttt{linking/} & Tái tạo đồ thị hai phía giữa dấu trích dẫn nội văn và danh mục tham khảo qua \textbf{7 phương pháp tự động} và \textbf{8 trạng thái}. \\
 \hline
-\textbf{4. Truy hồi} & \texttt{retrieval/}, \texttt{database/} & Điều phối truy vấn 4 tầng (SQLite FTS5, \textbf{15+ API trực tuyến}, làm giàu chuyên ngành/arXiv, tìm kiếm tùy chọn) và kiểm tra HTTP/Wayback/HTML chống SSRF. \\
+\textbf{4. Truy hồi} & \texttt{retrieval/}, \texttt{database/} & Điều phối truy vấn 4 tầng (SQLite FTS5, \textbf{15+ API trực tuyến}, làm giàu chuyên ngành/arXiv, tìm kiếm tùy chọn) và kiểm tra HTTP, Wayback cùng Ngôn ngữ đánh dấu siêu văn bản (HTML) chống SSRF. \\
 \hline
 \textbf{5. Đối sánh} & \texttt{matching/} & Tính độ tương đồng từ vựng/siêu dữ liệu, đối sánh gộp câu SBERT, lập trường nhận định và điểm xuyên ngữ \texttt{VI}$\leftrightarrow$\texttt{EN} ONNX INT8. \\
 \hline
@@ -54,9 +54,9 @@ Mỗi tầng tuân thủ \emph{quy ước hạ cấp an toàn} chặt chẽ (Hì
 
 Năm mẫu thiết kế hướng đối tượng và chịu lỗi đám mây định hình cấu trúc mã nguồn:
 \begin{itemize}
-    \item \textbf{Strategy và Priority Registry:} Mười một bộ phân tích \texttt{CitationFormat} chạy theo ưu tiên giảm dần ($100 \rightarrow 70$) cùng bộ kiểm chứng pháp luật Việt Nam cho tổng cộng mười hai định dạng.
-    \item \textbf{Adapter:} Các lược đồ bên ngoài (TEI-XML, JATS, OpenAlex, arXiv, BibTeX) được chuẩn hóa về hai lớp nội bộ thống nhất \texttt{Citation} và \texttt{SourceCandidate}.
-    \item \textbf{Chain of Responsibility:} \texttt{CitationLinker} và \texttt{SymbolicRules} duyệt tuần tự chuỗi xử lý có thứ tự và ngắt mạch ngay tại điều kiện khớp hoặc vi phạm đầu tiên.
+    \item \textbf{Chiến lược và Đăng ký ưu tiên (Strategy \& Priority Registry):} Mười một bộ phân tích \texttt{CitationFormat} chạy theo ưu tiên giảm dần ($100 \rightarrow 70$) cùng bộ kiểm chứng pháp luật Việt Nam cho tổng cộng mười hai định dạng.
+    \item \textbf{Bộ chuyển đổi (Adapter):} Các lược đồ bên ngoài (TEI-XML, JATS, OpenAlex, arXiv, BibTeX) được chuẩn hóa về hai lớp nội bộ thống nhất \texttt{Citation} và \texttt{SourceCandidate}.
+    \item \textbf{Chuỗi trách nhiệm (Chain of Responsibility):} \texttt{CitationLinker} và \texttt{SymbolicRules} duyệt tuần tự chuỗi xử lý có thứ tự và ngắt mạch ngay tại điều kiện khớp hoặc vi phạm đầu tiên.
     \item \textbf{Bộ ngắt mạch (Circuit Breaker) và điều tiết tốc độ:} Các bộ ngắt mạch và điều tiết bất đồng bộ riêng từng nguồn giúp bỏ qua API lỗi mà không làm tắc bài nộp khác.
     \item \textbf{Gom yêu cầu trùng lặp (Singleflight Request Coalescing):} Các truy vấn chuẩn hóa giống nhau trong đợt tải hàng loạt dùng chung một coroutine HTTP trước khi ghi \texttt{citation\_cache}.
 \end{itemize}
@@ -65,7 +65,7 @@ Năm mẫu thiết kế hướng đối tượng và chịu lỗi đám mây đ�
 
 \subsection{Phân tích tài liệu đa định dạng}
 
-Mô-đun \texttt{DocumentParser} tiếp nhận bốn định dạng: PDF, DOCX, BibTeX và RIS. Với tệp PDF, nhánh chính \texttt{grobid\_hybrid} gửi luồng nhị phân tới GROBID \texttt{0.9.1-crf}~\cite{Lopez2009} để tách đoạn thân bài, con trỏ nội văn, cửa sổ câu ngữ cảnh và mục tham khảo cấu trúc. Hai bộ hậu xử lý tất định loại nhiễu thường gặp trong đồ án sinh viên: \emph{bộ lọc mục lục (TOC) và dấu chấm dẫn trang} loại bỏ tiêu đề đánh số giống mục tham khảo, còn \emph{bước bổ sung hậu kỳ bằng biểu thức chính quy} khôi phục nhà xuất bản, số hiệu luật Việt Nam, khoảng trang bị thẻ TEI-XML bỏ sót và nối lại mã DOI ngắt dòng hay URL tràn trang từ nguồn phụ (donor URL repair).
+Mô-đun \texttt{DocumentParser} tiếp nhận bốn định dạng: PDF, DOCX, BibTeX và RIS. Với tệp PDF, nhánh chính \texttt{grobid\_hybrid} gửi luồng nhị phân tới GROBID \texttt{0.9.1-crf}~\cite{Lopez2009} để tách đoạn thân bài, con trỏ nội văn, cửa sổ câu ngữ cảnh và mục tham khảo cấu trúc. Hai bộ hậu xử lý tất định loại nhiễu thường gặp trong đồ án sinh viên: \emph{bộ lọc TOC và dấu chấm dẫn trang} loại bỏ tiêu đề đánh số giống mục tham khảo, còn \emph{bước bổ sung hậu kỳ bằng biểu thức chính quy} khôi phục nhà xuất bản, số hiệu luật Việt Nam, khoảng trang bị thẻ TEI-XML bỏ sót và nối lại mã DOI ngắt dòng hay URL tràn trang từ nguồn phụ (donor URL repair).
 
 Khi GROBID gián đoạn hoặc gặp bố cục phi chuẩn, \texttt{DocumentParser} chuyển sang đường ống dự phòng hai cột nhận biết hình học dựa trên PyMuPDF~\cite{PyMuPDF2024} và \texttt{pdfplumber}~\cite{Pdfplumber2024}. Các trang mật độ ký tự gần bằng không tự kích hoạt OCR Tesseract Việt/Anh có chọn lọc, bảng mã VNI/TCVN3 được chuẩn hóa về Unicode NFC, còn tệp \texttt{.docx} gốc đọc trực tiếp qua \texttt{python-docx} và thuộc tính đánh số XML.
 
@@ -78,7 +78,7 @@ Dấu trích dẫn nội văn và mục tham khảo đối khớp trên mười 
 \begin{figure}[!htbp]
     \centering
     \includegraphics[width=0.90\textwidth,keepaspectratio]{picture/figures/fig4_2_extraction.png}
-    \caption[Đường ống trích xuất đa định dạng (PDF, DOCX, BibTeX, RIS)]{Kiến trúc tầng trích xuất tích hợp GROBID \texttt{0.9.1-crf} TEI-XML, lọc mục lục, khôi phục DOI/URL phụ, chuẩn hóa NFC, dự phòng PyMuPDF/OCR và mười hai định dạng trích dẫn.}
+    \caption[Đường ống trích xuất đa định dạng (PDF, DOCX, BibTeX, RIS)]{Kiến trúc tầng trích xuất tích hợp GROBID \texttt{0.9.1-crf} TEI-XML, lọc TOC, khôi phục DOI/URL phụ, chuẩn hóa NFC, dự phòng PyMuPDF/OCR và mười hai định dạng trích dẫn.}
     \label{fig:extraction}
 \end{figure}
 
@@ -98,7 +98,7 @@ Dấu trích dẫn nội văn và mục tham khảo đối khớp trên mười 
 \endfoot
 \hline
 \endlastfoot
-\textbf{APA (7th)} & \textbf{100} & \textit{(Author et al., 2020)}, \textit{Author (2020a)} & Author, A. (2020). Title. \textit{Venue, 12}(3), 45-67. \\
+\textbf{APA (ấn bản 7)} & \textbf{100} & \textit{(Author et al., 2020)}, \textit{Author (2020a)} & Author, A. (2020). Title. \textit{Venue, 12}(3), 45-67. \\
 \hline
 \textbf{IEEE} & \textbf{90} & \textit{[1]}, \textit{[1, 2]}, \textit{[1]-[3]} & [1] A. Author, ``Title,'' \textit{Venue}, vol.\ 1, pp.\ 1-10, 2020. \\
 \hline
@@ -118,7 +118,7 @@ Dấu trích dẫn nội văn và mục tham khảo đối khớp trên mười 
 \hline
 \textbf{Chicago} & 70 & \textit{(Author 2020, 45)}, chú thích chân trang & Author, First. 2020. \textit{Title}. Place: Publisher. \\
 \hline
-\textbf{MLA (9th)} & 70 & \textit{(Author 45)}, \textit{(Author and Co. 12)} & Author, F. ``Title.'' \textit{Venue}, vol.\ 1, 2020, pp.\ 1-15. \\
+\textbf{MLA (ấn bản 9)} & 70 & \textit{(Author 45)}, \textit{(Author and Co. 12)} & Author, F. ``Title.'' \textit{Venue}, vol.\ 1, 2020, pp.\ 1-15. \\
 \hline
 \textbf{Pháp luật VN} & \textbf{Hàm riêng} & \textit{(Luật số 20/2023/QH15)} & Quốc hội / Chính phủ. (2023). \textit{Luật / Nghị định / Thông tư}. \\
 \hline
@@ -142,12 +142,13 @@ Tính toàn vẹn cấu trúc đòi hỏi đồ thị hai phía nhất quán gi�
 \item Dựng các chỉ mục tra cứu trên $\mathcal{B}$: $I_{\text{tei}}$ (\texttt{xml:id}), $I_{\text{doi}}$ (DOI chuẩn hóa), $I_{\text{arxiv}}$ (mã arXiv chuẩn), $I_{\text{num}}$ (số thứ tự) và $I_{\text{ay}}$ (họ tác giả, năm, hậu tố).
 \item $\mathcal{L} \leftarrow \emptyset$; $\mathcal{C}_{\text{cited}} \leftarrow \emptyset$.
 \item \textbf{với mỗi} $m \in \mathcal{M}$ \textbf{thực hiện}
-  \begin{list}{}{\setlength{\leftmargin}{1.5em}\setlength{\labelwidth}{1.2em}\setlength{\labelsep}{0.4em}\setlength{\topsep}{1pt}\setlength{\itemsep}{1pt}\setlength{\parsep}{0pt}\setlength{\partopsep}{0pt}}
-  \item[4.] Tra cứu theo thứ tự ưu tiên nghiêm ngặt: (a)~$I_{\text{tei}}[m]$ ($0.98$); (b)~$I_{\text{doi}}[m]$ ($0.95$); (c)~$I_{\text{arxiv}}[m]$ ($0.95$); (d)~$I_{\text{num}}[m]$ ($0.90$); (e)~$I_{\text{ay}}[m]$ ($0.90$, gồm khớp mờ họ \texttt{SequenceMatcher} $\ge 0.84$ ở $\text{conf}=0.65$ và khớp lệch năm $1 \le |\Delta y| \le 9$); (f)~khớp mờ Jaccard tập từ tiêu đề chuẩn hóa $s \ge \tau_{\text{fuzz}} = 0.80$ ($\text{conf} = 0.65\,s$).
-  \item[5.] \textbf{nếu} tìm thấy duy nhất đích $r^*$ \textbf{thì} đặt $\text{status} \leftarrow \texttt{in\_text\_mismatch}$ nếu $m$ và $r^*$ trùng họ tác giả nhưng lệch năm xuất bản ($1 \le |\Delta y| \le 9$), ngược lại \texttt{style\_inconsistent} nếu $m$ hoặc $r^*$ lệch chuẩn trình bày chủ đạo của tài liệu, còn lại \texttt{matched}; thêm $(m, r^*, \text{status})$ vào $\mathcal{L}$ và $r^*$ vào $\mathcal{C}_{\text{cited}}$.
-  \item[6.] \textbf{ngược lại nếu} có nhiều đích đồng hạng $\{r_1, r_2, \dots\}$ \textbf{thì} ghi $(m, r_j, \texttt{ambiguous\_mapping}, \text{conf}=0.50)$ cho mỗi $r_j$ đồng hạng (hoặc $r_1$ ở mức $\text{conf}=0.65$ khi đồng hạng lệch năm trên khóa tác giả-năm) vào $\mathcal{L}$ và bổ sung từng đích liên kết vào $\mathcal{C}_{\text{cited}}$.
-  \item[7.] \textbf{ngược lại} ghi $(m, \bot, \texttt{missing\_reference}, \text{method}=\texttt{no\_keys}, \text{conf}=0.0)$ vào $\mathcal{L}$.
-  \end{list}\addtocounter{enumi}{4}
+\begin{enumerate}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}\setlength{\topsep}{1pt}\setlength{\leftmargin}{1.5em}\setcounter{enumii}{3}\renewcommand{\theenumii}{\arabic{enumii}}\renewcommand{\labelenumii}{\theenumii.}
+\item Tra cứu theo thứ tự ưu tiên nghiêm ngặt: (a)~$I_{\text{tei}}[m]$ ($0.98$); (b)~$I_{\text{doi}}[m]$ ($0.95$); (c)~$I_{\text{arxiv}}[m]$ ($0.95$); (d)~$I_{\text{num}}[m]$ ($0.90$); (e)~$I_{\text{ay}}[m]$ ($0.90$, gồm khớp mờ họ \texttt{SequenceMatcher} $\ge 0.84$ ở $\text{conf}=0.65$ và khớp lệch năm $1 \le |\Delta y| \le 9$); (f)~khớp mờ Jaccard tập từ tiêu đề chuẩn hóa $s \ge \tau_{\text{fuzz}} = 0.80$ ($\text{conf} = 0.65\,s$).
+\item \textbf{nếu} tìm thấy duy nhất đích $r^*$ \textbf{thì} đặt $\text{status} \leftarrow \texttt{in\_text\_mismatch}$ nếu $m$ và $r^*$ trùng họ tác giả nhưng lệch năm xuất bản ($1 \le |\Delta y| \le 9$), ngược lại \texttt{style\_inconsistent} nếu $m$ hoặc $r^*$ lệch chuẩn trình bày chủ đạo của tài liệu, còn lại \texttt{matched}; thêm $(m, r^*, \text{status})$ vào $\mathcal{L}$ và $r^*$ vào $\mathcal{C}_{\text{cited}}$.
+\item \textbf{ngược lại nếu} có nhiều đích đồng hạng $\{r_1, r_2, \dots\}$ \textbf{thì} ghi $(m, r_j, \texttt{ambiguous\_mapping}, \text{conf}=0.50)$ cho mỗi $r_j$ đồng hạng (hoặc $r_1$ ở mức $\text{conf}=0.65$ khi đồng hạng lệch năm trên khóa tác giả-năm) vào $\mathcal{L}$ và bổ sung từng đích liên kết vào $\mathcal{C}_{\text{cited}}$.
+\item \textbf{ngược lại} ghi $(m, \bot, \texttt{missing\_reference}, \text{method}=\texttt{no\_keys}, \text{conf}=0.0)$ vào $\mathcal{L}$.
+\end{enumerate}
+\setcounter{enumi}{7}
 \item Phát hiện các cặp trùng lặp $\mathcal{D} \leftarrow \texttt{DuplicateDetector}(\mathcal{B})$ (khớp DOI/arXiv hoặc tương đồng $\ge 0.92$) và loại bản sao phụ $\mathcal{D}_{\text{non-canon}}$ khỏi diện phạt chưa trích dẫn.
 \item $\mathcal{U} \leftarrow (\mathcal{B} \setminus \mathcal{C}_{\text{cited}}) \setminus \mathcal{D}_{\text{non-canon}}$ (gán nhãn \texttt{uncited\_reference}); \textbf{trả về} $(\mathcal{L}, \mathcal{U}, \mathcal{D})$.
 \end{enumerate}}
@@ -155,11 +156,13 @@ Tính toàn vẹn cấu trúc đòi hỏi đồ thị hai phía nhất quán gi�
 
 \begin{figure}[!htbp]
     \centering
-    \includegraphics[width=0.88\textwidth,keepaspectratio]{picture/figures/fig4_3_linking.png}
+    \includegraphics[width=0.82\textwidth,keepaspectratio]{picture/figures/fig4_3_linking.png}
     \caption[Liên kết trích dẫn bảy phương pháp và tám trạng thái]{Chuỗi liên kết trích dẫn hai chiều theo thứ tự ưu tiên qua bảy phương pháp phân giải tự động (đúng thứ tự thực thi mã nguồn) và tám trạng thái ánh xạ cấu trúc tương ứng.}
     \label{fig:linking}
 \end{figure}
 
+\FloatBarrier
+\needspace{7\baselineskip}
 \begin{longtable}{|L{0.23}|C{0.13}|L{0.64}|}
 \caption[Thứ tự phương pháp phân giải trong \texttt{CitationLinker}]{Các phương pháp phân giải theo đúng thứ tự ưu tiên trong \texttt{CitationLinker}.}\label{tab:mapping-methods}\\
 \hline
@@ -194,6 +197,7 @@ Tính toàn vẹn cấu trúc đòi hỏi đồ thị hai phía nhất quán gi�
 \hline
 \end{longtable}
 
+\needspace{7\baselineskip}
 \begin{longtable}{|L{0.27}|C{0.12}|C{0.12}|L{0.49}|}
 \caption[Tám trạng thái ánh xạ cấu trúc và mức phạt CIS]{Tám trạng thái ánh xạ cấu trúc và mức phạt tương ứng trong thang điểm CIS.}\label{tab:mapping-statuses}\\
 \hline
@@ -232,7 +236,8 @@ Tính toàn vẹn cấu trúc đòi hỏi đồ thị hai phía nhất quán gi�
 
 \subsection{Điều phối bốn tầng nhận biết miền tri thức}
 
-Dựa trên độ phủ dữ liệu và chính sách truy cập tại Bảng~\ref{tab:sources}, \texttt{Retrieval\allowbreak Orchestrator} điều phối truy vấn theo kiến trúc bốn tầng có bộ đệm cục bộ ở Hình~\ref{fig:retrieval} để tránh phát tán truy vấn thừa:
+\needspace{6\baselineskip}
+Dựa trên độ phủ dữ liệu và chính sách truy cập tại Bảng~\ref{tab:sources}, \texttt{Retrieval\allowbreak{}Orchestrator} điều phối truy vấn theo kiến trúc bốn tầng có bộ đệm cục bộ ở Hình~\ref{fig:retrieval} để tránh phát tán truy vấn thừa:\nopagebreak[4]
 \begin{enumerate}
     \item \textbf{Tiền sàng lọc \& Bộ đệm SQLite (\texttt{citation\_cache}):} Các khóa chuẩn hóa (\texttt{doi:}, \texttt{arxiv:}, \texttt{url:}, tiêu đề) tra đệm cục bộ trước dưới cơ chế singleflight giúp ca trúng đệm dưới $5\text{\,ms}$ bỏ qua WAN. URL thuần web và văn bản pháp luật VN đi thẳng tới bộ kiểm chứng chuyên biệt.
     \item \textbf{Tầng 0 (Tra cứu ngoại tuyến dưới 100\,ms):} Kiểm tra danh mục 102 công trình kinh điển (104 mục, $< 1\text{\,ms}$) và kho học thuật SQLite FTS5 gồm 129,187 bản ghi ($87.6\text{\,ms}$ trung bình qua Okapi BM25~\cite{robertson2009bm25}, không cần mạng; Bảng~\ref{tab:sources}).
@@ -248,21 +253,22 @@ Dựa trên độ phủ dữ liệu và chính sách truy cập tại Bảng~\re
     \label{fig:retrieval}
 \end{figure}
 
-\subsection[Đồng thuận đa nguồn, bảo vệ SSRF và SafeHtmlMetaVerifier]{Đồng thuận đa nguồn, bộ bảo vệ SSRF ghim IP và SafeHtmlMetaVerifier}
+\subsection{Đồng thuận đa nguồn, bộ bảo vệ SSRF ghim IP và SafeHtmlMetaVerifier}
 \label{sec:consensus}
 
 Các ứng viên trả về được khử trùng lặp, chấm điểm đồng thuận đa nguồn (\texttt{title\_sim\_max} $\ge 0.90$, \texttt{author\_jaccard} $\ge 0.50$, $|\Delta y| \le 1$) và kế thừa chéo bản tóm tắt giữa các kho nhất trí. Trên luồng kiểm tra kết nối đi ra (Hình~\ref{fig:retrieval}), \texttt{LinkValidator} thăm dò URL, tra cứu ảnh chụp Wayback CDX~\cite{wayback-cdx} khi gặp HTTP~404/410 và phân loại vào sáu trạng thái \texttt{LinkStatus} (Bảng~\ref{tab:features}): khả dụng (\texttt{alive}, HTTP 200--399), bị chặn bot/tường phí (\texttt{restricted\_alive}, HTTP 401/403/405/429), khôi phục qua Wayback (\texttt{archived\_alive}), liên kết chết (\texttt{dead\_link}, 404/410 hoặc NXDOMAIN), tên miền giữ chỗ RFC~2606~\cite{rfc2606} (\texttt{fake\_domain}) hoặc \texttt{unchecked}. Với trang truy cập được, \texttt{SafeHtmlMetaVerifier} đọc tối đa $128\text{\,kB}$ đầu trang để tách siêu dữ liệu Highwire Press, Dublin Core, OpenGraph, JSON-LD và lọc trang ``Soft-404'' song ngữ Anh/Việt dưới mã HTTP~200.
 
-Để ngăn DNS rebinding và dò quét mạng nội bộ, mọi kết nối URL đi ra qua tầng truyền tải dùng chung chống SSRF (\texttt{SSRFSafe\allowbreak{}Async\allowbreak{}Network\allowbreak{}Backend}). Trước khi mở socket, hệ thống phân giải đủ bản ghi DNS A/AAAA, chỉ cho phép cổng $\{80, 443\}$ và từ chối nếu \emph{bất kỳ} IP nào thuộc loopback, link-local, mạng riêng RFC~1918, IPv4 ánh xạ IPv6 (\texttt{::ffff:127.0.0.1}) hoặc siêu dữ liệu đám mây (\texttt{169.254.169.254}). Hệ thống mở kết nối TCP trực tiếp tới địa chỉ IP đã xác minh nhưng giữ tên miền gốc cho Chỉ thị tên máy chủ (SNI) của TLS và tiêu đề HTTP \texttt{Host} để bảo toàn chứng chỉ X.509, đồng thời lặp lại kiểm tra DNS/IP trên mọi bước chuyển hướng HTTP~3xx.
+Để ngăn DNS rebinding và dò quét mạng nội bộ, mọi kết nối URL đi ra qua tầng truyền tải dùng chung chống SSRF (\texttt{SSRFSafe\allowbreak{}Async\allowbreak{}Network\allowbreak{}Backend}). Trước khi mở socket, hệ thống phân giải đủ bản ghi DNS IPv4 (A) và IPv6 (AAAA), chỉ cho phép cổng $\{80, 443\}$ và từ chối nếu \emph{bất kỳ} IP nào thuộc loopback, link-local, mạng riêng RFC~1918, IPv4 ánh xạ IPv6 (\texttt{::ffff:127.0.0.1}) hoặc siêu dữ liệu đám mây (\texttt{169.254.169.254}). Hệ thống mở kết nối TCP trực tiếp tới địa chỉ IP đã xác minh nhưng giữ tên miền gốc cho Chỉ thị tên máy chủ của TLS và tiêu đề HTTP \texttt{Host} để bảo toàn chứng chỉ X.509, đồng thời lặp lại kiểm tra DNS/IP trên mọi bước chuyển hướng HTTP~3xx.
 
 \section{Đối sánh từ vựng, nơ-ron và xuyên ngôn ngữ}
 
 \subsection{Đối sánh từ vựng và trường thư mục}
 
-Từ \texttt{SourceCandidate} tốt nhất, \texttt{FeatureCalculator} tính tập tín hiệu \texttt{MatchFeatures} tại Bảng~\ref{tab:features}. Bốn bộ chuẩn hóa chuyên biệt ngăn cảnh báo sai trên trích dẫn hợp lệ: tách tiêu đề phụ/tái bản sau dấu hai chấm, đối chiếu họ tác giả 1-1 (\texttt{author\_matcher}) xử lý dấu tiếng Việt và họ ngắn, đối chiếu bản tiền ấn phẩm arXiv với kỷ yếu chính thức (dung sai $\pm 1$ năm) và \texttt{VenueNormalizer} mở rộng bí danh hội nghị/tạp chí (như \texttt{NeurIPS} $\leftrightarrow$ \texttt{Advances in Neural Information Processing Systems}).
+Từ \texttt{Source\allowbreak{}Candidate} tốt nhất, \texttt{Feature\allowbreak{}Calculator} tính tập tín hiệu \texttt{MatchFeatures} tại Bảng~\ref{tab:features}. Bốn bộ chuẩn hóa chuyên biệt ngăn cảnh báo sai trên trích dẫn hợp lệ: tách tiêu đề phụ/tái bản sau dấu hai chấm, đối chiếu họ tác giả 1-1 (\texttt{author\_matcher}) xử lý dấu tiếng Việt và họ ngắn, đối chiếu bản tiền ấn phẩm arXiv với kỷ yếu chính thức (dung sai $\pm 1$ năm) và \texttt{VenueNormalizer} mở rộng bí danh hội nghị/tạp chí (như \texttt{NeurIPS} $\leftrightarrow$ \texttt{Advances in Neural Information Processing Systems}).
 
+\needspace{7\baselineskip}
 \begin{longtable}{|L{0.27}|C{0.11}|L{0.62}|}
-\caption[Các đặc trưng đối sánh thư mục, ngữ nghĩa và kiểm tra liên kết]{Các đặc trưng đối sánh chính do \texttt{FeatureCalculator} và \texttt{LinkValidator} tính toán.}\label{tab:features}\\
+\caption[Các đặc trưng đối sánh thư mục, ngữ nghĩa và kiểm tra liên kết]{Các đặc trưng đối sánh do \texttt{FeatureCalculator} và \texttt{LinkValidator} tính~toán.}\label{tab:features}\\
 \hline
 \textbf{Tên đặc trưng} & \textbf{Kiểu} & \textbf{Cách tính toán} \\
 \hline
@@ -301,7 +307,7 @@ Từ \texttt{SourceCandidate} tốt nhất, \texttt{FeatureCalculator} tính t�
 \hline
 \end{longtable}
 
-\subsection[Đối chiếu ngữ nghĩa bộ mã hóa kép và phân tích lập trường]{Đối chiếu ngữ nghĩa bằng bộ mã hóa kép và phân tích lập trường}
+\subsection{Đối chiếu ngữ nghĩa bằng bộ mã hóa kép và phân tích lập trường}
 
 Hình~\ref{fig:matching} minh họa đường ống bốn nhánh của \texttt{SemanticMatcher}. Văn bản tiếng Anh dùng Sentence-BERT (\texttt{all-\allowbreak{}MiniLM-\allowbreak{}L6-\allowbreak{}v2}, 384 chiều)~\cite{reimers2019sbert} với gộp câu phân cấp trên $m \le 25$ câu tóm tắt (Phương trình~\eqref{eq:abs-pooling}) và trọng số $0.30/0.50/0.20$ tại Bảng~\ref{tab:features}. Khi thiếu toàn văn, trọng số tự chuẩn hóa về $0.375/0.625$ và tổng hợp tối đa tám vị trí trích dẫn mỗi công trình.
 
@@ -309,18 +315,18 @@ Khi phát hiện văn bản song ngữ Việt--Anh theo bất kỳ chiều nào 
 
 \begin{figure}[!htbp]
     \centering
-    \includegraphics[width=0.95\textwidth,keepaspectratio]{picture/figures/fig4_5_matching.png}
+    \includegraphics[width=0.76\textwidth,keepaspectratio]{picture/figures/fig4_5_matching.png}
     \caption[Đối sánh từ vựng, ngữ nghĩa và xuyên ngữ bộ mã hóa kép]{Kiến trúc tầng đối sánh kết hợp tiêu đề hai tầng, đối chiếu tác giả 1-1, tín hiệu năm/nơi công bố/DOI, đối chiếu gộp câu SBERT, lọc lập trường và cầu nối xuyên ngữ \texttt{VI}$\leftrightarrow$\texttt{EN} ONNX INT8 ($+0.08$).}
     \label{fig:matching}
 \end{figure}
 
 \section{Kiểm chứng lai Nơ-ron/Ký hiệu và hiệu chỉnh xác suất Platt}
 
-\subsection[Phân công Nơ-ron/Ký hiệu và cây quyết định phân cấp]{Phân công kiến trúc Nơ-ron/Ký hiệu và cây quyết định phân cấp ưu tiên}
+\subsection{Phân công kiến trúc Nơ-ron/Ký hiệu và cây quyết định phân cấp ưu tiên}
 
 Bộ phân loại nơ-ron thuần dễ suy đoán quá tự tin và khó giải thích, còn tập luật tĩnh kém linh hoạt trước diễn giải đồng nghĩa và thiếu xác suất hiệu chỉnh. \texttt{NeuroSymbolicChecker} phân tách trách nhiệm thành ba tầng (Hình~\ref{fig:neurosymbolic}):
 \begin{enumerate}
-    \item \textbf{Tầng ngữ nghĩa nơ-ron (SBERT \texttt{all-\allowbreak{}MiniLM-\allowbreak{}L6-\allowbreak{}v2} \& ONNX INT8):} Cung cấp độ tương đồng tiêu đề ngữ nghĩa ($t_{\text{sem}}$) và đối chiếu nhận định--tóm tắt ($s_{\text{content}}$, kích hoạt \texttt{R-\allowbreak{}CONTENT-\allowbreak{}ALIGNMENT} và \texttt{R-\allowbreak{}CONTENT-\allowbreak{}MISMATCH}) cho tiêu đề diễn giải lại và trích dẫn \texttt{VI}$\leftrightarrow$\texttt{EN}.
+    \item \textbf{Tầng ngữ nghĩa nơ-ron (SBERT \texttt{all-\allowbreak{}MiniLM-\allowbreak{}L6-\allowbreak{}v2} \& ONNX INT8):} Cung cấp độ tương đồng tiêu đề ngữ nghĩa ($t_{\text{sem}}$) và đối chiếu nhận định--tóm tắt ($s_{\text{content}}$, kích hoạt \texttt{\mbox{R-CONTENT}-\allowbreak{}ALIGNMENT} và \texttt{\mbox{R-CONTENT}-\allowbreak{}MISMATCH}) cho tiêu đề diễn giải lại và trích dẫn \texttt{VI}$\leftrightarrow$\texttt{EN}.
     \item \textbf{Tầng ký hiệu tất định (69 mã luật \texttt{R-*} trên Bậc~0 và Nhóm~1 đến~16):} Giữ quyền quyết định nhãn cuối ($y^* = y_{\text{sym}}$) cho các rào chắn cứng (bài bị rút lại, DOI bịa đặt/lai ghép, tác giả/URL giữ chỗ, luật Việt Nam) và \textbf{cổng từ chối an toàn (\texttt{unresolved})} khi API chạm hạn mức, DOI khu vực thiếu CSL, tài liệu nội địa chưa lập chỉ mục, liên kết nhập nhằng hay tiêu đề thuộc $[0.40, 0.60]$ (Bảng~\ref{tab:rules}).
     \item \textbf{Tầng chấm điểm thống kê \& hiệu chỉnh (Hồi quy Logistic Đa lớp 16 chiều, $C = 0.25$, + Platt logit):} Quy đổi điểm ký hiệu rời rạc sang xác suất hiệu chỉnh phục vụ ưu tiên rà soát (Phương trình~\eqref{eq:platt-calib}, Thuật toán~\ref{alg:verify}) mà không bao giờ đảo ngược phán quyết an toàn của tầng ký hiệu.
 \end{enumerate}
@@ -334,8 +340,9 @@ Cây luật gồm \textbf{69 mã \texttt{R-*} thực thi phân biệt}: 66 luậ
     \label{fig:neurosymbolic}
 \end{figure}
 
+\needspace{12\baselineskip}
 \begin{longtable}{|C{0.10}|L{0.31}|L{0.59}|}
-\caption[Tiền sàng lọc ký hiệu và 16 nhóm luật kiểm chứng (69 mã \texttt{R-*})]{Thứ tự đánh giá của tiền sàng lọc ký hiệu và 16 nhóm luật kiểm chứng (69 mã \texttt{R-*}).}\label{tab:rules}\\
+\caption[Tiền sàng lọc ký hiệu và 16 nhóm luật kiểm chứng (69~mã~\texttt{R-*})]{Thứ tự đánh giá tiền sàng lọc ký hiệu và 16 nhóm luật kiểm chứng (69~mã~\texttt{R-*}).}\label{tab:rules}\\
 \hline
 \textbf{Nhóm} & \textbf{Mã luật đại diện} & \textbf{Điều kiện kích hoạt và Nhãn phán quyết} \\
 \hline
@@ -388,13 +395,14 @@ Cây luật gồm \textbf{69 mã \texttt{R-*} thực thi phân biệt}: 66 luậ
 
 \begin{figure}[!htbp]
     \centering
-    \includegraphics[width=0.85\textwidth,keepaspectratio]{picture/figures/fig4_7_decision_flow.png}
+    \includegraphics[width=0.78\textwidth,keepaspectratio]{picture/figures/fig4_7_decision_flow.png}
     \caption[Luồng quyết định có rào chắn (Bậc 0 và Nhóm 1 đến 16)]{Luồng quyết định lai Nơ-ron/Ký hiệu toàn trình minh họa cách CITRA định tuyến trích dẫn qua tiền sàng lọc Bậc 0, rào chắn ký hiệu ưu tiên cao (Nhóm~1 đến~5), chấm điểm bằng chứng (Nhóm~6 đến~16) và hiệu chỉnh Platt trên không gian logit.}
     \label{fig:decision-flow}
 \end{figure}
 
 Nhóm~4 và Nhóm~5 cùng thực thi hai rào chắn chống cáo buộc sai: sự vắng mặt bản ghi chỉ kích hoạt \texttt{suspected\_hallucination} khi $\ge 2$ API trực tuyến trả HTTP~200 rỗng hợp lệ (chặn trần $\le 0.88$ sau hiệu chỉnh), còn lại bắt buộc từ chối về \texttt{unresolved}.
 
+\clearpage
 \subsection{Hồi quy Logistic 16 đặc trưng, thuật toán hình thức và hiệu chỉnh Platt}
 
 Để chuyển đổi kết quả ký hiệu rời rạc thành xác suất hiệu chỉnh mượt, \texttt{Hybrid\allowbreak{}MLScorer} xây dựng véc-tơ $\mathbf{x} \in \mathbb{R}^{16}$ gồm mười tín hiệu đối sánh cơ sở (Phương trình~\eqref{eq:ml-base}) và sáu đặc trưng tương tác (Phương trình~\eqref{eq:ml-interactions}):
@@ -407,7 +415,7 @@ x_7 &= \min(c_{\text{src}}, 4)/4, & x_8 &= v_{\text{sim}}, \\
 x_9 &= s_{\text{signed}}, & x_{10} &= h_{\text{cand}} \in \{0, 1\},
 \end{aligned}
 \end{equation}
-trong đó $t_{\text{fuzz}}, t_{\text{sem}}, a_J, d_{\text{ok}}, c_{\text{src}}, v_{\text{sim}}, s_{\text{content}}, a_{\text{align}}$ và $r_{\text{contra}}$ định nghĩa tại Bảng~\ref{tab:features}, $h_{\text{cand}} \in \{0, 1\}$ chỉ thị tồn tại ứng viên truy hồi và $y_m = 0$ nếu $|\Delta y| \ge 50$ ngược lại $\exp(-0.5\min(|\Delta y|, 10))$. Thành phần đối chiếu nhận định có dấu $x_9 = s_{\text{signed}}$ nhận $s_{\text{content}}$ khi $a_{\text{align}} = 1 \land r_{\text{contra}} = 0 \land s_{\text{content}} \ge 0.45$; nhận $-0.6$ khi $a_{\text{align}} = 0 \land (r_{\text{contra}} = 1 \lor 0 < s_{\text{content}} < 0.46)$; và bằng $0$ ở trường hợp còn lại. Sáu số hạng tương tác phi tuyến phản ánh các tổ hợp bằng chứng đồng thời:
+trong đó $t_{\text{fuzz}}$, $t_{\text{sem}}$, $a_J$, $d_{\text{ok}}$, $c_{\text{src}}$, $v_{\text{sim}}$, $s_{\text{content}}$, $a_{\text{align}}$ và $r_{\text{contra}}$ định nghĩa tại Bảng~\ref{tab:features}, $h_{\text{cand}} \in \{0, 1\}$ chỉ thị tồn tại ứng viên truy hồi và $y_m = 0$ nếu $|\Delta y| \ge 50$ ngược lại $\exp(-0.5\min(|\Delta y|, 10))$. Thành phần đối chiếu nhận định có dấu $x_9 = s_{\text{signed}}$ nhận $s_{\text{content}}$ khi $a_{\text{align}} = 1 \land r_{\text{contra}} = 0 \land s_{\text{content}} \ge 0.45$; nhận $-0.6$ khi $a_{\text{align}} = 0 \land (r_{\text{contra}} = 1 \lor 0 < s_{\text{content}} < 0.46)$; và bằng $0$ ở trường hợp còn lại. Sáu số hạng tương tác phi tuyến phản ánh các tổ hợp bằng chứng đồng thời:
 \begin{equation}\label{eq:ml-interactions}
 \begin{aligned}
 x_{11} &= t_{\max}\, a_J, & x_{12} &= t_{\max}\, y_m, \\
@@ -428,16 +436,16 @@ trong đó $x_{16} = 1$ khi (i)~$h_{\text{cand}} = 0$ kèm cạn hạn mức API
 \item \textbf{Chấm điểm học máy:} Trích xuất $\mathbf{x} \in \mathbb{R}^{16}$ (Phương trình~\eqref{eq:ml-base} và~\eqref{eq:ml-interactions}) và tính $P_{\text{ML}}(y \mid \mathbf{x}) = \operatorname{softmax}(W\mathbf{x} + \mathbf{b})_y$.
 \item \textbf{Pha trộn thích ứng:} Nếu $C_{\text{sym}} \le 0$, gán $P_{\text{cal}} \leftarrow 0.0$ và nhảy sang Bước~7. Ngược lại, hoàn tác tạm thời $\delta_{\text{style}}$ để lấy $C_{\text{base}} = \min(0.99, C_{\text{sym}} + \delta_{\text{style}})$, chọn $\alpha = 0.90$ khi $C_{\text{base}} \ge 0.85 \land |C_{\text{base}} - P_{\text{ML}}(y_{\text{sym}} \mid \mathbf{x})| > 0.45$ (ngược lại $\alpha = 0.72$), rồi tính $p_{\text{blend}} = \alpha C_{\text{base}} + (1 - \alpha) P_{\text{ML}}(y_{\text{sym}} \mid \mathbf{x})$ (mở rộng Phương trình~\eqref{eq:platt-blend}).
 \item \textbf{Hiệu chỉnh Platt \& Tái áp dụng phạt phong cách:} Tính $P_{\text{cal}}$ trên không gian logit $z = \operatorname{logit}(\tilde{p})$ theo Phương trình~\eqref{eq:platt-calib} với $(a_{\text{cal}}, b_{\text{cal}}) = (1.891263, 1.138599)$; nếu $\delta_{\text{style}} > 0$, đặt $P_{\text{cal}} \leftarrow \max\bigl(0.05,\; \operatorname{clip}(\sigma(a_{\text{cal}} z + b_{\text{cal}}), 0.01, 0.99) - \delta_{\text{style}}\bigr)$.
-\item \textbf{Rào chắn hậu hiệu chỉnh độ tin cậy:} Áp trần $P_{\text{cal}} \le 0.50$ khi kích hoạt \texttt{R-\allowbreak{}AMBIGUOUS-\allowbreak{}MAPPING}, và áp trần $P_{\text{cal}} \le \max(0.05, 0.88 - \delta_{\text{style}})$ nếu $y_{\text{sym}} = \texttt{suspected\_\allowbreak{}hallucination}$ chỉ phát sinh do thiếu bản ghi.
+\item \textbf{Rào chắn hậu hiệu chỉnh độ tin cậy:} Áp trần $P_{\text{cal}} \le 0.50$ khi kích hoạt \texttt{\mbox{R-AMBIGUOUS}-\allowbreak{}MAPPING}, và áp trần $P_{\text{cal}} \le \max(0.05, 0.88 - \delta_{\text{style}})$ nếu $y_{\text{sym}} = \texttt{suspected\_\allowbreak{}hallucination}$ chỉ phát sinh do thiếu bản ghi.
 \item \textbf{Rào chắn nhãn rút bài \& ngoại lệ URL:} Nếu kích hoạt cờ rút bài trên \texttt{verified} hoặc \texttt{unresolved}, hạ nhãn về $y^* \leftarrow \texttt{metadata\_\allowbreak{}error}$; ngược lại giữ $y^* \leftarrow y_{\text{sym}}$ (bảo toàn ngoại lệ URL chết trên nguồn xác thực); \textbf{trả về} $(y^*, P_{\text{cal}}, \mathcal{R}_{\text{rules}})$.
 \end{enumerate}}
 \end{citraalgo}
 
-Mô hình Hồi quy Logistic Đa lớp ($W \in \mathbb{R}^{4 \times 16}, \mathbf{b} \in \mathbb{R}^4$, $C = 0.25$, trọng số lớp cân bằng trên 84,000 mẫu huấn luyện tách bài báo) bổ sung xác suất liên tục mà không ghi đè nhãn ký hiệu (Hình~\ref{fig:neurosymbolic}). Do $b_{\text{cal}} = +1.138599$ phản ánh độ chính xác giữ lại cao ($99.67\%$), các ca \texttt{unresolved} trung tính quanh $p_{\text{blend}} = 0.50$ hiệu chỉnh lên $0.7574$ (thể hiện độ tin cậy vào \emph{quyết định từ chối phán quyết}), trong khi \texttt{R-\allowbreak{}AMBIGUOUS-\allowbreak{}MAPPING} chặn trần ở $0.50$ và các ca từ chối do nghẽn hạn mức tạm thời rơi về quanh $0.51$ ở đáy hàng đợi rà soát.
+Mô hình Hồi quy Logistic Đa lớp ($W \in \mathbb{R}^{4 \times 16}, \mathbf{b} \in \mathbb{R}^4$, $C = 0.25$, trọng số lớp cân bằng trên 84,000 mẫu huấn luyện tách bài báo) bổ sung xác suất liên tục mà không ghi đè nhãn ký hiệu (Hình~\ref{fig:neurosymbolic}). Do $b_{\text{cal}} = +1.138599$ phản ánh độ chính xác giữ lại cao ($99.67\%$), các ca \texttt{unresolved} trung tính quanh $p_{\text{blend}} = 0.50$ hiệu chỉnh lên $0.7574$ (thể hiện độ tin cậy vào \emph{quyết định từ chối phán quyết}), trong khi \texttt{\mbox{R-AMBIGUOUS}-\allowbreak{}MAPPING} chặn trần ở $0.50$ và các ca từ chối do nghẽn hạn mức tạm thời rơi về quanh $0.51$ ở đáy hàng đợi rà soát.
 
 \section{Chấm điểm toàn vẹn và giải thích song ngữ}
 
-\subsection{Điểm toàn vẹn trích dẫn (CIS) năm thành phần}
+\subsection{Điểm toàn vẹn trích dẫn năm thành phần}
 
 Bộ tính \texttt{CISCalculator} tổng hợp bằng chứng toàn bản thảo vào đoạn $[0, 100]$, trả về $0.00$ khi danh mục rỗng ($N = 0$) và loại các mục \texttt{resource} phi học thuật khỏi mẫu số $N_{\text{acad}}$. Với danh mục chỉ gồm tài nguyên ($N \ge 1, N_{\text{acad}} = 0$), $s_{\text{id}}$ tính trên mọi URL/DOI tài nguyên; khi $N \ge 3$ có thông tin liên kết, $s_{\text{ver}} = s_{\text{meta}} = (0.5 + 0.5\,\rho_{\text{cited}})\,s_{\text{id}}$ (với $\rho_{\text{cited}}$ là tỷ lệ mục được trích dẫn) tránh cấp điểm ảo cho danh mục web không trích dẫn, ngược lại $s_{\text{ver}} = s_{\text{meta}} = s_{\text{id}}$.
 
@@ -448,7 +456,7 @@ s_{\text{meta}} &= \max\!\left(0,\; 1 - \frac{0.50\,N_{\text{meta\_std}} + 0.75\
 s_{\text{link}} &= \max\!\left(0,\; 1 - \frac{\sum_{e \in \mathcal{L}} \pi(e) + 0.10\,N_{\text{uncited}} + 0.10\,N_{\text{dup}}}{|\mathcal{L}| + N_{\text{uncited}} + N_{\text{dup}}}\right), \label{eq:cis-link}\\
 \text{CIS} &= 100 \times \bigl(0.35\,s_{\text{ver}} + 0.25\,s_{\text{meta}} + 0.25\,s_{\text{link}} + 0.10\,s_{\text{fmt}} + 0.05\,s_{\text{id}}\bigr), \label{eq:cis-total}
 \end{align}
-trong đó $N_{\text{verified}}$ và $N_{\text{hall}}$ đếm mục học thuật xác thực và nghi vấn ảo giác; $N_{\text{meta\_std}}$ và $N_{\text{meta\_incomp}}$ tách nhóm \texttt{metadata\_\allowbreak{}error} không gắn và có gắn \texttt{R-\allowbreak{}INCOMPLETE-\allowbreak{}METADATA}; $\pi(e)$ là mức phạt cạnh từ Bảng~\ref{tab:mapping-statuses}; còn $N_{\text{uncited}} = |\mathcal{U}|$, $N_{\text{dup}} = |\mathcal{D}_{\text{non-canon}}|$ lấy từ Thuật toán~\ref{alg:linker}. Khi $|\mathcal{L}| + N_{\text{uncited}} + N_{\text{dup}} = 0$ (như tệp chỉ chứa danh mục tham khảo), Phương trình~\eqref{eq:cis-link} chuyển về trạng thái ánh xạ cấp phán quyết hoặc $1.00$; ngưỡng chặn $0\%$ trích dẫn, $s_{\text{fmt}}$ và $s_{\text{id}}$ tuân theo Bảng~\ref{tab:cis}.
+trong đó $N_{\text{verified}}$ và $N_{\text{hall}}$ đếm mục học thuật xác thực và nghi vấn ảo giác; $N_{\text{meta\_std}}$ và $N_{\text{meta\_incomp}}$ tách nhóm \texttt{metadata\_\allowbreak{}error} không gắn và có gắn \texttt{\mbox{R-INCOMPLETE}-\allowbreak{}METADATA}; $\pi(e)$ là mức phạt cạnh từ Bảng~\ref{tab:mapping-statuses}; còn $N_{\text{uncited}} = |\mathcal{U}|$, $N_{\text{dup}} = |\mathcal{D}_{\text{non-canon}}|$ lấy từ Thuật toán~\ref{alg:linker}. Khi $|\mathcal{L}| + N_{\text{uncited}} + N_{\text{dup}} = 0$ (như tệp chỉ chứa danh mục tham khảo), Phương trình~\eqref{eq:cis-link} chuyển về trạng thái ánh xạ cấp phán quyết hoặc $1.00$; ngưỡng chặn $0\%$ trích dẫn, $s_{\text{fmt}}$ và $s_{\text{id}}$ tuân theo Bảng~\ref{tab:cis}.
 
 Bộ trọng số mặc định phân bổ $60\%$ cho xác thực nguồn, $25\%$ cho liên kết cấu trúc và $15\%$ cho định dạng cùng định danh (độ ổn định thứ hạng dưới nhiễu loạn trọng số kiểm chứng ở Chương~\ref{chap:results}). Hai đặc tính biên tránh phạt oan: không ghi DOI/URL vẫn cho $s_{\text{id}} = 1.00$ với sách in, và mục \texttt{unresolved} không nhận điểm ở $s_{\text{ver}}$ nhưng không bị phạt siêu dữ liệu ở $s_{\text{meta}}$ theo nguyên tắc suy đoán vô tội; Mục~\ref{sec:presentation} trình bày cách biểu ngữ không gian làm việc và biên nhận chia sẻ hiển thị các bộ đếm này cùng vòng điểm CIS.
 
@@ -472,16 +480,16 @@ Bộ trọng số mặc định phân bổ $60\%$ cho xác thực nguồn, $25\%
 \end{tabular}
 \end{table}
 
-\subsection[Giải thích song ngữ, nhãn tự nhiên và chuẩn hóa danh mục]{Giải thích song ngữ, hệ nhãn ngôn ngữ tự nhiên và chuẩn hóa danh mục tham khảo}
+\subsection{Giải thích song ngữ, hệ nhãn ngôn ngữ tự nhiên và chuẩn hóa danh mục tham khảo}
 
-Mọi phán quyết đi kèm lời giải thích song ngữ Anh--Việt tất định nêu nguồn đối chứng, sai lệch từng trường và điểm đối chiếu ngữ nghĩa. Trong khi backend giữ năm mã nhãn chuẩn (Phụ lục~\ref{app:taxonomy}), tầng giao diện ánh xạ sang nhãn học thuật phi quy chụp (\textit{Đã xác minh}, \textit{Sai lệch thông tin}, \textit{Không tìm thấy nguồn}, \textit{Chưa đủ dữ liệu} và \textit{Nguồn Web / Văn bản}), loại bỏ mã luật thô và hiển thị \texttt{unresolved} là \textit{Cần kiểm tra thủ công} trong báo cáo DOCX/PDF. Với các mục đã xác minh hoặc sai lệch siêu dữ liệu, bộ chuẩn hóa xuất danh mục sạch (APA~7th, IEEE, Harvard/TDTU, BibTeX, RIS), tạo tệp \texttt{.docx} đã sửa và tách riêng \texttt{suspected\_hallucination} để tác giả tự loại bỏ.
+Mọi phán quyết đi kèm lời giải thích song ngữ Anh--Việt tất định nêu nguồn đối chứng, sai lệch từng trường và điểm đối chiếu ngữ nghĩa. Trong khi backend giữ năm mã nhãn chuẩn (Phụ lục~\ref{app:taxonomy}), tầng UI ánh xạ sang nhãn học thuật phi quy chụp (\textit{Đã xác minh}, \textit{Sai lệch thông tin}, \textit{Không tìm thấy nguồn}, \textit{Chưa đủ dữ liệu} và \textit{Nguồn Web / Văn bản}), loại bỏ mã luật thô và hiển thị \texttt{unresolved} là \textit{Cần kiểm tra thủ công} trong báo cáo DOCX/PDF. Với các mục đã xác minh hoặc sai lệch siêu dữ liệu, bộ chuẩn hóa xuất danh mục sạch (APA ấn bản 7, IEEE, Harvard/TDTU, BibTeX, RIS), tạo tệp \texttt{.docx} đã sửa và tách riêng \texttt{suspected\_hallucination} để tác giả tự loại bỏ.
 
 \section{Tầng giao diện web và cổng học thuật (CITRA)}
 \label{sec:presentation}
 
-\subsection[Không gian kiểm toán trích dẫn, SSE và đóng gói frontend]{Không gian kiểm toán trích dẫn theo cấp độ, luồng SSE và đóng gói frontend}
+\subsection{Không gian kiểm toán trích dẫn theo cấp độ, UX, luồng SSE và đóng gói frontend}
 
-Ứng dụng web (\textbf{CITRA}) xây dựng trên React~18.3, TypeScript~5.9, Vite, TanStack React Query và Tailwind CSS với giao diện Sáng/Tối đạt chuẩn WCAG~2.1~AA cùng bộ phông hỗ trợ tiếng Việt. Tệp khởi tạo tách rời loại bỏ \texttt{'unsafe-inline'} dưới CSP nghiêm ngặt, còn cơ chế đồng bộ đăng xuất xóa trạng thái phiên đồng thời trên mọi thẻ đang mở.
+Ứng dụng web (\textbf{CITRA}) xây dựng trên React 18.3, TypeScript 5.9, Vite, TanStack React Query và Tailwind CSS với giao diện Sáng/Tối đạt chuẩn WCAG~2.1~AA cùng trải nghiệm người dùng (UX) và bộ phông biên tập hỗ trợ tiếng Việt. Tệp khởi tạo tách rời loại bỏ \texttt{'unsafe-inline'} dưới CSP nghiêm ngặt, còn cơ chế đồng bộ đăng xuất xóa trạng thái phiên đồng thời trên mọi thẻ đang mở.
 
 Toàn bộ luồng thẩm định hợp nhất vào \textbf{không gian kiểm toán bốn thẻ cố định} --- \textit{Trích dẫn} (chia đôi đối chiếu), \textit{Trong bài} (ngữ cảnh nội văn), \textit{Khớp trích dẫn} (kiểm tra mồ côi/chưa trích dẫn) và \textit{Sơ đồ} (đồ thị trích dẫn) --- với cơ chế \emph{hiển thị theo cấp độ ba tầng} (minh họa tại Chương~\ref{chap:results}):
 \begin{enumerate}

@@ -5,7 +5,7 @@
 
 This project designed, implemented, and empirically evaluated \textbf{CITRA} (\texttt{v3.100.1}), an explainable neuro-symbolic platform for Citation Integrity Scoring (CIS), fabricated reference detection, and bibliography repair. Table~\ref{tab:obj-summary} maps delivered artifacts and verified outcomes to the six SMART objectives in Section~\ref{sec:objectives}.
 
-\begin{longtable}{|C{0.13}|L{0.22}|L{0.65}|}
+\begin{longtable}{|C{0.145}|L{0.220}|L{0.635}|}
 \caption[Project achievements mapped against six research objectives]{Summary of graduation project achievements mapped against the six project research objectives.}\label{tab:obj-summary}\\
 \hline
 \textbf{Objective} & \textbf{Target Capability} & \textbf{Delivered Engineering \& Empirical Outcome} \\
@@ -39,9 +39,9 @@ This project designed, implemented, and empirically evaluated \textbf{CITRA} (\t
 
 Three software engineering lessons emerge from the empirical evaluation in Chapter~\ref{chap:results}:
 \begin{enumerate}
-    \item \textbf{Provenance rules, claim-abstract SBERT, and safe abstention serve complementary roles.} Pure 16D Logistic Regression (\texttt{B5}) fails on discrete OOD provenance policies (Chapter~\ref{chap:results}), whereas removing SBERT (\texttt{B6}) more than triples residual errors---driven almost entirely by claim-abstract alignment (\texttt{B6b}) while RapidFuzz handles lexical title edits (\texttt{B6a}). Disabling safe abstention (\texttt{B7-Hard}) raises live false hallucination accusations $13.25\times$ ($4 \rightarrow 53$ on $N{=}500$).
-    \item \textbf{Live accuracy depends on API-resilient retrieval alongside Platt calibration and abstention.} Logit-space Platt scaling removes systematic symbolic underconfidence, while parser hardening, Crossref \texttt{x-concurrency-limit: 3} pacing, and OpenAlex quota isolation narrowed the controlled-to-live gap from $12.67$\,pp to $1.67$\,pp on $N{=}500$ and $5.67$\,pp on \texttt{Final-Blind-100} (Tables~\ref{tab:live-selective-risk} and~\ref{tab:e2e-gold}). Symbolic class-level abstention held \texttt{ver}$\rightarrow$\texttt{hal} misclassifications at $0/151$ and $0/30$.
-    \item \textbf{Local FTS5 indexing and bounded GROBID memory deliver predictable CPU-only performance.} Offline SQLite FTS5 plus singleflight caching cuts 50-page report verification to under two seconds when cached, while sizing GROBID's $4\text{\,GiB}$ container for off-heap \texttt{pdfalto} buffers eliminates VM swap thrashing without GPUs (Table~\ref{tab:nfr-grobid-prod}).
+    \item \textbf{Provenance rules, claim-abstract SBERT, and safe abstention serve complementary roles:} Pure 16D Logistic Regression (\texttt{B5}) fails on discrete OOD provenance policies (Chapter~\ref{chap:results}), whereas removing SBERT (\texttt{B6}) more than triples residual errors---driven almost entirely by claim-abstract alignment (\texttt{B6b}) while RapidFuzz handles lexical title edits (\texttt{B6a}). Disabling safe abstention (\texttt{B7-Hard}) raises live false hallucination accusations $13.25\times$ ($4 \rightarrow 53$ on $N = 500$).
+    \item \textbf{Live accuracy depends on API-resilient retrieval alongside Platt calibration and abstention:} Logit-space Platt scaling removes systematic symbolic underconfidence, while parser hardening, Crossref \texttt{x-concurrency-limit: 3} pacing, and OpenAlex quota isolation narrowed the controlled-to-live gap from $12.67$\,pp to $1.67$\,pp on $N = 500$ and $5.67$\,pp on \texttt{Final-Blind-100} (Tables~\ref{tab:live-selective-risk} and~\ref{tab:e2e-gold}). Symbolic class-level abstention held \texttt{ver}$\rightarrow$\texttt{hal} misclassifications at $0/151$ and $0/30$.
+    \item \textbf{Local FTS5 indexing and bounded GROBID memory deliver predictable CPU-only performance:} Offline SQLite FTS5 plus singleflight caching cuts 50-page report verification to under two seconds when cached, while sizing GROBID's $4\text{\,GiB}$ container for off-heap \texttt{pdfalto} buffers eliminates VM swap thrashing without GPUs (Table~\ref{tab:nfr-grobid-prod}).
 \end{enumerate}
 
 \section{System Limitations}
@@ -63,10 +63,10 @@ Version \texttt{3.100.1} retains six known limitations across architecture, eval
 Six engineering tasks address the limitations in Section~\ref{sec:limitations}:
 \begin{itemize}
     \item \textbf{F1 (Open Full Text \& Regional DOI APIs $\leftarrow$ L1):} Integrate Europe PMC~\cite{europepmc} JATS XML, \texttt{ar5iv}, and Unpaywall open PDFs for paragraph-level entailment, plus native JaLC, CNKI, and KISTI metadata APIs when Handle/CSL-JSON is empty.
-    \item \textbf{F2 (Multidisciplinary Offline Corpus $\leftarrow$ L2):} Add open snapshots from DOAJ~\cite{doaj}, Vietnam Journals Online (VJOL), and multidisciplinary OpenAlex~\cite{openalex} slices to balance air-gapped recall across faculties.
-    \item \textbf{F3 (CPU Vision-Language Model (VLM) Layout Parsing $\leftarrow$ L3):} Integrate CPU-quantized Docling or Surya OCR layout parsers to close the Harvard/Nature linking tail and recover degraded archival scans.
-    \item \textbf{F4 (Institutional Scaling \& Learning Management System (LMS) Integration $\leftarrow$ L4):} Add PostgreSQL connection pooling, Redis worker queues, external WORM grade archives, \texttt{HttpOnly} cookie sessions, and Learning Tools Interoperability (LTI~1.3) for Moodle and Canvas.
-    \item \textbf{F5 (Classroom Study, $\kappa$ Audit \& Baselines $\leftarrow$ L5):} Run semester-long faculty trials with blinded multi-rater Cohen's $\kappa$, live-NLP concurrency profiling, empirical CIS and unclipped-logit calibration, and XGBoost / retrieval-augmented LLM-as-a-Judge~\cite{hu2024refchecker}, \cite{gao2023alce} benchmarks.
+    \item \textbf{F2 (Multidisciplinary Offline Corpus $\leftarrow$ L2):} Add open snapshots from DOAJ~\cite{doaj}, Vietnam Journals Online, and multidisciplinary OpenAlex~\cite{openalex} slices to balance air-gapped recall across faculties.
+    \item \textbf{F3 (CPU Vision-Language Model Layout Parsing $\leftarrow$ L3):} Integrate CPU-quantized Docling or Surya OCR layout parsers to close the Harvard/Nature linking tail and recover degraded archival scans.
+    \item \textbf{F4 (Institutional Scaling \& Learning Management System Integration $\leftarrow$ L4):} Add PostgreSQL connection pooling, Redis worker queues, external WORM grade archives, \texttt{HttpOnly} cookie sessions, and Learning Tools Interoperability~1.3 for Moodle and Canvas.
+    \item \textbf{F5 (Classroom Study, $\kappa$ Audit \& Baselines $\leftarrow$ L5):} Run semester-long faculty trials with blinded multi-rater Cohen's $\kappa$, live-NLP concurrency profiling, empirical CIS and unclipped-logit calibration, and XGBoost / retrieval-augmented LLM-as-a-Judge~\cite{gao2023alce}, \cite{hu2024refchecker} benchmarks.
     \item \textbf{F6 (Live Statutory Validity Lookup $\leftarrow$ L6):} Query real-time effective, amended, and repealed legal status from Vietnam's National Legal Database (\texttt{vbpl.vn})~\cite{vbpl-vn}.
 \end{itemize}
 

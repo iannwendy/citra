@@ -4,13 +4,14 @@
 \addcontentsline{toc}{chapter}{PHỤ LỤC}
 \setcounter{appsec}{0}
 \renewcommand{\thelstlisting}{\theappsec.\arabic{lstlisting}}
+\renewcommand{\theHlstlisting}{\theappsec.\arabic{lstlisting}}
 
 \appsection{Cấu hình môi trường thực thi cốt lõi}{app:config}
 \setcounter{lstlisting}{0}
 
-Đoạn mã~\ref{app:env} trích dẫn các biến môi trường chính đã ẩn khóa bí mật (\texttt{.env.example}) nạp cùng \texttt{configs/config.yaml}. Môi trường vận hành (\texttt{docker-compose.prod.yml}) áp đặt \texttt{APP\_ENV=production}, \texttt{APP\_DEBUG=false}, TLS/CSP và nạp khóa bí mật lúc triển khai (\texttt{DEMO\_USERS\_ENABLED} mặc định \texttt{true} khi đánh giá và đặt \texttt{false} khi triển khai thực tế).
+Đoạn mã~\ref{app:env} trích dẫn các biến môi trường chính đã ẩn khóa bí mật (\texttt{.env.example}) nạp cùng \texttt{configs/\allowbreak{}config.yaml}. Môi trường vận hành (\texttt{docker-\allowbreak{}compose.\allowbreak{}prod.yml}) áp đặt \texttt{APP\_ENV=\allowbreak{}production}, \texttt{APP\_DEBUG=\allowbreak{}false}, TLS/CSP và nạp khóa bí mật lúc triển khai (\texttt{DEMO\_USERS\_ENABLED} mặc định \texttt{true} khi đánh giá và đặt \texttt{false} khi triển khai thực tế).
 
-\begin{lstlisting}[language=dotenv, captionpos=t, caption={Trích dẫn cấu hình môi trường thực thi cốt lõi đã ẩn khóa bí mật (\texttt{.env.example}).}, label={app:env}]
+\begin{lstlisting}[language=dotenv, frame=tb, basicstyle=\linespread{1.0}\fontsize{9.8pt}{11.1pt}\selectfont\ttfamily, captionpos=t, caption={Trích dẫn cấu hình môi trường thực thi cốt lõi đã ẩn khóa bí mật (\texttt{.env.example}).}, label={app:env}]
 # === App, OWASP Security & CORS ===
 APP_ENV=development
 APP_DEBUG=true
@@ -52,7 +53,7 @@ VNPAY_HASH_SECRET=change-me-in-production-vnpay-hmac-sha512-secret
 
 Đoạn mã~\ref{app:compose-listing} trích lược cấu trúc Docker Compose ba dịch vụ đã tăng cường bảo mật (\texttt{docker-compose.yml}, \texttt{v3.100.1}): cổng host chỉ mở trên \texttt{127.0.0.1}, khóa bí mật nạp qua \texttt{env\_file}, và \texttt{grobid/grobid:0.9.1-crf} chạy dưới giới hạn \texttt{4G} cùng \texttt{-Xmx768m} qua \texttt{grobid-entrypoint.sh}.
 
-\begin{lstlisting}[language=yaml, captionpos=t, caption={Trích lược cấu trúc đa container phát triển đã tăng cường bảo mật (\texttt{docker-compose.yml}).}, label={app:compose-listing}]
+\begin{lstlisting}[language=yaml, frame=tb, basicstyle=\linespread{1.0}\fontsize{9.8pt}{11.1pt}\selectfont\ttfamily, escapeinside={(*@}{@*)}, captionpos=t, caption={Trích lược cấu trúc đa container phát triển đã tăng cường bảo mật (\texttt{docker-compose.yml}).}, label={app:compose-listing}]
 services:
   grobid:
     image: grobid/grobid:0.9.1-crf
@@ -67,8 +68,8 @@ services:
     volumes:
       - grobid-cache:/opt/grobid/grobid-home/cache
       - ./scripts/grobid-entrypoint.sh:/opt/grobid/citra-grobid-entrypoint.sh:ro
-    deploy:
-      resources:
+    deploy:(*@\vadjust{\nobreak}@*)
+      resources:(*@\vadjust{\nobreak}@*)
         limits: { memory: 4G }
         reservations: { memory: 2G }
     networks: [essay-check-net]
@@ -90,8 +91,8 @@ services:
       - GROBID_URL=http://grobid:8070
       - DATABASE_URL=sqlite:///./data/app.db
     command: uvicorn integrity_checker.api.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir /app/src
-    deploy:
-      resources:
+    deploy:(*@\vadjust{\nobreak}@*)
+      resources:(*@\vadjust{\nobreak}@*)
         limits: { memory: 4G }
     networks: [essay-check-net]
 
@@ -118,11 +119,11 @@ volumes:
 \textbf{CITRA} gán nhãn kiểm chứng cho từng mục tài liệu tham khảo độc lập, không đưa ra kết luận chung về việc toàn bộ bài nộp do con người hay AI biên soạn. Năm nhãn phân loại loại trừ lẫn nhau được định nghĩa như sau:
 
 \begin{description}\setlength{\itemsep}{1pt}\setlength{\parsep}{0pt}\setlength{\topsep}{2pt}
-    \item[\texttt{verified}] Công trình tồn tại trong ít nhất một cơ sở dữ liệu học thuật uy tín (Kho FTS5 cục bộ hoặc 15+ nguồn liên hợp ở Bảng~\ref{tab:sources}). Tiêu đề chuẩn hóa khớp sát, họ tác giả thống nhất không có đồng tác giả bịa đặt, năm xuất bản lệch tối đa một năm (hoặc khớp chuyển tiếp từ arXiv sang kỷ yếu hội nghị), bài báo không bị rút lại và mọi mã DOI đi kèm phân giải về đúng công trình đó. Nếu công trình đã xác thực hoàn toàn nhưng URL ngoài bị chết, hệ thống gắn cờ khuyến nghị \texttt{R-DOMAIN-EXCEPTION} (\texttt{domain\_exception = true}) mà \emph{không làm thay đổi} nhãn \texttt{verified}.
-    \item[\texttt{metadata\_error}] Công trình học thuật gốc có thật nhưng một hoặc nhiều thuộc tính thư mục hay ngữ cảnh bị sai lệch: lệch năm từ hai năm trở lên, tiêu đề cắt cụt hoặc biến đổi, thiếu hoặc ghép sai đồng tác giả, sai nơi công bố, bài báo bị rút lại (\texttt{R-RETRACTED-PAPER}), nhận định mâu thuẫn nội dung gốc (\texttt{R-CONTENT-MISMATCH}), sai thẩm quyền văn bản pháp luật (\texttt{R-VN-LEGAL-MISMATCH}), hoặc ngoại lệ \texttt{R-DOMAIN-EXCEPTION} \emph{chỉ khi đi kèm sai lệch tiêu đề}.
-    \item[\texttt{suspected\_hallucination}] Không tìm thấy bản ghi khớp khi các API trực tuyến trả về HTTP~200 hợp lệ không lỗi mạng, hoặc mục trích dẫn chứa tiền tố DOI chưa đăng ký, DOI lai ghép từ công trình khác vào tiêu đề bịa đặt (\texttt{R-CHIMERIC-\allowbreak DOI-\allowbreak MISMATCH}), tên miền giữ chỗ RFC~2606/không tồn tại, hoặc năm xuất bản ở tương lai phi thực tế.
-    \item[\texttt{unresolved}] Bằng chứng chưa đủ để xác nhận hay bác bỏ, chẳng hạn khi API chạm giới hạn tần suất HTTP~429 (\texttt{R-RATE-\allowbreak LIMITED-\allowbreak ABSTAIN}), cơ quan DOI khu vực ghi nhận định danh nhưng không công khai CSL (\texttt{R-DOI-RA-NO-CSL}), hoặc độ tương đồng tiêu đề nằm trong khoảng chuyển tiếp $[0.40, 0.60]$ (\texttt{R-ABSTENTION-\allowbreak BORDER}). (Tách riêng, \texttt{R-API\_EXHAUSTED} là mã điều chỉnh nguồn gốc động $-0.10$ có thể đính kèm trên mọi nhãn phán quyết khi nguồn ngoài chạm giới hạn.)
-    \item[\texttt{resource}] Mục tham chiếu tới trang web thông tin chung, kho mã nguồn mở (GitHub), thẻ mô hình/tập dữ liệu Hugging Face, đặc tả IETF RFC hoặc gói PyPI/NPM, tài liệu hướng dẫn kỹ thuật chính thức, hoặc văn bản quy phạm pháp luật Việt Nam (\textit{Luật}, \textit{Nghị định}, \textit{Thông tư}, \textit{Quyết định}).
+    \item[\texttt{verified}:] Công trình tồn tại trong ít nhất một cơ sở dữ liệu học thuật uy tín (Kho FTS5 cục bộ hoặc 15+ nguồn liên hợp ở Bảng~\ref{tab:sources}). Tiêu đề chuẩn hóa khớp sát, họ tác giả thống nhất không có đồng tác giả bịa đặt, năm xuất bản lệch tối đa một năm (hoặc khớp chuyển tiếp từ arXiv sang kỷ yếu hội nghị), bài báo không bị rút lại và mọi mã DOI đi kèm phân giải về đúng công trình đó. Nếu công trình đã xác thực hoàn toàn nhưng URL ngoài bị chết, hệ thống gắn cờ khuyến nghị \texttt{R-DOMAIN-EXCEPTION} (\texttt{domain\_exception = true}) mà \emph{không làm thay đổi} nhãn \texttt{verified}.
+    \item[\texttt{metadata\_error}:] Công trình học thuật gốc có thật nhưng một hoặc nhiều thuộc tính thư mục hay ngữ cảnh bị sai lệch: lệch năm từ hai năm trở lên, tiêu đề cắt cụt hoặc biến đổi, thiếu hoặc ghép sai đồng tác giả, sai nơi công bố, bài báo bị rút lại (\texttt{\mbox{R-RETRACTED}-\allowbreak{}PAPER}), nhận định mâu thuẫn nội dung gốc (\texttt{\mbox{R-CONTENT}-\allowbreak{}MISMATCH}), sai thẩm quyền văn bản pháp luật (\texttt{\mbox{R-VN-LEGAL}-\allowbreak{}MISMATCH}), hoặc ngoại lệ \texttt{R-DOMAIN-EXCEPTION} \emph{chỉ khi đi kèm sai lệch tiêu đề}.
+    \item[\texttt{suspected\_hallucination}:] Không tìm thấy bản ghi khớp khi các API trực tuyến trả về HTTP~200 hợp lệ không lỗi mạng, hoặc mục trích dẫn chứa tiền tố DOI chưa đăng ký, DOI lai ghép từ công trình khác vào tiêu đề bịa đặt (\texttt{\mbox{R-CHIMERIC}-\allowbreak{}DOI-\allowbreak{}MISMATCH}), tên miền giữ chỗ RFC~2606/không tồn tại, hoặc năm xuất bản ở tương lai phi thực tế.
+    \item[\texttt{unresolved}:] Bằng chứng chưa đủ để xác nhận hay bác bỏ, chẳng hạn khi API chạm giới hạn tần suất HTTP~429 (\texttt{\mbox{R-RATE}-\allowbreak{}LIMITED-\allowbreak{}ABSTAIN}), cơ quan DOI khu vực ghi nhận định danh nhưng không công khai CSL (\texttt{R-DOI-RA-NO-CSL}), hoặc độ tương đồng tiêu đề nằm trong khoảng chuyển tiếp $[0.40, 0.60]$ (\texttt{\mbox{R-ABSTENTION}-\allowbreak{}BORDER}). (Tách riêng, \texttt{R-API\_EXHAUSTED} là mã điều chỉnh nguồn gốc động $-0.10$ có thể đính kèm trên mọi nhãn phán quyết khi nguồn ngoài chạm giới hạn.)
+    \item[\texttt{resource}:] Mục tham chiếu tới trang web thông tin chung, kho mã nguồn mở (GitHub), thẻ mô hình/tập dữ liệu Hugging Face, đặc tả IETF RFC hoặc gói PyPI/NPM, tài liệu hướng dẫn kỹ thuật chính thức, hoặc văn bản quy phạm pháp luật Việt Nam (\textit{Luật}, \textit{Nghị định}, \textit{Thông tư}, \textit{Quyết định}).
 \end{description}
 
 Các tiểu ngưỡng bổ trợ dẫn từ Bảng~\ref{tab:rules}: \texttt{R-LOCAL\_DB\_GOOD\_MATCH} (Nhóm~7) nới ngưỡng chồng lấn tác giả xuống $a_J \ge 0.35$ khi khớp chính xác DOI/arXiv hoặc $t_{\text{fuzz}} \ge 0.98$; \texttt{R-BOOK-EDITION-VERIFIED} (Nhóm~11) chấp nhận ấn bản sách OpenLibrary không DOI trong khoảng $1 < |\Delta y| \le 15$; và \texttt{R-CONTENT-MISMATCH} (Nhóm~13) nâng lên \texttt{suspected\_hallucination} khi $0.75 \le t_{\text{fuzz}} < 0.85$ thiếu đối chứng trực tuyến mạnh hơn.
@@ -131,15 +132,15 @@ Các tiểu ngưỡng bổ trợ dẫn từ Bảng~\ref{tab:rules}: \texttt{R-LO
 
 Phiên bản \textbf{CITRA} \texttt{v3.100.1} tổ chức nền tảng kiểm chứng thành 13 gói Python backend (\texttt{src/integrity\_checker/}) và giao diện web React 18.3 / TypeScript 5.9 (\texttt{web/src/}):
 \begin{itemize}\setlength{\itemsep}{0pt}\setlength{\parsep}{0pt}\setlength{\topsep}{1pt}
-    \item \textbf{Đường ống 8 tầng:} \texttt{extraction/} (GROBID \texttt{0.9.1-crf}, PyMuPDF, \texttt{pdfplumber}, Tesseract, DOCX, 12 chuẩn), \texttt{linking/} (7 phương pháp, 8 trạng thái), \texttt{database/} (SQLite FTS5, 129,187 bản ghi bản chụp đóng băng), \texttt{retrieval/} (4 tầng 15+ API, Retraction Watch, đệm, SSRF ghim IP), \texttt{matching/} (RapidFuzz, SBERT, ONNX INT8), \texttt{logic/} (69 luật, MLR 16D, Platt, CIS, luật VN), \texttt{pipeline/}, \texttt{models/}, \texttt{evaluation/} và \texttt{export/}.
+    \item \textbf{Đường ống 8 tầng:} \texttt{extraction/\allowbreak{}} (GROBID \texttt{0.9.1-crf}, PyMuPDF, \texttt{pdf\allowbreak{}plumber}, Tesseract, DOCX, 12 chuẩn), \texttt{linking/\allowbreak{}} (7 phương pháp, 8 trạng thái), \texttt{database/\allowbreak{}} (SQLite FTS5, 129,187 bản ghi bản chụp đóng băng), \texttt{retrieval/\allowbreak{}} (4 tầng 15+ API, Retraction Watch, đệm, SSRF ghim IP), \texttt{matching/\allowbreak{}} (RapidFuzz, SBERT, ONNX INT8), \texttt{logic/\allowbreak{}} (69 luật, MLR 16D, Platt, CIS, luật VN), \texttt{pipeline/}, \texttt{models/}, \texttt{evaluation/} và \texttt{export/}.
     \item \textbf{Lưu trữ, an ninh \& web:} \texttt{db/}, \texttt{billing/} và \texttt{api/} hiện thực \textbf{18 mô hình ORM}, \textbf{mười bốn bản di trú xác thực bằng mã băm SHA-256 (\texttt{0001} đến \texttt{0014})}, tăng cường OWASP Top~10:2025 (băm SHA-256 phiên, nhật ký bảo mật, chia sẻ thu hồi, xóa/khóa Luật 91/2025~\cite{law91-2025}) và cổng nâng hạn mức tùy chọn (Stripe, VNPay v2.1.0); \texttt{web/} cung cấp SPA React 4 thẻ.
     \item \textbf{Bộ kiểm thử tự động (3,696 mặc định / 3,705 tổng):} \textbf{2,754} ca \texttt{pytest} mặc định (2,763 tổng), \textbf{757} ca \texttt{Vitest} trên \textbf{76} bộ và \textbf{185} ca \texttt{Playwright} E2E trên \textbf{21} bộ (181 kịch bản E2E + 4 kiểm thử khói).
     \item \textbf{Lệnh tái lập thực nghiệm (trong môi trường ảo Python của dự án):}
-    \begin{enumerate}\setlength{\itemsep}{0pt}\setlength{\parsep}{0pt}
-        \item Bộ chuẩn có kiểm soát, tập OOD, hiệu chỉnh Platt và CIS: \texttt{python scripts/train\_neuro\_symbolic\_model.py}
-        \item Đánh giá 15~API trực tuyến ($N=500$ + Blind-100) và tổng hợp loại bỏ thành phần cốt lõi (\texttt{B6}/\texttt{B7}): \texttt{python scripts/evaluation/run\_ground\_truth\_evaluation.py --mode live --no-local-db --no-cache --no-serpapi --dataset data/essays/end\_to\_end\_live\_500\_benchmark.json} (và \texttt{end\_to\_end\_live\_100\_final\_blind.json}), tiếp nối bởi \texttt{python scripts/run\_core\_pillar\_ablations.py}
+    {\raggedright\begin{enumerate}\setlength{\itemsep}{0pt}\setlength{\parsep}{0pt}
+        \item Bộ chuẩn có kiểm soát, tập OOD, hiệu chỉnh Platt và CIS: \texttt{python scripts/\allowbreak{}train\_neuro\_symbolic\_model.py}.
+        \item Đánh giá 15~API trực tuyến ($N=500$ + Blind-100) và tổng hợp loại bỏ thành phần cốt lõi (\texttt{B6}/\texttt{B7}): \texttt{python scripts/\allowbreak{}evaluation/\allowbreak{}run\_ground\_truth\_evaluation.py --mode live --no-local-db --no-cache --no-serpapi --dataset data/\allowbreak{}essays/\allowbreak{}end\_to\_end\_live\_500\_benchmark.json} (và \texttt{end\_to\_end\_live\_100\_final\_blind.json}), tiếp nối bởi \texttt{python scripts/\allowbreak{}run\_core\_pillar\_ablations.py}.
         \item Toàn bộ kiểm thử: \texttt{pytest -q}, \texttt{cd web \&\& npm test -- --run} và \texttt{npx playwright test}.
-    \end{enumerate}
+    \end{enumerate}}
 \end{itemize}
 
 \appsection{Nhật ký thực hiện đồ án và phân công đóng góp}{app:log}
@@ -151,11 +152,11 @@ Phiên bản \textbf{CITRA} \texttt{v3.100.1} tổ chức nền tảng kiểm ch
 \begin{table}[!htbp]
 \centering
 \caption[Tiến độ thực hiện đồ án 21 tuần và các mốc kiểm định]{Tiến độ thực hiện đồ án 21 tuần và các mốc kiểm định (Tháng 7 đến 20/12/2026).}\label{tab:project-log}
-\begin{tabular}{|C{0.14}|L{0.25}|L{0.61}|}
+\begin{tabular}{|C{0.12}|L{0.24}|L{0.64}|}
 \hline
 \textbf{Tuần} & \textbf{Giai đoạn} & \textbf{Sản phẩm bàn giao \& Mốc kiểm định} \\
 \hline
-\textbf{1 đến 5} & Yêu cầu \& Trích xuất & Đặc tả IEEE 29148 / ISO/IEC 25010, kho SQLite FTS5 và trích xuất GROBID/PyMuPDF 12 chuẩn. \\
+\textbf{1 đến 5} & Yêu cầu \& Trích xuất & Đặc tả SRS theo IEEE 29148 / ISO/IEC 25010, kho SQLite FTS5 và trích xuất GROBID/PyMuPDF 12 chuẩn. \\
 \hline
 \textbf{6 đến 9} & Liên kết \& Truy hồi & Bộ liên kết 7 phương pháp, truy hồi 4 tầng (15+ API) và phòng vệ SSRF ghim IP. \\
 \hline

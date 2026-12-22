@@ -1,16 +1,17 @@
 \clearpage
-\chapter*{APPENDICES}
+\chapter*{APPENDIX}
 \phantomsection
-\addcontentsline{toc}{chapter}{APPENDICES}
+\addcontentsline{toc}{chapter}{APPENDIX}
 \setcounter{appsec}{0}
 \renewcommand{\thelstlisting}{\theappsec.\arabic{lstlisting}}
+\renewcommand{\theHlstlisting}{\theappsec.\arabic{lstlisting}}
 
 \appsection{Core Runtime Configuration}{app:config}
 \setcounter{lstlisting}{0}
 
-Listing~\ref{app:env} excerpts the core sanitized environment variables (\texttt{.env.example}) loaded alongside \texttt{configs/config.yaml}. Production (\texttt{docker-compose.prod.yml}) enforces \texttt{APP\_ENV=production}, \texttt{APP\_DEBUG=false}, TLS/CSP, and runtime secret injection without committing credentials (\texttt{DEMO\_USERS\_ENABLED} defaults to \texttt{true} for evaluation and \texttt{false} in institutional deployments).
+Listing~\ref{app:env} excerpts the core sanitized environment variables (\texttt{.env.example}) loaded alongside \texttt{configs/\allowbreak{}config.yaml}. Production (\texttt{docker-\allowbreak{}compose.\allowbreak{}prod.yml}) enforces \texttt{APP\_ENV=\allowbreak{}production}, \texttt{APP\_DEBUG=\allowbreak{}false}, TLS/CSP, and runtime secret injection without committing credentials (\texttt{DEMO\_USERS\_ENABLED} defaults to \texttt{true} for evaluation and \texttt{false} in institutional deployments).
 
-\begin{lstlisting}[language=dotenv, captionpos=t, caption={Sanitized core runtime environment excerpt (\texttt{.env.example}).}, label={app:env}]
+\begin{lstlisting}[language=dotenv, frame=tb, basicstyle=\linespread{1.0}\fontsize{9.8pt}{11.1pt}\selectfont\ttfamily, captionpos=t, caption={Sanitized core runtime environment excerpt (\texttt{.env.example}).}, label={app:env}]
 # === App, OWASP Security & CORS ===
 APP_ENV=development
 APP_DEBUG=true
@@ -52,7 +53,7 @@ VNPAY_HASH_SECRET=change-me-in-production-vnpay-hmac-sha512-secret
 
 Listing~\ref{app:compose-listing} excerpts the hardened three-service development Docker Compose topology (\texttt{docker-compose.yml}, \texttt{v3.100.1}): host ports bind to loopback \texttt{127.0.0.1}, secrets load via \texttt{env\_file}, and \texttt{grobid/grobid:0.9.1-crf} enforces a \texttt{4G} limit with \texttt{-Xmx768m} via \texttt{grobid-entrypoint.sh}.
 
-\begin{lstlisting}[language=yaml, captionpos=t, caption={Hardened three-service development container excerpt (\texttt{docker-compose.yml}).}, label={app:compose-listing}]
+\begin{lstlisting}[language=yaml, frame=tb, basicstyle=\linespread{1.0}\fontsize{9.8pt}{11.1pt}\selectfont\ttfamily, escapeinside={(*@}{@*)}, captionpos=t, caption={Hardened three-service development container excerpt (\texttt{docker-compose.yml}).}, label={app:compose-listing}]
 services:
   grobid:
     image: grobid/grobid:0.9.1-crf
@@ -67,8 +68,8 @@ services:
     volumes:
       - grobid-cache:/opt/grobid/grobid-home/cache
       - ./scripts/grobid-entrypoint.sh:/opt/grobid/citra-grobid-entrypoint.sh:ro
-    deploy:
-      resources:
+    deploy:(*@\vadjust{\nobreak}@*)
+      resources:(*@\vadjust{\nobreak}@*)
         limits: { memory: 4G }
         reservations: { memory: 2G }
     networks: [essay-check-net]
@@ -90,8 +91,8 @@ services:
       - GROBID_URL=http://grobid:8070
       - DATABASE_URL=sqlite:///./data/app.db
     command: uvicorn integrity_checker.api.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir /app/src
-    deploy:
-      resources:
+    deploy:(*@\vadjust{\nobreak}@*)
+      resources:(*@\vadjust{\nobreak}@*)
         limits: { memory: 4G }
     networks: [essay-check-net]
 
@@ -118,11 +119,11 @@ volumes:
 \textbf{CITRA} assigns a verification label to each reference entry individually and does not classify an entire student manuscript as AI-generated or human-written. The five mutually exclusive classes are defined as follows:
 
 \begin{description}\setlength{\itemsep}{1pt}\setlength{\parsep}{0pt}\setlength{\topsep}{2pt}
-    \item[\texttt{verified}] The cited publication exists in at least one authoritative scholarly database (Local FTS5 Corpus or the 15+ federated registries in Table~\ref{tab:sources}). The normalized title matches closely, author surnames agree without fabricated co-authors, the publication year differs by at most one year (or matches an arXiv-to-proceedings transition), the work is not retracted, and any cited DOI resolves to the same publication. If a dead external URL appears on an otherwise verified record, CITRA attaches the advisory \texttt{R-DOMAIN-EXCEPTION} flag (\texttt{domain\_exception = true}) \emph{without altering} the \texttt{verified} verdict.
-    \item[\texttt{metadata\_error}] The underlying scholarly work is genuine, but one or more bibliographic or contextual attributes are inaccurate: publication year off by two or more years, truncated or altered title, missing or grafted co-authors, mismatched venue, retracted status (\texttt{R-RETRACTED-PAPER}), contradicted body claim (\texttt{R-\allowbreak{}CONTENT-\allowbreak{}MISMATCH}), statutory issuing-authority mismatch (\texttt{R-VN-LEGAL-MISMATCH}), or \texttt{R-DOMAIN-EXCEPTION} \emph{only when accompanied by a title mismatch}.
-    \item[\texttt{suspected\_hallucination}] No matching record is found across queried registries while live APIs returned clean HTTP~200 responses, or the citation contains an unregistered DOI prefix, a cross-work chimeric DOI splice (\texttt{R-CHIMERIC-\allowbreak DOI-\allowbreak MISMATCH}), an RFC~2606 placeholder or non-existent domain, or an impossible future publication year.
-    \item[\texttt{unresolved}] Available evidence is insufficient to verify or refute the source, such as when external APIs hit HTTP~429 rate-limit exhaustion (\texttt{R-RATE-\allowbreak LIMITED-\allowbreak ABSTAIN}), a regional DOI agency registers the handle without public CSL metadata (\texttt{R-DOI-RA-NO-CSL}), or title similarity falls inside the closed $[0.40, 0.60]$ abstention band (\texttt{R-ABSTENTION-\allowbreak BORDER}). (Separately, \texttt{R-API\_EXHAUSTED} is a dynamic $-0.10$ provenance modifier attached across any verdict when upstream registries throttle.)
-    \item[\texttt{resource}] The entry refers to a non-article web page, open-source repository, Hugging Face model or dataset card, IETF RFC, PyPI/NPM package, or GitHub repository specification, official technical manual, or Vietnamese statutory document (\begin{vietnamese}\textit{Luật}, \textit{Nghị định}, \textit{Thông tư}, \textit{Quyết định}\end{vietnamese}).
+    \item[\texttt{verified}:] The cited publication exists in at least one authoritative scholarly database (Local FTS5 Corpus or the 15+ federated registries in Table~\ref{tab:sources}). The normalized title matches closely, author surnames agree without fabricated co-authors, the publication year differs by at most one year (or matches an arXiv-to-proceedings transition), the work is not retracted, and any cited DOI resolves to the same publication. If a dead external URL appears on an otherwise verified record, CITRA attaches the advisory \texttt{R-DOMAIN-EXCEPTION} flag (\texttt{domain\_exception = true}) \emph{without altering} the \texttt{verified} verdict.
+    \item[\texttt{metadata\_error}:] The underlying scholarly work is genuine, but one or more bibliographic or contextual attributes are inaccurate: publication year off by two or more years, truncated or altered title, missing or grafted co-authors, mismatched venue, retracted status (\texttt{\mbox{R-RETRACTED}-\allowbreak{}PAPER}), contradicted body claim (\texttt{\mbox{R-CONTENT}-\allowbreak{}MISMATCH}), statutory issuing-authority mismatch (\texttt{\mbox{R-VN-LEGAL}-\allowbreak{}MISMATCH}), or \texttt{R-DOMAIN-EXCEPTION} \emph{only when accompanied by a title mismatch}.
+    \item[\texttt{suspected\_hallucination}:] No matching record is found across queried registries while live APIs returned clean HTTP~200 responses, or the citation contains an unregistered DOI prefix, a cross-work chimeric DOI splice (\texttt{\mbox{R-CHIMERIC}-\allowbreak{}DOI-\allowbreak{}MISMATCH}), an RFC~2606 placeholder or non-existent domain, or an impossible future publication year.
+    \item[\texttt{unresolved}:] Available evidence is insufficient to verify or refute the source, such as when external APIs hit HTTP~429 rate-limit exhaustion (\texttt{\mbox{R-RATE}-\allowbreak{}LIMITED-\allowbreak{}ABSTAIN}), a regional DOI agency registers the handle without public CSL metadata (\texttt{R-DOI-RA-NO-CSL}), or title similarity falls inside the closed $[0.40, 0.60]$ abstention band (\texttt{\mbox{R-ABSTENTION}-\allowbreak{}BORDER}). (Separately, \texttt{R-API\_EXHAUSTED} is a dynamic $-0.10$ provenance modifier attached across any verdict when upstream registries throttle.)
+    \item[\texttt{resource}:] The entry refers to a non-article web page, open-source repository (GitHub), Hugging Face model or dataset card, IETF RFC specification, PyPI/NPM package, official technical manual, or Vietnamese statutory document (\begin{vietnamese}\textit{Luật}, \textit{Nghị định}, \textit{Thông tư}, \textit{Quyết định}\end{vietnamese}).
 \end{description}
 
 Secondary rule thresholds referenced from Table~\ref{tab:rules}: \texttt{R-LOCAL\_DB\_GOOD\_MATCH} (Group~7) relaxes author overlap down to $a_J \ge 0.35$ when an exact DOI/arXiv match or $t_{\text{fuzz}} \ge 0.98$ holds; \texttt{R-BOOK-EDITION-VERIFIED} (Group~11) accepts DOI-less OpenLibrary editions with $1 < |\Delta y| \le 15$; and \texttt{R-CONTENT-MISMATCH} (Group~13) escalates to \texttt{suspected\_hallucination} when $0.75 \le t_{\text{fuzz}} < 0.85$ lacks stronger live corroboration.
@@ -131,15 +132,15 @@ Secondary rule thresholds referenced from Table~\ref{tab:rules}: \texttt{R-LOCAL
 
 Release \textbf{CITRA} \texttt{v3.100.1} organizes the verification platform into 13 backend Python packages (\texttt{src/integrity\_checker/}) and a React 18.3 / TypeScript 5.9 web client (\texttt{web/src/}):
 \begin{itemize}\setlength{\itemsep}{0pt}\setlength{\parsep}{0pt}\setlength{\topsep}{1pt}
-    \item \textbf{8-Layer Pipeline:} \texttt{extraction/} (GROBID \texttt{0.9.1-crf}, PyMuPDF, \texttt{pdf\allowbreak{}plumber}, Tesseract, DOCX, 12 styles), \texttt{linking/} (7 methods, 8 statuses), \texttt{database/} (SQLite FTS5, 129,187 frozen-snapshot records), \texttt{retrieval/} (4-tier 15+ APIs, Retraction Watch, cache, pinned-IP SSRF), \texttt{matching/} (RapidFuzz, SBERT, ONNX INT8), \texttt{logic/} (69 rules, 16D MLR, Platt, CIS, VN legal), \texttt{pipeline/}, \texttt{models/}, \texttt{evaluation/}, and \texttt{export/}.
+    \item \textbf{8-Layer Pipeline:} \texttt{extraction/\allowbreak{}} (GROBID \texttt{0.9.1-crf}, PyMuPDF, \texttt{pdf\allowbreak{}plumber}, Tesseract, DOCX, 12 styles), \texttt{linking/\allowbreak{}} (7 methods, 8 statuses), \texttt{database/\allowbreak{}} (SQLite FTS5, 129,187 frozen-snapshot records), \texttt{retrieval/\allowbreak{}} (4-tier 15+ APIs, Retraction Watch, cache, pinned-IP SSRF), \texttt{matching/\allowbreak{}} (RapidFuzz, SBERT, ONNX INT8), \texttt{logic/\allowbreak{}} (69 rules, 16D MLR, Platt, CIS, VN legal), \texttt{pipeline/}, \texttt{models/}, \texttt{evaluation/}, and \texttt{export/}.
     \item \textbf{Persistence, Security \& Web:} \texttt{db/}, \texttt{billing/}, and \texttt{api/} implement \textbf{18 ORM models}, \textbf{fourteen SHA-256 checksummed schema migrations (\texttt{0001} to \texttt{0014})}, OWASP Top~10:2025 hardening (SHA-256 sessions, audit log, revocable shares, Law 91/2025~\cite{law91-2025} erasure/locking), and optional quota hooks (Stripe, VNPay v2.1.0); \texttt{web/} delivers the 4-tab React SPA.
     \item \textbf{Automated Verification Suites (3,696 default / 3,705 total):} \textbf{2,754} default \texttt{pytest} checks (2,763 total), \textbf{757} \texttt{Vitest} checks across \textbf{76} suites, and \textbf{185} \texttt{Playwright} E2E cases across \textbf{21} suites (181 mock + 4 live smoke).
     \item \textbf{Reproducibility Commands (inside the project virtual environment):}
-    \begin{enumerate}\setlength{\itemsep}{0pt}\setlength{\parsep}{0pt}
-        \item Controlled benchmark, OOD suite, Platt calibration, and CIS: \texttt{python scripts/train\_neuro\_symbolic\_model.py}
-        \item Live 15-API ($N=500$ + Blind-100) \& core-pillar ablations (\texttt{B6}/\texttt{B7}): \texttt{python scripts/evaluation/run\_ground\_truth\_evaluation.py --mode live --no-local-db --no-cache --no-serpapi --dataset data/essays/end\_to\_end\_live\_500\_benchmark.json} (and \texttt{end\_to\_end\_live\_100\_final\_blind.json}), followed by \texttt{python scripts/run\_core\_pillar\_ablations.py}
+    {\raggedright\begin{enumerate}\setlength{\itemsep}{0pt}\setlength{\parsep}{0pt}
+        \item Controlled benchmark, OOD suite, Platt calibration, and CIS: \texttt{python scripts/\allowbreak{}train\_neuro\_symbolic\_model.py}.
+        \item Live 15-API ($N=500$ + Blind-100) \& core-pillar ablations (\texttt{B6}/\texttt{B7}): \texttt{python scripts/\allowbreak{}evaluation/\allowbreak{}run\_ground\_truth\_evaluation.py --mode live --no-local-db --no-cache --no-serpapi --dataset data/\allowbreak{}essays/\allowbreak{}end\_to\_end\_live\_500\_benchmark.json} (and \texttt{end\_to\_end\_live\_100\_final\_blind.json}), followed by \texttt{python scripts/\allowbreak{}run\_core\_pillar\_ablations.py}.
         \item Full test suites: \texttt{pytest -q}, \texttt{cd web \&\& npm test -- --run}, and \texttt{npx playwright test}.
-    \end{enumerate}
+    \end{enumerate}}
 \end{itemize}
 
 \appsection{Project Execution Log and Author Contributions}{app:log}
@@ -151,7 +152,7 @@ This graduation project spanned twenty-one weeks (late July to December 20, 2026
 \begin{table}[!htbp]
 \centering
 \caption[Twenty-one-week graduation project execution schedule and verification gates]{Twenty-one-week graduation project execution schedule and verification gates (July to December 20, 2026).}\label{tab:project-log}
-\begin{tabular}{|C{0.14}|L{0.25}|L{0.61}|}
+\begin{tabular}{|C{0.12}|L{0.24}|L{0.64}|}
 \hline
 \textbf{Weeks} & \textbf{Project Phase} & \textbf{Key Deliverables \& Verification Gate} \\
 \hline
@@ -173,7 +174,7 @@ This graduation project spanned twenty-one weeks (late July to December 20, 2026
 \caption[Author contribution matrix across subsystems and chapters (50\% / 50\%)]{Author contribution matrix across all repository subsystems and report chapters ($50\% / 50\%$ split).}\label{tab:author-contrib}
 \begin{tabular}{|L{0.28}|L{0.42}|L{0.30}|}
 \hline
-\textbf{Author (ID)} & \textbf{Primary Engineering Ownership} & \textbf{Primary Chapters} \\
+\textbf{Author (Student No.)} & \textbf{Primary Engineering Ownership} & \textbf{Primary Chapters} \\
 \hline
 \textbf{Nguyen Bao Minh} (\texttt{523H0054}) & Extraction, linking, federated retrieval \& SSRF guard, pipeline/models, exporters \& DOCX repair, Docker Compose, and GCE GROBID tuning. & Chs.\ 1, 3, 4 (4.1 to 4.4); Apps.\ A, B, E; joint review. \\
 \hline
