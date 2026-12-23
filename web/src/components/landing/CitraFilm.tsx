@@ -2,31 +2,15 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Play, RotateCcw } from 'lucide-react';
 import {
   SolvaEyebrow,
-  SolvaPainterlyFrame,
   SolvaScrollReveal,
   SolvaTwoToneHeading,
   type Lang,
 } from './SolvaPrimitives';
 
-/* ============================================================
-   CITRA 90-SECOND · 120FPS KEYNOTE FILM — zero-cost-until-needed embed
-   ------------------------------------------------------------
-   Performance contract (keeps the landing page at 120fps):
-   1. Zero media bytes on the critical path: a CSS placeholder in a fixed 16:9 box
-      (no CLS); the AVIF/WebP poster is requested only after window load + idle.
-      The section opts into content-visibility:auto.
-   2. A 4s muted 30fps teaser loop (~0.6MB AV1) is fetched only when the player is about one
-      viewport away, plays only while >=35% visible, and is skipped entirely on
-      Save-Data, slow connections and prefers-reduced-motion.
-   3. The full 90s film (with 48kHz stereo sound) is fetched only after the user clicks Play
-      (hover/focus pre-fetches just the moov atom thanks to +faststart).
-   4. Codec + resolution + framerate (120fps ProMotion/120Hz tier -> 60fps universal fallback)
-      are picked at runtime with MediaCapabilities so we only choose a variant the device
-      decodes smoothly AND power-efficiently (AV1 -> HEVC -> H.264).
-   ============================================================ */
-
+// Keep the 90-second film off the critical path. Only a nearby, visible player
+// can run the four-second silent loop. The full stream starts on user intent.
 export const FILM_MEDIA_BASE = '/media/citra-film-v2';
-export const FILM_ASSET_VERSION = 'v4';
+export const FILM_ASSET_VERSION = 'v5-90';
 
 const filmAssetUrl = (filename: string) =>
   `${FILM_MEDIA_BASE}/${filename}?v=${FILM_ASSET_VERSION}`;
@@ -53,7 +37,7 @@ export const FILM_VARIANTS: Variant[] = [
     audio: true,
     width: 2560,
     height: 1440,
-    bitrate: 3_520_000,
+    bitrate: 3_050_000,
     fps: 120,
   },
   {
@@ -62,7 +46,7 @@ export const FILM_VARIANTS: Variant[] = [
     audio: true,
     width: 2560,
     height: 1440,
-    bitrate: 2_160_000,
+    bitrate: 2_050_000,
     fps: 60,
   },
   {
@@ -71,7 +55,7 @@ export const FILM_VARIANTS: Variant[] = [
     audio: true,
     width: 1920,
     height: 1080,
-    bitrate: 2_140_000,
+    bitrate: 1_970_000,
     fps: 120,
   },
   {
@@ -80,7 +64,7 @@ export const FILM_VARIANTS: Variant[] = [
     audio: true,
     width: 1920,
     height: 1080,
-    bitrate: 3_210_000,
+    bitrate: 2_700_000,
     fps: 120,
   },
   {
@@ -89,7 +73,7 @@ export const FILM_VARIANTS: Variant[] = [
     audio: true,
     width: 1920,
     height: 1080,
-    bitrate: 1_450_000,
+    bitrate: 1_410_000,
     fps: 60,
   },
   {
@@ -98,7 +82,7 @@ export const FILM_VARIANTS: Variant[] = [
     audio: true,
     width: 1920,
     height: 1080,
-    bitrate: 1_750_000,
+    bitrate: 1_140_000,
     fps: 60,
   },
   {
@@ -107,8 +91,17 @@ export const FILM_VARIANTS: Variant[] = [
     audio: true,
     width: 1920,
     height: 1080,
-    bitrate: 2_280_000,
+    bitrate: 2_070_000,
     fps: 60,
+  },
+  {
+    src: filmAssetUrl('film-720p-120.h264.mp4'),
+    codecs: 'avc1.64002A',
+    audio: true,
+    width: 1280,
+    height: 720,
+    bitrate: 1_390_000,
+    fps: 120,
   },
   {
     src: filmAssetUrl('film-720p.av1.mp4'),
@@ -116,7 +109,7 @@ export const FILM_VARIANTS: Variant[] = [
     audio: true,
     width: 1280,
     height: 720,
-    bitrate: 890_000,
+    bitrate: 840_000,
     fps: 60,
   },
   {
@@ -125,7 +118,7 @@ export const FILM_VARIANTS: Variant[] = [
     audio: true,
     width: 1280,
     height: 720,
-    bitrate: 1_230_000,
+    bitrate: 1_110_000,
     fps: 60,
   },
 ];
@@ -137,7 +130,7 @@ export const TEASER_VARIANTS: Variant[] = [
     audio: false,
     width: 1920,
     height: 1080,
-    bitrate: 1_480_000,
+    bitrate: 1_070_000,
     fps: 30,
   },
   {
@@ -146,7 +139,7 @@ export const TEASER_VARIANTS: Variant[] = [
     audio: false,
     width: 1920,
     height: 1080,
-    bitrate: 2_430_000,
+    bitrate: 1_620_000,
     fps: 30,
   },
 ];
@@ -173,14 +166,16 @@ function prefersReducedMotion(): boolean {
  * Choose the best variant for this device:
  *  - resolution tier = smallest tier covering ~85% of the physical pixels drawn,
  *    then fall back to lower tiers, then higher ones;
- *  - inside a tier probe each variant's actual `v.fps` (120 first, then 60) via MediaCapabilities
- *    and accept smooth + powerEfficient (hardware decode), else smooth, else supported.
+ *  - prefer smooth 120fps playback, using the resolution order within each
+ *    frame rate. Keep a playable 60fps stream for less capable devices.
  */
 export async function pickVariant(variants: Variant[], physicalWidth: number): Promise<Variant> {
   const tiers = [...new Set(variants.map((v) => v.width))].sort((a, b) => a - b);
   const wanted = tiers.find((w) => w >= physicalWidth * 0.85) ?? tiers[tiers.length - 1];
   const tierOrder = [...tiers.filter((w) => w <= wanted).reverse(), ...tiers.filter((w) => w > wanted)];
-  const ordered = tierOrder.flatMap((w) => variants.filter((v) => v.width === w));
+  const ordered = tierOrder
+    .flatMap((w) => variants.filter((v) => v.width === w))
+    .sort((a, b) => b.fps - a.fps);
 
   const probe = typeof document !== 'undefined' ? document.createElement('video') : null;
   const mc = typeof navigator !== 'undefined' ? navigator.mediaCapabilities : undefined;
@@ -188,6 +183,7 @@ export async function pickVariant(variants: Variant[], physicalWidth: number): P
   let firstSmooth: Variant | null = null;
   let firstSupported: Variant | null = null;
   for (const v of ordered) {
+    if (firstSmooth && firstSmooth.fps > v.fps) return firstSmooth;
     if (probe && probe.canPlayType(mime(v)) === '') continue;
     if (!mc?.decodingInfo) return v;
     try {
@@ -204,10 +200,10 @@ export async function pickVariant(variants: Variant[], physicalWidth: number): P
       if (!info.supported) continue;
       if (info.smooth && info.powerEfficient) return v;
       if (info.smooth) firstSmooth ??= v;
-      firstSupported ??= v;
     } catch {
-      firstSupported ??= v;
+      // Some browsers implement canPlayType but reject MediaCapabilities queries.
     }
+    if (!firstSupported || v.fps < firstSupported.fps) firstSupported = v;
   }
   return firstSmooth ?? firstSupported ?? variants[variants.length - 1];
 }
@@ -273,7 +269,7 @@ function CitraFilmPlayer({ lang }: { lang: Lang }) {
     const physical = (boxRef.current?.clientWidth ?? 1120) * Math.min(window.devicePixelRatio || 1, 2);
     const constrained = isConstrainedNetwork();
     void pickVariant(
-      constrained ? FILM_VARIANTS.filter((v) => v.width <= 1280) : FILM_VARIANTS,
+      constrained ? FILM_VARIANTS.filter((v) => v.width === 1280 && v.fps === 60) : FILM_VARIANTS,
       physical,
     ).then((v) => {
       if (cancelled) return;
@@ -334,19 +330,25 @@ function CitraFilmPlayer({ lang }: { lang: Lang }) {
 
   useEffect(() => {
     if (mode !== 'film') return;
-    const tracks = filmRef.current?.textTracks;
-    if (!tracks?.length) return;
-    for (let i = 0; i < tracks.length; i += 1) {
-      const track = tracks[i];
-      if (!track) continue;
-      track.mode = track.language === 'vi' ? (lang === 'vi' ? 'showing' : 'disabled') : 'disabled';
-    }
+    const video = filmRef.current;
+    if (!video) return;
+    const syncSubtitles = () => {
+      for (const track of Array.from(video.textTracks)) {
+        track.mode = lang === 'vi' && track.language === 'vi' ? 'showing' : 'disabled';
+      }
+    };
+    // Chrome can select its preferred language after React mounts the default
+    // track. Reconcile once on load, then leave native caption controls alone.
+    syncSubtitles();
+    video.addEventListener('loadedmetadata', syncSubtitles, { once: true });
+    return () => video.removeEventListener('loadedmetadata', syncSubtitles);
   }, [mode, lang]);
 
   const startFilm = () => {
     teaserRef.current?.pause();
     modeRef.current = 'film';
-    setFilmSrc((prev) => prev ?? probedFilmSrcRef.current ?? filmAssetUrl('film-1080p.h264.mp4'));
+    const fallback = isConstrainedNetwork() ? 'film-720p.h264.mp4' : 'film-1080p.h264.mp4';
+    setFilmSrc((prev) => prev ?? probedFilmSrcRef.current ?? filmAssetUrl(fallback));
     setMode('film');
   };
 
@@ -368,7 +370,7 @@ function CitraFilmPlayer({ lang }: { lang: Lang }) {
               className="absolute inset-0"
               style={{
                 background:
-                  'radial-gradient(60% 60% at 50% 45%, #FBFAF6 0%, #EEF1EA 55%, #C9DCD8 100%)',
+                  'linear-gradient(110deg, #061e43, #153e63 43%, #aed9da)',
               }}
             />
           )}
@@ -377,12 +379,12 @@ function CitraFilmPlayer({ lang }: { lang: Lang }) {
               <source
                 type="image/avif"
                 srcSet={`${filmAssetUrl('poster-1280.avif')} 1280w, ${filmAssetUrl('poster-2560.avif')} 2560w`}
-                sizes="(min-width: 1280px) 1120px, 92vw"
+                sizes="(min-width: 1280px) 1200px, 94vw"
               />
               <source
                 type="image/webp"
                 srcSet={`${filmAssetUrl('poster-1280.webp')} 1280w, ${filmAssetUrl('poster-2560.webp')} 2560w`}
-                sizes="(min-width: 1280px) 1120px, 92vw"
+                sizes="(min-width: 1280px) 1200px, 94vw"
               />
               <img
                 src={filmAssetUrl('poster-1280.jpg')}
@@ -419,25 +421,15 @@ function CitraFilmPlayer({ lang }: { lang: Lang }) {
             />
           )}
 
-          <div className="solva-noise-overlay" aria-hidden="true" />
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 pointer-events-none"
-            style={{
-              background:
-                'radial-gradient(75% 75% at 50% 55%, rgba(28,26,21,0) 45%, rgba(28,26,21,0.32) 100%)',
-            }}
-          />
-
           <button
             type="button"
             onClick={startFilm}
             aria-label={label}
             data-testid="citra-film-play"
-            className="group absolute inset-0 flex items-center justify-center focus-visible:outline-none"
+            className="group absolute inset-0 text-left focus-visible:outline-none"
           >
-            <span className="flex items-center gap-3 sm:gap-4 rounded-full bg-[#1C1A15]/90 text-[#FBFAF6] pl-2 pr-5 sm:pl-2.5 sm:pr-7 py-2 sm:py-2.5 shadow-[0_20px_50px_-12px_rgba(0,0,0,0.6)] ring-1 ring-white/10 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.04] group-active:scale-[0.98] group-focus-visible:ring-2 group-focus-visible:ring-[#9FD3B5]">
-              <span className="flex h-10 w-10 sm:h-14 sm:w-14 items-center justify-center rounded-full bg-[#FBFAF6] text-[#1C1A15]">
+            <span className="absolute left-[7.9%] top-[62%] flex -translate-y-1/2 items-center gap-2 rounded-full text-white sm:gap-3.5 motion-safe:transition-transform motion-safe:group-hover:scale-[1.04] motion-safe:group-active:scale-[0.98] group-focus-visible:ring-2 group-focus-visible:ring-[#79F1D1] group-focus-visible:ring-offset-4 group-focus-visible:ring-offset-[#092341]">
+              <span className="flex h-8 w-8 sm:h-14 sm:w-14 items-center justify-center rounded-full bg-[#79F1D1] text-[#092341]">
                 {mode === 'ended' ? (
                   <RotateCcw className="h-5 w-5 sm:h-6 sm:w-6" />
                 ) : (
@@ -445,7 +437,7 @@ function CitraFilmPlayer({ lang }: { lang: Lang }) {
                 )}
               </span>
               <span className="flex flex-col items-start leading-tight">
-                <span className="font-solva-sans text-[15px] sm:text-[18px] font-medium">
+                <span className="font-solva-sans text-[clamp(11px,3.3vw,20px)] font-medium">
                   {mode === 'ended'
                     ? lang === 'vi'
                       ? 'Xem lại'
@@ -454,7 +446,7 @@ function CitraFilmPlayer({ lang }: { lang: Lang }) {
                       ? 'Xem video giới thiệu'
                       : 'Watch the film'}
                 </span>
-                <span className="font-mono text-[10px] sm:text-[11px] tracking-[0.12em] text-[#FBFAF6]/60 uppercase">
+                <span className="font-solva-sans text-[10px] sm:text-[14px] text-white/80">
                   1:30 · {lang === 'vi' ? 'có âm thanh' : 'sound on'}
                 </span>
               </span>
@@ -522,30 +514,24 @@ export function SolvaFilmSection({ lang }: { lang: Lang }) {
       <div className="max-w-[1200px] mx-auto flex flex-col gap-[24px] sm:gap-[32px] lg:gap-[56px]">
         <div className="flex flex-col items-start gap-[12px] sm:gap-[16px] max-w-[720px]">
           <SolvaEyebrow>
-            {lang === 'vi' ? 'Video giới thiệu · 90 giây' : 'The 90-second film'}
+            {lang === 'vi' ? 'Video giới thiệu' : 'Product film'}
           </SolvaEyebrow>
           <SolvaTwoToneHeading
             primary={
               lang === 'vi'
                 ? 'Khám phá CITRA trong 90 giây.'
-                : 'See CITRA in ninety seconds.'
+                : 'See CITRA in 90 seconds.'
             }
             secondary={
               lang === 'vi'
-                ? 'Từ lúc tải bài lên, kiểm tra trên hơn 15 thư viện học\u00A0thuật đến báo cáo trích\u00A0dẫn rõ ràng.'
-                : 'From uploading your draft to checking 15+ academic libraries and getting a clear report.'
+                ? '47 tài liệu tham khảo, 2 mục cần xem lại.'
+                : '47 references. Two need review.'
             }
           />
         </div>
 
         <SolvaScrollReveal yOffset={28} scaleFrom={0.985} blurPx={0}>
-          <SolvaPainterlyFrame
-            paintingSrc="/solva/usecase-2-bg.webp"
-            alt=""
-            className="w-full p-3 sm:p-6 lg:p-[40px]"
-          >
-            <CitraFilmPlayer lang={lang} />
-          </SolvaPainterlyFrame>
+          <CitraFilmPlayer lang={lang} />
         </SolvaScrollReveal>
       </div>
     </section>

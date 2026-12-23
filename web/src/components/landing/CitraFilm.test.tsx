@@ -18,12 +18,13 @@ describe('CitraFilm 90s · 120fps hybrid ladder & landing section', () => {
     expect(FILM_VARIANTS.some((v) => v.fps === 120 && v.width === 2560)).toBe(true);
     expect(FILM_VARIANTS.some((v) => v.fps === 120 && v.width === 1920)).toBe(true);
     expect(FILM_VARIANTS.some((v) => v.fps === 60 && v.width === 1920)).toBe(true);
+    expect(FILM_VARIANTS.some((v) => v.fps === 120 && v.width === 1280)).toBe(true);
     expect(FILM_VARIANTS.some((v) => v.fps === 60 && v.width === 1280)).toBe(true);
   });
 
   it('appends ?v=<FILM_ASSET_VERSION> cache-busting queries to variants, fallback stream, posters, and subtitle tracks', () => {
     const suffix = `?v=${FILM_ASSET_VERSION}`;
-    expect(FILM_ASSET_VERSION).toBe('v4');
+    expect(FILM_ASSET_VERSION).toBe('v5-90');
     expect(FILM_VARIANTS.every((v) => v.src.endsWith(suffix))).toBe(true);
     expect(TEASER_VARIANTS.every((v) => v.src.endsWith(suffix))).toBe(true);
 
@@ -101,6 +102,30 @@ describe('CitraFilm 90s · 120fps hybrid ladder & landing section', () => {
     }
   });
 
+  it('selects a smooth 120fps stream at the embedded width, even when only 60fps is power efficient', async () => {
+    const canPlay = vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('probably');
+    const original = Object.getOwnPropertyDescriptor(navigator, 'mediaCapabilities');
+    Object.defineProperty(navigator, 'mediaCapabilities', {
+      configurable: true,
+      value: {
+        decodingInfo: async ({ video }: MediaDecodingConfiguration) => ({
+          supported: true,
+          smooth: true,
+          powerEfficient: video?.framerate === 60,
+        }),
+      },
+    });
+    try {
+      for (const [width, expected] of [[1200, 1280], [1920, 1920], [2400, 2560]]) {
+        expect(await pickVariant(FILM_VARIANTS, width)).toMatchObject({ fps: 120, width: expected });
+      }
+    } finally {
+      canPlay.mockRestore();
+      if (original) Object.defineProperty(navigator, 'mediaCapabilities', original);
+      else Reflect.deleteProperty(navigator, 'mediaCapabilities');
+    }
+  });
+
   it('renders updated 90-second / 1:30 · 120fps bilingual labels and mounts v2 fallback stream on play', () => {
     const playStub = vi
       .spyOn(HTMLMediaElement.prototype, 'play')
@@ -108,7 +133,7 @@ describe('CitraFilm 90s · 120fps hybrid ladder & landing section', () => {
 
     try {
       const { unmount } = render(<SolvaFilmSection lang="vi" />);
-      expect(screen.getByText(/90 giây/i)).toBeTruthy();
+      expect(screen.getByTestId('citra-film-section').textContent).toMatch(/90 giây/i);
       expect(screen.getByText(/1:30/)).toBeTruthy();
 
       fireEvent.click(screen.getByTestId('citra-film-play'));
@@ -117,8 +142,8 @@ describe('CitraFilm 90s · 120fps hybrid ladder & landing section', () => {
       unmount();
 
       render(<SolvaFilmSection lang="en" />);
-      expect(screen.getByText(/90-second film/i)).toBeTruthy();
-      expect(screen.getByTestId('citra-film-section').textContent).toMatch(/ninety seconds/i);
+      expect(screen.getByText(/1:30/)).toBeTruthy();
+      expect(screen.getByTestId('citra-film-section').textContent).toMatch(/90 seconds/i);
     } finally {
       playStub.mockRestore();
     }
@@ -191,35 +216,14 @@ describe('CitraFilm 90s · 120fps hybrid ladder & landing section', () => {
     }
   });
 
-  it('ships valid, non-overlapping v4 cinema-paced WebVTT subtitle files for both vi and en on disk', () => {
+  it('ships valid, non-overlapping 90-second WebVTT subtitle files for both vi and en on disk', () => {
     const publicDir = path.resolve(__dirname, '../../../public');
-    const timelinePath = path.resolve(
-      __dirname,
-      '../../../../marketing/citra-promo/src/v4/timeline.v4.json',
-    );
-    // Fallback for isolated web checkouts; must track shot 18's resolveAt in marketing/citra-promo/src/v4/timeline.v4.json.
-    let shot18ResolveAt = 88.722752;
-    let lowerThirdTypeWindows: Array<{ id: number; start: number; end: number }> = [
-      { id: 3, start: 6.28797, end: 9.940143 },
-      { id: 15, start: 69.940143, end: 74.114057 },
-      { id: 16, start: 74.114057, end: 77.76623 },
+    const lowerThirdTypeWindows = [
+      { id: 'linked references', start: 13.5, end: 15.87 },
+      { id: 'class review', start: 56.17, end: 60.82 },
+      { id: 'quick check result', start: 79.76, end: 83.81 },
     ];
-    if (fs.existsSync(timelinePath)) {
-      const timeline = JSON.parse(fs.readFileSync(timelinePath, 'utf8')) as {
-        shots: Array<{ id: number; start: number; end: number; resolveAt?: number }>;
-      };
-      const shot18 = timeline.shots.find((s) => s.id === 18);
-      if (typeof shot18?.resolveAt === 'number') {
-        shot18ResolveAt = shot18.resolveAt;
-      }
-      const tracked = [3, 15, 16]
-        .map((id) => timeline.shots.find((s) => s.id === id))
-        .filter((s): s is { id: number; start: number; end: number } => Boolean(s));
-      if (tracked.length === 3) {
-        lowerThirdTypeWindows = tracked.map(({ id, start, end }) => ({ id, start, end }));
-      }
-    }
-
+    const timings: number[][] = [];
     const parseVttSec = (stamp: string): number => {
       const m = /^(?:(\d{2}):)?(\d{2}):(\d{2}\.\d{3})$/.exec(stamp);
       expect(m, `invalid WebVTT timestamp: "${stamp}"`).not.toBeNull();
@@ -286,7 +290,7 @@ describe('CitraFilm 90s · 120fps hybrid ladder & landing section', () => {
         parsedCues.push({ start, end, settings, rendered });
       }
 
-      // Cues overlapping burned-in lower-third / bottom-25% type (Shots 3, 15, 16) must lift via top line: setting
+      // Keep subtitles clear of the matching count and the classroom caption.
       for (const win of lowerThirdTypeWindows) {
         const overlapping = parsedCues.filter((c) => c.end > win.start && c.start < win.end);
         expect(overlapping.length, `expected cue inside shot ${win.id} in ${rel}`).toBeGreaterThanOrEqual(1);
@@ -303,58 +307,28 @@ describe('CitraFilm 90s · 120fps hybrid ladder & landing section', () => {
         }
       }
 
-      // Ensure cues describing delayed UI reveals do not appear before those UI panels fade in
-      for (const cue of parsedCues) {
-        if (/Crossref|OpenAlex/i.test(cue.rendered)) {
-          expect(cue.start, `Shot 8 UI cue premature in ${rel}`).toBeGreaterThanOrEqual(28.72);
-        }
-        if (/Filter Issues|Lọc Vấn đề/i.test(cue.rendered)) {
-          expect(cue.start, `Shot 9 Issues cue premature in ${rel}`).toBeGreaterThanOrEqual(36.02);
-        }
-        if (/\bNOT FOUND\b/.test(cue.rendered) || /Logic trace|Chuỗi suy luận/i.test(cue.rendered)) {
-          expect(cue.start, `Shot 11 logicTrace cue premature in ${rel}`).toBeGreaterThanOrEqual(50.63);
-        }
-        if (/Devlin/i.test(cue.rendered)) {
-          expect(cue.start, `Shot 12 fixFormat cue premature in ${rel}`).toBeGreaterThanOrEqual(56.89);
-        }
-        if (/Phạm Huy|Trần Linh|Nguyễn Minh Anh/i.test(cue.rendered)) {
-          expect(cue.start, `Shot 13 teacherClass cue premature in ${rel}`).toBeGreaterThanOrEqual(62.63);
-        }
-      }
-
-      expect(prevEnd, `last cue in ${rel} must end at or before shot 18 resolveAt`).toBeLessThanOrEqual(
-        shot18ResolveAt,
-      );
-
-      const cueBody = blocks
-        .flatMap((b) => {
-          const ls = b.split('\n');
-          const idx = ls[0]?.includes('-->') ? 0 : 1;
-          return ls.slice(idx + 1);
-        })
-        .join('\n');
-
-      expect(cueBody).toContain('47');
-      expect(cueBody).toContain('[23]');
-      expect(cueBody).toContain('Smith &amp; Nguyen');
-      expect(cueBody).toContain('10.9999');
-      expect(cueBody).toContain('citra.io.vn');
-      expect(cueBody).not.toMatch(/Kowalski|thesis_2026\.pdf|57[.,]33%|99[.,]96%/);
-
-      if (rel.endsWith('subtitles-vi.vtt')) {
-        expect(cueBody).toContain('99,67%');
-        expect(cueBody).toContain('120.000');
-        expect(cueBody).toContain('18.000');
-        expect(cueBody).toContain('6.480');
-        expect(cueBody).not.toMatch(/\b\d+\.\d+%/);
-        expect(cueBody).not.toMatch(/\b\d{1,3},\d{3}\b/);
-      } else {
-        expect(cueBody).toContain('99.67%');
-        expect(cueBody).toContain('120,000');
-        expect(cueBody).toContain('18,000');
-        expect(cueBody).toContain('6,480');
-      }
+      timings.push(parsedCues.flatMap(({ start, end }) => [start, end]));
+      expect(prevEnd).toBeGreaterThan(88);
+      expect(prevEnd).toBeLessThanOrEqual(88.75);
+      const at = (time: number) =>
+        parsedCues.find(({ start, end }) => start <= time && time < end)?.rendered;
+      expect(at(5)).toContain('CITRA');
+      expect(at(19)).toMatch(/Crossref.*OpenAlex/);
+      expect(at(25)).toMatch(/47.*45/);
+      expect(at(29)).toContain('[7]');
+      expect(at(31)).toMatch(/Devlin.*2021/);
+      expect(at(35)).toContain('2019');
+      expect(at(38)).toContain('APA');
+      expect(at(42)).toMatch(/\[23\].*Smith & Nguyen.*10\.9999/);
+      expect(at(57)).toMatch(/(?:Ba bài|Three papers).*\[23\]/);
+      expect(at(54)).toMatch(/bằng chứng|evidence/);
+      expect(at(62)).toContain('Export Report');
+      expect(at(65)).toMatch(/PDF.*Word/);
+      expect(at(73)).toContain('Quick Check');
+      expect(at(81)).toContain('2007');
+      expect(at(86)).toContain('citra.io.vn');
     }
+    expect(timings[0]).toEqual(timings[1]);
   });
 
   it('syncs active video.textTracks mode live when lang toggles mid-playback without remounting video', () => {
@@ -383,6 +357,12 @@ describe('CitraFilm 90s · 120fps hybrid ladder & landing section', () => {
       fireEvent.click(screen.getByTestId('citra-film-play'));
 
       const video = screen.getByLabelText('Xem phim giới thiệu CITRA') as HTMLVideoElement;
+      expect(video.textTracks[0].mode).toBe('showing');
+      expect(video.textTracks[1].mode).toBe('disabled');
+
+      // Simulate browser language selection briefly enabling a second track.
+      video.textTracks[1].mode = 'showing';
+      fireEvent.loadedMetadata(video);
       expect(video.textTracks[0].mode).toBe('showing');
       expect(video.textTracks[1].mode).toBe('disabled');
 

@@ -1,3 +1,33 @@
+# CITRA landing film v5
+
+The 90-second film follows two citations in a demo thesis. CITRA matches 47 in-text citations, checks the sources, and shows how to correct the year for [7] and review an unconfirmed DOI for [23]. The film then shows the verification details, classroom review, report export and Quick Check for a single citation.
+
+The renderer samples the animation at 120 fps and produces 10,800 frames at 2560 × 1440. The original instrumental and sound effects run at 48 kHz stereo. The standalone MP4 includes selectable Vietnamese and English subtitles. The website loads separate WebVTT files from `web/public/media/citra-film-v2` and uses the v5 asset version for cache invalidation.
+
+## Rebuild
+
+Run from `marketing/citra-promo` with uv, FFmpeg and ffprobe available. The web encodes use libx264, libx265 and libsvtav1.
+
+```sh
+npm run setup:v5
+npm run render:v5
+npm run audit:master
+npm run encode:web
+npm run audit:web
+npm run render:1080p120
+```
+
+- The master is `out/v5/CITRA_90s_1440p120.mp4`. After web encoding, `npm run render:1080p120` combines the smaller H.264 stream with both subtitle tracks in `out/v5/CITRA_90s_1080p120.mp4`. Review `out/v5/frames.jpg` and `out/v5/poster.png` before encoding.
+- `v5/film.py` contains the edit points and scene choreography. `v5/art.py` uses the project’s Sentient and Inter fonts, logo and paintings. The crops in `v5/captures` come from the demo application captures described below. No running application is needed to render.
+- `v5/score.py` generates the instrumental, clicks and paper sounds from scratch. The old music credit below applies only to v4.
+- To revise one scene, run `out/v5/env/bin/python v5/render.py render --only 30` with its start time, then `out/v5/env/bin/python v5/render.py join`. Edit both WebVTT files before joining if the timing changes.
+- `npm run encode:web` replaces the ten full-length web streams, two silent four-second loops and five posters. The player prefers smooth 120 fps playback, with 60 fps fallbacks for slower devices or connections.
+
+---
+
+<details>
+<summary>Archived Remotion production notes for v4</summary>
+
 # CITRA Film v4 — Keynote Launch Film ("Looks Real.")
 
 Programmatic 90-second keynote product film for **CITRA**, built with [Remotion](https://remotion.dev) at **true 120 fps (`10,800` frames · `90.0 s`)** using **100% real-UI captures** from the live CITRA application and real verification pipeline (GROBID + free scholarly APIs + local ACL corpus). Designed for both the **Software Engineering Graduation Thesis Defense (Ton Duc Thang University)** and the official **`citra.io.vn`** landing page.
@@ -97,18 +127,16 @@ npm run music:v4
 ../../.venv/bin/pytest audio/test_edit_music_v4.py capture/demo/test_demo_data.py scripts/test_audit_film.py -v
 
 # 3) Render poster, seamless teaser loop, and 1440p120 production master
-npm run render:poster
-npm run render:teaser
-npm run render:web-master
+npm run render:poster:v4
+npm run render:teaser:v4
+npm run render:web-master:v4
 
 # Optional quick 30fps draft + QA oracle
 npm run render:draft30 && npm run audit
 
 # 4) Run automated Quality Oracle (Gates G0, G2, G3, TEASER_LOOP) on the 1440p120 master
-npm run audit:master
+npm run audit:master:v4
 
-# 5) Encode 16-asset hybrid 120fps/60fps web delivery ladder to web/public/media/citra-film-v2/
-npm run encode:web
 ```
 
 ---
@@ -131,3 +159,5 @@ Every candidate cut goes through a two-stage verification loop before shipping:
 ## Music Credit
 
 > **Infographic Technology — The_Mountain (Pixabay #167600, Pixabay Content License)**
+
+</details>
