@@ -8,7 +8,7 @@ Engineering reference and architectural guide for AI coding assistants and contr
 
 **CITRA (`SourceLogic`)** is an explainable **Neuro-Symbolic Citation & Source Integrity Verification Platform** for academic manuscripts, theses, and research papers.
 
-- **Version:** v3.100.1 (15+ Scholarly & Technical APIs, Multilingual ONNX INT8, 120K Zero-Shortcut Benchmark, 2.4K OOD Guardrail Proof, Core-Pillar Ablations B6/B7, 18 ORM Tables / Migrations `0001`–`0014`, OWASP Top 10:2025 Hardening — 2026-12-13)
+- **Version:** v3.100.2 (15+ Scholarly & Technical APIs, Multilingual ONNX INT8, 120K Zero-Shortcut Benchmark, 2.4K OOD Guardrail Proof, Core-Pillar Ablations B6/B7, 18 ORM Tables / Migrations `0001`–`0014`, OWASP Top 10:2025 Hardening — 2026-12-23)
 - **Unit, Integration & E2E Tests:** `3,696 default passing (3,705 total): 2,754 backend pytest (2,763 total, incl. +66 backend OWASP & +27 live-accuracy regressions) · 757 frontend Vitest (76 files, incl. +25 frontend OWASP) · 185 Playwright E2E (21 suites), 0 failed`
 - **Role-Based Web Workspace:** Student / Researcher (`Workspace`), Teacher (`Classroom`), Administrator (`Control`)
 - **Decision-Support Principle:** All outputs are strictly decision-support signals for academic reviewers; the system never automatically concludes academic misconduct.

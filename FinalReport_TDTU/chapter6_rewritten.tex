@@ -3,7 +3,7 @@
 
 \section{Summary of Achievements Against Objectives}
 
-This project designed, implemented, and empirically evaluated \textbf{CITRA} (\texttt{v3.100.1}), an explainable neuro-symbolic platform for Citation Integrity Scoring (CIS), fabricated reference detection, and bibliography repair. Table~\ref{tab:obj-summary} maps delivered artifacts and verified outcomes to the six SMART objectives in Section~\ref{sec:objectives}.
+This project designed, implemented, and empirically evaluated \textbf{CITRA} (\texttt{v3.100.2}), an explainable neuro-symbolic platform for Citation Integrity Scoring (CIS), fabricated reference detection, and bibliography repair. Table~\ref{tab:obj-summary} maps delivered artifacts and verified outcomes to the six SMART objectives in Section~\ref{sec:objectives}.
 
 \begin{longtable}{|C{0.145}|L{0.220}|L{0.635}|}
 \caption[Project achievements mapped against six research objectives]{Summary of graduation project achievements mapped against the six project research objectives.}\label{tab:obj-summary}\\
@@ -47,7 +47,7 @@ Three software engineering lessons emerge from the empirical evaluation in Chapt
 \section{System Limitations}
 \label{sec:limitations}
 
-Version \texttt{3.100.1} retains six known limitations across architecture, evaluation, and operations:
+Version \texttt{3.100.2} retains six known limitations across architecture, evaluation, and operations:
 \begin{itemize}
     \item \textbf{L1 (Open-Metadata and Metered-API Limits):} Zero-cost operation restricts semantic entailment to titles and open abstracts rather than paywalled full text. Daily OpenAlex search caps and transient Crossref rate-limit spikes still route valid no-DOI long-tail works to \texttt{unresolved} ($5/500$ in Round~2; Table~\ref{tab:live-error-taxonomy}).
     \item \textbf{L2 (Offline Corpus Domain Skew):} Because $98.39\%$ of the default offline SQLite corpus originates from the ACL Anthology~\cite{acl-anthology}, air-gapped deployments experience lower Tier-0 recall outside NLP and Computer Science.
@@ -72,4 +72,4 @@ Six engineering tasks address the limitations in Section~\ref{sec:limitations}:
 
 \section{Concluding Remarks}
 
-Software supporting academic grading must produce verifiable evidence while leaving final authority with instructors. \textbf{CITRA} (\texttt{v3.100.1}) grounds each citation in external scholarly registries using bilingual semantic matching, 69 auditable symbolic rules, Platt-calibrated probabilities, and explicit \texttt{unresolved} abstention under incomplete metadata or API throttling so faculty can inspect evidence and override any verdict. Keeping controlled and live benchmarks separate establishes transparent operating bounds for deploying CITRA in university courses.
+Software supporting academic grading must produce verifiable evidence while leaving final authority with instructors. \textbf{CITRA} (\texttt{v3.100.2}) grounds each citation in external scholarly registries using bilingual semantic matching, 69 auditable symbolic rules, Platt-calibrated probabilities, and explicit \texttt{unresolved} abstention under incomplete metadata or API throttling so faculty can inspect evidence and override any verdict. Keeping controlled and live benchmarks separate establishes transparent operating bounds for deploying CITRA in university courses.

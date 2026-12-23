@@ -5,7 +5,7 @@
 [![License](https://img.shields.io/badge/License-MIT-374151?style=flat)](./LICENSE)
 [![Live](https://img.shields.io/badge/Live-citra.io.vn-374151?style=flat)](https://citra.io.vn)
 
-**CITRA** (*Essay Integrity Checker v3.100.1*) is an explainable neuro-symbolic citation and source verification platform for academic manuscripts, theses, and research papers, developed at the Faculty of Information Technology, Ton Duc Thang University (TDTU).
+**CITRA** (*Essay Integrity Checker v3.100.2*) is an explainable neuro-symbolic citation and source verification platform for academic manuscripts, theses, and research papers, developed at the Faculty of Information Technology, Ton Duc Thang University (TDTU).
 
 It parses PDF/DOCX/BibTeX/RIS manuscripts, cross-checks references across 15+ scholarly and technical registries, evaluates neural sentence-level alignment, and produces deterministic, calibrated verification traces without relying on an LLM judge.
 
@@ -159,7 +159,7 @@ essay-integrity-checker/
 ├── docker-compose.yml            # Local stack: web (:5173), api (:8000), grobid (:8070)
 ├── docker-compose.prod.yml       # Production Nginx + TLS + FastAPI + GROBID stack
 ├── Dockerfile                    # Python 3.11 + FastAPI + Sentence-BERT/ONNX backend image
-├── pyproject.toml                # Python package metadata (v3.100.1), tooling & `essay-check` CLI
+├── pyproject.toml                # Python package metadata (v3.100.2), tooling & `essay-check` CLI
 ├── Makefile                      # Common setup, run, lint, typecheck & test shortcuts
 ├── src/integrity_checker/
 │   ├── api/                      # FastAPI routers (auth, billing, essays, report, verdicts, teacher, admin)

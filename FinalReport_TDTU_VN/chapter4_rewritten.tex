@@ -5,7 +5,7 @@
 
 \subsection{Đường ống tám tầng và cơ chế hạ cấp an toàn}
 
-\textbf{CITRA} (\texttt{v3.100.1}) tổ chức quy trình kiểm chứng bản thảo thành một chuỗi mô-đun gồm tám tầng xử lý logic, tóm tắt tại Bảng~\ref{tab:layers}, ánh xạ chi tiết tới cấu trúc gói mã nguồn tại Phụ lục~\ref{app:packages} và minh họa trong Hình~\ref{fig:architecture}. Mỗi tầng nhận cấu trúc dữ liệu định kiểu rõ ràng và xuất kèm siêu dữ liệu trạng thái tường minh, giúp kiểm thử đơn vị hoặc thay thế độc lập từng công đoạn.
+\textbf{CITRA} (\texttt{v3.100.2}) tổ chức quy trình kiểm chứng bản thảo thành một chuỗi mô-đun gồm tám tầng xử lý logic, tóm tắt tại Bảng~\ref{tab:layers}, ánh xạ chi tiết tới cấu trúc gói mã nguồn tại Phụ lục~\ref{app:packages} và minh họa trong Hình~\ref{fig:architecture}. Mỗi tầng nhận cấu trúc dữ liệu định kiểu rõ ràng và xuất kèm siêu dữ liệu trạng thái tường minh, giúp kiểm thử đơn vị hoặc thay thế độc lập từng công đoạn.
 
 \begin{longtable}{|L{0.18}|L{0.24}|L{0.58}|}
 \caption[Trách nhiệm và mô-đun cốt lõi của tám tầng hệ thống]{Trách nhiệm và các mô-đun Python/TypeScript cốt lõi của tám tầng hệ thống.}\label{tab:layers}\\
@@ -506,4 +506,4 @@ Bổ trợ cho không gian kiểm toán, cổng web cung cấp ba góc nhìn ph�
 
 \section{Tóm tắt chương}
 
-Chương này đã trình bày kiến trúc tám tầng và các thuật toán hình thức của \textbf{CITRA} (\texttt{v3.100.1}), kết nối trích xuất GROBID \texttt{0.9.1-crf} / PyMuPDF tối ưu bộ nhớ, hợp nhất công trình, liên kết bảy phương pháp (Thuật toán~\ref{alg:linker}) và truy hồi bốn tầng chống SSRF ghim IP với đối sánh bộ mã hóa kép \texttt{VI}$\leftrightarrow$\texttt{EN}, bộ kiểm chứng Nơ-ron/Ký hiệu 69 luật hiệu chỉnh Platt (Thuật toán~\ref{alg:verify}), thang điểm CIS năm thành phần và giao diện React~18.3 tối ưu dung lượng tải. Chương~\ref{chap:results} tiếp theo đánh giá thực nghiệm các thành phần này theo năm câu hỏi nghiên cứu.
+Chương này đã trình bày kiến trúc tám tầng và các thuật toán hình thức của \textbf{CITRA} (\texttt{v3.100.2}), kết nối trích xuất GROBID \texttt{0.9.1-crf} / PyMuPDF tối ưu bộ nhớ, hợp nhất công trình, liên kết bảy phương pháp (Thuật toán~\ref{alg:linker}) và truy hồi bốn tầng chống SSRF ghim IP với đối sánh bộ mã hóa kép \texttt{VI}$\leftrightarrow$\texttt{EN}, bộ kiểm chứng Nơ-ron/Ký hiệu 69 luật hiệu chỉnh Platt (Thuật toán~\ref{alg:verify}), thang điểm CIS năm thành phần và giao diện React~18.3 tối ưu dung lượng tải. Chương~\ref{chap:results} tiếp theo đánh giá thực nghiệm các thành phần này theo năm câu hỏi nghiên cứu.
