@@ -3,7 +3,7 @@
 
 \section{Chiến lược kiểm định và thiết lập thực nghiệm}
 
-Tuân thủ chuẩn mực Kỹ thuật phần mềm thực nghiệm~\cite{wohlin2012experimentation}, chương này kiểm định \textbf{CITRA} (\texttt{v3.100.1}, chốt ngày 20/12/2026) ở hai cấp độ bổ trợ nhau: kiểm thử tự động chức năng và hồi quy bảo mật (Mục~\ref{sec:test-suites}), cùng năm câu hỏi nghiên cứu thực nghiệm (\textbf{RQ1} đến~\textbf{RQ5}) đánh giá lõi kiểm chứng trích dẫn trên các bản chụp thực nghiệm ngày 10--30/11/2026 (đóng băng ở \texttt{v3.91.3} trước đợt hoàn thiện giao diện và bảo mật OWASP lên \texttt{v3.100.1}).
+Tuân thủ chuẩn mực Kỹ thuật phần mềm thực nghiệm~\cite{wohlin2012experimentation}, chương này kiểm định \textbf{CITRA} (\texttt{v3.100.2}, chốt ngày 20/12/2026) ở hai cấp độ bổ trợ nhau: kiểm thử tự động chức năng và hồi quy bảo mật (Mục~\ref{sec:test-suites}), cùng năm câu hỏi nghiên cứu thực nghiệm (\textbf{RQ1} đến~\textbf{RQ5}) đánh giá lõi kiểm chứng trích dẫn trên các bản chụp thực nghiệm ngày 10--30/11/2026 (đóng băng ở \texttt{v3.100.2} trước đợt hoàn thiện giao diện và bảo mật OWASP lên \texttt{v3.100.2}).
 
 \subsection{Các câu hỏi nghiên cứu}
 
@@ -23,7 +23,7 @@ Kiểm định phần mềm tự động bao phủ ba tầng tổng hợp tại 
 Kiểm toán OWASP Top~10:2025~\cite{owasp2025} đã khắc phục rủi ro P0 đến~P2 trên 42 phát hiện (2 Nghiêm trọng, 12 Cao, 18 Trung bình, 10 Thấp; P3 tại Mục~\ref{sec:limitations}), bảo vệ bởi 91 kiểm thử bảo mật và cổng tích hợp liên tục (\texttt{ruff}, \texttt{npm audit} 0 lỗ hổng vận hành, \texttt{pip-audit}, Trivy). Bảng~\ref{tab:rtm} nêu Ma trận truy vết yêu cầu (RTM) ánh xạ 20 yêu cầu chức năng (\texttt{FR-01} đến~\texttt{FR-20}) và 10 yêu cầu phi chức năng (\texttt{NFR-01} đến~\texttt{NFR-10}) tới mô-đun hiện thực và bằng chứng kiểm định.
 
 \begin{longtable}{|L{0.21}|L{0.25}|L{0.54}|}
-\caption[Các bộ kiểm thử phần mềm tự động (v3.100.1)]{Các bộ kiểm thử phần mềm tự động thực thi trên phiên bản \texttt{3.100.1}.}\label{tab:test-suites}\\
+\caption[Các bộ kiểm thử phần mềm tự động (v3.100.2)]{Các bộ kiểm thử phần mềm tự động thực thi trên phiên bản \texttt{3.100.2}.}\label{tab:test-suites}\\
 \hline
 \textbf{Tầng kiểm định} & \textbf{Kết quả thực thi} & \textbf{Phạm vi phân hệ kiểm định} \\
 \hline
@@ -336,11 +336,11 @@ Nhiễu loạn trọng số CIS qua 20 véc-tơ đơn hình trên 300 hồ sơ b
 
 \subsection{Đối chiếu có kiểm soát (99.67\%) và trực tuyến thuần túy 15~API mở rộng (\texorpdfstring{\textit{N} = 500}{N = 500} và Blind-100)}
 
-Đợt đo trực tuyến v1 ban đầu trên 120 mục (26/11/2026) đạt $89.17\%$ ($107/120$, Macro-F1 $86.90\%$), tăng lên $93.33\%$ ($112/120$) ngày 30/11 (\texttt{v3.91.3-pre}) khi hết sự cố \texttt{circuit\_open} thoáng qua của Crossref. Mở rộng $4.17\times$ lên \textbf{500 trích dẫn} (120 Chẩn đoán~v1 + 380 \texttt{Blind-380} không trùng kho cục bộ) ở chế độ Trực tuyến thuần túy (\texttt{--no-local-db --no-cache --no-serpapi}) tuân theo \textbf{quy trình ba giai đoạn chống rò rỉ} (Bảng~\ref{tab:e2e-gold} và~\ref{tab:live-error-taxonomy}):
+Đợt đo trực tuyến v1 ban đầu trên 120 mục (26/11/2026) đạt $89.17\%$ ($107/120$, Macro-F1 $86.90\%$), tăng lên $93.33\%$ ($112/120$) ngày 30/11 (\texttt{v3.100.2-pre}) khi hết sự cố \texttt{circuit\_open} thoáng qua của Crossref. Mở rộng $4.17\times$ lên \textbf{500 trích dẫn} (120 Chẩn đoán~v1 + 380 \texttt{Blind-380} không trùng kho cục bộ) ở chế độ Trực tuyến thuần túy (\texttt{--no-local-db --no-cache --no-serpapi}) tuân theo \textbf{quy trình ba giai đoạn chống rò rỉ} (Bảng~\ref{tab:e2e-gold} và~\ref{tab:live-error-taxonomy}):
 \begin{enumerate}
-    \item \textbf{Cơ sở trước tối ưu (\texttt{v3.91.3-pre}):} Đạt \textbf{87.00\%} toàn tập ($435/500$, $13$ cáo buộc sai) và \textbf{85.00\%} trên \texttt{Blind-380} niêm phong ($323/380$, $3$ \texttt{ver}$\rightarrow$\texttt{hal}, $8$ cáo buộc sai).
+    \item \textbf{Cơ sở trước tối ưu (\texttt{v3.100.2-pre}):} Đạt \textbf{87.00\%} toàn tập ($435/500$, $13$ cáo buộc sai) và \textbf{85.00\%} trên \texttt{Blind-380} niêm phong ($323/380$, $3$ \texttt{ver}$\rightarrow$\texttt{hal}, $8$ cáo buộc sai).
     \item \textbf{Vòng~1 (Mù nghiêm ngặt không nhìn dữ liệu kiểm thử):} Năm bản vá khái quát rút \emph{duy nhất} từ Chẩn đoán~v1 (phân tách luật VN ghi cơ quan trước, khử nhập nhằng tiêu đề khi xung đột DOI, ưu tiên URL kho gói PyPI/NPM/GitHub/Hugging Face, rào chắn đảo họ tên/tên đệm ``Văn'' và bác bỏ DOI qua \texttt{doi\_ra} kèm giãn nhịp Crossref) nâng tập chưa thấy \texttt{Blind-380} thêm \textbf{+4.74\,pp} lên \textbf{89.74\%} ($p = 1.21 \times 10^{-4}$) và Toàn bộ 500 lên \textbf{91.20\%} ($p = 4.92 \times 10^{-5}$).
-    \item \textbf{Vòng~2 (Sửa lỗi hệ thống + Điều tiết API) \& \texttt{Final-Blind-100} hậu đóng băng:} Kiểm toán 44 lỗi Vòng~1 khắc phục bảy nhóm khiếm khuyết hệ thống: (a)~các ca biên phân tách Harvard/APA/MLA/AMA (dấu phẩy tiêu đề, đồng tác giả gạch nối/chữ thường, DOI trong ngoặc, tách \texttt{Ed.}/\texttt{U.S.}); (b)~đối chiếu nghiệp vụ và kho gói (lọc tên ngắn, dự phòng NPM $>2\text{\,MB}$ qua \texttt{/latest} + \texttt{deps.dev}, khử va chạm nghị định/luật VN và rào chắn \texttt{venue\_swap} ngoài từ khóa ``Journal''); và (c)~giới hạn đồng thời Crossref (\texttt{Semaphore(3)}, $2.5\text{\,yêu cầu/s}$) cùng tách hạn mức tìm kiếm OpenAlex khỏi truy vấn \$0 tới điểm cuối \texttt{/works/doi:<doi>}. Đo lại xác nhận \textbf{không hồi quy} trên ID ($99.67\%$) và OOD ($99.95\%$), nâng Toàn bộ 500 lên \textbf{98.00\%} ($490/500$, Macro-F1 \textbf{97.30\%}, $p = 4.87 \times 10^{-13}$, \textbf{0/151} \texttt{ver}$\rightarrow$\texttt{hal}). Sau đóng băng (\texttt{v3.91.3}), tập mù độc lập \texttt{Final-Blind-100} đạt \textbf{94.00\%} (Macro-F1 \textbf{93.54\%}, F1 \texttt{verified} $94.92\%$, ECE $0.0751$, Brier $0.0716$, \textbf{0/100} cáo buộc sai; chi tiết mọi lỗi tồn dư tại Bảng~\ref{tab:live-error-taxonomy}).
+    \item \textbf{Vòng~2 (Sửa lỗi hệ thống + Điều tiết API) \& \texttt{Final-Blind-100} hậu đóng băng:} Kiểm toán 44 lỗi Vòng~1 khắc phục bảy nhóm khiếm khuyết hệ thống: (a)~các ca biên phân tách Harvard/APA/MLA/AMA (dấu phẩy tiêu đề, đồng tác giả gạch nối/chữ thường, DOI trong ngoặc, tách \texttt{Ed.}/\texttt{U.S.}); (b)~đối chiếu nghiệp vụ và kho gói (lọc tên ngắn, dự phòng NPM $>2\text{\,MB}$ qua \texttt{/latest} + \texttt{deps.dev}, khử va chạm nghị định/luật VN và rào chắn \texttt{venue\_swap} ngoài từ khóa ``Journal''); và (c)~giới hạn đồng thời Crossref (\texttt{Semaphore(3)}, $2.5\text{\,yêu cầu/s}$) cùng tách hạn mức tìm kiếm OpenAlex khỏi truy vấn \$0 tới điểm cuối \texttt{/works/doi:<doi>}. Đo lại xác nhận \textbf{không hồi quy} trên ID ($99.67\%$) và OOD ($99.95\%$), nâng Toàn bộ 500 lên \textbf{98.00\%} ($490/500$, Macro-F1 \textbf{97.30\%}, $p = 4.87 \times 10^{-13}$, \textbf{0/151} \texttt{ver}$\rightarrow$\texttt{hal}). Sau đóng băng (\texttt{v3.100.2}), tập mù độc lập \texttt{Final-Blind-100} đạt \textbf{94.00\%} (Macro-F1 \textbf{93.54\%}, F1 \texttt{verified} $94.92\%$, ECE $0.0751$, Brier $0.0716$, \textbf{0/100} cáo buộc sai; chi tiết mọi lỗi tồn dư tại Bảng~\ref{tab:live-error-taxonomy}).
 \end{enumerate}
 
 \begin{table}[!htbp]
@@ -352,7 +352,7 @@ Nhiễu loạn trọng số CIS qua 20 véc-tơ đơn hình trên 300 hồ sơ b
 \hline
 \textbf{Ngoại tuyến tất định} (Dev-120 + 15 đối kháng) & 135 & 100.00 & 100.00 & Ngưỡng sạch bộ phân tách/luật \\
 \hline
-\textbf{Cơ sở (\texttt{v3.91.3-pre}, Toàn bộ 500)} & 500 & 87.00 & 86.02 & [83.77, 89.67]; 3 \texttt{ver}$\rightarrow$\texttt{hal}; 13 cáo buộc sai \\
+\textbf{Cơ sở (\texttt{v3.100.2-pre}, Toàn bộ 500)} & 500 & 87.00 & 86.02 & [83.77, 89.67]; 3 \texttt{ver}$\rightarrow$\texttt{hal}; 13 cáo buộc sai \\
 \hline
 \hangindent=1em\hangafter=1 \hspace*{0.8em}Chẩn đoán~v1 / Blind-380 (Cơ sở) & 120 / 380 & 93.33 / 85.00 & 92.05 / 84.00 & 0 / 3 \texttt{ver}$\rightarrow$\texttt{hal}; 5 / 8 cáo buộc sai \\
 \hline
@@ -408,7 +408,7 @@ Bảng~\ref{tab:pdf-corpora} đo trích xuất hàng loạt thuần PyMuPDF trê
 \hline
 Kho pháp lý VN (Thực, trước v3.80) & 30 & 27 / 30 (90.0\%) & 164 (15 luật) & 109 / 235 (46.4\%) \\
 \hline
-\textbf{Kho pháp lý VN (Thực, v3.100.1)} & \textbf{30} & \textbf{30 / 30 (100.0\%)} & \textbf{259 (241; 93.1\%, 88 luật)} & \textbf{589 / 591 (99.7\%)} \\
+\textbf{Kho pháp lý VN (Thực, v3.100.2)} & \textbf{30} & \textbf{30 / 30 (100.0\%)} & \textbf{259 (241; 93.1\%, 88 luật)} & \textbf{589 / 591 (99.7\%)} \\
 \hline
 \textbf{Chẩn đoán 12 chuẩn (Tổng hợp, $12{\times}5$)} & \textbf{60} & \textbf{60 / 60 (100.0\%)} & \textbf{397 / 397 (100.0\%)} & \textbf{60 / 60 PDF (100.0\%)} \\
 \hline
@@ -582,4 +582,4 @@ Theo Wohlin và cộng sự~\cite{wohlin2012experimentation}, bốn chiều đ�
 
 \section{Tóm tắt chương}
 
-Chương này đã kiểm định \textbf{CITRA} (\texttt{v3.100.1}) qua 3,696 kiểm tra tự động mặc định (3,705 tổng), truy vết đầy đủ 20~FR/10~NFR và \textbf{RQ1}--\textbf{RQ5}. Các phép loại bỏ thành phần (\texttt{B6}/\texttt{B7}), kiểm thử OOD, chạy Trực tuyến thuần túy 15~API ($98.00\%$ trên $N = 500$; $94.00\%$ trên \texttt{Final-Blind-100}, $0$ lỗi \texttt{ver}$\rightarrow$\texttt{hal}) và đo SLA thuần CPU khẳng định hiệu năng chính xác, minh bạch và không gây cáo buộc oan. Chương~\ref{chap:conclusion} tổng kết đóng góp, hạn chế và hướng phát triển tiếp theo.
+Chương này đã kiểm định \textbf{CITRA} (\texttt{v3.100.2}) qua 3,696 kiểm tra tự động mặc định (3,705 tổng), truy vết đầy đủ 20~FR/10~NFR và \textbf{RQ1}--\textbf{RQ5}. Các phép loại bỏ thành phần (\texttt{B6}/\texttt{B7}), kiểm thử OOD, chạy Trực tuyến thuần túy 15~API ($98.00\%$ trên $N = 500$; $94.00\%$ trên \texttt{Final-Blind-100}, $0$ lỗi \texttt{ver}$\rightarrow$\texttt{hal}) và đo SLA thuần CPU khẳng định hiệu năng chính xác, minh bạch và không gây cáo buộc oan. Chương~\ref{chap:conclusion} tổng kết đóng góp, hạn chế và hướng phát triển tiếp theo.

@@ -5,7 +5,7 @@
 
 \subsection{Eight-Layer Pipeline and Graceful Degradation}
 
-\textbf{CITRA} (\texttt{v3.100.1}) organizes manuscript verification into a modular sequence of eight logical processing stages, summarized in Table~\ref{tab:layers}, mapped to source packages in Appendix~\ref{app:packages}, and illustrated in Figure~\ref{fig:architecture}. Each stage accepts typed data structures and emits explicit status metadata so individual components can be unit-tested or replaced independently.
+\textbf{CITRA} (\texttt{v3.100.2}) organizes manuscript verification into a modular sequence of eight logical processing stages, summarized in Table~\ref{tab:layers}, mapped to source packages in Appendix~\ref{app:packages}, and illustrated in Figure~\ref{fig:architecture}. Each stage accepts typed data structures and emits explicit status metadata so individual components can be unit-tested or replaced independently.
 
 \begin{longtable}{|L{0.18}|L{0.24}|L{0.58}|}
 \caption[Responsibilities and core modules of the eight system layers]{Responsibilities and core Python/TypeScript modules of the eight system layers.}\label{tab:layers}\\
@@ -506,4 +506,4 @@ Complementing the audit workspace, the portal serves three role-scoped views mat
 
 \section{Chapter Summary}
 
-This chapter detailed \textbf{CITRA}'s (\texttt{v3.100.1}) eight-layer architecture and formal algorithms, linking memory-tuned GROBID \texttt{0.9.1-crf} / PyMuPDF extraction, work-level merging, seven-method linking (Algorithm~\ref{alg:linker}), pinned-IP SSRF four-tier retrieval with dual-encoder \texttt{VI}$\leftrightarrow$\texttt{EN} matching, the 69-rule neuro-symbolic Platt verifier (Algorithm~\ref{alg:verify}), five-component CIS scoring, and the React~18.3 workspace. Chapter~\ref{chap:results} evaluates all components across five research questions.
+This chapter detailed \textbf{CITRA}'s (\texttt{v3.100.2}) eight-layer architecture and formal algorithms, linking memory-tuned GROBID \texttt{0.9.1-crf} / PyMuPDF extraction, work-level merging, seven-method linking (Algorithm~\ref{alg:linker}), pinned-IP SSRF four-tier retrieval with dual-encoder \texttt{VI}$\leftrightarrow$\texttt{EN} matching, the 69-rule neuro-symbolic Platt verifier (Algorithm~\ref{alg:verify}), five-component CIS scoring, and the React~18.3 workspace. Chapter~\ref{chap:results} evaluates all components across five research questions.

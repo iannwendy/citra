@@ -3,7 +3,7 @@
 
 \section{Verification Strategy and Experimental Setup}
 
-Following Empirical Software Engineering practices~\cite{wohlin2012experimentation}, this chapter verifies \textbf{CITRA} (\texttt{v3.100.1}, finalized Dec.\ 20, 2026) at two complementary levels: automated software-engineering regression and security verification (Section~\ref{sec:test-suites}), and five empirical research questions (\textbf{RQ1} to~\textbf{RQ5}) evaluated on the saved Nov.\ 10--30, 2026 benchmark artifacts frozen at \texttt{v3.91.3} prior to post-freeze UI and OWASP hardening through \texttt{v3.100.1}.
+Following Empirical Software Engineering practices~\cite{wohlin2012experimentation}, this chapter verifies \textbf{CITRA} (\texttt{v3.100.2}, finalized Dec.\ 20, 2026) at two complementary levels: automated software-engineering regression and security verification (Section~\ref{sec:test-suites}), and five empirical research questions (\textbf{RQ1} to~\textbf{RQ5}) evaluated on the saved Nov.\ 10--30, 2026 benchmark artifacts frozen at \texttt{v3.100.2} prior to post-freeze UI and OWASP hardening through \texttt{v3.100.2}.
 
 \subsection{Research Questions}
 
@@ -23,7 +23,7 @@ Automated software verification spans three layers summarized in Table~\ref{tab:
 An OWASP Top~10:2025~\cite{owasp2025} audit remediated P0 to~P2 risks across 42 unique findings (2 Critical, 12 High, 18 Medium, 10 Low; remaining P3 items in Section~\ref{sec:limitations}), guarded by 91 security regression tests and Continuous Integration gates (\texttt{ruff}, \texttt{npm audit} with zero production vulnerabilities, \texttt{pip-audit}, and Trivy). Table~\ref{tab:rtm} provides the bidirectional Requirements Traceability Matrix (RTM) linking all 20 functional (\texttt{FR-01} to~\texttt{FR-20}) and 10 non-functional (\texttt{NFR-01} to~\texttt{NFR-10}) requirements to implementing modules and verification evidence.
 
 \begin{longtable}{|L{0.23}|L{0.26}|L{0.51}|}
-\caption[Automated software verification suites (v3.100.1)]{Automated software verification suites executed in version \texttt{3.100.1}.}\label{tab:test-suites}\\
+\caption[Automated software verification suites (v3.100.2)]{Automated software verification suites executed in version \texttt{3.100.2}.}\label{tab:test-suites}\\
 \hline
 \textbf{Verification Layer} & \textbf{Execution Result} & \textbf{Verified Subsystem Scope} \\
 \hline
@@ -336,11 +336,11 @@ Perturbing default CIS rubric weights across 20 simplex vectors over 300 manuscr
 
 \subsection{Controlled (99.67\%) vs.\ Expanded Pure-Live 15-API (\texorpdfstring{\textit{N} = 500}{N = 500} and Post-Freeze Blind-100)}
 
-Initial v1 live evaluation on 120 references (Nov.\ 26, 2026) scored $89.17\%$ ($107/120$, Macro-F1 $86.90\%$), rising to $93.33\%$ ($112/120$) on Nov.\ 30 (\texttt{v3.91.3-pre}) once transient Crossref \texttt{circuit\_open} errors cleared. Expanding $4.17\times$ to \textbf{500 references} (120 Diagnostic~v1 + 380 zero-overlap \texttt{Blind-380}) in strict Pure-Live mode (\texttt{--no-local-db --no-cache --no-serpapi}) followed a \textbf{three-stage anti-leakage protocol} (Tables~\ref{tab:e2e-gold} and~\ref{tab:live-error-taxonomy}):
+Initial v1 live evaluation on 120 references (Nov.\ 26, 2026) scored $89.17\%$ ($107/120$, Macro-F1 $86.90\%$), rising to $93.33\%$ ($112/120$) on Nov.\ 30 (\texttt{v3.100.2-pre}) once transient Crossref \texttt{circuit\_open} errors cleared. Expanding $4.17\times$ to \textbf{500 references} (120 Diagnostic~v1 + 380 zero-overlap \texttt{Blind-380}) in strict Pure-Live mode (\texttt{--no-local-db --no-cache --no-serpapi}) followed a \textbf{three-stage anti-leakage protocol} (Tables~\ref{tab:e2e-gold} and~\ref{tab:live-error-taxonomy}):
 \begin{enumerate}
-    \item \textbf{Pre-Optimization Baseline (\texttt{v3.91.3-pre}):} Scored \textbf{87.00\%} overall ($435/500$, $13$ false hallucinations) and \textbf{85.00\%} on sealed \texttt{Blind-380} ($323/380$, $3$ \texttt{ver}$\rightarrow$\texttt{hal}, $8$ false hallucinations).
+    \item \textbf{Pre-Optimization Baseline (\texttt{v3.100.2-pre}):} Scored \textbf{87.00\%} overall ($435/500$, $13$ false hallucinations) and \textbf{85.00\%} on sealed \texttt{Blind-380} ($323/380$, $3$ \texttt{ver}$\rightarrow$\texttt{hal}, $8$ false hallucinations).
     \item \textbf{Round~1 (Strict Zero-Peeking Blind):} Five generalizable fixes derived \emph{solely} from Diagnostic~v1 errors (agency-first VN legal bare-year parsing, DOI-conflict title disambiguation, canonical PyPI/NPM/GitHub/Hugging Face URL priority, Vietnamese cross-order surname/``\textvietnamese{Văn}'' guards, and Handle \texttt{doi\_ra} refutation with polite Crossref pacing) lifted unseen \texttt{Blind-380} by \textbf{+4.74\,pp} to \textbf{89.74\%} ($p = 1.21 \times 10^{-4}$) and \texttt{All-500} to \textbf{91.20\%} ($p = 4.92 \times 10^{-5}$).
-    \item \textbf{Round~2 (Systemic + API Resilience) \& Post-Freeze \texttt{Final-Blind-100}:} Auditing the 44 Round~1 misses resolved seven systemic classes: (a)~Harvard/APA/MLA/AMA parser edge cases (comma titles, hyphenated/lowercase authors, parenthesized DOIs, \texttt{Ed.}/\texttt{U.S.} splits), (b)~registry/domain matching (short-name filters, oversized $>2\text{\,MB}$ NPM \texttt{/latest} + \texttt{deps.dev} fallback, VN decree/statute disambiguation, non-``Journal'' \texttt{venue\_swap} guards), and (c)~Crossref concurrency/rate pacing (\texttt{Semaphore(3)}, $2.5\text{\,req/s}$) plus isolating OpenAlex metered search from \$0 \texttt{/works/doi:} lookups. Re-testing showed \textbf{zero regression} on ID ($99.67\%$) and OOD ($99.95\%$) while lifting \texttt{All-500} to \textbf{98.00\%} ($490/500$, Macro-F1 \textbf{97.30\%}, $p = 4.87 \times 10^{-13}$, \textbf{0/151} \texttt{ver}$\rightarrow$\texttt{hal}). Post-freeze (\texttt{v3.91.3}), the disjoint \texttt{Final-Blind-100} audit independently achieved \textbf{94.00\%} (Macro-F1 \textbf{93.54\%}, \texttt{verified} F1 $94.92\%$, ECE $0.0751$, Brier $0.0716$, \textbf{0/100} false hallucinations; all residual misses in Table~\ref{tab:live-error-taxonomy}).
+    \item \textbf{Round~2 (Systemic + API Resilience) \& Post-Freeze \texttt{Final-Blind-100}:} Auditing the 44 Round~1 misses resolved seven systemic classes: (a)~Harvard/APA/MLA/AMA parser edge cases (comma titles, hyphenated/lowercase authors, parenthesized DOIs, \texttt{Ed.}/\texttt{U.S.} splits), (b)~registry/domain matching (short-name filters, oversized $>2\text{\,MB}$ NPM \texttt{/latest} + \texttt{deps.dev} fallback, VN decree/statute disambiguation, non-``Journal'' \texttt{venue\_swap} guards), and (c)~Crossref concurrency/rate pacing (\texttt{Semaphore(3)}, $2.5\text{\,req/s}$) plus isolating OpenAlex metered search from \$0 \texttt{/works/doi:} lookups. Re-testing showed \textbf{zero regression} on ID ($99.67\%$) and OOD ($99.95\%$) while lifting \texttt{All-500} to \textbf{98.00\%} ($490/500$, Macro-F1 \textbf{97.30\%}, $p = 4.87 \times 10^{-13}$, \textbf{0/151} \texttt{ver}$\rightarrow$\texttt{hal}). Post-freeze (\texttt{v3.100.2}), the disjoint \texttt{Final-Blind-100} audit independently achieved \textbf{94.00\%} (Macro-F1 \textbf{93.54\%}, \texttt{verified} F1 $94.92\%$, ECE $0.0751$, Brier $0.0716$, \textbf{0/100} false hallucinations; all residual misses in Table~\ref{tab:live-error-taxonomy}).
 \end{enumerate}
 
 \begin{table}[!htbp]
@@ -352,7 +352,7 @@ Initial v1 live evaluation on 120 references (Nov.\ 26, 2026) scored $89.17\%$ (
 \hline
 \textbf{Offline Deterministic} (Dev-120 + 15 adv.) & 135 & 100.00 & 100.00 & Zero-noise parser/rule floor \\
 \hline
-\textbf{Baseline (\texttt{v3.91.3-pre}, All-500)} & 500 & 87.00 & 86.02 & [83.77, 89.67]; 3 \texttt{ver}$\rightarrow$\texttt{hal}; 13 false hal. \\
+\textbf{Baseline (\texttt{v3.100.2-pre}, All-500)} & 500 & 87.00 & 86.02 & [83.77, 89.67]; 3 \texttt{ver}$\rightarrow$\texttt{hal}; 13 false hal. \\
 \hline
 \hangindent=1em\hangafter=1 \hspace*{0.8em}Diagnostic~v1 / Blind-380 (Base) & 120 / 380 & 93.33 / 85.00 & 92.05 / 84.00 & 0 / 3 \texttt{ver}$\rightarrow$\texttt{hal}; 5 / 8 false hal. \\
 \hline
@@ -408,7 +408,7 @@ Table~\ref{tab:pdf-corpora} measures PyMuPDF-only bulk extraction across 310 PDF
 \hline
 VN Legal Corpus (Real, Pre-v3.80) & 30 & 27 / 30 (90.0\%) & 164 (15 Legal) & 109 / 235 (46.4\%) \\
 \hline
-\textbf{VN Legal Corpus (Real, v3.100.1)} & \textbf{30} & \textbf{30 / 30 (100.0\%)} & \textbf{259 (241; 93.1\%, 88 Legal)} & \textbf{589 / 591 (99.7\%)} \\
+\textbf{VN Legal Corpus (Real, v3.100.2)} & \textbf{30} & \textbf{30 / 30 (100.0\%)} & \textbf{259 (241; 93.1\%, 88 Legal)} & \textbf{589 / 591 (99.7\%)} \\
 \hline
 \textbf{12-Style Diagnostic (Synthetic, $12{\times}5$)} & \textbf{60} & \textbf{60 / 60 (100.0\%)} & \textbf{397 / 397 (100.0\%)} & \textbf{60 / 60 PDFs (100.0\%)} \\
 \hline
@@ -582,4 +582,4 @@ Following Wohlin et al.~\cite{wohlin2012experimentation}, four validity dimensio
 
 \section{Chapter Summary}
 
-This chapter verified \textbf{CITRA} (\texttt{v3.100.1}) across 3,696 default checks (3,705 total), 20-FR/10-NFR traceability, and \textbf{RQ1}--\textbf{RQ5}. Ablations (\texttt{B6}/\texttt{B7}), OOD guardrails, Pure-Live 15-API runs ($98.00\%$ on $N = 500$; $94.00\%$ on \texttt{Final-Blind-100}, $0$ \texttt{ver}$\rightarrow$\texttt{hal}), and CPU SLA tests confirm provenance rules, claim-abstract SBERT, abstention, pacing, and Platt scaling yield accurate, low-risk verification. Chapter~\ref{chap:conclusion} presents conclusions, limitations, and future work.
+This chapter verified \textbf{CITRA} (\texttt{v3.100.2}) across 3,696 default checks (3,705 total), 20-FR/10-NFR traceability, and \textbf{RQ1}--\textbf{RQ5}. Ablations (\texttt{B6}/\texttt{B7}), OOD guardrails, Pure-Live 15-API runs ($98.00\%$ on $N = 500$; $94.00\%$ on \texttt{Final-Blind-100}, $0$ \texttt{ver}$\rightarrow$\texttt{hal}), and CPU SLA tests confirm provenance rules, claim-abstract SBERT, abstention, pacing, and Platt scaling yield accurate, low-risk verification. Chapter~\ref{chap:conclusion} presents conclusions, limitations, and future work.

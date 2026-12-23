@@ -1045,6 +1045,11 @@ def _rejoin_non_hyphen_eol_in_doi_window(window: str) -> str:
         def _replace(m: re.Match[str]) -> str:
             nonlocal changed
             left, tail = m.group(1), m.group(3)
+            # A wrapped DOI fragment never continues across a blank line; a
+            # blank line here means an entry/page boundary, so the tail is
+            # prose or the next page's running number (e.g. "...\n\n101\n[48]").
+            if re.search(r"\r?\n[ \t]*\r?\n", m.group(2)):
+                return m.group(0)
             following = m.string[m.end() :]
             tail_core = _strip_tail_punctuation(tail)
             if not tail_core or not tail_core[0].isascii() or not tail_core[0].isalnum():

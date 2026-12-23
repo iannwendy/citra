@@ -3,7 +3,7 @@
 
 \section{Tổng kết kết quả đạt được so với mục tiêu đề ra}
 
-Đồ án đã thiết kế, hiện thực và đánh giá thực nghiệm \textbf{CITRA} (\texttt{v3.100.1}), nền tảng Nơ-ron/Ký hiệu giải thích được phục vụ chấm điểm tính toàn vẹn trích dẫn (CIS), phát hiện trích dẫn bịa đặt và sửa danh mục tham khảo. Bảng~\ref{tab:obj-summary} đối chiếu sản phẩm kỹ thuật và kết quả thực nghiệm với sáu mục tiêu SMART tại Mục~\ref{sec:objectives}.
+Đồ án đã thiết kế, hiện thực và đánh giá thực nghiệm \textbf{CITRA} (\texttt{v3.100.2}), nền tảng Nơ-ron/Ký hiệu giải thích được phục vụ chấm điểm tính toàn vẹn trích dẫn (CIS), phát hiện trích dẫn bịa đặt và sửa danh mục tham khảo. Bảng~\ref{tab:obj-summary} đối chiếu sản phẩm kỹ thuật và kết quả thực nghiệm với sáu mục tiêu SMART tại Mục~\ref{sec:objectives}.
 
 \begin{longtable}{|C{0.13}|L{0.22}|L{0.65}|}
 \caption[Tổng hợp kết quả đạt được theo sáu mục tiêu đồ án]{Tổng hợp kết quả đạt được đối chiếu với sáu mục tiêu nghiên cứu của đồ án.}\label{tab:obj-summary}\\
@@ -47,7 +47,7 @@ Ba bài học kỹ thuật phần mềm cốt lõi được rút ra từ thực 
 \section{Hạn chế của hệ thống}
 \label{sec:limitations}
 
-Phiên bản \texttt{3.100.1} còn sáu hạn chế thực tế trên phương diện kiến trúc, thực nghiệm và vận hành:
+Phiên bản \texttt{3.100.2} còn sáu hạn chế thực tế trên phương diện kiến trúc, thực nghiệm và vận hành:
 \begin{itemize}
     \item \textbf{L1 (Giới hạn siêu dữ liệu mở và hạn mức API):} Thiết kế không thu phí giới hạn đối sánh ngữ nghĩa ở tiêu đề và tóm tắt truy cập mở, không đọc toàn văn sau tường phí. Hạn mức tìm kiếm theo ngày của OpenAlex và nghẽn cục bộ của Crossref vẫn định tuyến một số bài đuôi dài không DOI sang \texttt{unresolved} ($5/500$ ở Vòng~2; Bảng~\ref{tab:live-error-taxonomy}).
     \item \textbf{L2 (Độ lệch lĩnh vực của kho ngoại tuyến):} Do $98.39\%$ kho SQLite ngoại tuyến mặc định lấy từ ACL Anthology~\cite{acl-anthology}, triển khai cô lập giảm độ phủ Tầng~0 ngoài lĩnh vực Xử lý ngôn ngữ tự nhiên và Khoa học máy tính.
@@ -72,4 +72,4 @@ Sáu hạng mục kỹ thuật tiếp theo ánh xạ trực tiếp tới từng 
 
 \section{Lời kết}
 
-Phần mềm hỗ trợ chấm điểm học thuật cần cung cấp bằng chứng kiểm chứng được và giữ quyền phán quyết cuối cùng cho giảng viên. \textbf{CITRA} (\texttt{v3.100.1}) đối chiếu từng tài liệu tham khảo với kho học thuật mở bằng đối sánh ngữ nghĩa song ngữ, 69 luật ký hiệu giải thích được, hiệu chỉnh xác suất Platt và từ chối an toàn \texttt{unresolved} khi thiếu siêu dữ liệu hoặc nghẽn API, cho phép giảng viên kiểm tra chứng cứ và ghi đè phán quyết. Việc báo cáo tách bạch thực nghiệm kiểm soát và trực tuyến xác lập ranh giới vận hành minh bạch cho triển khai CITRA trong các học phần đại học.
+Phần mềm hỗ trợ chấm điểm học thuật cần cung cấp bằng chứng kiểm chứng được và giữ quyền phán quyết cuối cùng cho giảng viên. \textbf{CITRA} (\texttt{v3.100.2}) đối chiếu từng tài liệu tham khảo với kho học thuật mở bằng đối sánh ngữ nghĩa song ngữ, 69 luật ký hiệu giải thích được, hiệu chỉnh xác suất Platt và từ chối an toàn \texttt{unresolved} khi thiếu siêu dữ liệu hoặc nghẽn API, cho phép giảng viên kiểm tra chứng cứ và ghi đè phán quyết. Việc báo cáo tách bạch thực nghiệm kiểm soát và trực tuyến xác lập ranh giới vận hành minh bạch cho triển khai CITRA trong các học phần đại học.

@@ -51,7 +51,7 @@ VNPAY_HASH_SECRET=change-me-in-production-vnpay-hmac-sha512-secret
 \appsection{Development Container Topology}{app:docker}
 \setcounter{lstlisting}{0}
 
-Listing~\ref{app:compose-listing} excerpts the hardened three-service development Docker Compose topology (\texttt{docker-compose.yml}, \texttt{v3.100.1}): host ports bind to loopback \texttt{127.0.0.1}, secrets load via \texttt{env\_file}, and \texttt{grobid/grobid:0.9.1-crf} enforces a \texttt{4G} limit with \texttt{-Xmx768m} via \texttt{grobid-entrypoint.sh}.
+Listing~\ref{app:compose-listing} excerpts the hardened three-service development Docker Compose topology (\texttt{docker-compose.yml}, \texttt{v3.100.2}): host ports bind to loopback \texttt{127.0.0.1}, secrets load via \texttt{env\_file}, and \texttt{grobid/grobid:0.9.1-crf} enforces a \texttt{4G} limit with \texttt{-Xmx768m} via \texttt{grobid-entrypoint.sh}.
 
 \begin{lstlisting}[language=yaml, frame=tb, basicstyle=\linespread{1.0}\fontsize{9.8pt}{11.1pt}\selectfont\ttfamily, escapeinside={(*@}{@*)}, captionpos=t, caption={Hardened three-service development container excerpt (\texttt{docker-compose.yml}).}, label={app:compose-listing}]
 services:
@@ -130,7 +130,7 @@ Secondary rule thresholds referenced from Table~\ref{tab:rules}: \texttt{R-LOCAL
 
 \appsection{Reproducibility and Codebase Inventory}{app:packages}
 
-Release \textbf{CITRA} \texttt{v3.100.1} organizes the verification platform into 13 backend Python packages (\texttt{src/integrity\_checker/}) and a React 18.3 / TypeScript 5.9 web client (\texttt{web/src/}):
+Release \textbf{CITRA} \texttt{v3.100.2} organizes the verification platform into 13 backend Python packages (\texttt{src/integrity\_checker/}) and a React 18.3 / TypeScript 5.9 web client (\texttt{web/src/}):
 \begin{itemize}\setlength{\itemsep}{0pt}\setlength{\parsep}{0pt}\setlength{\topsep}{1pt}
     \item \textbf{8-Layer Pipeline:} \texttt{extraction/\allowbreak{}} (GROBID \texttt{0.9.1-crf}, PyMuPDF, \texttt{pdf\allowbreak{}plumber}, Tesseract, DOCX, 12 styles), \texttt{linking/\allowbreak{}} (7 methods, 8 statuses), \texttt{database/\allowbreak{}} (SQLite FTS5, 129,187 frozen-snapshot records), \texttt{retrieval/\allowbreak{}} (4-tier 15+ APIs, Retraction Watch, cache, pinned-IP SSRF), \texttt{matching/\allowbreak{}} (RapidFuzz, SBERT, ONNX INT8), \texttt{logic/\allowbreak{}} (69 rules, 16D MLR, Platt, CIS, VN legal), \texttt{pipeline/}, \texttt{models/}, \texttt{evaluation/}, and \texttt{export/}.
     \item \textbf{Persistence, Security \& Web:} \texttt{db/}, \texttt{billing/}, and \texttt{api/} implement \textbf{18 ORM models}, \textbf{fourteen SHA-256 checksummed schema migrations (\texttt{0001} to \texttt{0014})}, OWASP Top~10:2025 hardening (SHA-256 sessions, audit log, revocable shares, Law 91/2025~\cite{law91-2025} erasure/locking), and optional quota hooks (Stripe, VNPay v2.1.0); \texttt{web/} delivers the 4-tab React SPA.
@@ -162,9 +162,9 @@ This graduation project spanned twenty-one weeks (late July to December 20, 2026
 \hline
 \textbf{10 to 14} & Neuro-Symbolic \& Web & Bilingual SBERT/ONNX, 69 rules, 16D MLR \& Platt, FastAPI role/SSE API, and 4-tab React SPA. \\
 \hline
-\textbf{15 to 18} & Evaluation Freeze (\texttt{v3.91.3}) & Controlled 120K, OOD 2.4K, expanded live 15-API ($N=500$ + Blind-100), and 310-PDF audits; zero-swap GCE GROBID; \texttt{B6}/\texttt{B7} ablations (frozen Nov.\ 30, 2026). \\
+\textbf{15 to 18} & Evaluation Freeze (\texttt{v3.100.2}) & Controlled 120K, OOD 2.4K, expanded live 15-API ($N=500$ + Blind-100), and 310-PDF audits; zero-swap GCE GROBID; \texttt{B6}/\texttt{B7} ablations (frozen Nov.\ 30, 2026). \\
 \hline
-\textbf{19 to 21} & Hardening \& Final Audit (\texttt{v3.100.1}) & OWASP Top~10:2025 hardening (18 tables, \texttt{0001} to \texttt{0014}, 3,696 checks), UI/UX single-truth polish, bilingual thesis forensic reconciliation, and final Dec.\ 20, 2026 release. \\
+\textbf{19 to 21} & Hardening \& Final Audit (\texttt{v3.100.2}) & OWASP Top~10:2025 hardening (18 tables, \texttt{0001} to \texttt{0014}, 3,696 checks), UI/UX single-truth polish, bilingual thesis forensic reconciliation, and final Dec.\ 20, 2026 release. \\
 \hline
 \end{tabular}
 \end{table}
