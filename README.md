@@ -1,226 +1,277 @@
-# CITRA
+<h1 align="center">
+  <a href="https://citra.io.vn/#film">
+    <img src="./web/public/media/citra-film-v2/poster-1280.jpg" alt="CITRA — Explainable citation verification" width="100%">
+  </a>
+</h1>
 
-[![Python](https://img.shields.io/badge/Python-3.11%2B-374151?style=flat)](https://python.org)
-[![Benchmark](https://img.shields.io/badge/Benchmark-99.67%25_Neuro--Symbolic_%C2%B7_0.0405_ECE-374151?style=flat)](./data/models/neuro_symbolic_benchmark_report.json)
-[![License](https://img.shields.io/badge/License-MIT-374151?style=flat)](./LICENSE)
-[![Live](https://img.shields.io/badge/Live-citra.io.vn-374151?style=flat)](https://citra.io.vn)
+<p align="center">
+  <strong>Trace each citation back to its source.</strong><br>
+  CITRA checks English and Vietnamese manuscripts and suggests citation fixes.
+</p>
 
-**CITRA** (*Essay Integrity Checker v3.100.2*) is an explainable neuro-symbolic citation and source verification platform for academic manuscripts, theses, and research papers, developed at the Faculty of Information Technology, Ton Duc Thang University (TDTU).
+<p align="center">
+  <a href="https://citra.io.vn/sandbox"><strong>Try a citation</strong></a> &nbsp;·&nbsp;
+  <a href="https://citra.io.vn/#film">90-second demo</a> &nbsp;·&nbsp;
+  <a href="#quickstart">Quickstart</a> &nbsp;·&nbsp;
+  <a href="#architecture">Architecture</a> &nbsp;·&nbsp;
+  <a href="#evaluation">Evaluation</a> &nbsp;·&nbsp;
+  <a href="./docs/README.md">Docs</a>
+</p>
 
-It parses PDF/DOCX/BibTeX/RIS manuscripts, cross-checks references across 15+ scholarly and technical registries, evaluates neural sentence-level alignment, and produces deterministic, calibrated verification traces without relying on an LLM judge.
+<p align="center">
+  <a href="https://github.com/iannwendy/citra/actions/workflows/ci-cd.yml"><img alt="CI on main" src="https://img.shields.io/github/actions/workflow/status/iannwendy/citra/ci-cd.yml?branch=main&amp;label=CI&amp;labelColor=172f4a"></a>
+  <a href="./pyproject.toml"><img alt="Python 3.11+" src="https://img.shields.io/badge/Python-3.11%2B-17618a?labelColor=172f4a"></a>
+  <a href="./web/package.json"><img alt="React with TypeScript" src="https://img.shields.io/badge/React-TypeScript-17618a?labelColor=172f4a"></a>
+  <a href="./LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/MIT-17618a"></a>
+</p>
 
-> **Decision-Support Notice:** All outputs are decision-support signals for academic review. CITRA never automatically determines academic misconduct; final evaluation remains with qualified faculty.
+## A real paper with the wrong year
 
----
+All 47 citations in the demo manuscript have [bibliography entries](./marketing/citra-promo/capture/demo/references.json). **Two still need review.** Reference [7] lists the BERT paper as a 2021 publication, but its DOI points to the 2019 paper. For reference [23], the search turns up no matching record.
 
-## Core Capabilities
+<picture>
+  <source media="(max-width: 600px)" srcset="./marketing/citra-promo/v5/captures/fix-detail.png">
+  <img src="./marketing/citra-promo/v5/captures/fix.png" alt="CITRA compares reference 7 with OpenAlex and suggests a corrected APA entry for Devlin et al. (2019)." width="100%">
+</picture>
 
-- **Multi-Format Parsing & 12 Citation Styles:** Hybrid GROBID `0.9.1` TEI-XML with PyMuPDF (`fitz`), `pdfplumber`, `python-docx`, and BibTeX/RIS fallbacks. Supports 2-column reading-order reconstruction and 12 citation styles (IEEE, APA 7th, Vancouver, Harvard, MLA 9th, Chicago, ACM, Nature, ACS, AMA, CSE, and Vietnamese legal statutes).
-- **Two-Layer Verification Model:** Strictly separates **Layer 1 (In-Text ↔ Bibliography Linking)** across 8 link statuses (`MATCHED`, `MISSING_REFERENCE`, `UNCITED_REFERENCE`, `IN_TEXT_MISMATCH`, `DUPLICATE_REFERENCE`, `AMBIGUOUS_MAPPING`, `STYLE_INCONSISTENT`, `UNRESOLVED`) from **Layer 2 (Reference Validation)** across 5 verdicts (`VERIFIED`, `METADATA_ERROR`, `RESOURCE`, `SUSPECTED_HALLUCINATION`, `UNRESOLVED`).
-- **Federated Scholarly Retrieval:** Combines a local SQLite FTS5 index (`129,187` records / `83,116` abstracts) with domain-routed queries across Crossref, OpenAlex, DataCite, Global DOI RA, DOAJ, OpenAIRE/HAL, NCBI/bioRxiv, DBLP, arXiv, OpenLibrary, Europe PMC, Hugging Face, IETF RFC/PyPI, and Wikidata/OpenCitations, plus Retraction Watch checks and SSRF-safe HTTP/Wayback link validation.
-- **Neuro-Symbolic Verification & Calibration:** Pairs Sentence-BERT (`all-MiniLM-L6-v2` + multilingual MiniLM ONNX INT8, including VI↔EN cross-lingual bridging, citation intent, and claim stance) with 16D feature matching, **69 deterministic symbolic rules** (16 priority groups), Multinomial Logistic Regression (`HybridMLScorer`), and logit-space Platt scaling (`PlattCalibrator`).
-- **Remediation & Reporting:** One-click bibliography repair (APA 7th, IEEE, Harvard/TDTU, `.bib`, `.ris`), auto-healed `.docx` export, and full verification reports in JSON, CSV, PDF, DOCX, and class gradebook `.csv`/`.zip` formats.
-- **Role-Based Workspace:** Student/Researcher workspace and live sandbox (`/dashboard`, `/sandbox`), Teacher classroom cohorts with cross-student shared-hallucination detection and human-in-the-loop verdict overrides (`/teacher/*`), and Admin telemetry, RBAC, and immutable audit logs (`/admin/*`).
-
----
-
-## Architecture
-
-```text
-Manuscript (.pdf / .docx / .bib / .ris)
-  │
-  ├─► 1. Extraction       GROBID 0.9.1 TEI-XML + PyMuPDF / DOCX fallback + style detection
-  ├─► 2. Layer 1 Linker   Bidirectional in-text ↔ bibliography mapping (8 link statuses)
-  ├─► 3. Retrieval        Local FTS5 + 15+ federated APIs + Retraction Watch + HTTP/Wayback check
-  ├─► 4. Neuro-Symbolic   Sentence-BERT (VI↔EN, intent, stance) + 16D ML + 69 symbolic rules + Platt scaling
-  └─► 5. Verdict & CIS    5 canonical labels + composite Citation Integrity Score (0–100) + remediation
-```
-
-### Citation Integrity Score (CIS)
+**Try it without an account.** Paste this reference into the [guest sandbox](https://citra.io.vn/sandbox) and select **Check Citations Now**.
 
 ```text
-CIS = 100 × (0.35·verified_ratio + 0.25·metadata_accuracy + 0.25·in_text_bib_consistency + 0.10·format_consistency + 0.05·identifier_validity)
+Devlin, J., Chang, M., Lee, K., & Toutanova, K. (2021). BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding. NAACL-HLT. https://doi.org/10.18653/v1/N19-1423
 ```
 
-Weight sensitivity analysis across 300 manuscripts × 20 simplex perturbations confirms ranking stability with mean Spearman ρ = `0.9987`.
+Look for **Details Mismatch** and the suggested change **2021 → 2019**. Correct the year and check again. With the same source record available, CITRA now returns **Verified**.
 
----
+<details>
+<summary><strong>What happened to reference [23]?</strong></summary>
 
-## Evaluation Summary
+The manuscript cites Smith &amp; Nguyen (2024). The in-text citation links to a bibliography entry, but the lookup finds no supporting record. The reviewer can follow the search, check the DOI and ask the author for the original source.
 
-| Benchmark Suite | Scope | Key Metrics |
-| :--- | :--- | :--- |
-| **120K Paper-Disjoint Benchmark** (`N = 18,000` held-out test) | 4 scholarly classes, `0%` paper/title overlap | **Neuro-Symbolic:** `99.67%` Acc, `0.9965` Macro-F1, `0.0405` ECE, `0.0067` Brier (Platt `a = 1.891263`, `b = 1.138599`)<br>**Pure ML `B5` baseline:** `97.70%` Acc, `0.9763` Macro-F1 |
-| **OOD Hard-Guardrail Stress Suite** (`N = 2,400` from test split) | 6 symbolic guardrail categories (retracted, chimeric DOI, fake URL, regional DOI, HTTP 429, VN statutes) | **Neuro-Symbolic:** `99.96%` Acc (`100.00%` on VN statutes)<br>**Pure ML `B5`:** `57.33%` Acc (`45.00%` on VN statutes) |
-| **Pure-Live 15+ API Benchmark** (`N = 500`, no cache/local DB) | 7 styles, 6 domains, 5 classes | `98.00%` Acc (`490/500`), `97.30%` Macro-F1, `0.0589` ECE, `0.0318` Brier |
-| **Post-Freeze Blind Live Audit** (`N = 100`, run once) | Pure-live independent evaluation | `94.00%` Acc, `93.54%` Macro-F1, `0` false hallucinations |
-| **Offline Gold E2E (`N = 120`) & Adversarial (`N = 15`)** | Full raw-reference pipeline, 5 classes | Gold: `100.00%` Acc (`0.0831` ECE, `0.0202` Brier)<br>Adversarial: `100.00%` Acc (`0.0827` ECE, `0.0134` Brier) |
-| **310-PDF Multi-Style & VN Legal Corpus** | 220 real multi-style + 30 VN legal + 60 hard-case PDFs | `309/310` (`99.7%`) bibliography detection; `60/60` (`100.0%`) hard-case PDFs passed |
+<p align="center">
+  <img src="./marketing/citra-promo/v5/captures/trace.png" alt="Verification trace for reference 23 showing the linked citation, OpenAlex search, comparison and manual review recommendation" width="580">
+</p>
 
-Full methodology, ablation tables, and statistical significance tests: [`docs/reports/BENCHMARK_120K_NEURO_SYMBOLIC_REPORT.md`](./docs/reports/BENCHMARK_120K_NEURO_SYMBOLIC_REPORT.md) · Raw JSON: [`data/models/neuro_symbolic_benchmark_report.json`](./data/models/neuro_symbolic_benchmark_report.json) · Weights: [`data/models/neuro_symbolic_weights.json`](./data/models/neuro_symbolic_weights.json).
+</details>
 
----
+## Inside a report
 
-## Tech Stack
+- **Check the bibliography in both directions.** The [consistency check](./docs/screenshots/08-consistency-check.png) flags citations with missing or ambiguous references, duplicate entries and uncited works.
+- **Inspect the evidence.** Compare authors, titles, years and identifiers [side by side](./docs/screenshots/06-reference-inspector.png). When an abstract is available, CITRA can surface a relevant sentence, even for a Vietnamese passage citing an English paper.
+- **Review a correction.** Copy a [reformatted reference](./docs/screenshots/17-auto-remediation-bibtex.png) or export a revised DOCX with a change log. Report formats include JSON, CSV, PDF and DOCX, depending on the [account plan](./src/integrity_checker/billing/plans.py).
+- **Compare submissions.** Instructors can [review recurring references across a class](./docs/architecture/TEACHER_SYSTEM.md), override individual findings and export a gradebook.
 
-| Layer | Stack |
-| :--- | :--- |
-| **Frontend (`web/`)** | React 18.3, TypeScript 5.9, Vite 5, Tailwind CSS 3.4, Radix UI |
-| **Backend (`src/integrity_checker/`)** | Python 3.11+, FastAPI, Uvicorn, Pydantic v2, SQLAlchemy 2.0 (SQLite WAL / PostgreSQL), JWT, Google OAuth2, SSE |
-| **Extraction & NLP** | GROBID 0.9.1 (TEI-XML), PyMuPDF, `pdfplumber`, `python-docx`, `RapidFuzz`, `sentence-transformers`, ONNX Runtime INT8, `scikit-learn`, `scipy` |
-| **Knowledge & Retrieval** | SQLite FTS5 (`129,187` records), Crossref, OpenAlex, DataCite, Global DOI RA, DOAJ, OpenAIRE/HAL, NCBI/bioRxiv, DBLP, arXiv, OpenLibrary, Europe PMC, Hugging Face, IETF RFC/PyPI, Wikidata/OpenCitations |
-| **DevOps & QA** | Docker Compose, Ruff, Mypy, Pytest (`2,754` default tests), Vitest (`757` frontend tests), Playwright (`185` E2E tests) |
+[![A citation and its verification steps in the evidence graph](./docs/screenshots/18-citation-evidence-graph.png)](./docs/screenshots/18-citation-evidence-graph.png)
 
----
+> **A verified reference confirms a bibliographic match.** Reviewers still need to read the source to judge whether it supports the claim. Decisions about academic misconduct remain with instructors and reviewers.
 
-## Quick Start
+## Quickstart
 
-### Docker Compose (Recommended)
-
-Starts the full 3-service stack (`web` on `:5173`, `api` on `:8000`, `grobid` on `:8070`):
+Install Git and Docker with Compose. The first build downloads GROBID, CPU PyTorch and the sentence encoders.
 
 ```bash
-git clone https://github.com/iannwendy/citra.git
+git clone --depth 1 https://github.com/iannwendy/citra.git
 cd citra
 cp .env.example .env
 docker compose up -d --build
 ```
 
-- Web UI: `http://localhost:5173`
-- API Swagger UI (dev only): `http://localhost:8000/docs`
-- GROBID health: `http://localhost:8070/api/isalive`
+Try the [local sandbox](http://localhost:5173/sandbox) once the web server is ready. To check a whole manuscript, sign in to the [workspace](http://localhost:5173) with a demo account below. CITRA accepts PDF, DOCX, BibTeX and RIS files.
 
-### Local Development
+[API health](http://localhost:8000/api/health) · [Interactive API docs](http://localhost:8000/docs) · [GROBID health](http://localhost:8070/api/isalive) · [Compose services](./docker-compose.yml)
+
+<details>
+<summary><strong>Local demo accounts</strong></summary>
+
+The [development environment](./.env.example) sets `DEMO_USERS_ENABLED=true`. The API [seeds these accounts](./src/integrity_checker/db/session.py) on startup.
+
+| Email | Password |
+| --- | --- |
+| `user@example.com` | `user123` |
+| `teacher@example.com` | `teacher123` |
+| `admin@example.com` | `admin123` |
+
+Keep these credentials local. For a new institutional deployment, use a fresh database, set `DEMO_USERS_ENABLED=false`, replace the example secrets and review the [production configuration](./docker-compose.prod.yml). FastAPI disables `/docs` when `APP_ENV=production`.
+
+</details>
+
+<details>
+<summary><strong>Startup checks and data access</strong></summary>
+
+Use `docker compose ps` to see which services are running and `docker compose logs -f api web grobid` to follow startup. Stop the stack with `docker compose down`.
+
+The API mounts `./data` for uploads, SQLite databases and caches. Live verification can send reference metadata to external services and visit cited URLs. For a trial run, use a [generated sample](./scripts/gen_sample_essays.py) before working with confidential manuscripts.
+
+</details>
+
+### Check a reference through the API
+
+The [guest endpoint](./src/integrity_checker/api/routes/essays.py) accepts up to three references and 1,500 characters per request. It requires no token.
 
 ```bash
-# Start GROBID via Docker
-docker compose up -d grobid
+curl -sS http://localhost:8000/api/essays/sandbox/public-verify \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "lang": "en",
+    "references_text": "Devlin, J., Chang, M., Lee, K., & Toutanova, K. (2021). BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding. NAACL-HLT. https://doi.org/10.18653/v1/N19-1423"
+  }'
+```
 
-# Set up Python environment (CPU PyTorch + dev & ONNX extras)
+When CITRA finds the BERT paper, `results[0]` includes the cited year and the year from the source record.
+
+```json
+{
+  "label": "metadata_error",
+  "cited_year": "2021",
+  "matched_source": { "year": "2019" },
+  "mismatched_fields": ["year"],
+  "mapping_status": "not_applicable"
+}
+```
+
+A pasted reference has no manuscript to link against, so `mapping_status` is `not_applicable`. Inspect `triggered_rules` and `reasoning` to see how CITRA reached its verdict.
+
+<details>
+<summary><strong>Authenticated manuscript workflow</strong></summary>
+
+Send `username` and `password` as JSON to [`POST /api/auth/login`](./src/integrity_checker/api/routes/auth.py). Use the returned `token` in the `Authorization: Bearer <token>` header.
+
+1. Upload the manuscript to `POST /api/essays` as the multipart field `file`.
+2. Stream progress from `GET /api/essays/{id}/events` using server-sent events.
+3. Fetch `GET /api/essays/{id}/report` as JSON or append `?format=pdf`, `?format=docx` or `?format=csv`.
+4. Request a corrected Word document from `GET /api/essays/{id}/export-healed-docx`.
+
+Authorized instructors and administrators can review a finding through `POST /api/essays/{id}/verdicts/{verdict_id}/override`. CITRA records the decision and recalculates the score.
+
+[Report exports](./src/integrity_checker/api/routes/report.py) · [Verdict overrides](./src/integrity_checker/api/routes/verdicts.py) · [Classrooms](./src/integrity_checker/api/routes/teacher.py) · [Audit log](./src/integrity_checker/api/routes/audit.py)
+
+</details>
+
+## Architecture
+
+CITRA runs two checks. **Citation linking** maps an in-text citation to a bibliography entry. **Source verification** compares that entry with independent records. A standalone bibliography only needs the second check.
+
+[![CITRA architecture from parsing and linking through retrieval, matching, symbolic verification, scoring and reporting](./FinalReport_TDTU/picture/figures/fig4_1_architecture.png)](./FinalReport_TDTU/picture/figures/fig4_1_architecture.png)
+
+The [neuro-symbolic checker](./src/integrity_checker/logic/neuro_symbolic_checker.py) uses Sentence-BERT to compare meaning and [69 symbolic rules](./src/integrity_checker/logic/rules.py) to select a verdict. A 16-feature logistic model and [Platt scaling](./src/integrity_checker/logic/calibration.py) calibrate confidence. The pipeline requires no LLM judge.
+
+<details>
+<summary><strong>Follow a reference through the code</strong></summary>
+
+| Stage | Implementation |
+| --- | --- |
+| [Extract](./src/integrity_checker/extraction/) | GROBID and PyMuPDF recover text from PDFs. Dedicated parsers handle DOCX, BibTeX and RIS. [Style patterns](./src/integrity_checker/extraction/patterns/) cover 11 international styles and Vietnamese legal references. |
+| [Link](./src/integrity_checker/linking/citation_linker.py) | The linker checks both directions and records [8 link statuses](./src/integrity_checker/linking/statuses.py) independently of the source verdict. |
+| [Retrieve](./src/integrity_checker/retrieval/retrieval_orchestrator.py) | The orchestrator searches an optional SQLite FTS5 index and routes requests across 15+ services including Crossref, OpenAlex, DataCite, DBLP and arXiv. |
+| [Compare](./src/integrity_checker/matching/) | RapidFuzz and sentence embeddings capture lexical and semantic similarity. The [Vietnamese–English bridge](./src/integrity_checker/matching/vn_en_academic_bridge.py) aligns bilingual terminology. |
+| [Report](./src/integrity_checker/pipeline/integrity_pipeline.py) | [FastAPI](./src/integrity_checker/api/main.py) streams progress to the [React and TypeScript workspace](./web/src/). Each finding includes the reasoning behind it. |
+
+</details>
+
+<details>
+<summary><strong>Five source verdicts and the Citation Integrity Score</strong></summary>
+
+| API label | Review action |
+| --- | --- |
+| `verified` | Check the original passage before relying on the claim. |
+| `metadata_error` | Inspect conflicting fields and review the suggested correction. |
+| `resource` | Review the URL, standard or other resource in its own context. |
+| `suspected_hallucination` | Inspect the search trace and request the original source. |
+| `unresolved` | Retry later or search manually when evidence is insufficient or a registry is unavailable. |
+
+The [Citation Integrity Score](./src/integrity_checker/logic/cis.py) summarizes a document on a 0–100 scale. Its default weights are 35% verified references, 25% metadata accuracy, 25% in-text consistency, 10% formatting consistency and 5% identifier validity. It measures citation quality only.
+
+</details>
+
+## Evaluation
+
+**Why allow an `unresolved` verdict?** In a [500-reference study](./docs/reports/BENCHMARK_120K_NEURO_SYMBOLIC_REPORT.md), forcing a decision on uncertain cases produced 53 false flags for suspected fabrication. Allowing CITRA to abstain reduced that count to **4**. In a separate blind audit, false flags fell from **8 to 0**.
+
+| Study | N | Acc. | Macro-F1 |
+| --- | ---: | ---: | ---: |
+| [Blind audit](./data/essays/end_to_end_live_100_final_blind.json) | 100 | **94.00%** | 0.9354 |
+| [Live retrieval](./data/essays/end_to_end_live_500_benchmark.json) | 500 | **98.00%** | 0.9730 |
+| [Controlled](./data/models/neuro_symbolic_benchmark_report.json) | 18,000 | **99.67%** | 0.9965 |
+| [B5 baseline](./data/models/neuro_symbolic_benchmark_report.json) | 18,000 | 97.70% | 0.9763 |
+
+The **live studies** measure five-class accuracy and macro-F1 on raw references. The 500-reference result comes from the final development round. The team ran the separate 100-reference audit once, after freezing the code. Registry coverage and availability can change the results of a new run.
+
+The **controlled study** compares CITRA with a logistic regression baseline (B5) on the same four-label test set. The team split 120,000 papers by ID and normalized title before introducing errors. ACL Anthology supplied 98.42% of the source collection, which limits how well these results generalize to other fields.
+
+<details>
+<summary><strong>Calibration, stress tests and document extraction</strong></summary>
+
+[![Controlled test split of 18,000 references. Neuro-symbolic accuracy 99.67%, expected calibration error 0.0405.](https://img.shields.io/badge/18k_test-99.67%25_Neuro--Symbolic_%C2%B7_0.0405_ECE-145678?style=flat)](./data/models/neuro_symbolic_benchmark_report.json)
+
+- **Confidence calibration.** The team fitted Platt scaling on 18,000 validation examples (`a = 1.891263`, `b = 1.138599`). On the held-out split, expected calibration error fell from 0.2477 to **0.0405** and the Brier score fell from 0.0843 to **0.0067**.
+- **Stress tests.** Across 2,400 constructed cases, CITRA reached **99.96%** accuracy and B5 reached **57.33%**. The Vietnamese legal subset reused 10 templates 40 times each. CITRA scored 100% and B5 scored 45.00% on that subset.
+- **Offline reference checks.** The published [gold set](./data/essays/end_to_end_gold_benchmark.json) recorded 120/120 correct (ECE 0.0831, Brier 0.0202). The [adversarial set](./data/essays/adversarial_ground_truth.json) recorded 15/15 (ECE 0.0827, Brier 0.0134).
+- **PDF extraction.** With GROBID disabled, PyMuPDF located the bibliography in **309 of 310 PDFs**. This measures section detection, a separate task from verifying individual references.
+- **Score stability.** Varying the weights across 20 settings for 300 manuscripts yielded a mean Spearman rank correlation of **0.9987**.
+
+</details>
+
+[Thesis in English](./FinalReport_Releases/CITRA_Thesis_EN.pdf) · [Khóa luận tiếng Việt](./FinalReport_Releases/CITRA_Thesis_VN.pdf) · [Benchmark methodology](./docs/reports/BENCHMARK_120K_NEURO_SYMBOLIC_REPORT.md) · [Ablations](./data/models/core_pillar_ablation_report.json) · [Model weights](./data/models/neuro_symbolic_weights.json)
+
+## Development
+
+For native development, use Python 3.11+, Node.js 20, Make and Docker Compose. If you already started the full stack, run `docker compose down` first to free the API and web ports. From the repository root, prepare the Python environment, start GROBID and generate the sample PDFs.
+
+```bash
 make setup
-
-# Run backend API (:8000) and frontend dev server (:5173) in separate terminals
-make api
-make web
+docker compose up -d grobid
+make sample
 ```
 
-### Command-Line Interface
+`make setup` creates `.venv`, installs CPU PyTorch and the development dependencies, and sets the repository’s Git hooks path to `.githooks`. Run `make api` and `make web` in separate terminals. For a CLI-only run, use the generated mixed-reference manuscript.
 
 ```bash
-essay-check thesis.pdf --output reports/thesis_report.json
-essay-check thesis.pdf --no-cache -v
+.venv/bin/essay-check data/essays/essay_02_mixed.pdf --output report.json
 ```
 
-### Local ACL Anthology FTS5 Index (Optional)
+<details>
+<summary><strong>Run the tests and offline evaluation</strong></summary>
 
 ```bash
-python scripts/build_local_db.py --acl-only --db-path data/local_papers.db
-python scripts/build_local_db.py --stats
+make lint typecheck
+make test
+(cd web && npm ci && npm run lint && npm test && npm run build)
+.venv/bin/python scripts/evaluation/run_ground_truth_evaluation.py --mode offline --no-local-db
 ```
 
----
+The offline runner uses fixture responses for scholarly services. The first run may download model files. Inspect predictions, metrics and errors in `data/cache/evaluation/`. Local index contents and available encoders can affect confidence scores.
 
-## Live Deployment & Demo Accounts
+The [v3.100.1 thesis evaluation](./FinalReport_Releases/CITRA_Thesis_EN.pdf) documents 2,754 default pytest checks, 757 Vitest tests and 185 Playwright scenarios. See the [CI workflow](./.github/workflows/ci-cd.yml) for the checks that run on each pull request to `main` or `develop`.
 
-- **Application:** [https://citra.io.vn](https://citra.io.vn)
-- **Health Endpoint:** [https://citra.io.vn/api/health](https://citra.io.vn/api/health)
-- Interactive Swagger UI (`/docs`) is enabled only in local/development environments (`http://localhost:8000/docs`) and disabled when `APP_ENV=production`.
+</details>
 
-When `DEMO_USERS_ENABLED=true` (default for capstone evaluation; set `DEMO_USERS_ENABLED=false` for institutional production deployments), three accounts are seeded on startup:
-
-| Role | Email | Password | Access Scope |
-| :--- | :--- | :--- | :--- |
-| **Admin** | `admin@example.com` | `admin123` | Workspace, Teacher Classroom, Admin Control (`/admin/*`) |
-| **Teacher** | `teacher@example.com` | `teacher123` | Workspace, Batch Upload, Classes (`/teacher/classes`), Pending Reviews (`/teacher/reviews`) |
-| **Student** | `user@example.com` | `user123` | Verification Workspace (`/dashboard`), Live Sandbox (`/sandbox`), History (`/history`) |
-
----
-
-## Key API Endpoints
-
-| Method | Endpoint | Description |
-| :--- | :--- | :--- |
-| `POST` | `/api/auth/login` | Authenticate credentials and issue JWT (`POST /api/auth/google` for Google OAuth2) |
-| `POST` | `/api/essays` | Upload and queue a `.pdf`, `.docx`, `.bib`, or `.ris` manuscript |
-| `GET` | `/api/essays/{id}/events` | Real-time Server-Sent Events (SSE) verification progress stream |
-| `GET` | `/api/essays/{id}/report` | Retrieve full two-layer report or export `?format=pdf\|docx\|csv\|json` |
-| `GET` | `/api/essays/{id}/export-healed-docx` | Download auto-remediated `.docx` manuscript (`APA`, `IEEE`, `TDTU`) |
-| `POST` | `/api/essays/{id}/verdicts/{verdict_id}/override` | Instructor/Admin verdict override with CIS recalculation and audit log |
-| `GET/POST` | `/api/teacher/classes` | Manage classroom cohorts and export class gradebooks (`export.csv`, `export.zip`) |
-| `GET` | `/api/audit/log` | Query immutable verdict-override and administrative audit logs |
-| `GET` | `/api/system/health` | Admin system health telemetry (`GET /api/health` for public liveness) |
-
----
-
-## Repository Structure
-
-```text
-essay-integrity-checker/
-├── docker-compose.yml            # Local stack: web (:5173), api (:8000), grobid (:8070)
-├── docker-compose.prod.yml       # Production Nginx + TLS + FastAPI + GROBID stack
-├── Dockerfile                    # Python 3.11 + FastAPI + Sentence-BERT/ONNX backend image
-├── pyproject.toml                # Python package metadata (v3.100.2), tooling & `essay-check` CLI
-├── Makefile                      # Common setup, run, lint, typecheck & test shortcuts
-├── src/integrity_checker/
-│   ├── api/                      # FastAPI routers (auth, billing, essays, report, verdicts, teacher, admin)
-│   ├── billing/                  # Plan quotas (Basic/Pro/Ultra), Stripe & VNPay HMAC-SHA512 verification
-│   ├── database/                 # Local SQLite FTS5 scholarly store (`local_papers.db`)
-│   ├── db/                       # SQLAlchemy 2.0 ORM (18 tables) & migrations `0001`–`0014`
-│   ├── evaluation/               # Metrics, baselines (B0–B7), ablations & load benchmarks
-│   ├── export/                   # JSON, CSV, PDF, DOCX, Auto-Healed DOCX & class ZIP exporters
-│   ├── extraction/               # GROBID TEI-XML, PyMuPDF, DOCX, BibTeX/RIS & 12 citation style parsers
-│   ├── linking/                  # Bidirectional in-text <-> bibliography CitationLinker (8 link statuses)
-│   ├── logic/                    # NeuroSymbolicChecker, 69 symbolic rules, VNLegalVerifier, HybridMLScorer, PlattCalibrator, CISCalculator
-│   ├── matching/                 # RapidFuzz, Sentence-BERT + Multilingual ONNX INT8, VI<->EN bridge, AuthorMatcher, VenueNormalizer
-│   ├── pipeline/                 # End-to-end async IntegrityPipeline & SHA-256 report cache
-│   ├── retrieval/                # 15+ federated scholarly/technical clients & SSRF-safe LinkValidator
-│   └── worker.py                 # Background verification queue worker
-├── web/                          # React 18 + TypeScript + Vite + Tailwind CSS SPA
-├── scripts/                      # Local DB builders, 120K training/benchmark scripts & utilities
-├── tests/                        # Backend unit & integration tests (2,754 default pytest checks)
-└── docs/                         # Architecture specs, citation guides, benchmark reports & UI screenshots
-```
-
----
-
-## Testing & Verification
-
-The test suite contains **3,696 default passing checks (3,705 total)**: `2,754` backend pytest checks (`2,763` total including live/optional suites), `757` frontend Vitest tests across 76 suites, and `185` Playwright E2E tests across 21 suites.
+<details>
+<summary><strong>Build the optional ACL Anthology index</strong></summary>
 
 ```bash
-# Backend lint, typecheck, and test suite
-.venv/bin/python -m ruff check src/ tests/ scripts/
-.venv/bin/python -m mypy src/integrity_checker
-.venv/bin/python -m pytest tests/ -q
-
-# Frontend lint, typecheck, Vitest suite, and production build
-cd web && npm run lint && npx tsc --noEmit && npx tsc -p tsconfig.e2e.json --noEmit && npx vitest run && npm run build
-
-# Re-run the 120,000-sample Neuro-Symbolic benchmark
-.venv/bin/python scripts/train_neuro_symbolic_model.py
+.venv/bin/python scripts/build_local_db.py --acl-bibtex
+.venv/bin/python scripts/build_local_db.py --stats
 ```
 
----
+This downloads ACL Anthology BibTeX and builds `data/local_papers.db`. The original research database is excluded from Git. A fresh import can differ from the [published corpus](./data/models/neuro_symbolic_dataset_summary.json). See the [training script](./scripts/train_neuro_symbolic_model.py) for sampling, feature extraction and evaluation.
 
-## Documentation
+</details>
 
-- [`docs/README.md`](./docs/README.md) — Full documentation index (architecture, citation standards, reports, and UI screenshots in `docs/screenshots/`)
-- [`CLAUDE.md`](./CLAUDE.md) — Developer and AI coding-assistant technical quick reference
-- [`docs/reports/BENCHMARK_120K_NEURO_SYMBOLIC_REPORT.md`](./docs/reports/BENCHMARK_120K_NEURO_SYMBOLIC_REPORT.md) — 120K benchmark methodology, ablations, and statistical tests
-- [`docs/architecture/TEACHER_SYSTEM.md`](./docs/architecture/TEACHER_SYSTEM.md) — RBAC, cohort management, and faculty verdict override workflow
-- [`docs/architecture/format_development_guide.md`](./docs/architecture/format_development_guide.md) — Guide to adding new citation format patterns
-- [`docs/reference/citation-styles.md`](./docs/reference/citation-styles.md) & [`docs/reference/tai_lieu_tham_khao_TDTU.md`](./docs/reference/tai_lieu_tham_khao_TDTU.md) — International citation styles and TDTU thesis formatting rules
+### Contributor resources
 
----
+[Add a citation style](./docs/architecture/format_development_guide.md) · [Implement a retrieval client](./src/integrity_checker/retrieval/base.py) · [Inspect the evidence graph](./web/src/components/CitationGraph/) · [Test a guest request](./tests/test_public_guest_sandbox.py)
 
-## Contributors & License
+## Authors
 
-Capstone Graduation Thesis — Faculty of Information Technology, Ton Duc Thang University (TDTU).
+CITRA is a graduation thesis at the **Faculty of Information Technology, Ton Duc Thang University**, Vietnam.
 
-| Name | ID / Role | Contribution |
-| :--- | :--- | :--- |
-| Nguyễn Bảo Minh | `523H0054` | Co-Author — Neuro-symbolic pipeline, federated retrieval, full-stack engineering |
-| Trần Gia Thành | `523H0096` | Co-Author — Citation extraction, ML calibration, benchmark evaluation, frontend IDE |
-| ThS. Võ Thị Kim Anh | Advisor | Thesis Supervisor, Faculty of Information Technology, TDTU |
+| Contributor | Work |
+| --- | --- |
+| **Nguyễn Bảo Minh** · `523H0054` | Extraction, bidirectional linking, federated retrieval and SSRF protection, pipeline and data models, exports, DOCX repair, Docker and GROBID on Google Compute Engine |
+| **Trần Gia Thành** · `523H0096` | Bilingual matching, symbolic rules, logistic regression, Platt calibration, citation scoring, FastAPI, database, billing, OWASP hardening, React workspace and B6/B7 evaluations |
+| **ThS. Võ Thị Kim Anh** | Thesis supervisor, Faculty of Information Technology |
 
-Licensed under the [MIT License](./LICENSE).
+<p align="center">
+  <a href="https://citra.io.vn">CITRA</a> &nbsp;·&nbsp;
+  <a href="https://github.com/iannwendy/citra/blob/main/pyproject.toml">Essay Integrity Checker v3.100.2</a> &nbsp;·&nbsp;
+  <a href="./LICENSE">MIT License</a>
+</p>
