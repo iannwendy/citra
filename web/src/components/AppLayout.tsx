@@ -448,9 +448,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         className={`
           fixed lg:static inset-y-0 left-0 z-50
           w-64 ${isDesktopCollapsed ? 'lg:w-[72px]' : 'lg:w-[232px]'} max-w-[85vw] h-screen supports-[height:100dvh]:h-dvh shrink-0 overflow-hidden bg-white dark:bg-slate-900 border-r border-slate-200/80 dark:border-slate-800/80
-          transform transition-[transform,width] ease-[cubic-bezier(0.16,1,0.3,1)]
+          transform transition-[transform,width,visibility] ease-[cubic-bezier(0.16,1,0.3,1)]
           lg:transform-none lg:duration-[240ms]
-          ${mobileOpen ? 'translate-x-0 shadow-2xl duration-[var(--panel-open-dur)]' : '-translate-x-full lg:translate-x-0 duration-[var(--panel-close-dur)]'}
+          ${mobileOpen ? 'translate-x-0 shadow-2xl duration-[var(--panel-open-dur)]' : 'invisible lg:visible -translate-x-full lg:translate-x-0 duration-[var(--panel-close-dur)]'}
         `}
       >
         <div className="flex flex-col h-full">

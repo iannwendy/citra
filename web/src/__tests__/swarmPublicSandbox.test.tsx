@@ -289,7 +289,7 @@ describe('Stage B — Guest 1-Citation Sandbox, Scholarly Workbench, Landing, Pr
     expect(zapSvg?.getAttribute('class')).toContain('dark:text-amber-700');
 
     // Curated "Try example" dropdown with 4 cases + Clear button
-    fireEvent.click(screen.getByTestId('sandbox-example-menu-btn'));
+    fireEvent.keyDown(screen.getByTestId('sandbox-example-menu-btn'), { key: 'ArrowDown' });
     const exampleMenu = screen.getByTestId('sandbox-example-menu');
     expect(within(exampleMenu).getAllByRole('menuitem')).toHaveLength(4);
     fireEvent.click(screen.getByTestId('sandbox-example-option-metadata_error'));

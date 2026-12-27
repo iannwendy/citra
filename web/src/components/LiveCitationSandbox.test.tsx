@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import userEvent from '@testing-library/user-event';
 import { api, type SandboxInstantVerifyResponse } from '@/api/client';
 import i18n from '@/i18n';
 import { renderWithProviders, screen, fireEvent, waitFor } from '@/test-utils';
@@ -141,17 +142,17 @@ describe('LiveCitationSandbox i18n, Academic Taxonomy & Quick Paste UX', () => {
     renderWithProviders(<LiveCitationSandbox lang="en" />);
 
     const header = screen.getByTestId('sandbox-studio-header');
-    expect(header.className).toContain('from-slate-50');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Quick citation check');
     expect(header.className).toContain('text-slate-900');
-    expect(header.className).toContain('dark:from-slate-950');
+    expect(screen.getByRole('group', { name: 'Workspace mode' })).toBeDefined();
     expect(header.className).toContain('dark:text-slate-50');
     expect(header.className).not.toContain('to-violet-950');
 
     // Quick Check is active by default; Sample PDF tab carries inactive light/dark classes
     const rawBtn = screen.getByTestId('sandbox-mode-raw-btn');
     expect(rawBtn.getAttribute('aria-pressed')).toBe('true');
-    expect(rawBtn.className).toContain('bg-indigo-600');
-    expect(rawBtn.className).toContain('text-white');
+    expect(rawBtn.className).toContain('bg-primary');
+    expect(rawBtn.className).toContain('text-primary-foreground');
 
     const aclBtn = screen.getByTestId('sandbox-mode-acl-btn');
     expect(aclBtn.getAttribute('aria-pressed')).toBe('false');
@@ -192,7 +193,8 @@ describe('LiveCitationSandbox i18n, Academic Taxonomy & Quick Paste UX', () => {
           mapping_note: '',
           reasoning: 'Fallback reasoning',
           reasoning_en: 'DOI prefix 10.9999 is reserved/invalid and no scholarly record was found.',
-          reasoning_vi: 'Tiền tố DOI 10.9999 không hợp lệ và không tìm thấy công trình trên 15+ thư viện.',
+          reasoning_vi:
+            'Tiền tố DOI 10.9999 không hợp lệ và không tìm thấy công trình trên 15+ thư viện.',
           triggered_rules: ['R-FABRICATED-DOI', 'R-NO-CANDIDATE'],
           mismatched_fields: [],
         },
@@ -249,7 +251,22 @@ describe('LiveCitationSandbox i18n, Academic Taxonomy & Quick Paste UX', () => {
     expect(copyBtn.className).toContain('dark:text-[#FBFAF6]');
     expect(copyBtn.innerHTML).toContain('dark:text-[#FBFAF6]');
 
-    // Editing textarea marks results stale (dimmed + banner)
+    const filter = screen.getByRole('button', { name: /Chỉ mục cần xem lại/ });
+    fireEvent.click(filter);
+    expect(screen.queryByTestId('sandbox-result-card-1')).toBeNull();
+    expect(screen.getByTestId('sandbox-result-card-2')).toBeDefined();
+    fireEvent.click(filter);
+    expect(screen.getByTestId('sandbox-result-card-1')).toBeDefined();
+
+    // Editing the claim invalidates exports even when the reference is unchanged.
+    fireEvent.click(screen.getByTestId('sandbox-claim-toggle'));
+    const claim = screen.getByTestId('sandbox-claim-textarea');
+    fireEvent.change(claim, { target: { value: 'A different claim' } });
+    expect(screen.queryByTestId('sandbox-copy-bibtex-btn')).toBeNull();
+    fireEvent.change(claim, { target: { value: '' } });
+    expect(screen.getByTestId('sandbox-copy-bibtex-btn')).toBeDefined();
+
+    // Editing the references marks the results stale.
     const textarea = screen.getByTestId('sandbox-raw-textarea');
     fireEvent.change(textarea, { target: { value: 'Another reference (2025).' } });
     expect(screen.getByTestId('sandbox-stale-banner')).toBeDefined();
@@ -452,9 +469,9 @@ describe('LiveCitationSandbox i18n, Academic Taxonomy & Quick Paste UX', () => {
     expect(rawTabVi.textContent?.trim()).toBe('Kiểm tra nhanh');
     expect(aclTabVi.textContent).not.toContain('ACL');
     expect(aclTabVi.className).toContain('min-w-0');
-    expect(aclTabVi.className).toContain('truncate');
+    expect(aclTabVi.className).not.toContain('truncate');
     expect(rawTabVi.className).toContain('min-w-0');
-    expect(rawTabVi.className).toContain('truncate');
+    expect(rawTabVi.className).not.toContain('truncate');
 
     const corpusBadgeVi = screen.getByTestId('sandbox-corpus-badge');
     // Default Quick Check mode displays 15+ libraries badge
@@ -479,13 +496,78 @@ describe('LiveCitationSandbox i18n, Academic Taxonomy & Quick Paste UX', () => {
     const { unmount: unmountEn } = renderWithProviders(<LiveCitationSandbox lang="en" />);
     expect(screen.getByTestId('sandbox-mode-acl-btn').textContent?.trim()).toBe('Sample PDF');
     expect(screen.getByTestId('sandbox-mode-raw-btn').textContent?.trim()).toBe('Quick Check');
-    expect(screen.getByTestId('sandbox-corpus-badge').textContent).toContain(
-      '15+ academic libraries',
-    );
+    expect(screen.getByTestId('sandbox-corpus-badge').textContent).toContain('15+ academic libraries');
     fireEvent.click(screen.getByTestId('sandbox-mode-acl-btn'));
-    expect(screen.getByTestId('sandbox-corpus-badge').textContent).toContain(
-      '128K+ scholarly papers',
-    );
+    expect(screen.getByTestId('sandbox-corpus-badge').textContent).toContain('128K+ scholarly papers');
     unmountEn();
+  });
+
+  it('keeps the keyboard path from claim disclosure to input and submit', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<LiveCitationSandbox lang="en" />);
+    const toggle = screen.getByTestId('sandbox-claim-toggle');
+    toggle.focus();
+    await user.keyboard('{Enter}');
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByTestId('sandbox-claim-textarea'));
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByTestId('sandbox-verify-submit-btn'));
+  });
+
+  it('restores a draft after clear and checks individual DOIs without rewriting the editor', async () => {
+    const verify = vi.spyOn(api, 'verifySandboxCitationsInstant').mockResolvedValue({
+      elapsed_seconds: 0.1,
+      total: 0,
+      results: [],
+      summary: { verified: 0, metadata_error: 0, suspected_hallucination: 0, layer1_linking_issues: 0 },
+    });
+    renderWithProviders(<LiveCitationSandbox lang="en" />);
+    const field = screen.getByTestId('sandbox-raw-textarea') as HTMLTextAreaElement;
+    const text = '10.48550/arXiv.1706.03762\n10.18653/v1/N19-1423\nhttps://doi.org/10.9999/fake';
+    fireEvent.change(field, { target: { value: text } });
+    fireEvent.click(screen.getByTestId('sandbox-clear-btn'));
+    expect(document.activeElement).toBe(field);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
+    await screen.findByTestId('sandbox-instant-results');
+    expect(verify).toHaveBeenCalledWith(
+      expect.objectContaining({ references_text: text.split('\n').join('\n\n') }),
+    );
+    expect(field.value).toBe(text);
+    expect(screen.queryByTestId('sandbox-stale-banner')).toBeNull();
+    expect(screen.getByText(/No citations detected/)).toBeDefined();
+  });
+
+  it('counts three PDF-wrapped entries separately from four standalone DOI lines for guests', () => {
+    renderWithProviders(<LiveCitationSandbox lang="en" />, { user: null });
+    const field = screen.getByTestId('sandbox-raw-textarea');
+    const submit = screen.getByTestId('sandbox-verify-submit-btn') as HTMLButtonElement;
+    const entries = [1, 2, 3].map(
+      (n) => 'Author (' + (2020 + n) + '). A study.\nhttps://doi.org/10.5555/' + n,
+    );
+    fireEvent.change(field, { target: { value: entries.join('\n\n') } });
+    expect(screen.getByTestId('sandbox-guest-limits-bar').textContent).toContain('3 / 3');
+    expect(submit.disabled).toBe(false);
+    fireEvent.change(field, { target: { value: [1, 2, 3, 4].map((n) => '10.5555/' + n).join('\n') } });
+    expect(submit.disabled).toBe(true);
+    expect(screen.getByTestId('sandbox-guest-limit-warning')).toBeDefined();
+  });
+
+  it('warns about the signed-in entry limit and blocks oversized text and claims without truncation', () => {
+    renderWithProviders(<LiveCitationSandbox lang="en" />);
+    const field = screen.getByTestId('sandbox-raw-textarea') as HTMLTextAreaElement;
+    const submit = screen.getByTestId('sandbox-verify-submit-btn') as HTMLButtonElement;
+    fireEvent.change(field, { target: { value: '[1] Study (2019).\n'.repeat(21) } });
+    expect(screen.getByTestId('sandbox-limit-warning').textContent).toContain('20');
+    fireEvent.change(field, { target: { value: 'x'.repeat(50001) } });
+    expect(field.value.length).toBe(50001);
+    expect(submit.disabled).toBe(true);
+    fireEvent.change(field, { target: { value: '10.5555/demo' } });
+    expect(submit.disabled).toBe(false);
+    fireEvent.click(screen.getByTestId('sandbox-claim-toggle'));
+    fireEvent.change(screen.getByTestId('sandbox-claim-textarea'), {
+      target: { value: 'x'.repeat(5001) },
+    });
+    expect(submit.disabled).toBe(true);
   });
 });

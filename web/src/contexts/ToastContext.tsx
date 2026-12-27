@@ -843,6 +843,7 @@ function ToastContainer({
   return (
     <div
       className={`fixed ${positionClasses[position]} z-[100] flex flex-col items-stretch sm:w-[400px] max-w-[430px] mx-auto sm:mx-0 pointer-events-none select-none`}
+      role="region"
       aria-live="polite"
       aria-label={isVi ? 'Thông báo' : 'Notifications'}
       onMouseEnter={() => {

@@ -533,8 +533,8 @@ describe('Human-Language Audit — Anti-Jargon, Error Translation & Grammar Regr
   // ---------------------------------------------------------------------------
   // 9. LiveCitationSandbox Static + Live Render — Zero "HTTP 403 OK"
   // ---------------------------------------------------------------------------
-  it('9. LiveCitationSandbox.tsx never renders contradictory "HTTP 403 OK" in source or restricted_alive output', async () => {
-    const src = readWebFile('src/components/LiveCitationSandbox.tsx');
+  it('9. CitationResult.tsx never renders contradictory "HTTP 403 OK" in source or restricted_alive output', async () => {
+    const src = readWebFile('src/components/sandbox/CitationResult.tsx');
     expect(src).not.toContain('HTTP 403 OK');
 
     vi.spyOn(api, 'verifySandboxCitationsInstant').mockResolvedValue({
